@@ -108,15 +108,10 @@ export function toHttpEndpoint(url: string): string {
 
 function loadSavedGuest(): { playerId: string; guestToken: string } | null {
   try {
-    const playerId =
-      window.sessionStorage.getItem(TAB_GUEST_ID_KEY) ??
-      window.localStorage.getItem(TAB_GUEST_ID_KEY);
-    const guestToken =
-      window.sessionStorage.getItem(TAB_GUEST_TOKEN_KEY) ??
-      window.localStorage.getItem(TAB_GUEST_TOKEN_KEY);
+    // Strictly per-tab sessionStorage so opening a second tab (e.g. to spectate) never kicks your main tab!
+    const playerId = window.sessionStorage.getItem(TAB_GUEST_ID_KEY);
+    const guestToken = window.sessionStorage.getItem(TAB_GUEST_TOKEN_KEY);
     if (playerId && guestToken) {
-      window.sessionStorage.setItem(TAB_GUEST_ID_KEY, playerId);
-      window.sessionStorage.setItem(TAB_GUEST_TOKEN_KEY, guestToken);
       return { playerId, guestToken };
     }
   } catch {
@@ -129,8 +124,15 @@ function saveGuest(playerId: string, guestToken: string): void {
   try {
     window.sessionStorage.setItem(TAB_GUEST_ID_KEY, playerId);
     window.sessionStorage.setItem(TAB_GUEST_TOKEN_KEY, guestToken);
-    window.localStorage.setItem(TAB_GUEST_ID_KEY, playerId);
-    window.localStorage.setItem(TAB_GUEST_TOKEN_KEY, guestToken);
+  } catch {
+    // ignore
+  }
+}
+
+function clearSavedGuest(): void {
+  try {
+    window.sessionStorage.removeItem(TAB_GUEST_ID_KEY);
+    window.sessionStorage.removeItem(TAB_GUEST_TOKEN_KEY);
   } catch {
     // ignore
   }
@@ -189,6 +191,7 @@ export class OnlineClientManager {
   // Silent automatic reconnection with exponential backoff
   private lastMatchRoomId: string | null = null;
   private lastMatchInProgress = false;
+  private lastMatchWasSpectator = false;
   private manualLeave = false;
   private sessionReplaced = false;
   private reconnectAttempt = 0;
@@ -820,6 +823,7 @@ export class OnlineClientManager {
     }
     this.manualLeave = false;
     this.sessionReplaced = false;
+    this.lastMatchWasSpectator = Boolean(extra?.spectate);
     const room = await this.getClient().joinById(roomId, {
       ...this.buildJoinAuthOptions(),
       teamIndex: extra?.teamIndex,
@@ -853,7 +857,9 @@ export class OnlineClientManager {
       this.lifecycle.onReconnectingChange?.(false);
       this.lifecycle.onLobbyState?.(null);
       this.lifecycle.onDisconnected?.(
-        'No se pudo reconectar automáticamente. La CPU cubre tu turno; puedes reconectar desde el Hub.',
+        this.lastMatchWasSpectator
+          ? 'Se perdió la conexión como espectador.'
+          : 'No se pudo reconectar automáticamente. La CPU cubre tu turno; puedes reconectar desde el Hub.',
       );
       return;
     }
@@ -867,11 +873,30 @@ export class OnlineClientManager {
         return;
       }
       try {
-        const room = await this.getClient().joinById(roomId, this.buildJoinAuthOptions());
+        const room = await this.getClient().joinById(roomId, {
+          ...this.buildJoinAuthOptions(),
+          ...(this.lastMatchWasSpectator ? { spectate: true } : {}),
+        });
         this.clearReconnectTimer();
         this.bindMatchRoom(room);
-        this.lifecycle.onNotice?.('¡Reconectado al combate automáticamente!');
-      } catch {
+        this.lifecycle.onNotice?.(
+          this.lastMatchWasSpectator
+            ? '¡Reconectado en modo espectador!'
+            : '¡Reconectado al combate automáticamente!',
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/Versión incompatible/i.test(msg)) {
+          this.clearReconnectTimer();
+          this.lifecycle.onDisconnected?.(
+            'El servidor se ha actualizado. Recarga la página para continuar.',
+          );
+          return;
+        }
+        if (/invitado|revocado|expirado/i.test(msg)) {
+          this.guestSession = null;
+          clearSavedGuest();
+        }
         this.scheduleSilentReconnect(roomId);
       }
     }, delay);
@@ -1000,9 +1025,38 @@ export class OnlineClientManager {
     this.matchRoom?.send('toggle_airstrike_dir');
   }
 
-  sendMapClick(wx: number, wy: number): void {
+  sendMapClick(wx: number, wy: number, angle?: number): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
-    this.matchRoom?.send('map_click', { wx, wy });
+    this.matchRoom?.send('map_click', {
+      wx,
+      wy,
+      ...(typeof angle === 'number' && Number.isFinite(angle) ? { angle } : {}),
+    });
+  }
+
+  async deleteAccount(password: string): Promise<void> {
+    await this.apiJson<{ ok: boolean }>('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    this.authToken = null;
+    this.accountId = null;
+    persistAuthToken(null);
+  }
+
+  async reportBalanceTelemetry(payload: {
+    weapons?: Record<string, { shots: number; totalDamage: number; kos: number }>;
+    skins?: Record<string, { picks: number; wins: number; kos: number }>;
+  }): Promise<void> {
+    try {
+      await this.ensureGuestSessionIfNeeded();
+      await this.apiJson<{ ok: boolean }>('/api/telemetry/balance', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // Non-critical telemetry failure
+    }
   }
 
   sendMapPing(wx: number, wy: number, label?: string, emoteId?: QuickEmoteId): void {

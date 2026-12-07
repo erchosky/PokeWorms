@@ -230,7 +230,7 @@ export function sanitizeInputPatch(
 export function reconcileLagCompensatedPower(
   clientPower: unknown,
   serverChargeRatio: number,
-  maxJitterDelta: number = 0.24,
+  maxJitterDelta: number = 0.10,
 ): number | undefined {
   if (typeof clientPower !== 'number' || !Number.isFinite(clientPower)) {
     return undefined;
@@ -332,7 +332,8 @@ export class RoomMessageGuard {
     if (list.length >= SPAM_KICK_THRESHOLD) {
       this.kickedSessions.add(client.sessionId);
       if (ctx?.userId) {
-        this.markKicked(ctx.userId, ctx.userId.startsWith('guest_') ? ctx.ip : undefined);
+        // Spam kick revokes abusive guest tokens, but never IP-blocks innocent household members
+        this.markKicked(ctx.userId, undefined, ctx.userId.startsWith('guest_'));
       }
       securityLogger.log(
         'ROOM_SPAM_KICK',
@@ -348,14 +349,19 @@ export class RoomMessageGuard {
     return false;
   }
 
-  markKicked(playerId?: string, guestIp?: string): void {
+  /**
+   * Marks a player as kicked from THIS room only.
+   * Host kicks NEVER globally revoke a guest's server identity or block their household IP;
+   * global revocation is reserved strictly for spam-guard kicks or admin bans.
+   */
+  markKicked(playerId?: string, guestIp?: string, revokeGlobally: boolean = false): void {
     if (playerId) {
       this.kickedIdentifiers.add(`u:${playerId}`);
-      if (playerId.startsWith('guest_')) {
+      if (revokeGlobally && playerId.startsWith('guest_')) {
         guestSessionManager.revokeGuest(playerId);
       }
     }
-    if (guestIp && guestIp !== 'unknown') {
+    if (revokeGlobally && guestIp && guestIp !== 'unknown') {
       this.kickedGuestIps.set(guestIp, Date.now() + GUEST_IP_KICK_TTL_MS);
     }
   }

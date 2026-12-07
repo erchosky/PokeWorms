@@ -197,11 +197,24 @@ const PROFANITY_COMPACT = PROFANITY_WORDS.map((w) =>
   w.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ''),
 );
 
+export function safeSlice(str: string, maxCodePoints: number): string {
+  const chars = Array.from(str);
+  return chars.length <= maxCodePoints ? str : chars.slice(0, maxCodePoints).join('');
+}
+
 export function maskProfanity(text: string): string {
   let out = text;
   for (const re of PROFANITY_PATTERNS) {
     out = out.replace(re, (m) => '*'.repeat(Math.min(6, Math.max(3, m.length))));
   }
+  // Catch spaced single-letter evasions (e.g. "p u t a", "m i e r d a")
+  out = out.replace(/\b(?:[a-zA-Z0-9]\s+){3,}[a-zA-Z0-9]\b/g, (seq) => {
+    const compact = foldConfusableText(seq).replace(/[^a-z]/g, '');
+    if (compact.length >= 4 && PROFANITY_COMPACT.some((w) => compact.includes(w))) {
+      return '*'.repeat(Math.min(6, Math.max(3, compact.length)));
+    }
+    return seq;
+  });
   // Catch homoglyph/separator evasions (e.g. "p.u.t.a", "m1erda", "g1lipollas") per token
   const tokens = out.split(' ');
   let changed = false;
@@ -216,9 +229,10 @@ export function maskProfanity(text: string): string {
 }
 
 export function sanitizeDisplayName(raw: unknown, fallback: string): string {
-  const cleaned = maskProfanity(
-    stripDangerousUnicode(raw).replace(/\s+/g, ' ').trim(),
-  ).slice(0, 18);
+  const cleaned = safeSlice(
+    maskProfanity(stripDangerousUnicode(raw).replace(/\s+/g, ' ').trim()),
+    18,
+  );
   return cleaned || fallback;
 }
 
@@ -227,18 +241,19 @@ export function sanitizeChatMessage(raw: unknown): string {
   if (!stripped) return '';
   // Collapse spammy character floods (e.g. "holaaaaaaaaaaaa" -> "holaaa")
   const deFlooded = stripped.replace(/(.)\1{4,}/gu, '$1$1$1');
-  return maskProfanity(deFlooded).slice(0, 140);
+  return safeSlice(maskProfanity(deFlooded), 140);
 }
 
 const KEYBOARD_WALKS = ['qwerty', 'asdfgh', 'zxcvbn', '123456', '654321', '098765', 'abcdef', 'iloveyou', 'password'];
 
 /**
- * True when the whole string is just chained runs (>= 3 chars) of sequences or repeats,
- * e.g. "abc12345", "aaa111bbb", "zyx987", "1234abcd".
+ * True when the whole string is just chained runs of sequential/repeated chars
+ * (e.g. "abc12345", "abc123de", "aaa111bbb", "zyx987", "1234abcd").
  */
 function isOnlySimpleRuns(lower: string): boolean {
   const codes = Array.from(lower, (ch) => ch.codePointAt(0) ?? 0);
   let i = 0;
+  let longRuns = 0;
   while (i < codes.length) {
     let j = i + 1;
     if (j < codes.length) {
@@ -248,10 +263,12 @@ function isOnlySimpleRuns(lower: string): boolean {
         j++;
       }
     }
-    if (j - i < 3) return false;
+    const len = j - i;
+    if (len < 2) return false;
+    if (len >= 3) longRuns++;
     i = j;
   }
-  return true;
+  return longRuns > 0;
 }
 
 export function validatePasswordStrength(

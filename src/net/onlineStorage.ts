@@ -1,17 +1,28 @@
-import { PokemonSkinId } from '../data/pokemonSkins';
+import { POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
+
+const VALID_SKIN_SET = new Set<string>(POKEMON_SKINS.map((s) => s.id));
+const IPV4_10_RE = /^10\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+const IPV4_192_RE = /^192\.168\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+const IPV4_172_RE = /^172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
 
 export const PROFILE_STORAGE_KEY = 'pokeworms_online_profile_v1';
 export const SERVER_URL_STORAGE_KEY = 'pokeworms_online_server_url';
 export const MUTED_PLAYERS_STORAGE_KEY = 'pokeworms_muted_players_v1';
 
+/**
+ * Strict check for loopback or RFC-1918 IPv4 LAN hosts ONLY.
+ * Rejects spoofed domains like "10.evil.com" or "192.168.attacker.com".
+ */
 export function isLocalDevHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase();
   return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.startsWith('10.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    IPV4_10_RE.test(h) ||
+    IPV4_192_RE.test(h) ||
+    IPV4_172_RE.test(h)
   );
 }
 
@@ -99,7 +110,7 @@ export function saveServerUrlOverride(url: string): void {
 }
 
 export function loadSavedOnlineProfile(): { name: string; skinId: PokemonSkinId } {
-  const fallbackNames = ['Entrenador', 'Ash', 'Misty', 'Brock', 'Cartman', 'Kenny', 'Randy'];
+  const fallbackNames = ['Entrenador', 'Red', 'Blue', 'Misty', 'Brock', 'Cynthia', 'Lance'];
   const fallback = {
     name: `${fallbackNames[Math.floor(Math.random() * fallbackNames.length)]}${Math.floor(10 + Math.random() * 89)}`,
     skinId: 'charizorm' as PokemonSkinId,
@@ -109,12 +120,16 @@ export function loadSavedOnlineProfile(): { name: string; skinId: PokemonSkinId 
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<{ name: string; skinId: PokemonSkinId }>;
+    const validSkin =
+      typeof parsed.skinId === 'string' && VALID_SKIN_SET.has(parsed.skinId)
+        ? (parsed.skinId as PokemonSkinId)
+        : fallback.skinId;
     return {
       name:
         typeof parsed.name === 'string' && parsed.name.trim()
-          ? parsed.name.trim().slice(0, 18)
+          ? Array.from(parsed.name.trim()).slice(0, 18).join('')
           : fallback.name,
-      skinId: parsed.skinId ?? fallback.skinId,
+      skinId: validSkin,
     };
   } catch {
     return fallback;
