@@ -1,0 +1,677 @@
+import { BiomeId, getBiomeById } from '../data/biomes';
+import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
+
+type ParticleKind = 'circle' | 'smoke' | 'spark' | 'ring' | 'debris' | 'splash' | 'star';
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  kind: ParticleKind;
+  bouncesLeft: number;
+}
+
+interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  scale: number;
+  life: number;
+  maxLife: number;
+  sprite: HTMLCanvasElement | null;
+}
+
+interface AmbientParticle {
+  x: number;
+  y: number;
+  size: number;
+  speedY: number;
+  phase: number;
+  color: string;
+}
+
+const MAX_PARTICLES_HIGH = 300;
+const MAX_PARTICLES_LOW = 140;
+const MAX_FLOATING_TEXTS = 20;
+
+let cachedStarSprite: HTMLCanvasElement | null = null;
+function getStarSprite(): HTMLCanvasElement | null {
+  if (cachedStarSprite) return cachedStarSprite;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 24;
+  c.height = 24;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.translate(12, 12);
+  g.fillStyle = '#FEF08A';
+  g.strokeStyle = '#1a1a1a';
+  g.lineWidth = 1.8;
+  g.beginPath();
+  for (let s = 0; s < 10; s++) {
+    const rad = s % 2 === 0 ? 9 : 4.2;
+    const a = (s * Math.PI) / 5;
+    const sx = Math.cos(a) * rad;
+    const sy = Math.sin(a) * rad;
+    if (s === 0) g.moveTo(sx, sy);
+    else g.lineTo(sx, sy);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
+  cachedStarSprite = c;
+  return c;
+}
+
+const floatingTextSpriteCache = new Map<string, HTMLCanvasElement>();
+const FLOATING_CACHE_MAX = 64;
+
+function getOrBakeFloatingText(text: string, color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${text}|${color}`;
+  const hit = floatingTextSpriteCache.get(key);
+  if (hit) return hit;
+
+  if (floatingTextSpriteCache.size >= FLOATING_CACHE_MAX) {
+    const first = floatingTextSpriteCache.keys().next().value;
+    if (first) floatingTextSpriteCache.delete(first);
+  }
+
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.font = '900 16px ui-rounded, system-ui, sans-serif';
+  const w = Math.ceil(g.measureText(text).width) + 16;
+  const h = 28;
+  c.width = w;
+  c.height = h;
+  const g2 = c.getContext('2d');
+  if (!g2) return null;
+  g2.font = '900 16px ui-rounded, system-ui, sans-serif';
+  g2.textAlign = 'center';
+  g2.textBaseline = 'middle';
+  g2.lineWidth = 4;
+  g2.strokeStyle = '#1a1a1a';
+  g2.strokeText(text, w * 0.5, h * 0.5);
+  g2.fillStyle = color;
+  g2.fillText(text, w * 0.5, h * 0.5);
+  floatingTextSpriteCache.set(key, c);
+  return c;
+}
+
+export class ParticleSystem {
+  // Pre-allocated particle object pool (ZERO per-particle heap allocation!)
+  private readonly pool: Particle[] = [];
+  private activeCount: number = 0;
+  private overwriteCursor: number = 0;
+
+  // Ring-buffer floating texts (ZERO shift() calls!)
+  private readonly texts: FloatingText[] = [];
+  private textCount: number = 0;
+  private textOverwriteCursor: number = 0;
+
+  private ambient: AmbientParticle[] = [];
+  private quality: 'high' | 'low' = 'high';
+  private biomeId: BiomeId = 'kanto_meadow';
+  private terrainCheck: ((x: number, y: number) => boolean) | null = null;
+
+  constructor() {
+    for (let i = 0; i < MAX_PARTICLES_HIGH; i++) {
+      this.pool.push({
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        size: 4,
+        color: '#FFF',
+        alpha: 1,
+        life: 0,
+        maxLife: 1,
+        gravity: 0,
+        kind: 'circle',
+        bouncesLeft: 0,
+      });
+    }
+    for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
+      this.texts.push({
+        x: 0,
+        y: 0,
+        vy: 0,
+        text: '',
+        color: '#FFF',
+        scale: 1,
+        life: 0,
+        maxLife: 1,
+        sprite: null,
+      });
+    }
+  }
+
+  private get maxParticles(): number {
+    return this.quality === 'high' ? MAX_PARTICLES_HIGH : MAX_PARTICLES_LOW;
+  }
+
+  setTerrainCollisionCheck(fn: ((x: number, y: number) => boolean) | null): void {
+    this.terrainCheck = fn;
+  }
+
+  private allocParticle(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    size: number,
+    color: string,
+    alpha: number,
+    life: number,
+    maxLife: number,
+    gravity: number,
+    kind: ParticleKind,
+    bouncesLeft: number = 0,
+  ): void {
+    const limit = this.maxParticles;
+    let p: Particle;
+    if (this.activeCount < limit) {
+      p = this.pool[this.activeCount++];
+    } else {
+      // True round-robin ring overwrite so bursts don't clobber slot 0 repeatedly!
+      p = this.pool[this.overwriteCursor % limit];
+      this.overwriteCursor = (this.overwriteCursor + 1) % limit;
+    }
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.size = size;
+    p.color = color;
+    p.alpha = alpha;
+    p.life = life;
+    p.maxLife = maxLife;
+    p.gravity = gravity;
+    p.kind = kind;
+    p.bouncesLeft = bouncesLeft;
+  }
+
+  setQuality(q: 'high' | 'low'): void {
+    if (this.quality === q) return;
+    this.quality = q;
+    if (this.ambient.length > 0) {
+      this.initAmbient(this.biomeId);
+    }
+    if (this.activeCount > this.maxParticles) {
+      this.activeCount = this.maxParticles;
+    }
+  }
+
+  initAmbient(biomeId: BiomeId): void {
+    this.biomeId = biomeId;
+    const biome = getBiomeById(biomeId);
+    this.ambient = [];
+    const count = this.quality === 'high' ? 48 : 20;
+    for (let i = 0; i < count; i++) {
+      this.ambient.push({
+        x: Math.random() * WORLD_WIDTH,
+        y: Math.random() * (WORLD_HEIGHT - 120),
+        size: 2.5 + Math.random() * 3.5,
+        speedY:
+          biome.ambientParticle === 'ember' || biome.ambientParticle === 'wisp'
+            ? -(16 + Math.random() * 24)
+            : 22 + Math.random() * 35,
+        phase: Math.random() * Math.PI * 2,
+        color: Math.random() > 0.4 ? biome.ambientColor : biome.ambientSecondary,
+      });
+    }
+  }
+
+  clear(): void {
+    this.activeCount = 0;
+    this.textCount = 0;
+    this.textOverwriteCursor = 0;
+  }
+
+  spawnExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    colorOverride?: string,
+    debrisPalette?: readonly string[],
+  ): void {
+    const mult = this.quality === 'high' ? 1 : 0.5;
+    const biome = getBiomeById(this.biomeId);
+
+    this.allocParticle(
+      x,
+      y,
+      0,
+      0,
+      radius * 1.15,
+      colorOverride ?? '#FEF08A',
+      0.95,
+      0.34,
+      0.34,
+      0,
+      'ring',
+    );
+
+    const fireCount = Math.max(6, Math.round(radius * 0.36 * mult));
+    for (let i = 0; i < fireCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * radius * 4.5;
+      this.allocParticle(
+        x + Math.cos(ang) * (Math.random() * radius * 0.25),
+        y + Math.sin(ang) * (Math.random() * radius * 0.25),
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd - 35,
+        6 + Math.random() * (radius * 0.24),
+        colorOverride ?? (i % 3 === 0 ? '#FEF08A' : i % 3 === 1 ? '#F97316' : '#EF4444'),
+        1,
+        0.35 + Math.random() * 0.35,
+        0.7,
+        90,
+        'circle',
+      );
+    }
+
+    const smokeCount = Math.max(4, Math.round(radius * 0.18 * mult));
+    for (let i = 0; i < smokeCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 20 + Math.random() * 70;
+      this.allocParticle(
+        x,
+        y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd - 45,
+        9 + Math.random() * 14,
+        '#475569',
+        0.65,
+        0.7 + Math.random() * 0.5,
+        1.2,
+        -35,
+        'smoke',
+      );
+    }
+
+    const debrisCount = Math.max(5, Math.round(radius * 0.26 * mult));
+    const palette =
+      debrisPalette && debrisPalette.length > 0
+        ? debrisPalette
+        : [biome.soilBase, biome.soilDark, biome.crustTop];
+    for (let i = 0; i < debrisCount; i++) {
+      const ang = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8;
+      const spd = 120 + Math.random() * 260;
+      const sz = 3 + Math.random() * 4.5;
+      // Larger rock/earth chunks bounce once off the terrain!
+      const bounces = sz >= 5.2 ? 1 : 0;
+      this.allocParticle(
+        x + (Math.random() - 0.5) * radius * 0.45,
+        y + (Math.random() - 0.5) * radius * 0.45,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        sz,
+        palette[i % palette.length],
+        1,
+        0.75 + Math.random() * 0.5,
+        1.25,
+        520,
+        'debris',
+        bounces,
+      );
+    }
+  }
+
+  spawnDebrisBurst(x: number, y: number, color: string, count: number = 10): void {
+    const n = Math.max(3, Math.round(count * (this.quality === 'high' ? 1 : 0.5)));
+    for (let i = 0; i < n; i++) {
+      const ang = -Math.PI * 0.08 - Math.random() * Math.PI * 0.84;
+      const spd = 70 + Math.random() * 190;
+      const sz = 3.2 + Math.random() * 4;
+      this.allocParticle(
+        x + (Math.random() - 0.5) * 18,
+        y + (Math.random() - 0.5) * 14,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        sz,
+        color,
+        1,
+        0.65 + Math.random() * 0.45,
+        1.1,
+        540,
+        'debris',
+        sz >= 5 ? 1 : 0,
+      );
+    }
+  }
+
+  spawnBounceStars(x: number, y: number): void {
+    const count = this.quality === 'high' ? 6 : 3;
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+      const spd = 65 + Math.random() * 120;
+      this.allocParticle(
+        x + (Math.random() - 0.5) * 8,
+        y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        4.5 + Math.random() * 2.5,
+        '#FEF08A',
+        1,
+        0.45 + Math.random() * 0.2,
+        0.65,
+        240,
+        'star',
+      );
+    }
+    this.spawnSkidDust(x, y);
+  }
+
+  spawnSkidDust(x: number, y: number): void {
+    const count = this.quality === 'high' ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      this.allocParticle(
+        x + (Math.random() - 0.5) * 10,
+        y - 2,
+        (Math.random() - 0.5) * 45,
+        -20 - Math.random() * 35,
+        4 + Math.random() * 4,
+        '#E2E8F0',
+        0.72,
+        0.35 + Math.random() * 0.2,
+        0.55,
+        -15,
+        'smoke',
+      );
+    }
+  }
+
+  spawnTrail(x: number, y: number, color: string, size: number = 4): void {
+    if (this.activeCount >= this.maxParticles) return;
+    this.allocParticle(
+      x,
+      y,
+      (Math.random() - 0.5) * 18,
+      (Math.random() - 0.5) * 18,
+      size,
+      color,
+      0.8,
+      0.25,
+      0.25,
+      -15,
+      'smoke',
+    );
+  }
+
+  spawnSplash(x: number, y: number, isLava: boolean, intensity: number = 1): void {
+    const count = Math.round(16 * intensity * (this.quality === 'high' ? 1 : 0.6));
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+      const spd = (110 + Math.random() * 220) * intensity;
+      this.allocParticle(
+        x + (Math.random() - 0.5) * 16,
+        y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        3.5 + Math.random() * 4.5,
+        isLava
+          ? i % 2 === 0
+            ? '#F97316'
+            : '#FEF08A'
+          : i % 2 === 0
+            ? '#38BDF8'
+            : '#E0F2FE',
+        0.95,
+        0.6 + Math.random() * 0.4,
+        1.0,
+        480,
+        'splash',
+      );
+    }
+  }
+
+  spawnTeleportBurst(x: number, y: number): void {
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const spd = 70 + Math.random() * 90;
+      this.allocParticle(
+        x,
+        y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        4 + Math.random() * 3,
+        i % 2 === 0 ? '#E879F9' : '#38BDF8',
+        1,
+        0.45,
+        0.45,
+        0,
+        'spark',
+      );
+    }
+  }
+
+  spawnFloatingText(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale: number = 1,
+  ): void {
+    let slot: FloatingText;
+    if (this.textCount < MAX_FLOATING_TEXTS) {
+      slot = this.texts[this.textCount++];
+    } else {
+      slot = this.texts[this.textOverwriteCursor];
+      this.textOverwriteCursor = (this.textOverwriteCursor + 1) % MAX_FLOATING_TEXTS;
+    }
+    slot.x = x;
+    slot.y = y;
+    slot.vy = -44;
+    slot.text = text;
+    slot.color = color;
+    slot.scale = scale;
+    slot.life = 1.35;
+    slot.maxLife = 1.35;
+    slot.sprite = getOrBakeFloatingText(text, color);
+  }
+
+  update(
+    dt: number,
+    wind: number,
+    viewMinX: number = -200,
+    viewMaxX: number = WORLD_WIDTH + 200,
+  ): void {
+    // Order-preserving in-place compaction (maintains draw order AND zero allocation!)
+    let write = 0;
+    const isSolid = this.terrainCheck;
+    for (let i = 0; i < this.activeCount; i++) {
+      const p = this.pool[i];
+      p.life -= dt;
+      if (p.life <= 0) continue;
+      p.vy += p.gravity * dt;
+      const nx = p.x + p.vx * dt;
+      const ny = p.y + p.vy * dt;
+      if (p.bouncesLeft > 0 && p.vy > 40 && isSolid && isSolid(nx, ny)) {
+        // Large debris chunks bounce once off solid terrain!
+        p.bouncesLeft--;
+        p.vy = -p.vy * 0.42;
+        p.vx *= 0.62;
+      } else {
+        p.x = nx;
+        p.y = ny;
+      }
+      if (write !== i) {
+        const tmp = this.pool[write];
+        this.pool[write] = p;
+        this.pool[i] = tmp;
+      }
+      write++;
+    }
+    this.activeCount = write;
+
+    let tWrite = 0;
+    for (let j = 0; j < this.textCount; j++) {
+      const ft = this.texts[j];
+      ft.life -= dt;
+      if (ft.life <= 0) continue;
+      ft.y += ft.vy * dt;
+      ft.vy *= Math.pow(0.2, dt);
+      if (tWrite !== j) {
+        const tmp = this.texts[tWrite];
+        this.texts[tWrite] = ft;
+        this.texts[j] = tmp;
+      }
+      tWrite++;
+    }
+    this.textCount = tWrite;
+
+    // Only update ambient particles within an expanded horizontal band around the camera!
+    const windDrift = wind * 1.4;
+    const bandMinX = viewMinX - 260;
+    const bandMaxX = viewMaxX + 260;
+    for (let k = 0; k < this.ambient.length; k++) {
+      const a = this.ambient[k];
+      if (a.x < bandMinX || a.x > bandMaxX) continue;
+      a.phase += dt * 3;
+      a.x += (windDrift + Math.sin(a.phase) * 18) * dt;
+      a.y += a.speedY * dt;
+      if (a.x < -20) a.x = WORLD_WIDTH + 20;
+      else if (a.x > WORLD_WIDTH + 20) a.x = -20;
+      if (a.y > WORLD_HEIGHT - 80) a.y = 10;
+      else if (a.y < 10) a.y = WORLD_HEIGHT - 120;
+    }
+  }
+
+  renderAmbient(
+    ctx: CanvasRenderingContext2D,
+    minX: number = -100,
+    maxX: number = WORLD_WIDTH + 100,
+    minY: number = -100,
+    maxY: number = WORLD_HEIGHT + 100,
+  ): void {
+    const biome = getBiomeById(this.biomeId);
+    const isLeaf = biome.ambientParticle === 'leaf';
+    const isWisp = biome.ambientParticle === 'wisp';
+    ctx.save();
+    for (let i = 0; i < this.ambient.length; i++) {
+      const a = this.ambient[i];
+      if (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY) continue;
+      ctx.fillStyle = a.color;
+      if (isLeaf) {
+        // Native ellipse rotation parameter avoids save/translate/rotate/restore per leaf!
+        ctx.beginPath();
+        ctx.ellipse(a.x, a.y, a.size * 1.4, a.size * 0.65, a.phase, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isWisp) {
+        ctx.globalAlpha = 0.55 + Math.sin(a.phase) * 0.25;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = 0.78;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  renderParticles(
+    ctx: CanvasRenderingContext2D,
+    minX: number = -100,
+    maxX: number = WORLD_WIDTH + 100,
+    minY: number = -100,
+    maxY: number = WORLD_HEIGHT + 100,
+  ): void {
+    if (this.activeCount === 0) return;
+    ctx.save();
+
+    const starSprite = getStarSprite();
+    let lastFill = '';
+
+    // Single order-preserving pass (never reorders fire/smoke/debris and eliminates circleBuckets Map overhead!)
+    for (let i = 0; i < this.activeCount; i++) {
+      const p = this.pool[i];
+      if (
+        p.x + p.size < minX ||
+        p.x - p.size > maxX ||
+        p.y + p.size < minY ||
+        p.y - p.size > maxY
+      ) {
+        continue;
+      }
+
+      const progress = 1 - p.life / p.maxLife;
+      const alpha = Math.max(0, (p.life / p.maxLife) * p.alpha);
+      ctx.globalAlpha = alpha;
+
+      if (p.kind === 'circle' || p.kind === 'smoke' || p.kind === 'spark' || p.kind === 'splash') {
+        if (p.color !== lastFill) {
+          ctx.fillStyle = p.color;
+          lastFill = p.color;
+        }
+        const r =
+          p.kind === 'smoke'
+            ? p.size * (0.7 + progress * 0.8)
+            : p.size * (1 - progress * 0.45);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1, r), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'ring') {
+        const r = Math.max(4, p.size * (0.25 + progress * 0.95));
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1.5, 7 * (1 - progress));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'debris') {
+        if (p.color !== lastFill) {
+          ctx.fillStyle = p.color;
+          lastFill = p.color;
+        }
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+        ctx.strokeRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+      } else if (p.kind === 'star' && starSprite) {
+        const drawSz = p.size * 2.2 * (1 - progress * 0.35);
+        ctx.drawImage(starSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  renderFloatingTexts(ctx: CanvasRenderingContext2D): void {
+    if (this.textCount === 0) return;
+    ctx.save();
+    for (let i = 0; i < this.textCount; i++) {
+      const ft = this.texts[i];
+      const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
+      const pop = ft.life > ft.maxLife - 0.15 ? 1.2 : 1.0;
+      const sc = ft.scale * pop;
+      ctx.globalAlpha = alpha;
+      if (ft.sprite) {
+        const dw = ft.sprite.width * sc;
+        const dh = ft.sprite.height * sc;
+        ctx.drawImage(ft.sprite, ft.x - dw * 0.5, ft.y - dh * 0.5, dw, dh);
+      } else {
+        ctx.font = '900 16px ui-rounded, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillText(ft.text, ft.x + 1.5, ft.y + 1.5);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+    }
+    ctx.restore();
+  }
+}

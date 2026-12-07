@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#020617" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="PokéWorms" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://localhost:2567 ws://localhost:2567 http://127.0.0.1:2567 ws://127.0.0.1:2567 https: wss:; object-src 'none'; base-uri 'self';"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='29' fill='%23ef4444' stroke='%231a1a1a' stroke-width='5'/%3E%3Cpath d='M3 32h58a29 29 0 0 1-58 0z' fill='%23f8fafc' stroke='%231a1a1a' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23facc15' stroke='%231a1a1a' stroke-width='5'/%3E%3C/svg%3E"
+    />
+    <title>PokéWorms — Artillería 2D Destructible</title>
+  </head>
+  <body class="bg-slate-950 text-slate-100 overflow-hidden select-none">
+    <noscript>PokéWorms necesita JavaScript activado para funcionar.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

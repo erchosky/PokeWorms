@@ -1,0 +1,1346 @@
+import {
+  Component,
+  ErrorInfo,
+  lazy,
+  memo,
+  ReactNode,
+  RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { getSchemeById } from './data/schemes';
+import { getWeaponById, WeaponId } from './data/weapons';
+import { GameEngine } from './engine/GameEngine';
+import { InputState } from './engine/types';
+import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
+import { MapPingPayload } from './net/protocol';
+import { CanvasRenderer } from './renderer/CanvasRenderer';
+import { assetLoader } from './renderer/AssetLoader';
+import { spriteLoader } from './renderer/SpriteLoader';
+import { musicSequencer } from './audio/MusicSequencer';
+import { soundEngine } from './audio/SoundEngine';
+import { useGameStore } from './store/useGameStore';
+import { useOnlineStore } from './store/useOnlineStore';
+import { GameHUD } from './ui/GameHUD';
+import { MainMenu } from './ui/MainMenu';
+import { OnlineMatchOverlay } from './ui/OnlineMatchOverlay';
+import { PauseModal } from './ui/PauseModal';
+import { isPhonePortrait } from './ui/orientation';
+import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
+import { ToastContainer } from './ui/ToastContainer';
+import { WeaponArsenal } from './ui/WeaponArsenal';
+
+const MatchSetup = lazy(() =>
+  import('./ui/MatchSetup').then((m) => ({ default: m.MatchSetup })),
+);
+const OnlineHub = lazy(() =>
+  import('./ui/OnlineHub').then((m) => ({ default: m.OnlineHub })),
+);
+const VictoryScreen = lazy(() =>
+  import('./ui/VictoryScreen').then((m) => ({ default: m.VictoryScreen })),
+);
+const TypeChartModal = lazy(() =>
+  import('./ui/TypeChartModal').then((m) => ({ default: m.TypeChartModal })),
+);
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error.message || 'Error inesperado' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('PokéWorms UI error:', error, info);
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) {
+      return (
+        <div className="w-full h-full flex items-center justify-center bg-slate-950 text-slate-100 p-6">
+          <div className="max-w-md w-full bg-slate-900 p-6 rounded-2xl comic-border text-center space-y-4">
+            <h1 className="text-2xl font-black text-rose-400">
+              ¡Vaya! Algo explotó de más
+            </h1>
+            <p className="text-sm text-slate-300">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                void useOnlineStore.getState().leaveOnlineSession();
+                useGameStore.getState().returnToMenu();
+              }}
+              className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm comic-border-sm cursor-pointer"
+            >
+              Volver al Menú Principal
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/**
+ * Isolated HUD subscriber so high-frequency HUD emissions NEVER re-render MatchView or the canvas tree!
+ */
+const MatchHudLayer = memo(function MatchHudLayer({
+  minimapRef,
+  fpsRef,
+  inOnlineMatch,
+  unlockAllTurn1,
+  onMinimapClick,
+  onCenterCamera,
+  onSetFuse,
+  onToggleAirstrikeDir,
+  onTouchInput,
+  onResetInputs,
+  onSelectWeapon,
+  onGetEmoteTarget,
+  onCloseArsenal,
+}: {
+  minimapRef: RefObject<HTMLCanvasElement | null>;
+  fpsRef: RefObject<HTMLSpanElement | null>;
+  inOnlineMatch: boolean;
+  unlockAllTurn1: boolean;
+  onMinimapClick: (wx: number, wy: number) => void;
+  onCenterCamera: () => void;
+  onSetFuse: (s: number) => void;
+  onToggleAirstrikeDir: () => void;
+  onTouchInput: (patch: Partial<InputState>) => void;
+  onResetInputs: () => void;
+  onSelectWeapon: (id: WeaponId) => void;
+  onGetEmoteTarget: () => { x: number; y: number } | undefined;
+  onCloseArsenal: () => void;
+}) {
+  const hud = useGameStore((s) => s.hud);
+  const arsenalOpen = useGameStore((s) => s.arsenalOpen);
+  const setArsenalOpen = useGameStore((s) => s.setArsenalOpen);
+  const onlinePlayerId = useOnlineStore((s) => s.playerId);
+
+  const isLocalPlayersTurn = Boolean(
+    hud &&
+      (inOnlineMatch
+        ? hud.activeWormOwnerPlayerId === onlinePlayerId && !hud.activeWormBotControlled
+        : hud.activeTeamController === 'human' && !hud.activeWormBotControlled),
+  );
+
+  // Auto-close Arsenal when local player loses turn control
+  useEffect(() => {
+    if (!isLocalPlayersTurn && arsenalOpen) {
+      setArsenalOpen(false);
+    }
+  }, [isLocalPlayersTurn, arsenalOpen, setArsenalOpen]);
+
+  // "¡Es tu turno!" alert: audio chime + mobile vibrate + flashing document.title!
+  const prevTurnActiveRef = useRef(false);
+  const hudPhase = hud?.phase;
+  useEffect(() => {
+    const baseTitle = 'PokéWorms · Artillería 2D';
+    const isNowMyTurn = Boolean(
+      isLocalPlayersTurn &&
+        (hudPhase === 'PLAYER_CONTROL' || hudPhase === 'TURN_INTRO'),
+    );
+
+    if (isNowMyTurn && !prevTurnActiveRef.current) {
+      soundEngine.handleEngineEvent({ type: 'turn_start' });
+      // Only vibrate on actual touch/mobile devices (skip desktop vibrate calls!)
+      if (window.matchMedia?.('(pointer: coarse)').matches) {
+        try {
+          navigator.vibrate?.([80, 40, 80]);
+        } catch {
+          // ignore unsupported vibrate
+        }
+      }
+    }
+    prevTurnActiveRef.current = isNowMyTurn;
+
+    // Set clear tab title without running a 950ms setInterval for the entire turn!
+    document.title =
+      isNowMyTurn && inOnlineMatch
+        ? '🔥 ¡ES TU TURNO! — PokéWorms'
+        : baseTitle;
+
+    return () => {
+      document.title = baseTitle;
+    };
+  }, [isLocalPlayersTurn, hudPhase, inOnlineMatch]);
+
+  if (!hud) return null;
+
+  return (
+    <>
+      <GameHUD
+        hud={hud}
+        minimapRef={minimapRef}
+        fpsRef={fpsRef}
+        canControlOverride={inOnlineMatch ? isLocalPlayersTurn : undefined}
+        onMinimapClick={onMinimapClick}
+        onCenterCamera={onCenterCamera}
+        onSetFuse={onSetFuse}
+        onToggleAirstrikeDir={onToggleAirstrikeDir}
+        onTouchInput={onTouchInput}
+        onResetInputs={onResetInputs}
+      />
+
+      {inOnlineMatch && (
+        <OnlineMatchOverlay
+          isLocalPlayersTurn={isLocalPlayersTurn}
+          activeWormName={hud.activeWormName}
+          activeWormOwnerName={hud.activeWormOwnerName}
+          activeWormOwnerPlayerId={hud.activeWormOwnerPlayerId}
+          activeWormBotControlled={Boolean(hud.activeWormBotControlled)}
+          turnsUntilMyTurn={hud.turnsUntilMyTurn ?? null}
+          onGetEmoteTarget={onGetEmoteTarget}
+        />
+      )}
+
+      <WeaponArsenal
+        open={arsenalOpen}
+        onClose={onCloseArsenal}
+        ammo={hud.activeTeamAmmo}
+        selectedWeapon={hud.selectedWeapon}
+        turnCount={hud.activeTeamTurnNumber}
+        unlockAllTurn1={unlockAllTurn1}
+        nearestEnemyType={hud.nearestEnemyType}
+        nearestEnemyName={hud.nearestEnemyName}
+        grenadeFuse={hud.grenadeFuse}
+        onSetFuse={onSetFuse}
+        onSelectWeapon={onSelectWeapon}
+      />
+    </>
+  );
+});
+
+function MatchView() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const fpsRef = useRef<HTMLSpanElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const rendererRef = useRef<CanvasRenderer | null>(null);
+  const victoryTimeoutRef = useRef<number | null>(null);
+  const pingsRef = useRef<MapPingPayload[]>([]);
+  const [loopError, setLoopError] = useState<string | null>(null);
+
+  const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
+  const matchRunId = useGameStore((s) => s.matchRunId);
+  const pauseOpen = useGameStore((s) => s.pauseOpen);
+  const typeChartOpen = useGameStore((s) => s.typeChartOpen);
+  const particleQuality = useGameStore((s) => s.particleQuality);
+  const setHud = useGameStore((s) => s.setHud);
+  const finishMatch = useGameStore((s) => s.finishMatch);
+  const setArsenalOpen = useGameStore((s) => s.setArsenalOpen);
+  const setPauseOpen = useGameStore((s) => s.setPauseOpen);
+  const returnToMenu = useGameStore((s) => s.returnToMenu);
+
+  const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
+  const mutedPlayerIds = useOnlineStore((s) => s.mutedPlayerIds);
+
+  useEffect(() => {
+    rendererRef.current?.setMutedPlayerIds(mutedPlayerIds);
+  }, [mutedPlayerIds, matchRunId]);
+
+  // Pause arcade music & suspend AudioContext cleanly when paused/modals open
+  useEffect(() => {
+    const isPaused = pauseOpen || typeChartOpen;
+    musicSequencer.setPaused(isPaused);
+    if (isPaused) {
+      soundEngine.suspend();
+    } else {
+      soundEngine.resume();
+    }
+    return () => {
+      musicSequencer.setPaused(false);
+    };
+  }, [pauseOpen, typeChartOpen]);
+
+  useEffect(() => {
+    if (!activeMatchConfig) return;
+    // Preload ALL skins participating in this match (never show fallback silhouettes mid-match!)
+    const matchSkins = Array.from(
+      new Set(activeMatchConfig.teams.flatMap((t) => t.members.map((m) => m.skinId))),
+    );
+    spriteLoader.preloadAll(matchSkins);
+    assetLoader.preloadMatchAssets(activeMatchConfig.biome);
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let victoryScheduled = false;
+    const renderer = new CanvasRenderer();
+    renderer.particles.setQuality(useGameStore.getState().particleQuality);
+    rendererRef.current = renderer;
+
+    const engine = new GameEngine(activeMatchConfig, {
+      onHudUpdate: (snapshot) => {
+        setHud(snapshot);
+        if (
+          snapshot.phase === 'MATCH_OVER' &&
+          snapshot.matchSummary &&
+          !victoryScheduled
+        ) {
+          victoryScheduled = true;
+          const summary = snapshot.matchSummary;
+          victoryTimeoutRef.current = window.setTimeout(() => {
+            victoryTimeoutRef.current = null;
+            finishMatch(summary);
+          }, 2000);
+        }
+      },
+      onEvent: (ev) => {
+        renderer.handleEngineEvent(ev);
+        soundEngine.handleEngineEvent(ev);
+      },
+      onTerrainRegionDirty: (rect, applyScorch) => {
+        if (document.hidden) {
+          if (pendingHiddenDirtyRects.length < 160) {
+            pendingHiddenDirtyRects.push({ rect, scorch: Boolean(applyScorch) });
+          } else {
+            terrainNeedsFullRebuild = true;
+          }
+        } else {
+          renderer.handleTerrainRegionDirty(engine.terrain, rect, Boolean(applyScorch));
+        }
+      },
+      onTerrainChunkDetached: (chunk) => {
+        renderer.handleTerrainChunkDetached(chunk);
+      },
+      onTerrainChunkLanded: (chunk, rewelded) => {
+        renderer.handleTerrainChunkLanded(chunk, rewelded);
+      },
+    });
+
+    engineRef.current = engine;
+    const onlineState = useOnlineStore.getState();
+    const isOnline = onlineState.inOnlineMatch;
+    const localPlayerId = isOnline ? onlineState.playerId : null;
+    const onlineClient = isOnline ? getLoadedOnlineClient() : null;
+
+    let pendingHiddenDirtyRects: {
+      rect: { minX: number; minY: number; maxX: number; maxY: number };
+      scorch: boolean;
+    }[] = [];
+    let terrainNeedsFullRebuild = false;
+    let lastResyncRequestAt = 0;
+    let resyncInFlight = false;
+
+    if (isOnline && onlineClient) {
+      engine.setRemoteControlled(true, localPlayerId);
+      const initPayload = onlineState.matchInit;
+      if (initPayload) {
+        const targetTv = initPayload.terrainVersion ?? initPayload.carveHistory.length;
+        if (initPayload.terrainRle && initPayload.terrainRle.length > 0) {
+          engine.applyFullTerrainRle(initPayload.terrainRle, targetTv);
+        } else {
+          engine.terrainVersion = targetTv;
+          for (const op of initPayload.carveHistory) {
+            engine.applyCarveOp(op, false);
+          }
+          engine.terrainVersion = targetTv;
+        }
+        renderer.syncTerrain(engine);
+        engine.applyNetworkSnapshot(initPayload.snapshot);
+      } else {
+        renderer.syncTerrain(engine);
+      }
+
+      onlineClient.setMatchHandlers({
+        onMatchInit: (payload) => {
+          resyncInFlight = false;
+          const targetTv = payload.terrainVersion ?? payload.carveHistory.length;
+          if (payload.terrainRle && payload.terrainRle.length > 0) {
+            engine.applyFullTerrainRle(payload.terrainRle, targetTv);
+            renderer.syncTerrain(engine);
+          } else if (targetTv !== engine.terrainVersion) {
+            const isIncremental =
+              payload.fromTerrainVersion !== undefined &&
+              payload.fromTerrainVersion === engine.terrainVersion &&
+              payload.carveHistory.length <= 120;
+            if (!isIncremental) {
+              // True full resync: regenerate clean base mask BEFORE replaying carveHistory!
+              engine.regenerateBaseTerrain();
+            }
+            for (const op of payload.carveHistory) {
+              engine.applyCarveOp(op, isIncremental && !document.hidden);
+            }
+            engine.terrainVersion = targetTv;
+            if (!isIncremental) {
+              renderer.syncTerrain(engine);
+            }
+          }
+          engine.applyNetworkSnapshot(payload.snapshot);
+        },
+        onStateSync: (sync) => {
+          const serverTv =
+            'd' in sync && sync.d === 1
+              ? sync.tv
+              : (sync as { terrainVersion?: number }).terrainVersion;
+          if (
+            typeof serverTv === 'number' &&
+            serverTv > engine.terrainVersion + 1 &&
+            !resyncInFlight &&
+            Date.now() - lastResyncRequestAt > 1500
+          ) {
+            resyncInFlight = true;
+            lastResyncRequestAt = Date.now();
+            onlineClient.requestStateSync({
+              includeChat: false,
+              knownTerrainVersion: engine.terrainVersion,
+            });
+          } else if (typeof serverTv === 'number' && serverTv <= engine.terrainVersion) {
+            resyncInFlight = false;
+          }
+          engine.applyWireSync(sync);
+        },
+        onEngineEvent: (ev) => {
+          if (!document.hidden) {
+            renderer.handleEngineEvent(ev);
+            soundEngine.handleEngineEvent(ev);
+          }
+        },
+        onTerrainOp: (op, version) => {
+          const rect = engine.applyCarveOp(op, !document.hidden);
+          engine.terrainVersion =
+            typeof version === 'number'
+              ? Math.max(engine.terrainVersion, version)
+              : engine.terrainVersion;
+          if (document.hidden) {
+            if (pendingHiddenDirtyRects.length < 160) {
+              pendingHiddenDirtyRects.push({ rect, scorch: op.kind !== 'weld' });
+            } else {
+              terrainNeedsFullRebuild = true;
+            }
+          }
+        },
+        onMapPing: (ping) => {
+          const muted = useOnlineStore.getState().mutedPlayerIds;
+          if (ping.senderId && muted.includes(ping.senderId)) return;
+          pingsRef.current = [...pingsRef.current.slice(-5), ping];
+        },
+      });
+    } else {
+      renderer.syncTerrain(engine);
+      setHud(engine.getHudSnapshot());
+    }
+
+    const canControlNow = () => engine.canPlayerControl(localPlayerId);
+    const sendOrSetInput = (patch: Partial<InputState>) => {
+      if (isOnline && onlineClient) {
+        if (canControlNow()) {
+          // Client-side local prediction + lag-proof shot power!
+          let wirePatch = patch;
+          if (patch.fireJustReleased && patch.firePower === undefined) {
+            const w = engine.getActiveWorm();
+            if (w && w.isCharging && Number.isFinite(w.chargeRatio)) {
+              wirePatch = { ...patch, firePower: Math.max(0.05, Math.min(1, w.chargeRatio)) };
+            }
+          }
+          engine.setInput(wirePatch);
+          onlineClient.sendInput(wirePatch);
+        }
+      } else {
+        engine.setInput(patch);
+      }
+    };
+    const sendOrResetInputs = (cancelCharge: boolean) => {
+      if (isOnline && onlineClient) {
+        engine.resetInputs(cancelCharge);
+        if (cancelCharge) {
+          onlineClient.sendInput({ cancelCharge: true });
+        } else {
+          onlineClient.sendInput({
+            left: false,
+            right: false,
+            up: false,
+            down: false,
+            fireHeld: false,
+          });
+        }
+      } else {
+        engine.resetInputs(cancelCharge);
+      }
+    };
+
+    // Cached viewport, DPR (adaptive!), canvas rect, and minimap context (zero layout thrash!)
+    // The canvas' own CSS box is the source of truth (works with mobile toolbars, iPad split view,
+    // foldables changing posture, desktop zoom and DPR changes when dragging between monitors).
+    const measureCanvas = () => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        rect: r,
+        w: Math.max(1, Math.round(r.width || window.innerWidth)),
+        h: Math.max(1, Math.round(r.height || window.innerHeight)),
+      };
+    };
+    const initial = measureCanvas();
+    let logicalW = initial.w;
+    let logicalH = initial.h;
+    let dynamicDprCap = useGameStore.getState().particleQuality === 'low' ? 1.0 : 1.5;
+    let dpr = Math.min(dynamicDprCap, window.devicePixelRatio || 1);
+    let canvasRect = initial.rect;
+    const computeMinimapVisible = (w: number, h: number) => w >= 640 && h > 520;
+    let minimapVisible = computeMinimapVisible(logicalW, logicalH);
+    let cachedMinimapCtx: CanvasRenderingContext2D | null = null;
+    let minimapAccum = 0;
+    // Hard cap on backing-store pixels (iOS Safari kills canvases above ~16.7M px / memory budget)
+    const MAX_CANVAS_PIXELS = 3840 * 2160;
+
+    const resize = (renderNow: boolean = true) => {
+      const m = measureCanvas();
+      logicalW = m.w;
+      logicalH = m.h;
+      const qual = useGameStore.getState().particleQuality;
+      const maxDpr = qual === 'low' ? 1.0 : dynamicDprCap;
+      dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
+      const pixelBudgetDpr = Math.sqrt(MAX_CANVAS_PIXELS / (logicalW * logicalH));
+      dpr = Math.max(0.5, Math.min(dpr, pixelBudgetDpr));
+      const nextW = Math.round(logicalW * dpr);
+      const nextH = Math.round(logicalH * dpr);
+      if (canvas.width !== nextW) canvas.width = nextW;
+      if (canvas.height !== nextH) canvas.height = nextH;
+      canvasRect = m.rect;
+      minimapVisible = computeMinimapVisible(logicalW, logicalH);
+      engine.camera.setViewport(logicalW, logicalH);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (renderNow) {
+        renderer.render(ctx, engine, 0, logicalW, logicalH);
+      }
+    };
+    resize(true);
+
+    let resizeRaf = 0;
+    const scheduleResize = () => {
+      if (resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        resize();
+      });
+    };
+    window.addEventListener('resize', scheduleResize);
+    window.addEventListener('orientationchange', scheduleResize);
+    window.visualViewport?.addEventListener('resize', scheduleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
+    resizeObserver?.observe(canvas);
+
+    // Prevent stuck keys AND safely cancel charging on blur/tab switch (never auto-fire online!)
+    const handleWindowBlur = () => {
+      sendOrResetInputs(true);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        sendOrResetInputs(true);
+        soundEngine.suspend();
+      } else {
+        if (terrainNeedsFullRebuild) {
+          terrainNeedsFullRebuild = false;
+          pendingHiddenDirtyRects = [];
+          renderer.syncTerrain(engine);
+        }
+        // Flush HUD once on tab return (while hidden, React HUD updates were paused!)
+        setHud(engine.getHudSnapshot());
+        const s = useGameStore.getState();
+        if (!s.pauseOpen && !s.typeChartOpen) {
+          soundEngine.resume();
+        }
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    let audioUnlockedOnce = false;
+    const ensureAudioUnlocked = () => {
+      if (!audioUnlockedOnce) {
+        audioUnlockedOnce = true;
+        soundEngine.unlock();
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (e.key === 'Escape') {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
+
+      ensureAudioUnlocked();
+      const store = useGameStore.getState();
+      const modalOpen = store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
+
+      if (e.key === 'Escape') {
+        if (store.arsenalOpen) {
+          store.setArsenalOpen(false);
+        } else if (store.typeChartOpen) {
+          store.setTypeChartOpen(false);
+        } else {
+          store.setPauseOpen(!store.pauseOpen);
+        }
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        if (store.pauseOpen || store.typeChartOpen) {
+          return;
+        }
+        e.preventDefault();
+        if (store.arsenalOpen) {
+          store.setArsenalOpen(false);
+        } else if (canControlNow()) {
+          store.setArsenalOpen(true);
+        }
+        return;
+      }
+
+      if (modalOpen) return;
+
+      const code = e.code;
+      if (code === 'KeyA' || code === 'ArrowLeft') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ left: true });
+      } else if (code === 'KeyD' || code === 'ArrowRight') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ right: true });
+      } else if (code === 'KeyW' || code === 'ArrowUp') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ up: true });
+      } else if (code === 'KeyS' || code === 'ArrowDown') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ down: true });
+      } else if (code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) {
+          sendOrSetInput({ fireJustPressed: true, fireHeld: true });
+        }
+      } else if (code === 'Enter' || code === 'KeyQ') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ jumpForward: true });
+      } else if (code === 'Backspace' || code === 'KeyE') {
+        e.preventDefault();
+        if (!e.repeat) sendOrSetInput({ jumpBack: true });
+      } else if (code === 'KeyC') {
+        engine.centerCameraOnActiveWorm();
+      } else if (e.key >= '1' && e.key <= '5') {
+        if (canControlNow()) {
+          if (isOnline && onlineClient) onlineClient.sendSetFuse(Number(e.key));
+          else engine.setGrenadeFuse(Number(e.key), false);
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      const code = e.code;
+      if (code === 'KeyA' || code === 'ArrowLeft') {
+        sendOrSetInput({ left: false });
+      } else if (code === 'KeyD' || code === 'ArrowRight') {
+        sendOrSetInput({ right: false });
+      } else if (code === 'KeyW' || code === 'ArrowUp') {
+        sendOrSetInput({ up: false });
+      } else if (code === 'KeyS' || code === 'ArrowDown') {
+        sendOrSetInput({ down: false });
+      } else if (code === 'Space') {
+        sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+      }
+    };
+
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    // Touch devices fire "compatibility" mouse events after a tap: ignore them so a tap
+    // never triggers the target click twice (teleport / thunder) or starts a ghost drag.
+    let lastTouchAt = -Infinity;
+    const isSyntheticMouse = () => performance.now() - lastTouchAt < 800;
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (isSyntheticMouse()) return;
+      ensureAudioUnlocked();
+
+      const store = useGameStore.getState();
+      if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+
+      const worldPt = engine.camera.screenToWorld(
+        e.clientX - canvasRect.left,
+        e.clientY - canvasRect.top,
+      );
+
+      // Middle click or Alt+Click drops a tactical teammate ping in Online matches!
+      if (isOnline && onlineClient && (e.button === 1 || (e.button === 0 && e.altKey))) {
+        e.preventDefault();
+        onlineClient.sendMapPing(worldPt.x, worldPt.y);
+        return;
+      }
+
+      if (e.button !== 0) return;
+
+      const activeTeam = engine.getActiveTeam();
+      if (
+        activeTeam &&
+        canControlNow() &&
+        engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+        getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
+      ) {
+        engine.usingKeyboardTarget = false;
+        if (isOnline && onlineClient) {
+          onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          return;
+        }
+        if (engine.handleMapClick(worldPt.x, worldPt.y, false)) {
+          return;
+        }
+      }
+
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (isSyntheticMouse()) return;
+      const worldPt = engine.camera.screenToWorld(
+        e.clientX - canvasRect.left,
+        e.clientY - canvasRect.top,
+      );
+      renderer.hoverWorldX = worldPt.x;
+      renderer.hoverWorldY = worldPt.y;
+      if (engine.usingKeyboardTarget && !isDragging) {
+        engine.usingKeyboardTarget = false;
+      }
+
+      if (isDragging) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        engine.camera.panByScreenDelta(dx, dy);
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      } else if (e.shiftKey && canControlNow()) {
+        engine.aimTowardWorldPoint(worldPt.x, worldPt.y);
+        if (isOnline && onlineClient) onlineClient.sendAim(worldPt.x, worldPt.y);
+      }
+    };
+
+    const onMouseUp = () => {
+      isDragging = false;
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      engine.camera.adjustZoom(e.deltaY < 0 ? 0.1 : -0.1);
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      const store = useGameStore.getState();
+      if (store.pauseOpen || store.typeChartOpen) return;
+      if (canControlNow()) {
+        store.setArsenalOpen(!store.arsenalOpen);
+      }
+    };
+
+    // Touch camera pan (1 finger), tap targeting (Thunder/Teleport), & pinch-zoom (2 fingers)
+    let touchPanning = false;
+    let touchMovedDist = 0;
+    let lastTouchX = 0;
+    let lastTouchY = 0;
+    let lastPinchDist = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      lastTouchAt = performance.now();
+      ensureAudioUnlocked();
+      const store = useGameStore.getState();
+      if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+      if (e.touches.length === 1) {
+        touchPanning = true;
+        touchMovedDist = 0;
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+      } else if (e.touches.length === 2) {
+        touchPanning = false;
+        lastPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY,
+        );
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1 && touchPanning) {
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        const dx = tx - lastTouchX;
+        const dy = ty - lastTouchY;
+        touchMovedDist += Math.hypot(dx, dy);
+        engine.camera.panByScreenDelta(dx, dy);
+        lastTouchX = tx;
+        lastTouchY = ty;
+        e.preventDefault();
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY,
+        );
+        if (lastPinchDist > 0) {
+          const delta = (dist - lastPinchDist) * 0.004;
+          engine.camera.adjustZoom(delta);
+        }
+        lastPinchDist = dist;
+        e.preventDefault();
+      }
+    };
+
+    const onTouchCancel = () => {
+      lastTouchAt = performance.now();
+      touchPanning = false;
+      lastPinchDist = 0;
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      lastTouchAt = performance.now();
+      if (touchPanning && touchMovedDist < 12 && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        const activeTeam = engine.getActiveTeam();
+        if (
+          activeTeam &&
+          canControlNow() &&
+          engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+          getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
+        ) {
+          const worldPt = engine.camera.screenToWorld(
+            t.clientX - canvasRect.left,
+            t.clientY - canvasRect.top,
+          );
+          engine.usingKeyboardTarget = false;
+          if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          else engine.handleMapClick(worldPt.x, worldPt.y, false);
+        }
+      }
+      if (e.touches.length === 0) {
+        touchPanning = false;
+        lastPinchDist = 0;
+      } else if (e.touches.length === 1) {
+        // Pinch ended with one finger still down: keep panning from it without jumping
+        touchPanning = true;
+        touchMovedDist = 999;
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+        lastPinchDist = 0;
+      }
+    };
+
+    const detachAllListeners = () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', scheduleResize);
+      window.removeEventListener('orientationchange', scheduleResize);
+      window.visualViewport?.removeEventListener('resize', scheduleResize);
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      canvas.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchCancel);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    canvas.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let fpsFrames = 0;
+    let fpsRawAccum = 0;
+    let lowFpsStreak = 0;
+    let highFpsStreak = 0;
+    let dprDownscaleCount = 0;
+    let dprUpscaleAllowedAt = 0;
+
+    let wasRotateBlocked = false;
+    const frame = (now: number) => {
+      try {
+        const rawDt = Math.max(0, (now - lastTime) / 1000);
+        const dt = Math.min(0.06, rawDt);
+        lastTime = now;
+
+        const store = useGameStore.getState();
+        // Phones in portrait see the "rotate your device" screen: freeze local matches meanwhile
+        const rotateBlocked = isPhonePortrait();
+        if (rotateBlocked && !wasRotateBlocked) sendOrResetInputs(true);
+        wasRotateBlocked = rotateBlocked;
+        const pausedNow = isOnline
+          ? document.hidden
+          : store.pauseOpen || store.typeChartOpen || document.hidden || rotateBlocked;
+        engine.paused = pausedNow;
+
+        if (!pausedNow) {
+          // Drain queued hidden-tab dirty rects smoothly (max 16/frame instead of 120 in one spike!)
+          if (pendingHiddenDirtyRects.length > 0) {
+            const batch = Math.min(16, pendingHiddenDirtyRects.length);
+            for (let i = 0; i < batch; i++) {
+              const item = pendingHiddenDirtyRects.shift()!;
+              renderer.handleTerrainRegionDirty(engine.terrain, item.rect, item.scorch);
+            }
+          }
+          engine.tick(dt);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderer.render(ctx, engine, dt, logicalW, logicalH);
+
+          // Render teammate tactical pings on top of world canvas (uses local clock!)
+          if (isOnline && pingsRef.current.length > 0) {
+            const nowMs = Date.now();
+            let writeIdx = 0;
+            for (let i = 0; i < pingsRef.current.length; i++) {
+              const p = pingsRef.current[i];
+              const refTs = p.receivedAt ?? p.timestamp;
+              if (nowMs - refTs < 3500) {
+                pingsRef.current[writeIdx++] = p;
+              }
+            }
+            pingsRef.current.length = writeIdx;
+
+            if (writeIdx > 0) {
+              ctx.save();
+              ctx.font = '900 11px ui-rounded, sans-serif';
+              ctx.textAlign = 'center';
+              for (let i = 0; i < writeIdx; i++) {
+                const ping = pingsRef.current[i];
+                const age = (nowMs - (ping.receivedAt ?? ping.timestamp)) / 1000;
+                const alpha = Math.max(0, 1 - age / 3.5);
+                const screenX =
+                  (ping.x - engine.camera.x) * engine.camera.zoom + logicalW * 0.5;
+                const screenY =
+                  (ping.y - engine.camera.y) * engine.camera.zoom + logicalH * 0.5;
+                const pulse = 14 + ((age * 38) % 26);
+
+                ctx.globalAlpha = alpha;
+                ctx.strokeStyle = ping.color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(screenX, screenY, pulse, 0, Math.PI * 2);
+                ctx.stroke();
+
+                const text = ping.label
+                  ? `${ping.label} · ${ping.playerName}`
+                  : `PING: ${ping.playerName}`;
+                const pillW = Math.max(88, Math.min(200, ctx.measureText(text).width + 18));
+                ctx.fillStyle = '#0F172A';
+                ctx.beginPath();
+                ctx.roundRect(screenX - pillW * 0.5, screenY - 34, pillW, 18, 6);
+                ctx.fill();
+                ctx.fillStyle = '#FACC15';
+                ctx.fillText(text, screenX, screenY - 21);
+              }
+              ctx.restore();
+            }
+          }
+
+          // Throttled minimap (~12 Hz) using cached context & visibility flag (zero layout thrash!)
+          minimapAccum += dt;
+          if (minimapVisible && minimapAccum >= 0.08) {
+            minimapAccum = 0;
+            const miniCanvas = minimapRef.current;
+            if (miniCanvas) {
+              if (!cachedMinimapCtx || cachedMinimapCtx.canvas !== miniCanvas) {
+                cachedMinimapCtx = miniCanvas.getContext('2d', { alpha: false });
+              }
+              if (cachedMinimapCtx) {
+                renderer.renderMinimap(cachedMinimapCtx, engine);
+              }
+            }
+          }
+
+          // Accurate raw-dt FPS meter + bidirectional dynamic DPR scaling!
+          fpsFrames++;
+          fpsRawAccum += rawDt;
+          if (fpsRawAccum >= 0.5) {
+            const fps = Math.round(fpsFrames / fpsRawAccum);
+            if (fpsRef.current) {
+              fpsRef.current.textContent = `${fps} FPS`;
+            }
+            const qual = useGameStore.getState().particleQuality;
+            // Monotonic backoff adaptive DPR (never oscillates forever and never renders a duplicate frame!)
+            if (fps < 40 && dynamicDprCap > 1.0) {
+              lowFpsStreak++;
+              highFpsStreak = 0;
+              if (lowFpsStreak >= 4) {
+                dynamicDprCap = 1.0;
+                dprDownscaleCount++;
+                const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
+                dprUpscaleAllowedAt = performance.now() + backoffMs;
+                lowFpsStreak = 0;
+                resize(false);
+              }
+            } else if (
+              fps >= 58 &&
+              qual !== 'low' &&
+              dynamicDprCap < 1.5 &&
+              dprDownscaleCount < 3 &&
+              performance.now() >= dprUpscaleAllowedAt
+            ) {
+              highFpsStreak++;
+              lowFpsStreak = 0;
+              if (highFpsStreak >= 12) {
+                dynamicDprCap = 1.5;
+                highFpsStreak = 0;
+                resize(false);
+              }
+            } else {
+              lowFpsStreak = 0;
+              highFpsStreak = 0;
+            }
+            fpsFrames = 0;
+            fpsRawAccum = 0;
+          }
+        }
+
+        rafId = requestAnimationFrame(frame);
+      } catch (err) {
+        console.error('Game loop exception:', err);
+        detachAllListeners();
+        setLoopError(err instanceof Error ? err.message : 'Error en el bucle del juego');
+      }
+    };
+
+    rafId = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (isOnline && onlineClient) {
+        onlineClient.setMatchHandlers({});
+      }
+      if (victoryTimeoutRef.current !== null) {
+        window.clearTimeout(victoryTimeoutRef.current);
+        victoryTimeoutRef.current = null;
+      }
+      detachAllListeners();
+    };
+  }, [activeMatchConfig, matchRunId, setHud, finishMatch]);
+
+  useEffect(() => {
+    rendererRef.current?.particles.setQuality(particleQuality);
+  }, [particleQuality]);
+
+  const handleSelectWeapon = useCallback(
+    (id: WeaponId) => {
+      if (inOnlineMatch) getLoadedOnlineClient()?.sendSelectWeapon(id);
+      else engineRef.current?.selectWeapon(id, false);
+    },
+    [inOnlineMatch],
+  );
+
+  const handleMinimapClick = useCallback((wx: number, wy: number) => {
+    engineRef.current?.camera.jumpToWorldPoint(wx, wy);
+  }, []);
+
+  const handleCenterCamera = useCallback(() => {
+    engineRef.current?.centerCameraOnActiveWorm();
+  }, []);
+
+  const handleSetFuse = useCallback(
+    (s: number) => {
+      if (inOnlineMatch) getLoadedOnlineClient()?.sendSetFuse(s);
+      else engineRef.current?.setGrenadeFuse(s, false);
+    },
+    [inOnlineMatch],
+  );
+
+  const handleToggleAirstrikeDir = useCallback(() => {
+    if (inOnlineMatch) getLoadedOnlineClient()?.sendToggleAirstrikeDir();
+    else engineRef.current?.toggleAirstrikeDirection(false);
+  }, [inOnlineMatch]);
+
+  const handleTouchInput = useCallback(
+    (patch: Partial<InputState>) => {
+      if (inOnlineMatch) {
+        let wirePatch = patch;
+        if (patch.fireJustReleased && patch.firePower === undefined) {
+          const w = engineRef.current?.getActiveWorm();
+          if (w && w.isCharging && Number.isFinite(w.chargeRatio)) {
+            wirePatch = { ...patch, firePower: Math.max(0.05, Math.min(1, w.chargeRatio)) };
+          }
+        }
+        engineRef.current?.setInput(wirePatch);
+        getLoadedOnlineClient()?.sendInput(wirePatch);
+      } else {
+        engineRef.current?.setInput(patch);
+      }
+    },
+    [inOnlineMatch],
+  );
+
+  const handleResetInputs = useCallback(() => {
+    if (inOnlineMatch) {
+      engineRef.current?.resetInputs(false);
+      getLoadedOnlineClient()?.sendInput({
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        fireHeld: false,
+      });
+    } else {
+      engineRef.current?.resetInputs(false);
+    }
+  }, [inOnlineMatch]);
+
+  const handleGetEmoteTarget = useCallback(() => {
+    const r = rendererRef.current;
+    const e = engineRef.current;
+    if (
+      r &&
+      r.hoverWorldX !== null &&
+      r.hoverWorldY !== null &&
+      Number.isFinite(r.hoverWorldX) &&
+      Number.isFinite(r.hoverWorldY) &&
+      r.hoverWorldX > 0
+    ) {
+      return { x: r.hoverWorldX, y: r.hoverWorldY };
+    }
+    const w = e?.getActiveWorm();
+    if (w) return { x: w.x, y: w.y };
+    return undefined;
+  }, []);
+
+  const handleCloseArsenal = useCallback(() => {
+    setArsenalOpen(false);
+  }, [setArsenalOpen]);
+
+  const handleClosePause = useCallback(() => {
+    setPauseOpen(false);
+  }, [setPauseOpen]);
+
+  const unlockAllTurn1 = Boolean(
+    getSchemeById(activeMatchConfig?.scheme).unlockAllTurn1,
+  );
+
+  if (loopError) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-950 p-6">
+        <div className="max-w-md w-full bg-slate-900 p-6 rounded-2xl comic-border text-center space-y-4">
+          <h1 className="text-2xl font-black text-rose-400">
+            Error de simulación
+          </h1>
+          <p className="text-sm text-slate-300">{loopError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoopError(null);
+              void useOnlineStore.getState().leaveOnlineSession();
+              returnToMenu();
+            }}
+            className="px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-sm comic-border-sm cursor-pointer"
+          >
+            Volver al Menú
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-slate-950">
+      <canvas ref={canvasRef} data-game-canvas="" className="w-full h-full block touch-none" />
+
+      <MatchHudLayer
+        minimapRef={minimapRef}
+        fpsRef={fpsRef}
+        inOnlineMatch={inOnlineMatch}
+        unlockAllTurn1={unlockAllTurn1}
+        onMinimapClick={handleMinimapClick}
+        onCenterCamera={handleCenterCamera}
+        onSetFuse={handleSetFuse}
+        onToggleAirstrikeDir={handleToggleAirstrikeDir}
+        onTouchInput={handleTouchInput}
+        onResetInputs={handleResetInputs}
+        onSelectWeapon={handleSelectWeapon}
+        onGetEmoteTarget={handleGetEmoteTarget}
+        onCloseArsenal={handleCloseArsenal}
+      />
+
+      <PauseModal
+        open={pauseOpen}
+        onClose={handleClosePause}
+        inMatch={true}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  const screen = useGameStore((s) => s.screen);
+  const lastSummary = useGameStore((s) => s.lastSummary);
+  const typeChartOpen = useGameStore((s) => s.typeChartOpen);
+  const settingsOpen = useGameStore((s) => s.settingsOpen);
+  const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
+  const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
+
+  const [pendingInviteLink, setPendingInviteLink] = useState<{
+    kind: 'room' | 'party';
+    code: string;
+  } | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const roomCode = params.get('sala')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const partyCode = params.get('grupo')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (partyCode) return { kind: 'party', code: partyCode };
+      if (roomCode) return { kind: 'room', code: roomCode };
+    } catch {
+      // ignore invalid URL environments
+    }
+    return null;
+  });
+
+  // Clean invite query params from URL without auto-joining (user confirms in modal first!)
+  useEffect(() => {
+    if (!pendingInviteLink) return;
+    try {
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      window.history.replaceState({}, '', cleanUrl);
+    } catch {
+      // ignore invalid URL environments
+    }
+  }, [pendingInviteLink]);
+
+  // Preload lazy screens + online runtime during browser idle time
+  useEffect(() => {
+    const preload = () => {
+      void import('./ui/MatchSetup');
+      void import('./ui/OnlineHub');
+      void import('./net/onlineClient');
+      void import('./ui/VictoryScreen');
+      void import('./ui/TypeChartModal');
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(preload, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(preload, 1800);
+    return () => window.clearTimeout(tid);
+  }, []);
+
+  const handleCloseTypeChart = useCallback(
+    () => setTypeChartOpen(false),
+    [setTypeChartOpen],
+  );
+  const handleCloseSettings = useCallback(
+    () => setSettingsOpen(false),
+    [setSettingsOpen],
+  );
+
+  return (
+    <ErrorBoundary>
+      <main className="w-full h-full overflow-hidden bg-slate-950 text-slate-100">
+        {screen === 'menu' && <MainMenu />}
+        <Suspense
+          fallback={
+            <div className="w-full h-full flex items-center justify-center bg-slate-950 text-amber-300 font-black">
+              Cargando PokéWorms...
+            </div>
+          }
+        >
+          {screen === 'setup' && <MatchSetup />}
+          {screen === 'online' && <OnlineHub />}
+          {screen === 'playing' && <MatchView />}
+          {screen === 'victory' && lastSummary && (
+            <VictoryScreen summary={lastSummary} />
+          )}
+        </Suspense>
+
+        {/* Independent Suspense boundary so opening Pokédex never unmounts MatchView! */}
+        {typeChartOpen && (
+          <Suspense fallback={null}>
+            <TypeChartModal open={typeChartOpen} onClose={handleCloseTypeChart} />
+          </Suspense>
+        )}
+
+        <PauseModal
+          open={settingsOpen}
+          onClose={handleCloseSettings}
+          inMatch={false}
+        />
+
+        {pendingInviteLink && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+            <div className="max-w-sm w-full bg-slate-900 rounded-2xl comic-border p-5 space-y-4 text-center">
+              <h2 className="text-lg font-black text-amber-300">
+                {pendingInviteLink.kind === 'party'
+                  ? 'Invitación a Grupo Online'
+                  : 'Invitación a Sala Online'}
+              </h2>
+              <p className="text-sm text-slate-200">
+                ¿Quieres unirte {pendingInviteLink.kind === 'party' ? 'al grupo' : 'a la sala'} con código{' '}
+                <span className="font-mono font-black text-sky-300">{pendingInviteLink.code}</span>?
+              </p>
+              <div className="flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingInviteLink(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const link = pendingInviteLink;
+                    setPendingInviteLink(null);
+                    useGameStore.getState().setScreen('online');
+                    void (async () => {
+                      await getOnlineClient();
+                      const online = useOnlineStore.getState();
+                      await online.hydrateAccount();
+                      if (link.kind === 'party') {
+                        await online.joinPartyByCode(link.code);
+                      } else {
+                        await online.joinRoomByCode(link.code);
+                      }
+                    })();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
+                >
+                  Entrar ahora
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <ToastContainer />
+        <RotateDeviceOverlay />
+      </main>
+    </ErrorBoundary>
+  );
+}

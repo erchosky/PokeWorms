@@ -1,0 +1,552 @@
+import { BiomeId, TopographyId } from '../data/biomes';
+import { HeldItemId } from '../data/heldItems';
+import { PokemonRole, PokemonSkinId } from '../data/pokemonSkins';
+import { ElementType } from '../data/typeChart';
+import { StatusEffectType, WeaponId } from '../data/weapons';
+import { WeatherId } from '../data/weather';
+
+export const WORLD_WIDTH = 2400;
+export const WORLD_HEIGHT = 1100;
+export const INITIAL_WATER_LEVEL = 980;
+export const FIXED_DT = 1 / 60;
+export const GRAVITY = 520; // px/s^2
+export const WORM_WIDTH = 24;
+export const WORM_HEIGHT = 32;
+export const WORM_HALF_W = WORM_WIDTH / 2;
+export const WORM_HALF_H = WORM_HEIGHT / 2;
+
+export type ControllerType =
+  | 'human'
+  | 'ai_novice'
+  | 'ai_trainer'
+  | 'ai_champion'
+  | 'ai_lv1'
+  | 'ai_lv2'
+  | 'ai_lv3'
+  | 'ai_lv4'
+  | 'ai_lv5';
+
+export function getAiDifficultyLevel(controller: ControllerType): number {
+  switch (controller) {
+    case 'ai_lv1':
+    case 'ai_novice':
+      return 1;
+    case 'ai_lv2':
+      return 2;
+    case 'ai_lv3':
+    case 'ai_trainer':
+      return 3;
+    case 'ai_lv4':
+      return 4;
+    case 'ai_lv5':
+    case 'ai_champion':
+      return 5;
+    default:
+      return 0;
+  }
+}
+
+export type SurfaceZoneKind =
+  | 'fire'
+  | 'smoke'
+  | 'steam'
+  | 'toxic'
+  | 'water'
+  | 'ice'
+  | 'bush'
+  | 'psychic'
+  | 'mud'
+  | 'cursed';
+
+export interface SurfaceZoneEntity {
+  id: string;
+  kind: SurfaceZoneKind;
+  x: number;
+  y: number;
+  radius: number;
+  turnsRemaining: number;
+  ownerTeamId?: string;
+  spreadStage?: number;
+  grown?: boolean; // For seed_bomb bushes that sprout next turn
+}
+
+export interface LastShotRecord {
+  weaponId: WeaponId;
+  points: { x: number; y: number }[];
+  impactX: number;
+  impactY: number;
+}
+
+export type MatchSchemeId = 'classic' | 'roper' | 'chaos_1hp' | 'super_rain';
+
+export interface SpeechBubbleEntity {
+  id: string;
+  wormId: string;
+  ownerPlayerId?: string;
+  x: number;
+  y: number;
+  prevX?: number;
+  prevY?: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export type TurnPhase =
+  | 'TURN_INTRO'
+  | 'PLAYER_CONTROL'
+  | 'CHARGING'
+  | 'ACTION_ACTIVE'
+  | 'RETREAT'
+  | 'SETTLING'
+  | 'DAMAGE_RESOLUTION'
+  | 'CRATE_DROP'
+  | 'SUDDEN_DEATH_UPDATE'
+  | 'VICTORY_CHECK'
+  | 'MATCH_OVER';
+
+export interface WormStatusState {
+  burnTurns: number;
+  poisonTurns: number;
+  paralyzeTurns: number;
+  burnOwnerTeamId?: string;
+  poisonOwnerTeamId?: string;
+  paralyzeAppliedTurn?: number;
+}
+
+export interface RopeState {
+  active: boolean;
+  anchorX: number;
+  anchorY: number;
+  length: number;
+  shooting: boolean;
+  tipX: number;
+  tipY: number;
+  dirX: number;
+  dirY: number;
+}
+
+export interface DigState {
+  active: boolean;
+  remaining: number;
+  dirX: number;
+  dirY: number;
+  hitWormIds: Set<string>;
+}
+
+export interface HyperBeamState {
+  active: boolean;
+  phase: 'charging' | 'firing';
+  timer: number;
+  originX: number;
+  originY: number;
+  dirX: number;
+  dirY: number;
+  endX: number;
+  endY: number;
+  width: number;
+  wormId: string;
+  teamId: string;
+}
+
+export interface WormEntity {
+  id: string;
+  teamId: string;
+  name: string;
+  ownerPlayerId?: string;
+  ownerName?: string;
+  botControlled?: boolean;
+  disconnected?: boolean;
+  skinId: PokemonSkinId;
+  type: ElementType;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  aimAngle: number; // local elevation in radians [-PI/2, PI/2] relative to facing
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  drowned: boolean;
+  grounded: boolean;
+  tumbling: boolean;
+  skidding: boolean;
+  slopeAngle: number;
+  walkCycle: number;
+  animState: 'idle' | 'walk' | 'aim' | 'flying' | 'hurt' | 'victory' | 'ko';
+  hurtTimer: number;
+  status: WormStatusState;
+  pendingDamage: number;
+  compensatedReady: boolean; // Dragoworm passive (100% HP first hit -30%)
+  tombstoneX?: number;
+  tombstoneY?: number;
+  tombstoneVx?: number;
+  tombstoneVy?: number;
+  tombstoneAngle?: number;
+  tombstoneGrounded?: boolean;
+  dyingPhase?: 'none' | 'countdown';
+  dyingTimer?: number;
+  dyingKillerTeamId?: string;
+  isCharging: boolean;
+  chargeRatio: number;
+  airSpinAngle: number;
+  rope: RopeState;
+  dig: DigState;
+  lastDamagedByTeamId?: string;
+  lastDamagedByWormId?: string;
+  lastDamagedAt?: number;
+  // Phase 1 & 2 tactical systems
+  heldItem?: HeldItemId;
+  heldItemUsed?: boolean;
+  stamina: number;
+  maxStamina: number;
+  evolutionCharge: number; // 0..100
+  evolved: boolean;
+  hitByWormCounts?: Record<string, number>;
+  grudgeTargetWormId?: string;
+  aimedAt?: boolean;
+  lastShot?: LastShotRecord;
+}
+
+export interface TeamConfigMember {
+  name: string;
+  skinId: PokemonSkinId;
+  heldItem?: HeldItemId;
+  ownerPlayerId?: string;
+  ownerName?: string;
+  botControlled?: boolean;
+  disconnected?: boolean;
+}
+
+export interface TeamConfig {
+  id: string;
+  name: string;
+  color: string;
+  controller: ControllerType;
+  members: TeamConfigMember[];
+}
+
+export interface TeamState {
+  id: string;
+  name: string;
+  color: string;
+  controller: ControllerType;
+  ammo: Record<WeaponId, number>;
+  selectedWeapon: WeaponId;
+  grenadeFuse: number;
+  airstrikeDirection: 1 | -1;
+  turnsTaken: number;
+  nextWormIndex: number;
+  wormIds: string[];
+  legendaryCharge?: number; // 0..100 team bar for mid-match Legendary Event
+  legendaryTriggered?: boolean;
+  chessClockRemaining?: number; // seconds left when chess clock is active
+  lastShot?: LastShotRecord;
+}
+
+export type ProjectileKind =
+  | 'standard'
+  | 'grenade'
+  | 'sticky'
+  | 'piercing'
+  | 'cluster_parent'
+  | 'cluster_child'
+  | 'lightning_bolt'
+  | 'voltorb'
+  | 'holy';
+
+export interface ProjectileEntity {
+  id: string;
+  weaponId: WeaponId;
+  kind: ProjectileKind;
+  ownerWormId: string;
+  ownerTeamId: string;
+  type: ElementType;
+  x: number;
+  y: number;
+  prevX?: number;
+  prevY?: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  fuse: number; // >0 means countdown timer
+  restitution: number;
+  affectedByWind: number;
+  gravityScale: number;
+  baseDamage: number;
+  blastRadius: number;
+  knockback: number;
+  destroysTerrain: boolean;
+  stuck: boolean;
+  stuckWormId?: string;
+  stuckOffsetX?: number;
+  stuckOffsetY?: number;
+  pierceRemaining: number;
+  inTerrain: boolean;
+  voltorbFacing?: 1 | -1;
+  voltorbHopTimer?: number;
+  holyStopped?: boolean;
+  holyChoirPlayed?: boolean;
+  holyCountdown?: number;
+  statusEffect?: {
+    type: StatusEffectType;
+    chance: number;
+  };
+  rotation: number;
+  trailTimer: number;
+  alive: boolean;
+}
+
+export type CrateKind = 'medkit' | 'ammo' | 'mine' | 'berry';
+
+export interface CrateEntity {
+  id: string;
+  kind: CrateKind;
+  x: number;
+  y: number;
+  prevX?: number;
+  prevY?: number;
+  vy: number;
+  grounded: boolean;
+  parachute: boolean;
+  rewardWeaponId?: WeaponId;
+  mineArmed?: boolean;
+  mineTriggered?: boolean;
+  mineFuse?: number;
+  spawnedRound?: number;
+  alive: boolean;
+  bobPhase: number;
+}
+
+export interface FallingTerrainChunk {
+  id: string;
+  originX: number;
+  originY: number;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  vAngle: number;
+  width: number;
+  height: number;
+  pixelCount: number;
+  dominantMaterial: number;
+  /** Row-major pixel material mask (width * height) for exact visual cut & re-weld */
+  pixels: Uint8Array;
+  age: number;
+  alive: boolean;
+}
+
+export interface MatchConfig {
+  teams: TeamConfig[];
+  biome: BiomeId;
+  topography: TopographyId;
+  seed: number;
+  turnTime: number; // 20, 35, 50
+  suddenDeathTurn: number; // 8, 12, 18, or 0 for off
+  crateFrequency: number; // turns between drops (1, 2, 3, or 0 for off)
+  scheme?: MatchSchemeId;
+  demoMode?: boolean;
+  isDailyChallenge?: boolean;
+  dailyDateKey?: string;
+  legendaryEventEnabled?: boolean;
+  weatherEnabled?: boolean;
+  chessClockEnabled?: boolean;
+  chessClockSeconds?: number;
+  chessClockIncrement?: number;
+}
+
+export interface InputState {
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
+  fireHeld: boolean;
+  fireJustPressed: boolean;
+  fireJustReleased: boolean;
+  jumpForward: boolean;
+  jumpBack: boolean;
+  firePower?: number;
+  cancelCharge?: boolean;
+}
+
+export interface FloatingTextEvent {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  scale?: number;
+}
+
+export interface EngineEvent {
+  type:
+    | 'explosion'
+    | 'crater'
+    | 'damage'
+    | 'floating_text'
+    | 'splash'
+    | 'fire_weapon'
+    | 'bounce'
+    | 'jump'
+    | 'crate_pickup'
+    | 'crate_drop'
+    | 'turn_start'
+    | 'sudden_death'
+    | 'holy_choir'
+    | 'countdown_tick'
+    | 'victory'
+    | 'teleport'
+    | 'melee_hit'
+    | 'dig_tick'
+    | 'lightning_strike'
+    | 'hyper_beam_charge'
+    | 'hyper_beam_fire'
+    | 'vine_attach'
+    | 'mine_beep'
+    | 'speech_bubble'
+    | 'worm_bounce'
+    | 'worm_skid'
+    | 'ko_countdown'
+    | 'kill_cam'
+    | 'evolution'
+    | 'combo'
+    | 'weather_change'
+    | 'biome_event'
+    | 'grudge'
+    | 'item_trigger'
+    | 'legendary_event';
+  x?: number;
+  y?: number;
+  radius?: number;
+  color?: string;
+  text?: string;
+  scale?: number;
+  weaponId?: WeaponId;
+  attackType?: ElementType;
+  isLava?: boolean;
+  intensity?: number;
+  wormId?: string;
+  teamId?: string;
+  value?: number;
+  material?: number;
+  endX?: number;
+  endY?: number;
+}
+
+export interface AwardEntry {
+  title: string;
+  subtitle: string;
+  winnerName: string;
+  teamColor: string;
+  valueLabel: string;
+}
+
+export interface MatchSummary {
+  winnerTeamId: string | null;
+  winnerTeamName: string | null;
+  winnerColor: string | null;
+  isDraw: boolean;
+  totalTurns: number;
+  teamStats: {
+    teamId: string;
+    teamName: string;
+    color: string;
+    aliveWorms: number;
+    totalDamageDealt: number;
+    superEffectiveHits: number;
+    kos: number;
+    drownings: number;
+    terrainDestroyed: number;
+  }[];
+  survivorSkins: { name: string; skinId: PokemonSkinId }[];
+  awards: AwardEntry[];
+  playerStats?: Record<string, { damageDealt: number; kos: number }>;
+  combosTriggered?: number;
+  wormsEvolved?: number;
+  isDailyChallenge?: boolean;
+  dailyDateKey?: string;
+  dailyScore?: number;
+}
+
+export interface TurnQueueEntry {
+  wormId: string;
+  name: string;
+  ownerPlayerId?: string;
+  ownerName?: string;
+  skinId: PokemonSkinId;
+  teamId: string;
+  teamColor: string;
+  botControlled?: boolean;
+  isCurrent: boolean;
+}
+
+export interface HudSnapshot {
+  phase: TurnPhase;
+  turnCount: number;
+  roundCount: number;
+  activeTeamTurnNumber: number;
+  turnTimer: number;
+  wind: number;
+  waterLevel: number;
+  suddenDeathActive: boolean;
+  activeTeamId: string;
+  activeWormId: string;
+  activeWormName: string;
+  activeWormOwnerPlayerId?: string;
+  activeWormOwnerName?: string;
+  activeWormBotControlled?: boolean;
+  activeWormSkinId: PokemonSkinId;
+  activeWormType: ElementType;
+  activeWormRole: PokemonRole;
+  activeWormWeight: number;
+  activeWormHp: number;
+  activeWormMaxHp: number;
+  activeWormStamina: number;
+  activeWormMaxStamina: number;
+  activeWormEvolutionCharge: number;
+  activeWormEvolved: boolean;
+  activeWormHeldItem: HeldItemId;
+  activeWormHeldItemUsed: boolean;
+  activeWormGrudgeTargetName?: string | null;
+  activeWormPassiveName: string;
+  activeWormPassiveDesc: string;
+  activeTeamController: ControllerType;
+  selectedWeapon: WeaponId;
+  grenadeFuse: number;
+  airstrikeDirection: 1 | -1;
+  activeTeamAmmo: Record<WeaponId, number>;
+  weather: WeatherId;
+  nextWeather: WeatherId;
+  weatherTurnsLeft: number;
+  combosTriggered: number;
+  teams: {
+    id: string;
+    name: string;
+    color: string;
+    controller: ControllerType;
+    totalHp: number;
+    maxTotalHp: number;
+    aliveCount: number;
+    legendaryCharge: number;
+    chessClockRemaining?: number;
+  }[];
+  nearestEnemyType: ElementType | null;
+  nearestEnemyName: string | null;
+  bannerText: string | null;
+  bannerColor: string;
+  tickerText: string;
+  tickerId: number;
+  killCamActive: boolean;
+  eventLog: string[];
+  matchSummary: MatchSummary | null;
+  turnQueue?: TurnQueueEntry[];
+  turnsUntilMyTurn?: number | null;
+}

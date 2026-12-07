@@ -1,0 +1,870 @@
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import cors from 'cors';
+import express, { Application, NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { PokemonSkinId } from '../src/data/pokemonSkins';
+import {
+  HubSummaryResponse,
+  OnlineGameMode,
+  ServerHealthInfo,
+} from '../src/net/protocol';
+import { matchmakerService } from './MatchmakerService';
+import { presenceRegistry } from './presenceRegistry';
+import { roomRegistry } from './roomRegistry';
+import { connectionGuard } from './security/ConnectionGuard';
+import { guestSessionManager } from './security/GuestSessionManager';
+import { rateLimiter } from './security/RateLimiter';
+import { securityLogger } from './security/SecurityLogger';
+import { accountStore } from './storage/AccountStore';
+
+const CODE_REGEX = /^[A-Z2-9]{5,6}$/;
+const DEFAULT_DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+
+function getAllowedOrigins(): Set<string> {
+  const env = process.env.ALLOWED_ORIGINS?.trim();
+  if (!env) {
+    return new Set(DEFAULT_DEV_ORIGINS);
+  }
+  return new Set(
+    env
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
+function getClientIp(req: Request): string {
+  return connectionGuard.resolveTrustedIp(
+    req.headers['x-forwarded-for'],
+    req.socket?.remoteAddress ?? req.ip,
+  );
+}
+
+function isAuthorizedAdmin(req: Request): boolean {
+  const configured = process.env.ADMIN_API_KEY?.trim();
+  if (!configured || configured.length < 16) return false;
+  const provided = req.headers['x-admin-key'];
+  if (typeof provided !== 'string' || !provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(configured, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function verifyAdminRequest(req: Request, res: Response): boolean {
+  const ip = getClientIp(req);
+  const rl = rateLimiter.consume(`admin:fail:${ip}`, 5, 15 * 60_000);
+  if (!rl.allowed) {
+    securityLogger.log('ADMIN_AUTH_FAILED', 'high', { reason: 'rate_limited', path: req.path }, { ip });
+    res.status(429).json({ error: `Demasiados intentos fallidos. Espera ${rl.retryAfterSec}s.` });
+    return false;
+  }
+  if (!isAuthorizedAdmin(req)) {
+    securityLogger.log('ADMIN_AUTH_FAILED', 'high', { reason: 'invalid_key', path: req.path }, { ip });
+    res.status(403).json({ error: 'No autorizado.' });
+    return false;
+  }
+  rateLimiter.unconsumeOne(`admin:fail:${ip}`);
+  return true;
+}
+
+function extractBearerToken(req: Request): string | undefined {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return undefined;
+  return header.slice('Bearer '.length).trim() || undefined;
+}
+
+function resolveAnyAuthenticatedPlayerId(req: Request): string | null {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  if (token.startsWith('gst_')) {
+    return guestSessionManager.verifyGuestToken(token);
+  }
+  const acc = accountStore.authenticateToken(token);
+  return acc ? acc.id : null;
+}
+
+function sendCompressedJson(
+  req: Request,
+  res: Response,
+  payload: unknown,
+  useEtag: boolean = false,
+  noStore: boolean = false,
+): void {
+  const body = JSON.stringify(payload);
+  if (noStore) {
+    res.setHeader('Cache-Control', 'no-store');
+  } else if (useEtag) {
+    const etag = `"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16)}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'no-cache');
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+  }
+  const accept = String(req.headers['accept-encoding'] || '');
+  // Skip duplicate gzip in Node when behind Caddy/nginx proxy
+  if (process.env.TRUST_PROXY !== 'true' && body.length >= 1024 && accept.includes('gzip')) {
+    zlib.gzip(body, { level: 1 }, (err, compressed) => {
+      if (err) {
+        res.type('application/json').send(body);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.type('application/json').send(compressed);
+    });
+    return;
+  }
+  res.type('application/json').send(body);
+}
+
+// Short 5-second server-side cache for public leaderboard (works for BOTH anonymous & logged-in viewers!)
+const publicLeaderboardCache = new Map<
+  OnlineGameMode,
+  { ts: number; ver: number; rows: ReturnType<typeof accountStore.getLeaderboardCacheRows> }
+>();
+function getCachedLeaderboard(
+  mode: OnlineGameMode,
+  limit: number = 50,
+  viewerId?: string,
+) {
+  const now = Date.now();
+  const ver = accountStore.leaderboardVersion;
+  let cached = publicLeaderboardCache.get(mode);
+  if (!cached || cached.ver !== ver || now - cached.ts >= 5000) {
+    const rows = accountStore.getLeaderboardCacheRows(mode, 100);
+    cached = { ts: now, ver, rows };
+    publicLeaderboardCache.set(mode, cached);
+  }
+  const slice = cached.rows.slice(0, limit);
+  if (!viewerId) return slice.map((r) => r.entry);
+  return slice.map((r) =>
+    r.userId === viewerId ? { ...r.entry, isMe: true } : r.entry,
+  );
+}
+
+export function mountApiRoutes(app: Application): void {
+  const allowedOrigins = getAllowedOrigins();
+
+  if (process.env.TRUST_PROXY === 'true') {
+    app.set('trust proxy', 1);
+  }
+
+  // Enforce HTTPS when explicitly configured in production behind Caddy/nginx/Cloudflare
+  if (process.env.REQUIRE_HTTPS === 'true') {
+    app.use((req, res, next) => {
+      const trustProxy = process.env.TRUST_PROXY === 'true';
+      const proto = trustProxy ? req.headers['x-forwarded-proto'] : undefined;
+      if (req.secure || proto === 'https') {
+        next();
+        return;
+      }
+      res.status(403).json({ error: 'HTTPS es obligatorio en este servidor.' });
+    });
+  }
+
+  // Security HTTP headers via helmet
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
+
+  // Strict CORS restricted to configured frontend origins
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        // Non-browser clients (curl, vitest, healthchecks) have no Origin header
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origen CORS no permitido.'));
+      },
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    }),
+  );
+
+  // Cap JSON body size to 10 KB
+  app.use(express.json({ limit: '10kb' }));
+
+  // Global IP ban enforcement on ALL /api/* routes (including already-authenticated tokens — M2!)
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path.startsWith('/admin')) {
+      next();
+      return;
+    }
+    const ip = getClientIp(req);
+    const ipBan = accountStore.getActiveBan(null, ip);
+    if (ipBan) {
+      securityLogger.log('AUTH_BANNED_BLOCKED', 'high', { route: req.path }, { ip });
+      res.status(403).json({ error: 'Acceso denegado: red suspendida.' });
+      return;
+    }
+    next();
+  });
+
+  // ==================== HEALTH & ROOM DISCOVERY ====================
+
+  app.get('/api/health', (req, res) => {
+    const stats = roomRegistry.getStats();
+    const queues = matchmakerService.getQueueCounts();
+    const showTelemetry =
+      process.env.NODE_ENV !== 'production' || Boolean(process.env.VITEST) || isAuthorizedAdmin(req);
+    const tel = showTelemetry ? roomRegistry.getTickTelemetry() : undefined;
+    const payload: ServerHealthInfo = {
+      ok: true,
+      activeRooms: stats.activeRooms,
+      onlinePlayers: stats.onlinePlayers,
+      queue1v1: queues.queue1v1,
+      queue4v4: queues.queue4v4,
+      avgTickMs: tel?.avgTickMs,
+      p95TickMs: tel?.p95TickMs,
+      maxTickMs: tel?.maxTickMs,
+    };
+    sendCompressedJson(req, res, payload, false);
+  });
+
+  app.get('/api/hub-summary', (req, res) => {
+    const ip = getClientIp(req);
+    const rl = rateLimiter.consume(`hub:${ip}`, 90, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas al resumen del hub.' });
+      return;
+    }
+    const mode: OnlineGameMode = req.query.mode === '4v4' ? '4v4' : '1v1';
+    const token = extractBearerToken(req);
+    const acc = accountStore.authenticateToken(token);
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    if (acc) {
+      presenceRegistry.heartbeat(acc.id);
+    }
+
+    const stats = roomRegistry.getStats();
+    const queues = matchmakerService.getQueueCounts();
+    const health: ServerHealthInfo = {
+      ok: true,
+      activeRooms: stats.activeRooms,
+      onlinePlayers: stats.onlinePlayers,
+      queue1v1: queues.queue1v1,
+      queue4v4: queues.queue4v4,
+    };
+
+    const payload: HubSummaryResponse = {
+      health,
+      publicRooms: roomRegistry.listPublicRooms(),
+      leaderboard: getCachedLeaderboard(mode, 50, acc?.id),
+      leaderboardMode: mode,
+      account: acc,
+      recentMatches: acc ? accountStore.getRecentMatches(acc.id, 15) : [],
+      friendsOverview: acc
+        ? accountStore.getFriendsOverview(
+            acc.id,
+            (uid) => presenceRegistry.getStatus(uid),
+            presenceRegistry.getInvites(acc.id),
+          )
+        : null,
+      activeMatch: authedId ? presenceRegistry.getActiveMatch(authedId) : null,
+    };
+    sendCompressedJson(req, res, payload, !authedId, Boolean(authedId));
+  });
+
+  app.get('/api/rooms', (req, res) => {
+    sendCompressedJson(req, res, { rooms: roomRegistry.listPublicRooms() }, true);
+  });
+
+  app.get('/api/rooms/by-code/:code', (req, res) => {
+    const ip = getClientIp(req);
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    const rlIp = rateLimiter.consume(`code-lookup:ip:${ip}`, 40, 60_000);
+    const rlUser = authedId ? rateLimiter.consume(`code-lookup:u:${authedId}`, 25, 60_000) : null;
+    if (!rlIp.allowed || (rlUser && !rlUser.allowed)) {
+      const retry = !rlIp.allowed ? rlIp.retryAfterSec : rlUser!.retryAfterSec;
+      securityLogger.log('AUTH_RATE_LIMITED', 'warn', { route: 'rooms_by_code' }, { ip });
+      res.status(429).json({ error: `Demasiadas búsquedas de código. Espera ${retry}s.` });
+      return;
+    }
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!CODE_REGEX.test(code)) {
+      res.status(400).json({ error: 'Formato de código de sala inválido.' });
+      return;
+    }
+    const roomId = roomRegistry.resolveMatchCode(code);
+    if (!roomId) {
+      res.status(404).json({ error: `No existe ninguna sala con código ${code}.` });
+      return;
+    }
+    res.json({ roomId, code });
+  });
+
+  app.get('/api/parties/by-code/:code', (req, res) => {
+    const ip = getClientIp(req);
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    const rlIp = rateLimiter.consume(`code-lookup:ip:${ip}`, 40, 60_000);
+    const rlUser = authedId ? rateLimiter.consume(`code-lookup:u:${authedId}`, 25, 60_000) : null;
+    if (!rlIp.allowed || (rlUser && !rlUser.allowed)) {
+      const retry = !rlIp.allowed ? rlIp.retryAfterSec : rlUser!.retryAfterSec;
+      securityLogger.log('AUTH_RATE_LIMITED', 'warn', { route: 'parties_by_code' }, { ip });
+      res.status(429).json({ error: `Demasiadas búsquedas de código. Espera ${retry}s.` });
+      return;
+    }
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!CODE_REGEX.test(code)) {
+      res.status(400).json({ error: 'Formato de código de grupo inválido.' });
+      return;
+    }
+    const partyRoomId = roomRegistry.resolvePartyCode(code);
+    if (!partyRoomId) {
+      res.status(404).json({ error: `No existe ningún grupo con código ${code}.` });
+      return;
+    }
+    res.json({ partyRoomId, code });
+  });
+
+  // ==================== SERVER-GENERATED GUEST SESSIONS ====================
+
+  app.post('/api/guest/session', (req, res) => {
+    const ip = getClientIp(req);
+    const ban = accountStore.getActiveBan(null, ip);
+    if (ban) {
+      securityLogger.log('AUTH_BANNED_BLOCKED', 'high', { route: 'guest_session' }, { ip });
+      res.status(403).json({ error: 'Acceso denegado.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`guest:ip:${ip}`, 30, 60 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Demasiadas sesiones de invitado. Reintenta en ${rl.retryAfterSec}s.`,
+      });
+      return;
+    }
+    const payload = guestSessionManager.issueGuestSession();
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(payload);
+  });
+
+  // ==================== PROTECTED ACTIVE-MATCH RECONNECTION ====================
+
+  app.get('/api/players/:playerId/active-match', (req, res) => {
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    if (!authedId) {
+      res.status(401).json({ error: 'Token de sesión requerido.' });
+      return;
+    }
+    const requestedId = String(req.params.playerId || '').trim();
+    if (requestedId !== 'me' && requestedId !== authedId) {
+      res.status(403).json({ error: 'Solo puedes consultar tu propia partida activa.' });
+      return;
+    }
+    const activeMatch = presenceRegistry.getActiveMatch(authedId);
+    res.json({ activeMatch });
+  });
+
+  // ==================== ACCOUNTS & AUTH ====================
+
+  app.post('/api/auth/register', async (req, res) => {
+    const ip = getClientIp(req);
+    const ban = accountStore.getActiveBan(null, ip);
+    if (ban) {
+      securityLogger.log('AUTH_BANNED_BLOCKED', 'high', { route: 'register' }, { ip });
+      res.status(403).json({ error: 'Acceso denegado.' });
+      return;
+    }
+
+    const maxRegsPerHour = Number(process.env.REGISTER_LIMIT_PER_HOUR || 5);
+    const rl = rateLimiter.consume(`reg:ip:${ip}`, maxRegsPerHour, 60 * 60_000);
+    if (!rl.allowed) {
+      securityLogger.log('AUTH_RATE_LIMITED', 'warn', { route: 'register' }, { ip });
+      res.status(429).json({
+        error: `Demasiados registros desde tu conexión. Reintenta en ${rl.retryAfterSec}s.`,
+      });
+      return;
+    }
+
+    try {
+      const { username, password, displayName, skinId } = req.body as {
+        username?: string;
+        password?: string;
+        displayName?: string;
+        skinId?: PokemonSkinId;
+      };
+      const session = await accountStore.register(
+        username ?? '',
+        password ?? '',
+        displayName,
+        skinId,
+      );
+      presenceRegistry.heartbeat(session.account.id);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json(session);
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo completar el registro con esos datos.',
+      });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const ip = getClientIp(req);
+    const { username, password } = (req.body ?? {}) as {
+      username?: string;
+      password?: string;
+    };
+    // Canonicalize username before rate-limit keying so "victim!" and "victim@" share the SAME bucket (G2)!
+    const cleanUser = String(username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]/g, '')
+      .slice(0, 32);
+
+    // Rate limit per (IP, username) at 5/min (prevents G3 cross-IP account DoS AND M15 household lockout)
+    // plus a generous per-IP global cap at 20/min (prevents G2 multi-username credential stuffing).
+    // Both consumed SYNCHRONOUSLY before async scrypt to close H1 parallel race!
+    const ipCapKey = `loginfail:ipcap:${ip}`;
+    const pairKey = cleanUser ? `loginfail:pair:${ip}:${cleanUser}` : null;
+    const ipCapRes = rateLimiter.consume(ipCapKey, 20, 60_000);
+    if (!ipCapRes.allowed) {
+      securityLogger.log('AUTH_RATE_LIMITED', 'warn', { route: 'login', scope: 'ip_cap' }, { ip });
+      res.status(429).json({
+        error: `Demasiados intentos fallidos. Espera ${ipCapRes.retryAfterSec}s antes de volver a intentar.`,
+      });
+      return;
+    }
+    if (pairKey) {
+      const pairRes = rateLimiter.consume(pairKey, 5, 60_000);
+      if (!pairRes.allowed) {
+        rateLimiter.unconsumeOne(ipCapKey);
+        securityLogger.log(
+          'AUTH_RATE_LIMITED',
+          'warn',
+          { route: 'login', username: cleanUser },
+          { ip },
+        );
+        res.status(429).json({
+          error: `Demasiados intentos fallidos. Espera ${pairRes.retryAfterSec}s antes de volver a intentar.`,
+        });
+        return;
+      }
+    }
+
+    try {
+      const session = await accountStore.login(cleanUser, password ?? '', ip);
+      // Refund the pre-consumed attempt slots on successful authentication
+      rateLimiter.unconsumeOne(ipCapKey);
+      if (pairKey) rateLimiter.resetKey(pairKey);
+      presenceRegistry.heartbeat(session.account.id);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(session);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Usuario o contraseña incorrectos.';
+      const status = msg.includes('suspendida') ? 403 : 401;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    const acc = accountStore.authenticateToken(token);
+    if (acc) {
+      presenceRegistry.setStatus(acc.id, 'offline');
+    }
+    if (token) {
+      accountStore.logout(token);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/auth/logout-all', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Debes iniciar sesión.' });
+      return;
+    }
+    accountStore.logoutAllSessions(acc.id);
+    presenceRegistry.setStatus(acc.id, 'offline');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/auth/change-password', async (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Debes iniciar sesión.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`changepw:${acc.id}`, 5, 15 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Demasiados cambios de contraseña. Espera ${rl.retryAfterSec}s.`,
+      });
+      return;
+    }
+    try {
+      const { currentPassword, newPassword } = (req.body ?? {}) as {
+        currentPassword?: string;
+        newPassword?: string;
+      };
+      const session = await accountStore.changePassword(
+        acc.id,
+        currentPassword ?? '',
+        newPassword ?? '',
+      );
+      res.json(session);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo cambiar la contraseña.',
+      });
+    }
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const ip = getClientIp(req);
+    if (!rateLimiter.consume(`me:${ip}`, 90, 60_000).allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas de sesión.' });
+      return;
+    }
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Sesión no iniciada o expirada.' });
+      return;
+    }
+    presenceRegistry.heartbeat(acc.id);
+    const activeMatch = presenceRegistry.getActiveMatch(acc.id);
+    const recentMatches = accountStore.getRecentMatches(acc.id, 15);
+    res.json({ account: acc, activeMatch, recentMatches });
+  });
+
+  app.patch('/api/auth/profile', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Debes iniciar sesión.' });
+      return;
+    }
+    try {
+      const { displayName, skinId } = (req.body ?? {}) as {
+        displayName?: string;
+        skinId?: PokemonSkinId;
+      };
+      const updated = accountStore.updateProfile(acc.id, { displayName, skinId });
+      res.json({ account: updated });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Error actualizando perfil.',
+      });
+    }
+  });
+
+  // ==================== FRIENDS & DIRECT INVITES (RATE-LIMITED) ====================
+
+  app.get('/api/friends', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para ver tus amigos.' });
+      return;
+    }
+    presenceRegistry.heartbeat(acc.id);
+    const invites = presenceRegistry.getInvites(acc.id);
+    const overview = accountStore.getFriendsOverview(
+      acc.id,
+      (uid) => presenceRegistry.getStatus(uid),
+      invites,
+    );
+    res.json(overview);
+  });
+
+  app.post('/api/friends/request', (req, res) => {
+    const ip = getClientIp(req);
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para añadir amigos.' });
+      return;
+    }
+
+    const userMin = rateLimiter.consume(`freq:u:min:${acc.id}`, 5, 60_000);
+    const userHr = rateLimiter.consume(`freq:u:hr:${acc.id}`, 20, 60 * 60_000);
+    const ipMin = rateLimiter.consume(`freq:ip:min:${ip}`, 10, 60_000);
+    if (!userMin.allowed || !userHr.allowed || !ipMin.allowed) {
+      securityLogger.log(
+        'AUTH_RATE_LIMITED',
+        'warn',
+        { route: 'friends_request' },
+        { ip, userId: acc.id },
+      );
+      res.status(429).json({
+        error: 'Demasiadas solicitudes de amistad seguidas. Espera un momento.',
+      });
+      return;
+    }
+
+    try {
+      const { target } = (req.body ?? {}) as { target?: string };
+      const result = accountStore.sendFriendRequest(acc.id, target ?? '');
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo procesar la solicitud.',
+      });
+    }
+  });
+
+  app.post('/api/friends/respond', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    try {
+      const { fromUserId, accept } = (req.body ?? {}) as {
+        fromUserId?: string;
+        accept?: boolean;
+      };
+      accountStore.respondFriendRequest(acc.id, fromUserId ?? '', Boolean(accept));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Error procesando solicitud.',
+      });
+    }
+  });
+
+  app.delete('/api/friends/:friendId', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    accountStore.removeFriend(acc.id, String(req.params.friendId || ''));
+    res.json({ ok: true });
+  });
+
+  app.post('/api/friends/invite', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para invitar amigos.' });
+      return;
+    }
+
+    const rl = rateLimiter.consume(`finvite:${acc.id}`, 6, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Demasiadas invitaciones seguidas. Espera ${rl.retryAfterSec}s.`,
+      });
+      return;
+    }
+
+    const { friendId, kind, code, mode } = (req.body ?? {}) as {
+      friendId?: string;
+      kind?: 'party' | 'room';
+      code?: string;
+      mode?: OnlineGameMode;
+    };
+    const cleanCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    if (!friendId || (kind !== 'party' && kind !== 'room') || !CODE_REGEX.test(cleanCode)) {
+      res.status(400).json({ error: 'Datos o formato de código de invitación inválidos.' });
+      return;
+    }
+
+    // Verify the invited party/room exists AND the inviter is actually inside it!
+    const exists =
+      kind === 'party'
+        ? Boolean(roomRegistry.resolvePartyCode(cleanCode))
+        : Boolean(roomRegistry.resolveMatchCode(cleanCode));
+    if (!exists) {
+      res.status(404).json({ error: 'La sala o grupo indicado ya no está activo.' });
+      return;
+    }
+    if (!presenceRegistry.isPlayerInJoinable(acc.id, kind, cleanCode)) {
+      res.status(403).json({
+        error: 'Solo puedes invitar a una sala o grupo en el que estés actualmente.',
+      });
+      return;
+    }
+
+    if (!accountStore.areFriends(acc.id, friendId)) {
+      res.status(403).json({
+        error: 'Solo puedes invitar a entrenadores de tu lista de amigos.',
+      });
+      return;
+    }
+
+    const invite = presenceRegistry.sendInvite({
+      targetUserId: friendId,
+      fromUserId: acc.id,
+      fromName: acc.displayName,
+      fromSkinId: acc.skinId,
+      kind,
+      code: cleanCode,
+      mode: mode === '1v1' ? '1v1' : '4v4',
+    });
+    res.json({ invite });
+  });
+
+  app.post('/api/friends/invites/:inviteId/dismiss', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    presenceRegistry.dismissInvite(acc.id, String(req.params.inviteId || ''));
+    res.json({ ok: true });
+  });
+
+  // ==================== PLAYER REPORTS ====================
+
+  app.post('/api/reports', (req, res) => {
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    if (!authedId) {
+      res.status(401).json({ error: 'Token de sesión requerido para reportar.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`report:${authedId}`, 5, 10 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiados reportes seguidos. Espera un momento.' });
+      return;
+    }
+    const { targetName, targetPlayerId, reason, roomId } = (req.body ?? {}) as {
+      targetName?: string;
+      targetPlayerId?: string;
+      reason?: string;
+      roomId?: string;
+    };
+    if (!targetName || !reason) {
+      res.status(400).json({ error: 'Indica jugador y motivo del reporte.' });
+      return;
+    }
+    const ip = getClientIp(req);
+    accountStore.recordPlayerReport({
+      reporterId: authedId,
+      targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
+      targetName: String(targetName).slice(0, 32),
+      reason: String(reason).slice(0, 160),
+      roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
+      ip,
+    });
+    securityLogger.log(
+      'PLAYER_REPORT',
+      'info',
+      {
+        kind: 'player_report',
+        targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
+        targetName: String(targetName).slice(0, 32),
+        reason: String(reason).slice(0, 160),
+        roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
+      },
+      { ip, userId: authedId },
+    );
+    res.json({ ok: true });
+  });
+
+  // ==================== RANKING / LEADERBOARD (NO userId / NO username!) ====================
+
+  app.get('/api/leaderboard', (req, res) => {
+    const ip = getClientIp(req);
+    if (!rateLimiter.consume(`lb:${ip}`, 90, 60_000).allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas al ranking.' });
+      return;
+    }
+    const mode: OnlineGameMode = req.query.mode === '4v4' ? '4v4' : '1v1';
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    const viewer = accountStore.authenticateToken(extractBearerToken(req));
+    const entries = getCachedLeaderboard(mode, limit, viewer?.id);
+    sendCompressedJson(req, res, { mode, entries }, !viewer, Boolean(viewer));
+  });
+
+  // ==================== ADMIN MODERATION (PROTECTED BY ADMIN_API_KEY + RATE LIMIT) ====================
+
+  app.get('/api/admin/bans', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    res.json({ bans: accountStore.listActiveBans() });
+  });
+
+  app.get('/api/admin/reports', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 100));
+    res.json({ reports: accountStore.listPlayerReports(limit) });
+  });
+
+  app.post('/api/admin/bans', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const { targetType, targetValue, reason, durationMinutes } = (req.body ?? {}) as {
+      targetType?: 'account' | 'ip';
+      targetValue?: string;
+      reason?: string;
+      durationMinutes?: number;
+    };
+    if (
+      (targetType !== 'account' && targetType !== 'ip') ||
+      typeof targetValue !== 'string' ||
+      !targetValue.trim()
+    ) {
+      res.status(400).json({ error: 'Indica targetType (account|ip) y targetValue.' });
+      return;
+    }
+    const cleanReason =
+      typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 160) : 'Moderación';
+    const durationMs =
+      typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) && durationMinutes > 0
+        ? Math.round(durationMinutes * 60_000)
+        : undefined;
+    if (targetType === 'account') {
+      accountStore.banAccount(targetValue.trim(), cleanReason, durationMs);
+    } else {
+      accountStore.banIp(connectionGuard.normalizeIp(targetValue), cleanReason, durationMs);
+    }
+    res.status(201).json({ ok: true });
+  });
+
+  app.delete('/api/admin/bans', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const { targetType, targetValue } = (req.body ?? {}) as {
+      targetType?: 'account' | 'ip';
+      targetValue?: string;
+    };
+    if (
+      (targetType !== 'account' && targetType !== 'ip') ||
+      typeof targetValue !== 'string' ||
+      !targetValue.trim()
+    ) {
+      res.status(400).json({ error: 'Indica targetType y targetValue.' });
+      return;
+    }
+    accountStore.unban(targetType, targetValue.trim());
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/security-logs', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 50));
+    res.json({ logs: securityLogger.getRecent(limit) });
+  });
+
+  // Safe error handler: NEVER leak stack traces in HTTP 500 or CORS rejections!
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.message?.includes('CORS')) {
+      res.status(403).json({ error: 'Origen CORS no permitido.' });
+      return;
+    }
+    res.status(500).json({ error: 'Error interno del servidor.' });
+  });
+}

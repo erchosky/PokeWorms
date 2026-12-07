@@ -1,0 +1,61 @@
+# Producción HTTPS / WSS para PokéWorms detrás de Caddy
+# Sustituye pokeworms.example.com por tu dominio real.
+# Arranca el servidor Node con:
+#   NODE_ENV=production TRUST_PROXY=true REQUIRE_HTTPS=true \
+#   ALLOWED_ORIGINS=https://pokeworms.example.com \
+#   GUEST_TOKEN_SECRET=<64-hex-aleatorios> \
+#   npm run server:start
+# (y bloquea el puerto 2567 en el firewall para que solo escuche en 127.0.0.1!)
+
+pokeworms.example.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://pokeworms.example.com https://pokeworms.example.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
+		-Server
+	}
+
+	# Long-lived immutable cache ONLY for Vite content-hashed bundles
+	@hashed_assets {
+		path /assets/*
+	}
+	header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+
+	# Unhashed sprites: cacheable with revalidation so sprite updates reach players promptly
+	@sprites {
+		path /sprites/*
+	}
+	header @sprites Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+
+	# Never expose admin moderation endpoints to the public internet
+	handle /api/admin/* {
+		respond "Forbidden" 403
+	}
+
+	# API REST + Colyseus WebSockets & Matchmaking
+	handle /api/* {
+		reverse_proxy 127.0.0.1:2567
+	}
+	handle /matchmake/* {
+		reverse_proxy 127.0.0.1:2567
+	}
+	@websocket {
+		header Connection *Upgrade*
+		header Upgrade websocket
+	}
+	handle @websocket {
+		reverse_proxy 127.0.0.1:2567
+	}
+
+	# Frontend estático compilado con `npm run build`
+	handle {
+		root * /var/www/pokeworms/dist
+		try_files {path} /index.html
+		file_server
+	}
+}
