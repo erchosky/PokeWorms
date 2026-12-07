@@ -213,6 +213,8 @@ export interface WormEntity {
   grudgeTargetWormId?: string;
   aimedAt?: boolean;
   lastShot?: LastShotRecord;
+  /** True in Ranked/Competitive normalized mode (equal species HP/speed/weight/knockback/passives) */
+  normalized?: boolean;
 }
 
 export interface TeamConfigMember {

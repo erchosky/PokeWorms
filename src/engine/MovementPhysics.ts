@@ -18,7 +18,7 @@ export function computeWormWalkSpeedMult(
   const skin = getSkinById(worm.skinId);
   const heldItem = getHeldItemById(worm.heldItem);
   const paralyzed = worm.status.paralyzeTurns > 0;
-  const baseSpeed = normalizeStats ? 1.0 : skin.moveSpeedMod;
+  const baseSpeed = normalizeStats || worm.normalized ? 1.0 : skin.moveSpeedMod;
   const evoSpeedMod = worm.evolved ? 0.9 : 1.0;
   const itemSpeedMod =
     !worm.heldItemUsed && heldItem.speedMod ? heldItem.speedMod : 1.0;
@@ -35,7 +35,7 @@ export function computeWormJumpMult(
   const skin = getSkinById(worm.skinId);
   const heldItem = getHeldItemById(worm.heldItem);
   const paralyzed = worm.status.paralyzeTurns > 0;
-  const baseJump = normalizeStats ? 1.0 : skin.jumpMod;
+  const baseJump = normalizeStats || worm.normalized ? 1.0 : skin.jumpMod;
   const itemJumpMod = worm.heldItemUsed ? 1.0 : heldItem.jumpMod;
   return baseJump * itemJumpMod * (paralyzed ? 0.8 : 1.0);
 }

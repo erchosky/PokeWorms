@@ -28,31 +28,40 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
     const canvas = podiumRef.current;
     if (!canvas || exportingClip) return;
     if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
-      setExportingClip(true);
-      try {
-        const stream = canvas.captureStream(30);
-        const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
-        const chunks: BlobPart[] = [];
-        rec.ondataavailable = (ev) => {
-          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-        };
-        rec.onstop = () => {
-          const blob = new Blob(chunks, { type: 'video/webm' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `pokeworms-victoria-${Date.now()}.webm`;
-          a.click();
-          URL.revokeObjectURL(url);
+      const preferredMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
+              MediaRecorder.isTypeSupported(m),
+            )
+          : 'video/webm';
+      if (preferredMime) {
+        setExportingClip(true);
+        try {
+          const stream = canvas.captureStream(30);
+          const rec = new MediaRecorder(stream, { mimeType: preferredMime });
+          const chunks: BlobPart[] = [];
+          rec.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          rec.onstop = () => {
+            const blob = new Blob(chunks, { type: preferredMime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pokeworms-victoria-${Date.now()}.webm`;
+            a.click();
+            // Delay revoke so Firefox/Safari finish reading the blob URL before cleanup
+            window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+            setExportingClip(false);
+          };
+          rec.start();
+          window.setTimeout(() => {
+            if (rec.state === 'recording') rec.stop();
+          }, 2500);
+          return;
+        } catch {
           setExportingClip(false);
-        };
-        rec.start();
-        window.setTimeout(() => {
-          if (rec.state === 'recording') rec.stop();
-        }, 2500);
-        return;
-      } catch {
-        setExportingClip(false);
+        }
       }
     }
     // PNG fallback when MediaRecorder is unavailable

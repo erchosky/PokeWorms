@@ -28,7 +28,8 @@ export function loadWithMigration<T>(params: {
         typeof parsed.schemaVersion === 'number'
       ) {
         if (parsed.schemaVersion === currentVersion) {
-          return { ...defaultValue, ...(parsed.data as object) } as T;
+          // Always run through migrate/validator even on current schemaVersion so corrupted fields are sanitized
+          return migrate(parsed.data, currentVersion);
         }
         const migrated = migrate(parsed.data, parsed.schemaVersion);
         saveVersioned(key, currentVersion, migrated);

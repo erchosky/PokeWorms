@@ -249,8 +249,7 @@ class MatchmakerService {
     this.removeByEntryId(entry.entryId);
     const now = Date.now();
     for (const m of entry.members) {
-      const now = Date.now();
-      this.pruneDodgeCooldowns(now);
+      this.pruneDodgeCooldowns();
       const until = this.dodgeCooldownUntil.get(m.playerId);
       if (until && until > now) {
         const wait = Math.ceil((until - now) / 1000);

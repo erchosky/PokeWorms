@@ -568,12 +568,19 @@ export class WeaponExecutor {
       host.emitFloatingText(wx, wy - 20, '¡Zona inválida para viga!', '#F87171', 0.95);
       return false;
     }
-    const overlapsWorm = host.worms.some(
-      (other) =>
-        other.alive &&
-        other.hp > 0 &&
-        Math.hypot(other.x - wx, other.y - wy) < 34,
-    );
+    // Full rotated OBB check against the 92x16 girder expanded by worm half-extents + safety margin
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
+    const halfLen = 46 + WORM_HALF_W + 4;
+    const halfThick = 8 + WORM_HALF_H + 4;
+    const overlapsWorm = host.worms.some((other) => {
+      if (!other.alive || other.hp <= 0) return false;
+      const dx = other.x - wx;
+      const dy = other.y - wy;
+      const localX = Math.abs(dx * cos + dy * sin);
+      const localY = Math.abs(-dx * sin + dy * cos);
+      return localX <= halfLen && localY <= halfThick;
+    });
     if (overlapsWorm) {
       host.emitFloatingText(wx, wy - 20, '¡Demasiado cerca de un gusano!', '#F87171', 0.95);
       return false;
@@ -582,6 +589,15 @@ export class WeaponExecutor {
     WeaponExecutor.consumeAmmo(team, 'rock_girder');
     host.setLastShotNoRetreat(false);
     host.onTerrainGirderStamped?.(wx, wy, angleRad);
+    // Safety net: lift any worm whose feet grazed the stamped girder edge
+    for (const other of host.worms) {
+      if (!other.alive || other.hp <= 0) continue;
+      let lift = 0;
+      while (lift < 20 && host.terrain.isSolid(other.x, other.y)) {
+        other.y -= 2;
+        lift += 2;
+      }
+    }
     host.onWeaponFired?.('rock_girder', worm, team, 1);
     host.emitEvent({ type: 'girder_place', x: wx, y: wy, weaponId: 'rock_girder' });
     host.emitFloatingText(wx, wy - 22, 'VIGA ROCA', '#94A3B8', 1.0);

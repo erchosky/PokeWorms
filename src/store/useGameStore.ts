@@ -17,7 +17,13 @@ import {
 } from '../data/progression';
 import { getSchemeById } from '../data/schemes';
 import { createTutorialConfig } from '../data/tutorial';
-import { DEFAULT_KEY_BINDINGS, KeyAction, KeyBindings } from '../engine/InputManager';
+import {
+  DEFAULT_KEY_BINDINGS,
+  isForbiddenKeyCode,
+  KeyAction,
+  KeyBindings,
+  sanitizeKeyBindings,
+} from '../engine/InputManager';
 import { clearLocalMatch, loadLocalMatch, SavedLocalMatch } from '../engine/MatchPersistence';
 import { saveBalanceTelemetry } from '../engine/MatchStats';
 import {
@@ -116,12 +122,7 @@ function loadSettings(): PersistedSettings {
         familyFilter: Boolean(parsed.familyFilter),
         adaptiveAi: typeof parsed.adaptiveAi === 'boolean' ? parsed.adaptiveAi : true,
         language: parsed.language === 'en' ? 'en' : 'es',
-        keyBindings: {
-          ...DEFAULT_KEY_BINDINGS,
-          ...(parsed.keyBindings && typeof parsed.keyBindings === 'object'
-            ? parsed.keyBindings
-            : {}),
-        },
+        keyBindings: sanitizeKeyBindings(parsed.keyBindings),
       };
     },
   });
@@ -392,7 +393,7 @@ interface GameStoreState {
 
   // Live HUD & modals
   setHud: (snapshot: HudSnapshot) => void;
-  finishMatch: (summary: MatchSummary) => void;
+  finishMatch: (summary: MatchSummary, localPlayerId?: string | null) => void;
   setArsenalOpen: (open: boolean) => void;
   setTypeChartOpen: (open: boolean) => void;
   setAchievementsOpen: (open: boolean) => void;
@@ -783,10 +784,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setHud: (snapshot) => set({ hud: snapshot }),
 
-  finishMatch: (summary) => {
+  finishMatch: (summary, localPlayerId) => {
     clearLocalMatch();
     const cfg = get().activeMatchConfig;
-    const humanTeam = cfg?.teams.find((t) => t.controller === 'human') ?? cfg?.teams[0];
+    // In online matches both teams are 'human': match localPlayerId to their actual team (Red OR Blue!)
+    const humanTeam =
+      (localPlayerId
+        ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
+        : undefined) ??
+      cfg?.teams.find((t) => t.controller === 'human') ??
+      cfg?.teams[0];
     const won = Boolean(humanTeam && summary.winnerTeamId === humanTeam.id);
     const playerTypes = (humanTeam?.members ?? []).map((m) => getSkinById(m.skinId).type);
     const enemyDrownings = summary.teamStats
@@ -921,7 +928,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }),
   setKeyBinding: (action, code) =>
     set((s) => {
-      const keyBindings = { ...s.keyBindings, [action]: code };
+      if (isForbiddenKeyCode(code) && !(action === 'arsenal' && code === 'Tab')) {
+        return {};
+      }
+      const keyBindings = { ...s.keyBindings };
+      const prevCode = keyBindings[action];
+      // Prevent duplicate bindings: swap if another action already owns `code`
+      for (const k of Object.keys(keyBindings) as KeyAction[]) {
+        if (k !== action && keyBindings[k] === code) {
+          keyBindings[k] = prevCode;
+        }
+      }
+      keyBindings[action] = code;
       const next = { ...s, keyBindings };
       saveSettings(extractSettings(next));
       return { keyBindings };
