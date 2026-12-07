@@ -14,6 +14,21 @@ La idea es hacer una webapp de artillería 2D por turnos, rollo Worms pero con s
 
 El código ya está subido aquí. Hay un motor de juego propio con física, turnos, terreno destructible, IA, armas, equipos, HUD, controles táctiles y una parte online con salas y servidor. Lo estoy desarrollando y todavía hay cosas que revisar; no he comprobado aquí una partida completa ni el funcionamiento del online.
 
+## Cómo se ve jugando
+
+![Partida rápida de PokéWorms contra la CPU](docs/demo/pokeworms-05-partida.webp)
+
+Saqué estas capturas jugando en Chrome con la compilación local. La última está hecha con el móvil en horizontal emulado a 912 × 400.
+
+| Pantalla | Captura |
+| --- | --- |
+| Menú principal | [Ver captura](docs/demo/pokeworms-01-menu.webp) |
+| Ajustes y controles | [Ver captura](docs/demo/pokeworms-02-ajustes.webp) |
+| Pokédex y tabla de tipos | [Ver captura](docs/demo/pokeworms-03-pokedex.webp) |
+| Configuración y equipos | [Ver captura](docs/demo/pokeworms-04-configuracion.webp) |
+| Partida rápida contra la CPU | [Ver captura](docs/demo/pokeworms-05-partida.webp) |
+| Partida con controles táctiles emulados | [Ver captura](docs/demo/pokeworms-06-movil-912x400.webp) |
+
 ## Comprobaciones de la versión local
 
 He compilado el cliente y comprobado los tipos del servidor de la versión local 1.0.0. Pasaron 43 pruebas que no necesitan abrir un puerto. Las 14 de integración quedaron pendientes porque el entorno de pruebas no permite escuchar conexiones locales.
