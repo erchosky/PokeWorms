@@ -29,6 +29,8 @@ Saqué estas capturas jugando en Chrome con la compilación local. La última es
 | Partida rápida contra la CPU | [Ver captura](docs/demo/pokeworms-05-partida.webp) |
 | Partida con controles táctiles emulados | [Ver captura](docs/demo/pokeworms-06-movil-912x400.webp) |
 
+![Un turno de una partida rápida en movimiento](docs/demo/pokeworms-07-turno.gif)
+
 ## Comprobaciones de la versión local
 
 He compilado el cliente y comprobado los tipos del servidor de la versión local 1.0.0. Pasaron 43 pruebas que no necesitan abrir un puerto. Las 14 de integración quedaron pendientes porque el entorno de pruebas no permite escuchar conexiones locales.
