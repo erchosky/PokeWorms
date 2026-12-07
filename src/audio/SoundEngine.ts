@@ -158,6 +158,10 @@ export class SoundEngine {
     return this.ctx;
   }
 
+  getCompressor(): DynamicsCompressorNode | null {
+    return this.compressor;
+  }
+
   getCompressorNode(): DynamicsCompressorNode | null {
     return this.compressor;
   }

@@ -21,6 +21,7 @@ import {
 } from './engine/InputManager';
 import { saveLocalMatch } from './engine/MatchPersistence';
 import { InputState } from './engine/types';
+import { reportClientError } from './net/errorReporter';
 import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
 import { MapPingPayload } from './net/protocol';
 import { CanvasRenderer } from './renderer/CanvasRenderer';
@@ -80,6 +81,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('PokéWorms UI error:', error, info);
+    reportClientError('react.errorBoundary', error, true);
   }
 
   render(): ReactNode {
@@ -124,6 +126,7 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onToggleAirstrikeDir,
   onRepeatLastShot,
   onCapturePhoto,
+  onRotateGirder,
   onTouchInput,
   onResetInputs,
   onSelectWeapon,
@@ -140,6 +143,7 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onToggleAirstrikeDir: () => void;
   onRepeatLastShot?: () => void;
   onCapturePhoto?: () => void;
+  onRotateGirder: (deltaRad: number) => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
   onSelectWeapon: (id: WeaponId) => void;
@@ -214,6 +218,7 @@ const MatchHudLayer = memo(function MatchHudLayer({
         onToggleAirstrikeDir={onToggleAirstrikeDir}
         onRepeatLastShot={onRepeatLastShot}
         onCapturePhoto={onCapturePhoto}
+        onRotateGirder={onRotateGirder}
         onTouchInput={onTouchInput}
         onResetInputs={onResetInputs}
       />
@@ -354,7 +359,10 @@ function MatchView() {
           lastSavedTurn = snapshot.turnCount;
           window.setTimeout(() => {
             if (engineRef.current === engine) {
-              saveLocalMatch(engine.exportLocalSaveState());
+              const savedOk = saveLocalMatch(engine.exportLocalSaveState());
+              if (!savedOk) {
+                reportClientError('saveLocalMatch', 'No se pudo guardar la partida local (cuota/almacenamiento)', false);
+              }
             }
           }, 0);
         }
@@ -373,18 +381,7 @@ function MatchView() {
               summary.finalKillShot ?? null,
             );
           }, 0);
-          // Forward anonymized weapon/skin balance telemetry in online matches
-          const liveOnline = useOnlineStore.getState();
-          if (liveOnline.inOnlineMatch && summary.weaponTelemetry) {
-            const client = getLoadedOnlineClient();
-            if (client) {
-              const weaponsPayload: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
-              for (const [wid, st] of Object.entries(summary.weaponTelemetry)) {
-                if (st) weaponsPayload[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
-              }
-              void client.reportBalanceTelemetry({ weapons: weaponsPayload });
-            }
-          }
+          // NOTE: Online balance telemetry is recorded authoritatively ONCE on the server (never double-counted by clients/spectators!)
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
             const pid = useOnlineStore.getState().inOnlineMatch
@@ -1018,6 +1015,7 @@ function MatchView() {
     let dprUpscaleAllowedAt = 0;
     const gamepadPoller = new GamepadPoller();
     let gamepadWasActive = false;
+    let consecutiveLoopErrors = 0;
 
     let wasRotateBlocked = false;
     const frame = (now: number) => {
@@ -1038,6 +1036,10 @@ function MatchView() {
 
         // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
         if (store.photoMode && !document.hidden) {
+          const gpPhoto = gamepadPoller.poll();
+          if (gpPhoto?.pausePressed || gpPhoto?.cancelPressed) {
+            store.setPhotoMode(false);
+          }
           engine.camera.update(dt);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderer.render(ctx, engine, 0, logicalW, logicalH);
@@ -1045,22 +1047,43 @@ function MatchView() {
           return;
         }
 
-        // Poll Gamepad controller (handles disconnect cleanly + Start button for Pause + resets on modal open)
+        // Poll Gamepad controller (preserves toggle-button edge state so Start/Y never flicker!)
         if (pausedNow || store.arsenalOpen) {
           if (gamepadWasActive) {
             gamepadWasActive = false;
-            gamepadPoller.reset();
+            gamepadPoller.reset(false);
             sendOrResetInputs(true);
           }
-          const gpPause = gamepadPoller.poll();
-          if (gpPause?.pausePressed && !store.arsenalOpen) {
-            store.setPauseOpen(!store.pauseOpen);
+          const gpModal = gamepadPoller.poll();
+          if (gpModal) {
+            if (store.arsenalOpen) {
+              if (gpModal.toggleArsenal || gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setArsenalOpen(false);
+              } else if (gpModal.navLeft) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'left' }));
+              } else if (gpModal.navRight) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'right' }));
+              } else if (gpModal.navUp) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'up' }));
+              } else if (gpModal.navDown) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'down' }));
+              } else if (gpModal.confirmPressed) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'confirm' }));
+              }
+            } else if (store.typeChartOpen) {
+              if (gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setTypeChartOpen(false);
+              }
+            } else if (store.pauseOpen) {
+              if (gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setPauseOpen(false);
+              }
+            }
           }
         } else {
           const gp = gamepadPoller.poll();
           if (gp) {
             if (gp.pausePressed) {
-              gamepadPoller.reset();
               sendOrResetInputs(true);
               store.setPauseOpen(true);
             } else {
@@ -1081,9 +1104,8 @@ function MatchView() {
                 });
               }
               if (gp.toggleArsenal && canControlNow()) {
-                gamepadPoller.reset();
                 sendOrResetInputs(true);
-                store.setArsenalOpen(!store.arsenalOpen);
+                store.setArsenalOpen(true);
               }
               if (gp.centerCamera) engine.centerCameraOnActiveWorm();
               if (gp.repeatShot && !isOnline) engine.repeatLastShot();
@@ -1213,10 +1235,22 @@ function MatchView() {
           }
         }
 
+        consecutiveLoopErrors = 0;
         rafId = requestAnimationFrame(frame);
       } catch (err) {
+        consecutiveLoopErrors += 1;
         console.error('Game loop exception:', err);
+        reportClientError('game.loop', err, true, engine.turnMachine.getTransitionLog());
+        if (consecutiveLoopErrors <= 2) {
+          // Recover gracefully from a single transient frame exception before aborting the match!
+          rafId = requestAnimationFrame(frame);
+          return;
+        }
         detachAllListeners();
+        if (isOnline) {
+          // Leave online room cleanly so server immediately hands over to CPU instead of leaving player AFK!
+          void useOnlineStore.getState().leaveOnlineSession();
+        }
         setLoopError(err instanceof Error ? err.message : 'Error en el bucle del juego');
       }
     };
@@ -1338,6 +1372,10 @@ function MatchView() {
     return undefined;
   }, []);
 
+  const handleRotateGirder = useCallback((deltaRad: number) => {
+    engineRef.current?.rotateGirder(deltaRad);
+  }, []);
+
   const handleCloseArsenal = useCallback(() => {
     setArsenalOpen(false);
   }, [setArsenalOpen]);
@@ -1389,6 +1427,7 @@ function MatchView() {
         onToggleAirstrikeDir={handleToggleAirstrikeDir}
         onRepeatLastShot={!inOnlineMatch ? handleRepeatLastShot : undefined}
         onCapturePhoto={!inOnlineMatch ? handleCapturePhoto : undefined}
+        onRotateGirder={handleRotateGirder}
         onTouchInput={handleTouchInput}
         onResetInputs={handleResetInputs}
         onSelectWeapon={handleSelectWeapon}

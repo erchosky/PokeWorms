@@ -22,6 +22,7 @@ import {
   KeyAction,
 } from '../engine/InputManager';
 import { tr } from '../i18n';
+import { getRecentClientErrors } from '../net/errorReporter';
 import { TextScaleOption, useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { ModalDialog } from './ModalDialog';
@@ -353,6 +354,27 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                 {familyFilter ? 'FAMILIAR' : 'SIN FILTRO'}
               </button>
             </div>
+
+            <details className="pt-2 border-t border-slate-700/70">
+              <summary className="text-[0.6875rem] font-black text-slate-400 cursor-pointer hover:text-slate-200">
+                Diagnóstico de errores recientes ({getRecentClientErrors().length})
+              </summary>
+              <div className="mt-2 max-h-28 overflow-y-auto bg-slate-950/90 rounded-xl p-2 border border-slate-800 space-y-1 font-mono text-[0.625rem] text-slate-300">
+                {getRecentClientErrors().length === 0 ? (
+                  <p className="text-slate-500">Sin errores registrados en esta sesión.</p>
+                ) : (
+                  getRecentClientErrors()
+                    .slice(-8)
+                    .reverse()
+                    .map((rec, idx) => (
+                      <div key={`${rec.ts}-${idx}`} className="border-b border-slate-800/70 pb-1">
+                        <span className="text-amber-300">[{new Date(rec.ts).toLocaleTimeString()}]</span>{' '}
+                        <span className="text-rose-300">{rec.context}</span>: {rec.message}
+                      </div>
+                    ))
+                )}
+              </div>
+            </details>
           </div>
         )}
 

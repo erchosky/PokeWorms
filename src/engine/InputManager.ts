@@ -41,10 +41,21 @@ export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
   photoMode: 'Modo Foto',
 };
 
-/** Browser-reserved keys that cannot be assigned via rebinding (except Tab for its default toggleArsenal). */
+/** Browser-reserved and fixed game keys that cannot be assigned via rebinding (except Tab for its default arsenal). */
 const FORBIDDEN_REBIND_CODES = new Set([
   'Escape',
   'Tab',
+  'Backspace',
+  'KeyQ',
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'BracketLeft',
+  'BracketRight',
+  'Comma',
+  'Period',
   'F1',
   'F2',
   'F3',
@@ -68,29 +79,55 @@ export function isForbiddenKeyCode(code: string): boolean {
 }
 
 /**
- * Validates and deduplicates a KeyBindings object (fills missing entries from defaults).
+ * Validates and deduplicates a KeyBindings object (guarantees a 1-to-1 bijection with ZERO duplicates).
  */
 export function sanitizeKeyBindings(raw: unknown): KeyBindings {
-  const out: KeyBindings = { ...DEFAULT_KEY_BINDINGS };
-  if (!raw || typeof raw !== 'object') return out;
-  const obj = raw as Record<string, unknown>;
+  const actions = Object.keys(DEFAULT_KEY_BINDINGS) as KeyAction[];
+  const out: Partial<KeyBindings> = {};
   const used = new Set<string>();
-  for (const action of Object.keys(DEFAULT_KEY_BINDINGS) as KeyAction[]) {
-    const val = obj[action];
-    if (
-      typeof val === 'string' &&
-      val.length > 0 &&
-      val.length <= 24 &&
-      (!FORBIDDEN_REBIND_CODES.has(val) || (action === 'arsenal' && val === 'Tab')) &&
-      !used.has(val)
-    ) {
-      out[action] = val;
-      used.add(val);
-    } else {
-      used.add(out[action]);
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+
+  // Pass 1: accept valid, non-forbidden, non-duplicate custom bindings
+  if (obj) {
+    for (const action of actions) {
+      const val = obj[action];
+      if (
+        typeof val === 'string' &&
+        val.length > 0 &&
+        val.length <= 24 &&
+        (!FORBIDDEN_REBIND_CODES.has(val) || (action === 'arsenal' && val === 'Tab')) &&
+        !used.has(val)
+      ) {
+        out[action] = val;
+        used.add(val);
+      }
     }
   }
-  return out;
+
+  // Pass 2: assign remaining actions their default key if still free
+  for (const action of actions) {
+    if (out[action]) continue;
+    const def = DEFAULT_KEY_BINDINGS[action];
+    if (!used.has(def)) {
+      out[action] = def;
+      used.add(def);
+    }
+  }
+
+  // Pass 3: any action whose default was claimed by another action gets an unused default key
+  const allDefaults = actions.map((a) => DEFAULT_KEY_BINDINGS[a]);
+  for (const action of actions) {
+    if (out[action]) continue;
+    const freeKey = allDefaults.find((k) => !used.has(k));
+    if (freeKey) {
+      out[action] = freeKey;
+      used.add(freeKey);
+    } else {
+      out[action] = DEFAULT_KEY_BINDINGS[action];
+    }
+  }
+
+  return out as KeyBindings;
 }
 
 export function formatKeyCode(code: string): string {
@@ -99,6 +136,19 @@ export function formatKeyCode(code: string): string {
   if (code === 'Enter') return 'Enter';
   if (code === 'Tab') return 'Tab';
   if (code === 'Backspace') return 'Retroceso';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
+  if (code === 'Comma') return ',';
+  if (code === 'Period') return '.';
+  if (code === 'Minus') return '-';
+  if (code === 'Equal') return '=';
+  if (code === 'Slash') return '/';
+  if (code === 'Backslash') return '\\';
+  if (code === 'Semicolon') return ';';
+  if (code === 'Quote') return "'";
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
+  if (code === 'ControlLeft' || code === 'ControlRight') return 'Ctrl';
+  if (code === 'AltLeft' || code === 'AltRight') return 'Alt';
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   if (code === 'ArrowLeft') return '←';
@@ -120,6 +170,7 @@ interface GamepadButtonLike {
 
 interface GamepadLike {
   connected: boolean;
+  mapping?: string;
   axes: readonly number[];
   buttons: readonly (GamepadButtonLike | undefined)[];
 }
@@ -164,6 +215,12 @@ export interface GamepadInputFrame {
   right: boolean;
   up: boolean;
   down: boolean;
+  navLeft: boolean;
+  navRight: boolean;
+  navUp: boolean;
+  navDown: boolean;
+  confirmPressed: boolean;
+  cancelPressed: boolean;
   fireHeld: boolean;
   fireJustPressed: boolean;
   fireJustReleased: boolean;
@@ -176,7 +233,10 @@ export interface GamepadInputFrame {
 }
 
 /**
- * Stateful Gamepad API poller (supports any connected pad, configurable deadzone, and Start=Pause).
+ * Stateful Gamepad API poller:
+ * - Prioritizes pads with active button presses over stick drift on another controller.
+ * - Prefers `mapping === 'standard'` controllers.
+ * - Preserves modal-toggle button state across `reset()` so Start/Y never double-fire on the next frame!
  */
 export class GamepadPoller {
   private prevFire = false;
@@ -186,16 +246,27 @@ export class GamepadPoller {
   private prevRepeat = false;
   private prevCenter = false;
   private prevPause = false;
+  private prevLeft = false;
+  private prevRight = false;
+  private prevUp = false;
+  private prevDown = false;
   private wasConnected = false;
+  private activePadIndex: number = -1;
 
-  reset(): void {
+  reset(clearToggleButtons: boolean = false): void {
     this.prevFire = false;
     this.prevJump = false;
     this.prevBackflip = false;
-    this.prevArsenal = false;
     this.prevRepeat = false;
     this.prevCenter = false;
-    this.prevPause = false;
+    this.prevLeft = false;
+    this.prevRight = false;
+    this.prevUp = false;
+    this.prevDown = false;
+    if (clearToggleButtons) {
+      this.prevArsenal = false;
+      this.prevPause = false;
+    }
   }
 
   poll(deadzone: number = 0.28): GamepadInputFrame | null {
@@ -206,34 +277,79 @@ export class GamepadPoller {
     if (!nav || typeof nav.getGamepads !== 'function') {
       return null;
     }
+    const dead = Math.max(0.08, Math.min(0.65, deadzone));
+    const stickActivateThreshold = Math.min(0.85, Math.max(0.55, dead + 0.25));
     const pads = nav.getGamepads();
-    // Pick the first connected pad with active input, or fall back to the first connected pad
-    let pad: GamepadLike | null = null;
+
+    const isPadBtnActive = (p: GamepadLike): boolean =>
+      p.buttons.some((b) => Boolean(b?.pressed || (b?.value ?? 0) > 0.5));
+    const isPadStickDeliberate = (p: GamepadLike): boolean =>
+      Math.abs(p.axes[0] ?? 0) > stickActivateThreshold ||
+      Math.abs(p.axes[1] ?? 0) > stickActivateThreshold;
+
+    // 1) Any connected pad with an explicit BUTTON press immediately wins over stick drift on another pad!
+    let chosenIdx = -1;
     for (let i = 0; i < pads.length; i++) {
       const candidate = pads[i];
       if (!candidate || !candidate.connected) continue;
-      if (!pad) pad = candidate;
-      const active =
-        Math.abs(candidate.axes[0] ?? 0) > deadzone ||
-        Math.abs(candidate.axes[1] ?? 0) > deadzone ||
-        candidate.buttons.some((b) => b?.pressed);
-      if (active) {
-        pad = candidate;
-        break;
+      if (isPadBtnActive(candidate)) {
+        if (chosenIdx === -1 || (candidate.mapping === 'standard' && pads[chosenIdx]?.mapping !== 'standard')) {
+          chosenIdx = i;
+        }
       }
     }
 
+    // 2) Otherwise keep previously active connected pad if it still exists
+    if (chosenIdx === -1 && this.activePadIndex >= 0 && this.activePadIndex < pads.length) {
+      const prevPad = pads[this.activePadIndex];
+      if (prevPad && prevPad.connected) {
+        chosenIdx = this.activePadIndex;
+      }
+    }
+
+    // 3) Otherwise pick a pad with deliberate stick push (> 0.55), preferring standard mapping
+    if (chosenIdx === -1) {
+      for (let i = 0; i < pads.length; i++) {
+        const candidate = pads[i];
+        if (!candidate || !candidate.connected) continue;
+        if (isPadStickDeliberate(candidate)) {
+          if (chosenIdx === -1 || (candidate.mapping === 'standard' && pads[chosenIdx]?.mapping !== 'standard')) {
+            chosenIdx = i;
+          }
+        }
+      }
+    }
+
+    // 4) Fallback: first connected pad (preferring mapping === 'standard')
+    if (chosenIdx === -1) {
+      for (let i = 0; i < pads.length; i++) {
+        const candidate = pads[i];
+        if (!candidate || !candidate.connected) continue;
+        if (chosenIdx === -1 || (candidate.mapping === 'standard' && pads[chosenIdx]?.mapping !== 'standard')) {
+          chosenIdx = i;
+        }
+      }
+    }
+
+    const pad = chosenIdx >= 0 ? pads[chosenIdx] ?? null : null;
     if (!pad) {
+      this.activePadIndex = -1;
       if (this.wasConnected) {
         this.wasConnected = false;
         const hadFire = this.prevFire;
-        this.reset();
+        this.reset(true);
         // Emit one clean release frame when a controller disconnects mid-walk or mid-charge!
         return {
           left: false,
           right: false,
           up: false,
           down: false,
+          navLeft: false,
+          navRight: false,
+          navUp: false,
+          navDown: false,
+          confirmPressed: false,
+          cancelPressed: false,
           fireHeld: false,
           fireJustPressed: false,
           fireJustReleased: hadFire,
@@ -247,13 +363,13 @@ export class GamepadPoller {
       }
       return null;
     }
+    this.activePadIndex = chosenIdx;
     this.wasConnected = true;
 
     const axX = pad.axes[0] ?? 0;
     const axY = pad.axes[1] ?? 0;
-    const dead = Math.max(0.08, Math.min(0.65, deadzone));
     const btn = (i: number) =>
-      Boolean(pad!.buttons[i]?.pressed || (pad!.buttons[i]?.value ?? 0) > 0.5);
+      Boolean(pad.buttons[i]?.pressed || (pad.buttons[i]?.value ?? 0) > 0.5);
 
     const left = axX < -dead || btn(14);
     const right = axX > dead || btn(15);
@@ -272,6 +388,12 @@ export class GamepadPoller {
       right,
       up,
       down,
+      navLeft: left && !this.prevLeft,
+      navRight: right && !this.prevRight,
+      navUp: up && !this.prevUp,
+      navDown: down && !this.prevDown,
+      confirmPressed: fireHeld && !this.prevFire,
+      cancelPressed: jumpNow && !this.prevJump,
       fireHeld,
       fireJustPressed: fireHeld && !this.prevFire,
       fireJustReleased: !fireHeld && this.prevFire,
@@ -290,6 +412,10 @@ export class GamepadPoller {
     this.prevRepeat = repeatNow;
     this.prevCenter = centerNow;
     this.prevPause = pauseNow;
+    this.prevLeft = left;
+    this.prevRight = right;
+    this.prevUp = up;
+    this.prevDown = down;
     return frame;
   }
 }

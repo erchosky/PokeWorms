@@ -41,16 +41,21 @@ export class MusicSequencer {
   private currentTrack: MusicTrackId = 'main_menu';
   private trackElements = new Map<MusicTrackId, HTMLAudioElement>();
   private gainNodes = new Map<MusicTrackId, GainNode>();
+  private failedTrackCooldown = new Map<MusicTrackId, number>();
   private pendingAutoplayRetry: boolean = false;
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1, vol));
     const eff = this.effectiveAudioVolume();
-    for (const el of this.trackElements.values()) {
-      el.volume = eff;
-    }
-    for (const gain of this.gainNodes.values()) {
-      gain.gain.value = eff;
+    for (const [track, el] of this.trackElements.entries()) {
+      const gain = this.gainNodes.get(track);
+      if (gain) {
+        // Avoid quadratic double-attenuation: apply volume exclusively on GainNode when routed!
+        el.volume = 1.0;
+        gain.gain.value = eff;
+      } else {
+        el.volume = eff;
+      }
     }
   }
 
@@ -109,10 +114,22 @@ export class MusicSequencer {
       el = new Audio();
       el.loop = true;
       el.preload = 'metadata';
-      el.crossOrigin = 'anonymous';
-      el.src = getPublicAssetUrl(TRACK_PATHS[track]);
+      const resolvedUrl = getPublicAssetUrl(TRACK_PATHS[track]);
+      // Only request CORS for same-origin URLs so cross-origin CDNs without CORS headers never stay silent
+      try {
+        const targetOrigin = new URL(resolvedUrl, window.location.href).origin;
+        if (targetOrigin === window.location.origin) {
+          el.crossOrigin = 'anonymous';
+        }
+      } catch {
+        // Relative URL fallback
+      }
+      el.src = resolvedUrl;
       el.onerror = () => {
-        // Temporary fallback to synth for THIS failure; next track change or gesture retries real audio
+        // Evict broken element so we never keep retrying a dead <audio> node, and fall back to synth cleanly!
+        this.trackElements.delete(track);
+        this.gainNodes.delete(track);
+        this.failedTrackCooldown.set(track, Date.now() + 30_000);
         if (this.enabled && !this.paused && this.currentTrack === track) {
           this.startFallbackSynth();
         }
@@ -120,15 +137,16 @@ export class MusicSequencer {
       this.trackElements.set(track, el);
     }
     // Attach Web Audio GainNode once AudioContext is unlocked so iOS volume slider works reliably
-    if (!this.gainNodes.has(track)) {
+    if (!this.gainNodes.has(track) && el.crossOrigin === 'anonymous') {
       const ctx = soundEngine.getContext();
       if (ctx && typeof ctx.createMediaElementSource === 'function') {
         try {
           const src = ctx.createMediaElementSource(el);
           const gain = ctx.createGain();
           gain.gain.value = this.effectiveAudioVolume();
+          el.volume = 1.0;
           src.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(soundEngine.getCompressor() ?? ctx.destination);
           this.gainNodes.set(track, gain);
         } catch {
           // Fallback to element.volume if MediaElementSource already attached or unsupported
@@ -143,6 +161,12 @@ export class MusicSequencer {
       this.startFallbackSynth();
       return;
     }
+    // If this track recently failed to load, keep synth fallback playing instead of going silent!
+    const failedUntil = this.failedTrackCooldown.get(track) ?? 0;
+    if (Date.now() < failedUntil) {
+      this.startFallbackSynth();
+      return;
+    }
     this.stopFallbackSynth();
     // Pause any other cached track
     for (const [id, otherEl] of this.trackElements.entries()) {
@@ -151,9 +175,13 @@ export class MusicSequencer {
 
     const el = this.getOrCreateTrackElement(track);
     const eff = this.effectiveAudioVolume();
-    el.volume = eff;
     const gain = this.gainNodes.get(track);
-    if (gain) gain.gain.value = eff;
+    if (gain) {
+      el.volume = 1.0;
+      gain.gain.value = eff;
+    } else {
+      el.volume = eff;
+    }
 
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
@@ -165,6 +193,11 @@ export class MusicSequencer {
 
   notifyUserGesture(): void {
     if (!this.enabled || this.paused) return;
+    const failedUntil = this.failedTrackCooldown.get(this.currentTrack) ?? 0;
+    if (Date.now() < failedUntil) {
+      if (this.timerId === null) this.startFallbackSynth();
+      return;
+    }
     const activeEl = this.trackElements.get(this.currentTrack);
     if (this.pendingAutoplayRetry || !activeEl || activeEl.paused) {
       this.pendingAutoplayRetry = false;
@@ -233,7 +266,7 @@ export class MusicSequencer {
     gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainVal), time + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(soundEngine.getCompressor() ?? ctx.destination);
     osc.start(time);
     osc.stop(time + duration + 0.01);
   }

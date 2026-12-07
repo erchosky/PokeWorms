@@ -12,6 +12,7 @@ import {
   SurfaceZoneEntity,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  WORM_HALF_H,
   WORM_HALF_W,
 } from '../engine/types';
 import {
@@ -1227,9 +1228,16 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (weaponId === 'rock_girder') {
-      const overlapsWorm = engine.worms.some(
-        (w) => w.alive && w.hp > 0 && Math.hypot(w.x - wx, w.y - wy) < 34,
-      );
+      const cos = Math.cos(engine.girderAngle);
+      const sin = Math.sin(engine.girderAngle);
+      const halfLen = 46 + WORM_HALF_W + 4;
+      const halfThick = 8 + WORM_HALF_H + 4;
+      const overlapsWorm = engine.worms.some((w) => {
+        if (!w.alive || w.hp <= 0) return false;
+        const dx = w.x - wx;
+        const dy = w.y - wy;
+        return Math.abs(dx * cos + dy * sin) <= halfLen && Math.abs(-dx * sin + dy * cos) <= halfThick;
+      });
       const valid = !overlapsWorm && wy < engine.waterLevel - 16 && wy > 40;
       ctx.save();
       ctx.rotate(engine.girderAngle);
@@ -1244,7 +1252,7 @@ export class CanvasRenderer {
       ctx.font = '800 11px ui-rounded, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = valid ? '#E2E8F0' : '#FCA5A5';
-      ctx.fillText('VIGA (Q/E rotar · Clic colocar)', 0, -24);
+      ctx.fillText('VIGA (, / . rotar · Clic colocar)', 0, -24);
     }
     ctx.restore();
   }

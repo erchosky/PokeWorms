@@ -70,6 +70,7 @@ interface GameHUDProps {
   onToggleAirstrikeDir: () => void;
   onRepeatLastShot?: () => void;
   onCapturePhoto?: () => void;
+  onRotateGirder?: (deltaRad: number) => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
 }
@@ -93,6 +94,7 @@ export const GameHUD = memo(function GameHUD({
   onToggleAirstrikeDir,
   onRepeatLastShot,
   onCapturePhoto,
+  onRotateGirder,
   onTouchInput,
   onResetInputs,
 }: GameHUDProps) {
@@ -494,8 +496,28 @@ export const GameHUD = memo(function GameHUD({
               </button>
             </div>
 
-            {/* Actions: FIRE big on the right, jumps stacked on narrow screens */}
+            {/* Actions: Girder rotate buttons when Rock Girder selected + FIRE / Jumps */}
             <div className="grid grid-cols-[auto_auto] gap-1.5 sm:flex sm:items-center sm:gap-2 short:gap-1.5">
+              {hud.selectedWeapon === 'rock_girder' && onRotateGirder && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onRotateGirder(-Math.PI / 12)}
+                    aria-label="Rotar viga a la izquierda"
+                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                  >
+                    ⟲ Viga
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRotateGirder(Math.PI / 12)}
+                    aria-label="Rotar viga a la derecha"
+                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                  >
+                    Viga ⟳
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => onTouchInput({ jumpBack: true })}
