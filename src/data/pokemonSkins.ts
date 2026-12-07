@@ -110,7 +110,9 @@ export type PokemonSkinId =
   | 'togeworm'
   | 'torterworm'
   | 'typhworm'
-  | 'zapworm';
+  | 'zapworm'
+  | 'ludicoworm'
+  | 'gloomworm';
 
 export interface PokemonSkinVisuals {
   bodyColor: string;
@@ -1610,7 +1612,163 @@ export const POKEMON_SKINS: readonly PokemonSkinDef[] = [
       pattern: 'striped_belly',
     },
   },
+  {
+    id: 'ludicoworm',
+    name: 'Ludicoworm',
+    evolvedName: 'Mega Ludicoworm',
+    inspiration: 'Ludicolo',
+    type: 'grass',
+    role: 'support',
+    cost: 3,
+    baseHp: 108,
+    weight: 1.05,
+    maxStamina: 100,
+    passiveName: 'Ritmo Relajado',
+    passiveDescription: 'Recupera +6 HP cada turno y recibe 15% menos daño explosivo mientras esté chill.',
+    moveSpeedMod: 1.02,
+    jumpMod: 1.04,
+    knockbackTakenMod: 0.92,
+    gravityMod: 1.0,
+    explosionDamageTakenMod: 0.85,
+    turnHealAmount: 6,
+    tagline: 'Sombrero frondoso, ojos tranquilos y cero estrés bajo bombardeo.',
+    visuals: {
+      bodyColor: '#D6C79C',
+      bodyShade: '#A6956A',
+      bellyColor: '#F3ECD2',
+      accentColor: '#4D9A2A',
+      secondaryAccent: '#FACC15',
+      eyeColor: '#EF4444',
+      chubbyFactor: 1.08,
+      headFeature: 'bulb_ears',
+      backFeature: 'giant_flower',
+      tailFeature: 'vine_tendrils',
+      pattern: 'striped_belly',
+    },
+  },
+  {
+    id: 'gloomworm',
+    name: 'Gloomworm',
+    evolvedName: 'Mega Gloomworm',
+    inspiration: 'Gloom',
+    type: 'grass',
+    role: 'artillery',
+    cost: 3,
+    baseHp: 102,
+    weight: 0.98,
+    maxStamina: 96,
+    passiveName: 'Aroma Espeso',
+    passiveDescription: 'Inmune a Veneno, recupera +5 HP en suelo firme y +12% daño especial.',
+    moveSpeedMod: 0.98,
+    jumpMod: 0.98,
+    knockbackTakenMod: 0.98,
+    gravityMod: 1.0,
+    immuneToPoison: true,
+    explosionDamageTakenMod: 0.94,
+    specialDamageMod: 1.12,
+    turnHealAmount: 5,
+    turnHealNeedsIntactGround: true,
+    tagline: 'Bandana roja, melena tupida y puntería sospechosamente fina.',
+    visuals: {
+      bodyColor: '#2B5B64',
+      bodyShade: '#1A3B42',
+      bellyColor: '#A9D6D2',
+      accentColor: '#569E32',
+      secondaryAccent: '#DC2626',
+      eyeColor: '#F87171',
+      chubbyFactor: 1.02,
+      headFeature: 'bulb_ears',
+      backFeature: 'giant_flower',
+      tailFeature: 'vine_tendrils',
+      pattern: 'segmented_belly',
+    },
+  },
 ];
+
+export interface PokemonLoreEntry {
+  habitat: { es: string; en: string };
+  character: { es: string; en: string };
+  motto: { es: string; en: string };
+}
+
+const CUSTOM_LORE: Partial<Record<PokemonSkinId, PokemonLoreEntry>> = {
+  charizorm: {
+    habitat: { es: 'Cumbres volcánicas y portadas de videojuegos', en: 'Volcanic peaks and game box art' },
+    character: { es: 'Orgulloso, explosivo y celoso de los dragones reales', en: 'Proud, fiery, and salty about real dragons' },
+    motto: { es: '«Si arde, era mi turno.»', en: '"If it burns, it was my turn."' },
+  },
+  blastworm: {
+    habitat: { es: 'Costas rocosas con chiringuito propio', en: 'Rocky coasts with its own beach bar' },
+    character: { es: 'Chulo, directo y fanático de empujar al agua', en: 'Cocky, blunt, and obsessed with water ring-outs' },
+    motto: { es: '«Dos cañones valen más que mil excusas.»', en: '"Two cannons beat a thousand excuses."' },
+  },
+  venuworm: {
+    habitat: { es: 'Invernaderos sospechosamente aromáticos', en: 'Suspiciously aromatic greenhouses' },
+    character: { es: 'Tranquilo en apariencia, implacable con las granadas', en: 'Mellow on the outside, ruthless with grenades' },
+    motto: { es: '«Orgánico, local y de 45 de daño.»', en: '"Organic, local, and 45 damage."' },
+  },
+  pikaworm: {
+    habitat: { es: 'Estudios de marketing y centrales eléctricas', en: 'Marketing studios and power plants' },
+    character: { es: 'Hiperactivo, consentido y con contrato blindado', en: 'Hyperactive, spoiled, and legally untouchable' },
+    motto: { es: '«100.000 voltios y cero evoluciones.»', en: '"100,000 volts and zero evolutions."' },
+  },
+  gengworm: {
+    habitat: { es: 'Sótanos oscuros de Torre Lavanda', en: 'Dark basements of Lavender Tower' },
+    character: { es: 'Bromista pesado con alergia al juego limpio', en: 'Relentless prankster allergic to fair play' },
+    motto: { es: '«Tu sombra ya me pertenece.»', en: '"Your shadow already belongs to me."' },
+  },
+  snorworm: {
+    habitat: { es: 'Mitad de cualquier carretera importante', en: 'The middle of every major highway' },
+    character: { es: 'Inamovible, hambriento y letal si le despiertan', en: 'Immovable, hungry, and lethal when woken up' },
+    motto: { es: '«Cinco minutos más... y os reviento.»', en: '"Five more minutes... then I blast you."' },
+  },
+  ludicoworm: {
+    habitat: { es: 'Praderas soleadas con música lo-fi de fondo', en: 'Sunny meadows with lo-fi beats playing' },
+    character: { es: 'Eternamente relajado, incluso con meteoritos cayendo', en: 'Eternally chill, even under meteor showers' },
+    motto: { es: '«Paz, buena vibra y un pepinazo suave.»', en: '"Peace, good vibes, and a gentle rocket."' },
+  },
+  gloomworm: {
+    habitat: { es: 'Claros húmedos envueltos en humo herbal', en: 'Damp forest clearings wrapped in herbal mist' },
+    character: { es: 'Babeante, despreocupado y sorprendentemente certero', en: 'Drooling, carefree, and shockingly accurate' },
+    motto: { es: '«¿Ya es mi turno? Bah, toma bomba.»', en: '"My turn already? Eh, catch this bomb."' },
+  },
+};
+
+const HABITAT_BY_TYPE: Record<ElementType, { es: string; en: string }> = {
+  fire: { es: 'Laderas volcánicas y calderas de magma', en: 'Volcanic slopes and magma calderas' },
+  water: { es: 'Acantilados marinos y fosas abisales', en: 'Sea cliffs and abyssal trenches' },
+  grass: { es: 'Bosques frondosos y praderas de Kanto', en: 'Lush forests and Kanto meadows' },
+  electric: { es: 'Cumbres tormentosas y torres de alta tensión', en: 'Stormy peaks and high-voltage towers' },
+  ghost: { es: 'Ruinas neblinosas y pisos altos de Torre Lavanda', en: 'Misty ruins and upper floors of Lavender Tower' },
+  normal: { es: 'Rutas tranquilas cerca de Centros Pokémon', en: 'Quiet routes near Pokémon Centers' },
+  fighting: { es: 'Dojos de montaña y gimnasios clandestinos', en: 'Mountain dojos and underground gyms' },
+  psychic: { es: 'Laboratorios secretos y templos flotantes', en: 'Secret labs and floating temples' },
+  rock: { es: 'Cavernas profundas y canteras de granito', en: 'Deep caverns and granite quarries' },
+  dragon: { es: 'Estratosfera e islas flotantes antiguas', en: 'Stratosphere and ancient floating islands' },
+};
+
+const CHARACTER_BY_ROLE: Record<PokemonRole, { es: string; en: string }> = {
+  tank: { es: 'Testarudo, imperturbable y fan de aguantar explosiones', en: 'Stubborn, unshakeable, and built to soak blasts' },
+  agile: { es: 'Nervioso, veloz y adicto a robar cajas antes que nadie', en: 'Restless, fast, and addicted to stealing crates first' },
+  artillery: { es: 'Calculador, obsesivo con el viento y letal a distancia', en: 'Calculating, wind-obsessed, and lethal from afar' },
+  brawler: { es: 'Impulsivo, temerario y amante del cuerpo a cuerpo', en: 'Impulsive, reckless, and obsessed with close combat' },
+  support: { es: 'Astuto, paciente y experto en sobrevivir a todo', en: 'Clever, patient, and built to outlast everyone' },
+  hybrid: { es: 'Impredecible, versátil y siempre con un truco guardado', en: 'Unpredictable, versatile, and always hiding a trick' },
+};
+
+export function getSkinLore(id: PokemonSkinId): PokemonLoreEntry {
+  const custom = CUSTOM_LORE[id];
+  if (custom) return custom;
+  const skin = getSkinById(id);
+  return {
+    habitat: HABITAT_BY_TYPE[skin.type],
+    character: CHARACTER_BY_ROLE[skin.role],
+    motto: {
+      es: `«${skin.tagline}»`,
+      en: `"${skin.inspiration} spirit with 2D artillery attitude."`,
+    },
+  };
+}
 
 export const POKEMON_SKIN_MAP: Record<PokemonSkinId, PokemonSkinDef> = Object.fromEntries(
   POKEMON_SKINS.map((skin) => [skin.id, skin]),

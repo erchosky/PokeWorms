@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Crosshair, Film, Home, RotateCcw, Sliders, Sparkles, Trophy, UserPlus, Users } from 'lucide-react';
+import { Award, Crosshair, FastForward, Film, Home, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
 import { getWeaponById } from '../data/weapons';
 import { MatchSummary } from '../engine/types';
+import { tr } from '../i18n';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import { getNextRankTierForElo } from '../net/protocol';
 import { WormRenderer } from '../renderer/WormRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { WeaponSpriteIcon } from './AssetIcons';
+import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 interface VictoryScreenProps {
   summary: MatchSummary;
@@ -21,8 +23,14 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const recentlyCompletedMissions = useGameStore((s) => s.recentlyCompletedMissions);
   const lastProgressionReward = useGameStore((s) => s.lastProgressionReward);
+  const language = useGameStore((s) => s.language);
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const [exportingClip, setExportingClip] = useState(false);
+  const [skipAnim, setSkipAnim] = useState(false);
+
+  // No B-to-menu here: players mashing B (= jump) at the end of a match would skip the results.
+  // Use the D-pad + A on the "Menú" button instead.
+  useMenuGamepadNav(true);
 
   const handleExportHighlightClip = () => {
     const canvas = podiumRef.current;
@@ -282,15 +290,30 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
             ref={podiumRef}
             className="w-full max-w-[42.5rem] h-auto rounded-2xl comic-border"
           />
-          <button
-            type="button"
-            disabled={exportingClip}
-            onClick={handleExportHighlightClip}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-black border border-slate-600 cursor-pointer disabled:opacity-60"
-          >
-            <Film className="w-3.5 h-3.5" aria-hidden="true" />
-            {exportingClip ? 'Grabando clip (2.5s)...' : 'Exportar Clip / Captura'}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={exportingClip}
+              onClick={handleExportHighlightClip}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-black border border-slate-600 cursor-pointer disabled:opacity-60"
+            >
+              <Film className="w-3.5 h-3.5" aria-hidden="true" />
+              {exportingClip ? tr('victory.recordingClip', language) : tr('victory.exportClip', language)}
+            </button>
+            {!skipAnim && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSkipAnim(true);
+                  setEloBarAnimated(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 cursor-pointer"
+              >
+                <FastForward className="w-3.5 h-3.5" aria-hidden="true" />
+                {tr('victory.skipAnim', language)}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Trainer XP Progression + Shot of the Match Highlight Row */}
@@ -421,6 +444,82 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {/* HP Per Turn Line Chart */}
+        {summary.hpTimeline && summary.hpTimeline.length >= 2 && (
+          <div className="bg-slate-900/95 p-4 rounded-2xl comic-border space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                <TrendingDown className="w-4 h-4" aria-hidden="true" /> {tr('victory.hpChart', language)}
+              </h2>
+              <div className="flex flex-wrap gap-3 text-[0.6875rem] font-black">
+                {summary.teamStats.map((t) => (
+                  <span key={t.teamId} className="inline-flex items-center gap-1.5" style={{ color: t.color }}>
+                    <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: t.color }} />
+                    {t.teamName}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {(() => {
+              const pts = summary.hpTimeline!;
+              const maxHp = Math.max(
+                100,
+                ...pts.flatMap((p) => Object.values(p.teamHps)),
+              );
+              const W = 640;
+              const H = 150;
+              const padL = 34;
+              const padR = 14;
+              const padT = 12;
+              const padB = 22;
+              const innerW = W - padL - padR;
+              const innerH = H - padT - padB;
+              return (
+                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-36 sm:h-40 overflow-visible">
+                  {[0, 0.5, 1].map((frac) => {
+                    const y = padT + innerH * (1 - frac);
+                    return (
+                      <g key={frac}>
+                        <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="rgba(148,163,184,0.2)" strokeDasharray="4 4" />
+                        <text x={padL - 6} y={y + 3} textAnchor="end" fill="#94A3B8" fontSize="9" fontWeight="700">
+                          {Math.round(maxHp * frac)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {summary.teamStats.map((team) => {
+                    const poly = pts
+                      .map((p, idx) => {
+                        const x = padL + (idx / Math.max(1, pts.length - 1)) * innerW;
+                        const hp = p.teamHps[team.teamId] ?? 0;
+                        const y = padT + innerH * (1 - Math.min(1, hp / maxHp));
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ');
+                    return (
+                      <polyline
+                        key={team.teamId}
+                        fill="none"
+                        stroke={team.color}
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={poly}
+                      />
+                    );
+                  })}
+                  <text x={padL} y={H - 4} fill="#94A3B8" fontSize="9" fontWeight="700">
+                    T{pts[0].turn}
+                  </text>
+                  <text x={W - padR} y={H - 4} textAnchor="end" fill="#94A3B8" fontSize="9" fontWeight="700">
+                    T{pts[pts.length - 1].turn}
+                  </text>
+                </svg>
+              );
+            })()}
           </div>
         )}
 
@@ -563,23 +662,23 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
               <button
                 type="button"
                 onClick={rematch}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base comic-border cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base comic-border cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98]"
               >
-                <RotateCcw className="w-5 h-5" aria-hidden="true" /> Revancha (mismos equipos)
+                <RotateCcw className="w-5 h-5" aria-hidden="true" /> {tr('victory.playAnother', language)}
               </button>
               <button
                 type="button"
                 onClick={() => setScreen('setup')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base comic-border cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base comic-border cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98]"
               >
-                <Sliders className="w-5 h-5" aria-hidden="true" /> Cambiar Mapa / Equipos
+                <Sliders className="w-5 h-5" aria-hidden="true" /> {tr('victory.changeSetup', language)}
               </button>
               <button
                 type="button"
                 onClick={returnToMenu}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-base comic-border cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-base comic-border cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98]"
               >
-                <Home className="w-5 h-5" aria-hidden="true" /> Menú Principal
+                <Home className="w-5 h-5" aria-hidden="true" /> {tr('victory.mainMenu', language)}
               </button>
             </>
           )}

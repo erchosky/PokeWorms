@@ -10,8 +10,10 @@ import {
   FallingTerrainChunk,
   LastShotRecord,
   SurfaceZoneEntity,
+  TimeOfDay,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  WORM_HALF_H,
   WORM_HALF_W,
 } from '../engine/types';
 import {
@@ -26,7 +28,7 @@ import { assetLoader } from './AssetLoader';
 import { ParticleSystem } from './ParticleSystem';
 import { TerrainVisuals } from './TerrainVisuals';
 import { WeaponRenderer } from './WeaponRenderer';
-import { WormDrawOptions, WormRenderer } from './WormRenderer';
+import { TombstoneStyle, WormDrawOptions, WormRenderer } from './WormRenderer';
 
 const OUTLINE = '#141416';
 const TEAM_SHAPES: readonly ('▲' | '●' | '■' | '◆')[] = ['▲', '●', '■', '◆'];
@@ -51,6 +53,11 @@ export class CanvasRenderer {
   speechBubbleScale: number = 1.0;
   colorblindMode: boolean = false;
   photoFilter: PhotoFilterId = 'none';
+  overheadMode: 'always' | 'aiming' = 'always';
+  tombstoneStyle: TombstoneStyle = 'pokeball';
+  shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma' = 'classic';
+  private lightFlashes: { x: number; y: number; r: number; life: number; maxLife: number; color: string }[] = [];
+  private bgTimeOfDay: TimeOfDay = 'day';
   private lastTrailEmit = new Map<string, number>();
   private teamColorMap = new Map<string, string>();
   private teamShapeMap = new Map<string, '▲' | '●' | '■' | '◆'>();
@@ -159,6 +166,7 @@ export class CanvasRenderer {
     this.lastTrailEmit.clear();
     this.skidEmitCooldown.clear();
     this.chunkSprites.clear();
+    this.lightFlashes.length = 0;
     this.teamColorMap.clear();
     this.teamShapeMap.clear();
     for (let i = 0; i < engine.teams.length; i++) {
@@ -216,13 +224,47 @@ export class CanvasRenderer {
     switch (event.type) {
       case 'explosion':
         if (event.x !== undefined && event.y !== undefined) {
+          const r = event.radius ?? 40;
           this.particles.spawnExplosion(
             event.x,
             event.y,
-            event.radius ?? 40,
+            r,
             event.weaponId === 'super_pokeball' ? '#FDE047' : undefined,
             this.getMaterialDebrisPalette(event.material),
           );
+          this.lightFlashes.push({
+            x: event.x,
+            y: event.y,
+            r: Math.max(95, r * 3.4),
+            life: 0.34,
+            maxLife: 0.34,
+            color: event.weaponId === 'super_pokeball' ? '#FEF08A' : '#FB923C',
+          });
+        }
+        break;
+      case 'heal_pulse':
+        if (event.x !== undefined && event.y !== undefined) {
+          this.lightFlashes.push({
+            x: event.x,
+            y: event.y,
+            r: (event.radius ?? 160) * 1.15,
+            life: 0.55,
+            maxLife: 0.55,
+            color: '#4ADE80',
+          });
+        }
+        break;
+      case 'shield_activate':
+      case 'shield_block':
+        if (event.x !== undefined && event.y !== undefined) {
+          this.lightFlashes.push({
+            x: event.x,
+            y: event.y,
+            r: 85,
+            life: 0.32,
+            maxLife: 0.32,
+            color: '#38BDF8',
+          });
         }
         break;
       case 'evolution':
@@ -296,7 +338,13 @@ export class CanvasRenderer {
     }
   }
 
-  private ensureCachedSkyAndHills(vw: number, vh: number, biome: BiomeDef, dpr: number = 1): void {
+  private ensureCachedSkyAndHills(
+    vw: number,
+    vh: number,
+    biome: BiomeDef,
+    dpr: number = 1,
+    timeOfDay: TimeOfDay = 'day',
+  ): void {
     // Bucket sky dimensions to 64px increments so dragging window edges doesn't rebake every resize pixel!
     const rw = Math.max(128, Math.ceil(vw / 64) * 64);
     const rh = Math.max(128, Math.ceil(vh / 64) * 64);
@@ -305,6 +353,7 @@ export class CanvasRenderer {
     if (
       !this.bgCanvas ||
       this.bgBiomeId !== biome.id ||
+      this.bgTimeOfDay !== timeOfDay ||
       this.bgWidth !== rw ||
       this.bgHeight !== rh ||
       Math.abs(this.bgDpr - effDpr) > 0.25
@@ -313,6 +362,7 @@ export class CanvasRenderer {
       this.bgCanvas.width = Math.round(rw * effDpr);
       this.bgCanvas.height = Math.round(rh * effDpr);
       this.bgBiomeId = biome.id;
+      this.bgTimeOfDay = timeOfDay;
       this.bgWidth = rw;
       this.bgHeight = rh;
       this.bgDpr = effDpr;
@@ -320,10 +370,29 @@ export class CanvasRenderer {
       if (bctx) {
         bctx.setTransform(effDpr, 0, 0, effDpr, 0, 0);
         const skyGrad = bctx.createLinearGradient(0, 0, 0, rh);
-        skyGrad.addColorStop(0, biome.skyTop);
-        skyGrad.addColorStop(1, biome.skyBottom);
+        if (timeOfDay === 'night') {
+          skyGrad.addColorStop(0, '#070B1E');
+          skyGrad.addColorStop(1, '#1E1B4B');
+        } else if (timeOfDay === 'dawn') {
+          skyGrad.addColorStop(0, '#312E81');
+          skyGrad.addColorStop(0.55, '#DB2777');
+          skyGrad.addColorStop(1, '#FB923C');
+        } else {
+          skyGrad.addColorStop(0, biome.skyTop);
+          skyGrad.addColorStop(1, biome.skyBottom);
+        }
         bctx.fillStyle = skyGrad;
         bctx.fillRect(0, 0, rw, rh);
+
+        if (timeOfDay === 'night') {
+          bctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+          for (let s = 0; s < 55; s++) {
+            const sx = ((s * 193 + 37) % rw);
+            const sy = ((s * 89 + 19) % Math.round(rh * 0.62));
+            const sr = (s % 3 === 0) ? 1.8 : 1.1;
+            bctx.fillRect(sx, sy, sr, sr);
+          }
+        }
 
         if (biome.celestialType === 'sun') {
           const sx = rw * 0.82;
@@ -421,7 +490,7 @@ export class CanvasRenderer {
       const last = this.lastTrailEmit.get(proj.id) ?? -1;
       if (t - last >= 0.035) {
         this.lastTrailEmit.set(proj.id, t);
-        const trailColor =
+        let trailColor =
           proj.weaponId === 'flamethrower'
             ? '#FB923C'
             : proj.weaponId === 'hydro_pump'
@@ -433,6 +502,14 @@ export class CanvasRenderer {
                   : proj.weaponId === 'thunder'
                     ? '#FEF08A'
                     : '#CBD5E1';
+        if (this.shotTrailStyle === 'rainbow') {
+          const hue = Math.round((t * 320 + i * 65) % 360);
+          trailColor = `hsl(${hue}, 95%, 65%)`;
+        } else if (this.shotTrailStyle === 'ember') {
+          trailColor = (Math.floor(t * 20) % 2 === 0) ? '#F97316' : '#FDE047';
+        } else if (this.shotTrailStyle === 'plasma') {
+          trailColor = (Math.floor(t * 20) % 2 === 0) ? '#22D3EE' : '#C084FC';
+        }
         const pDrawX = proj.prevX !== undefined ? proj.prevX + (proj.x - proj.prevX) * alpha : proj.x;
         const pDrawY = proj.prevY !== undefined ? proj.prevY + (proj.y - proj.prevY) * alpha : proj.y;
         this.particles.spawnTrail(pDrawX, pDrawY, trailColor, proj.radius * 0.65);
@@ -459,7 +536,7 @@ export class CanvasRenderer {
 
     // 1. Cached Sky & Parallax Background (device-resolution crisp + lower-band hill blits!)
     const curDpr = logicalWidth ? ctx.canvas.width / Math.max(1, logicalWidth) : 1;
-    this.ensureCachedSkyAndHills(vw, vh, biome, curDpr);
+    this.ensureCachedSkyAndHills(vw, vh, biome, curDpr, engine.timeOfDay);
     const hasFilter = this.photoFilter !== 'none';
     if (hasFilter) {
       ctx.save();
@@ -571,6 +648,7 @@ export class CanvasRenderer {
           worm.tombstoneY,
           worm.name,
           worm.tombstoneAngle ?? 0,
+          this.tombstoneStyle,
         );
       }
     }
@@ -661,6 +739,9 @@ export class CanvasRenderer {
       opts.slopeAngle = worm.slopeAngle;
       opts.hp = worm.hp;
       opts.maxHp = worm.maxHp;
+      opts.displayHp = worm.displayHp ?? worm.hp;
+      opts.recentDamageTaken = worm.recentDamageTaken ?? 0;
+      opts.shieldActive = Boolean(worm.shieldActive);
       opts.isCharging = worm.isCharging;
       opts.airSpinAngle = worm.airSpinAngle;
       opts.hurtTimer = worm.hurtTimer;
@@ -675,7 +756,9 @@ export class CanvasRenderer {
       opts.ownerName = worm.ownerName;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);
-      opts.showOverhead = !engine.config.demoMode;
+      opts.showOverhead =
+        !engine.config.demoMode &&
+        (this.overheadMode === 'always' || isActive || Boolean(worm.aimedAt) || worm.hurtTimer > 0);
       opts.isActive = isActive && !engine.config.demoMode;
       opts.evolved = Boolean(worm.evolved);
       opts.stamina = worm.stamina;
@@ -706,6 +789,18 @@ export class CanvasRenderer {
           drawX,
           drawY,
         );
+        // Blast radius preview along aim ray for straight/low-gravity weapons!
+        if (
+          showAim &&
+          activeTeam.controller === 'human' &&
+          !fogHidesGuide &&
+          selectedWeaponDef &&
+          selectedWeaponDef.blastRadius >= 24 &&
+          !selectedWeaponDef.requiresTargetClick &&
+          (selectedWeaponDef.gravityScale ?? 1) <= 0.35
+        ) {
+          this.drawAimBlastPreview(ctx, engine, worm, selectedWeaponDef.blastRadius, t);
+        }
       }
     }
 
@@ -745,24 +840,79 @@ export class CanvasRenderer {
     // 10. Animated Water / Lava / Mist Fluid Layer (clipped to visible camera X!)
     this.drawFluid(ctx, biome, engine.waterLevel, t, viewMinX, viewMaxX);
 
-    // 11. Explosions, splashes, debris, stars, comic speech bubbles (LOD culled when zoomed far out!) & floating texts
+    // 10b. Interactive weather splashes/snow glints on terrain surfaces
+    if (engine.weather === 'rain' || engine.weather === 'hail') {
+      this.drawTerrainWeatherImpacts(ctx, engine, viewMinX, viewMaxX, t);
+    }
+
+    // 11. Explosions, splashes, debris, stars & floating texts
     this.particles.renderParticles(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
+    this.particles.renderFloatingTexts(ctx);
+
+    // 11a. Dynamic explosion/ability radial light flashes (dramatic in Cavern, Lavender Tower & Night!)
+    if (this.lightFlashes.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = this.lightFlashes.length - 1; i >= 0; i--) {
+        const lf = this.lightFlashes[i];
+        lf.life -= dt;
+        if (lf.life <= 0) {
+          this.lightFlashes.splice(i, 1);
+          continue;
+        }
+        const ratio = lf.life / lf.maxLife;
+        const grad = ctx.createRadialGradient(lf.x, lf.y, 4, lf.x, lf.y, lf.r);
+        grad.addColorStop(0, lf.color);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = ratio * (engine.timeOfDay === 'night' || engine.config.topography === 'cavern' ? 0.65 : 0.36);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(lf.x, lf.y, lf.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Subtle atmospheric tint for dawn / night
+    if (engine.timeOfDay === 'night') {
+      ctx.fillStyle = 'rgba(10, 16, 44, 0.18)';
+      ctx.fillRect(0, 0, vw, vh);
+    } else if (engine.timeOfDay === 'dawn') {
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
+      ctx.fillRect(0, 0, vw, vh);
+    }
+
+    // 11b. Screen-space crisp HiDPI Comic Speech Bubbles (1:1 Retina sharp at any zoom level!)
     const clampedAlpha = Math.min(1, alpha);
-    const showSpeechLod = cam.zoom >= 0.58 * cam.viewScale;
-    if (showSpeechLod) {
+    const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
+    if (showSpeechLod && engine.speechBubbles.length > 0) {
       for (let i = 0; i < engine.speechBubbles.length; i++) {
         const b = engine.speechBubbles[i];
         if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
         const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
         const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
-        if (bx >= viewMinX - 80 && bx <= viewMaxX + 80) {
-          WormRenderer.drawSpeechBubble(ctx, b, bx, by, this.speechBubbleScale);
+        if (bx >= viewMinX - 120 && bx <= viewMaxX + 120) {
+          const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
+          const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 58 - cam.y) * cam.zoom;
+          WormRenderer.drawSpeechBubble(
+            ctx,
+            b,
+            sxScreen,
+            syScreen,
+            this.speechBubbleScale,
+            vw,
+            vh,
+          );
         }
       }
     }
-    this.particles.renderFloatingTexts(ctx);
 
-    ctx.restore();
+    // 11c. Off-screen worm edge arrows (team color + distance in meters!)
+    if (!engine.config.demoMode) {
+      this.drawOffscreenWormArrows(ctx, engine, vw, vh, cam);
+    }
 
     // 12. Screen-space Weather Visual Overlay (rain, hail, fog, sandstorm, gale, sun glow)
     if (engine.weather !== 'clear') {
@@ -1129,6 +1279,69 @@ export class CanvasRenderer {
         ctx.arc(0, 5, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (crate.kind === 'rare_weapon') {
+      const pulse = 1 + Math.sin(t * 5.5) * 0.06;
+      ctx.save();
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#7E22CE';
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-13, -12, 26, 23, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.font = '900 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', 0, 0);
+      ctx.restore();
+    } else if (crate.kind === 'weather') {
+      ctx.fillStyle = '#0284C7';
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '900 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚡', 0, 0);
+    } else if (crate.kind === 'held_item') {
+      ctx.fillStyle = '#0F766E';
+      ctx.strokeStyle = '#5EEAD4';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '900 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🎒', 0, 0);
+    } else if (crate.kind === 'trap') {
+      const spr = assetLoader.getCrate('ammo');
+      if (spr) {
+        const sz = 28;
+        ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+      } else {
+        ctx.fillStyle = '#B45309';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(-12, -11, 24, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (Math.sin(t * 5) > 0.65) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.beginPath();
+        ctx.arc(0, -1, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       const spr = assetLoader.getCrate('ammo');
       if (spr) {
@@ -1227,9 +1440,16 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (weaponId === 'rock_girder') {
-      const overlapsWorm = engine.worms.some(
-        (w) => w.alive && w.hp > 0 && Math.hypot(w.x - wx, w.y - wy) < 34,
-      );
+      const cos = Math.cos(engine.girderAngle);
+      const sin = Math.sin(engine.girderAngle);
+      const halfLen = 46 + WORM_HALF_W + 4;
+      const halfThick = 8 + WORM_HALF_H + 4;
+      const overlapsWorm = engine.worms.some((w) => {
+        if (!w.alive || w.hp <= 0) return false;
+        const dx = w.x - wx;
+        const dy = w.y - wy;
+        return Math.abs(dx * cos + dy * sin) <= halfLen && Math.abs(-dx * sin + dy * cos) <= halfThick;
+      });
       const valid = !overlapsWorm && wy < engine.waterLevel - 16 && wy > 40;
       ctx.save();
       ctx.rotate(engine.girderAngle);
@@ -1244,7 +1464,7 @@ export class CanvasRenderer {
       ctx.font = '800 11px ui-rounded, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = valid ? '#E2E8F0' : '#FCA5A5';
-      ctx.fillText('VIGA (Q/E rotar · Clic colocar)', 0, -24);
+      ctx.fillText('VIGA (, / . rotar · Clic colocar)', 0, -24);
     }
     ctx.restore();
   }
@@ -1276,6 +1496,38 @@ export class CanvasRenderer {
     ctx.fillStyle = biome.fluidColor;
     ctx.fill();
 
+    // Animated custom Fluid Textures (Acid for Lavender Tower, Abyssal Blue Water for water biomes!)
+    const fluidKind: 'acid' | 'water' | null =
+      biome.id === 'lavender_tower'
+        ? 'acid'
+        : biome.isLavaLike
+          ? null
+          : 'water';
+    if (fluidKind) {
+      const f0 = assetLoader.getFluidFrame(fluidKind, 0);
+      const f1 = assetLoader.getFluidFrame(fluidKind, 1);
+      if (f0) {
+        ctx.save();
+        ctx.clip();
+        const tileW = 256;
+        const tileH = 74;
+        const scrollSpeed = fluidKind === 'acid' ? 18 : 34;
+        const scrollX = (t * scrollSpeed) % tileW;
+        const bobY = Math.sin(t * 2.6) * 3;
+        const blend = (Math.sin(t * 3.8) + 1) * 0.5;
+        const firstTileX = Math.floor((startX - tileW) / tileW) * tileW - scrollX;
+        for (let tx = firstTileX; tx < endX + tileW; tx += tileW) {
+          ctx.globalAlpha = 0.82;
+          ctx.drawImage(f0, tx, waterLevel - 10 + bobY, tileW + 1, tileH);
+          if (f1 && blend > 0.05) {
+            ctx.globalAlpha = blend * 0.72;
+            ctx.drawImage(f1, tx + 6, waterLevel - 10 - bobY * 0.7, tileW + 1, tileH);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
     // Glowing wave crest line (visible slice only!)
     ctx.strokeStyle = biome.fluidSurface;
     ctx.lineWidth = 4;
@@ -1303,6 +1555,128 @@ export class CanvasRenderer {
       ctx.fill();
     }
 
+    ctx.restore();
+  }
+
+  private drawAimBlastPreview(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    worm: { x: number; y: number; facing: 1 | -1; aimAngle: number },
+    blastRadius: number,
+    t: number,
+  ): void {
+    const worldAngle = worm.facing === 1 ? -worm.aimAngle : Math.PI + worm.aimAngle;
+    const dx = Math.cos(worldAngle);
+    const dy = Math.sin(worldAngle);
+    let hitX: number | null = null;
+    let hitY: number | null = null;
+    for (let d = 24; d <= 440; d += 8) {
+      const px = worm.x + dx * d;
+      const py = worm.y - 4 + dy * d;
+      if (px < 0 || px > WORLD_WIDTH || py > engine.waterLevel || engine.terrain.isSolid(px, py)) {
+        hitX = px;
+        hitY = py;
+        break;
+      }
+    }
+    if (hitX === null || hitY === null) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+    ctx.lineWidth = 1.6;
+    const pulse = 1 + Math.sin(t * 7) * 0.04;
+    ctx.beginPath();
+    ctx.arc(hitX, hitY, blastRadius * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawTerrainWeatherImpacts(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    viewMinX: number,
+    viewMaxX: number,
+    t: number,
+  ): void {
+    const isRain = engine.weather === 'rain';
+    ctx.save();
+    ctx.strokeStyle = isRain ? 'rgba(186, 230, 253, 0.65)' : 'rgba(240, 249, 255, 0.85)';
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.8)';
+    ctx.lineWidth = 1.3;
+    const span = Math.max(200, viewMaxX - viewMinX);
+    for (let i = 0; i < 14; i++) {
+      const phase = (t * 2.4 + i * 0.41) % 1;
+      const wx = Math.max(20, Math.min(WORLD_WIDTH - 20, viewMinX + ((i * 173 + Math.floor(t * 2) * 53) % span)));
+      const surfY = engine.terrain.findSurfaceY(wx, 40, engine.waterLevel - 8);
+      if (surfY === null) continue;
+      if (isRain) {
+        const rx = 2 + phase * 7;
+        ctx.globalAlpha = 1 - phase;
+        ctx.beginPath();
+        ctx.ellipse(wx, surfY, rx, rx * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = 0.65 + Math.sin(t * 6 + i) * 0.25;
+        ctx.fillRect(wx - 2, surfY - 2, 4, 2.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawOffscreenWormArrows(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    vw: number,
+    vh: number,
+    cam: GameEngine['camera'],
+  ): void {
+    const margin = 30;
+    const minSx = margin;
+    const maxSx = vw - margin;
+    const minSy = 66;
+    const maxSy = vh - 76;
+    ctx.save();
+    for (let i = 0; i < engine.worms.length; i++) {
+      const w = engine.worms[i];
+      if (!w.alive || w.hp <= 0) continue;
+      const sx = vw * 0.5 + (w.x - cam.x) * cam.zoom;
+      const sy = vh * 0.5 + (w.y - cam.y) * cam.zoom;
+      if (sx >= 16 && sx <= vw - 16 && sy >= 46 && sy <= vh - 56) continue;
+      const clampedX = Math.max(minSx, Math.min(maxSx, sx));
+      const clampedY = Math.max(minSy, Math.min(maxSy, sy));
+      const angle = Math.atan2(sy - clampedY, sx - clampedX);
+      const distMeters = Math.max(1, Math.round(Math.hypot(w.x - cam.x, w.y - cam.y) / 24));
+      const color = this.teamColorMap.get(w.teamId) ?? '#FACC15';
+
+      ctx.save();
+      ctx.translate(clampedX, clampedY);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(11, -5.5);
+      ctx.lineTo(11, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.font = '900 9px ui-rounded, system-ui, sans-serif';
+      ctx.fillStyle = '#F8FAFC';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${distMeters}m`, 0, 0.5);
+      ctx.restore();
+    }
     ctx.restore();
   }
 

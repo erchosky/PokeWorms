@@ -14,7 +14,6 @@ import {
   AIM_PANIC_QUIPS,
   COMBO_QUIPS,
   EVOLUTION_QUIPS,
-  filterDialogueText,
   FIRE_REACTION_QUIPS,
   FLYING_PANIC_QUIPS,
   formatTemplate,
@@ -22,7 +21,9 @@ import {
   GRUDGE_TRIGGER_QUIPS,
   HURT_QUIPS,
   LAST_WORDS_QUIPS,
+  MISS_RETORT_REPLIES,
   MISSED_SHOT_QUIPS,
+  pickBanterConversation,
   pickRivalryQuip,
   SPECIES_TURN_QUIPS,
   TEAMMATE_KO_QUIPS,
@@ -34,11 +35,15 @@ import {
 import { AIController } from './AIController';
 import { Camera } from './Camera';
 import { BlastHitResult, CombatResolver } from './CombatResolver';
+import { CrateManager } from './CrateManager';
 import { MatchStats } from './MatchStats';
+import { SkillshotTracker } from './SkillshotTracker';
+import { SuddenDeathManager } from './SuddenDeathManager';
 import {
   SAVE_APP_VERSION,
   SAVE_SCHEMA_VERSION,
   SavedLocalMatch,
+  SavedWormExtras,
 } from './MatchPersistence';
 import { applyWormWalkStep, computeWormJumpMult, computeWormWalkSpeedMult } from './MovementPhysics';
 import { Physics } from './Physics';
@@ -54,6 +59,7 @@ import {
 } from './TerrainMask';
 import { TurnMachine } from './TurnMachine';
 import {
+  CombatLogEntry,
   CrateEntity,
   CrateKind,
   EngineEvent,
@@ -64,11 +70,14 @@ import {
   HyperBeamState,
   INITIAL_WATER_LEVEL,
   InputState,
+  LastShotRecord,
   MatchConfig,
   MatchSummary,
   ProjectileEntity,
   SpeechBubbleEntity,
+  SuddenDeathVariant,
   TeamState,
+  TimeOfDay,
   TurnPhase,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -113,6 +122,9 @@ const MAX_PICKUP_CRATES = 4;
 const MAX_ACTIVE_MINES = 3;
 const STALE_CRATE_ROUNDS = 6;
 
+/** Turn-start banter waits for the TURN_INTRO banner (1.0 s) to clear before the first bubble. */
+const TURN_START_DIALOGUE_DELAY = 0.95;
+
 export class GameEngine {
   readonly config: MatchConfig;
   readonly terrain: TerrainMask;
@@ -123,10 +135,18 @@ export class GameEngine {
   readonly rng: PRNG;
   readonly surfaceZones = new SurfaceZoneManager();
   readonly replayRecorder = new ReplayRecorder();
+  readonly skillshots = new SkillshotTracker();
   private readonly aiRng: PRNG;
+  /** Cosmetic-only randomness (quips, banter, ticker lines): never perturbs gameplay RNG (crates, crits…). */
+  private readonly dialogueRng: PRNG;
   private readonly weaponExecutor: WeaponExecutor;
-  familyFilter: boolean = false;
   girderAngle: number = 0;
+  suddenDeathVariant: SuddenDeathVariant = 'water_rise';
+  timeOfDay: TimeOfDay = 'day';
+  combatLog: CombatLogEntry[] = [];
+  private combatLogSeq: number = 1;
+  private lastFootstepAt: number = 0;
+  private firstBloodEmitted: boolean = false;
   private tickerTimer: number = 3.2;
   private lastFiredWeaponId: WeaponId = 'flamethrower';
   private lastFiredPower: number = 0.6;
@@ -137,6 +157,14 @@ export class GameEngine {
   projectiles: ProjectileEntity[] = [];
   crates: CrateEntity[] = [];
   speechBubbles: SpeechBubbleEntity[] = [];
+  private pendingSpeechReplies: {
+    wormId: string;
+    text: string;
+    delay: number;
+    duration: number;
+    color?: string;
+  }[] = [];
+  private lastQuipBySkin = new Map<string, string>();
   fallingChunks: FallingTerrainChunk[] = [];
   hyperBeam: HyperBeamState | null = null;
   pendingLightnings: PendingLightningStrike[] = [];
@@ -243,6 +271,7 @@ export class GameEngine {
     this.listeners = listeners;
     this.rng = new PRNG(config.seed);
     this.aiRng = new PRNG(config.seed ^ 0x7f7f7f7f);
+    this.dialogueRng = new PRNG(config.seed ^ 0x2468ace1);
     this.terrain = new TerrainMask(WORLD_WIDTH, WORLD_HEIGHT);
     this.camera = new Camera();
     this.stats = new MatchStats();
@@ -587,10 +616,26 @@ export class GameEngine {
     this.projectiles = [];
     this.crates = [];
     this.speechBubbles = [];
+    this.pendingSpeechReplies = [];
     this.surfaceZones.clear();
     this.hyperBeam = null;
     this.pendingLightnings = [];
     this.eventLog = [];
+    this.combatLog = [];
+    this.combatLogSeq = 1;
+    this.lastFootstepAt = 0;
+    this.firstBloodEmitted = false;
+    this.suddenDeathVariant = SuddenDeathManager.pickVariant(
+      this.config.seed,
+      this.config.suddenDeathVariant,
+    );
+    const todPool: readonly TimeOfDay[] = ['day', 'dawn', 'night'];
+    this.timeOfDay =
+      this.config.timeOfDay ??
+      (this.config.biome === 'lavender_tower'
+        ? // Haunted tower stays spooky (night or dawn), but no longer identical every match
+          (['night', 'night', 'dawn'] as const)[Math.abs(this.config.seed >> 3) % 3]
+        : todPool[Math.abs(this.config.seed >> 3) % todPool.length]);
     this.matchSummary = null;
     this.waterLevel = INITIAL_WATER_LEVEL;
     this.combosTriggered = 0;
@@ -635,7 +680,8 @@ export class GameEngine {
         const baseHp = normalizeStats ? 100 : skin.baseHp;
         const itemHpBonus = scheme.startingHpOverride !== undefined ? 0 : (item.maxHpBonus ?? 0);
         const startHp = Math.max(1, (scheme.startingHpOverride ?? baseHp) + itemHpBonus);
-        const maxStam = Math.round(skin.maxStamina * (item.staminaMod ?? 1.0));
+        const baseStam = normalizeStats ? 100 : skin.maxStamina;
+        const maxStam = Math.round(baseStam * (item.staminaMod ?? 1.0));
         const worm: WormEntity = {
           id: wormId,
           teamId: tCfg.id,
@@ -655,6 +701,10 @@ export class GameEngine {
           aimAngle: 0.35,
           hp: startHp,
           maxHp: startHp,
+          displayHp: startHp,
+          recentDamageTaken: 0,
+          recentDamageTimer: 0,
+          shieldActive: false,
           alive: true,
           drowned: false,
           grounded: true,
@@ -826,6 +876,10 @@ export class GameEngine {
     if (!scheme.unlockAllTurn1 && def.unlockTurn > Math.max(1, team.turnsTaken)) return false;
     if (!WeaponExecutor.hasAmmo(team, weaponId)) return false;
     team.selectedWeapon = weaponId;
+    const activeW = this.getActiveWorm();
+    if (activeW) {
+      activeW.lastWeaponId = weaponId;
+    }
     if (def.requiresTargetClick) {
       const w = this.getActiveWorm();
       if (w) {
@@ -970,6 +1024,20 @@ export class GameEngine {
   }
 
   exportLocalSaveState(): SavedLocalMatch {
+    const wormLastShots: Record<string, LastShotRecord> = {};
+    for (const w of this.worms) {
+      if (w.lastShot) {
+        wormLastShots[w.id] = {
+          weaponId: w.lastShot.weaponId,
+          points: w.lastShot.points.map((pt) => ({ x: pt.x, y: pt.y })),
+          impactX: w.lastShot.impactX,
+          impactY: w.lastShot.impactY,
+          facing: w.lastShot.facing,
+          aimAngle: w.lastShot.aimAngle,
+          power: w.lastShot.power,
+        };
+      }
+    }
     return {
       version: SAVE_SCHEMA_VERSION,
       appVersion: SAVE_APP_VERSION,
@@ -981,9 +1049,27 @@ export class GameEngine {
       wind: this.wind,
       waterLevel: this.waterLevel,
       suddenDeathActive: this.turnMachine.suddenDeathActive,
+      suddenDeathVariant: this.suddenDeathVariant,
+      timeOfDay: this.timeOfDay,
+      combatLog: this.combatLog.map((e) => ({ ...e })),
+      combatLogSeq: this.combatLogSeq,
+      suddenDeathAnnounced: this.suddenDeathAnnounced,
+      lastSuddenDeathRound: this.lastSuddenDeathRound,
       lastCrateRound: this.lastCrateDropRound,
       lastBiomeEventRound: this.lastBiomeEventRound,
+      entityIdCounter: this.entityIdCounter,
+      surfaceZoneNextId: this.surfaceZones.getNextId(),
       rngState: this.rng.getState(),
+      stats: this.stats.exportState(),
+      aiState: this.ai.exportState(),
+      wormLastShots,
+      replayState: this.replayRecorder.exportState(),
+      wormExtras: this.exportWormExtras(),
+      skillshots: this.skillshots.exportState(),
+      firstBloodEmitted: this.firstBloodEmitted,
+      pendingSpeechReplies: this.pendingSpeechReplies.map((r) => ({ ...r })),
+      lastQuipBySkin: Object.fromEntries(this.lastQuipBySkin),
+      elapsedTime: this.elapsedTime,
       terrainRle: encodeMaskRle(this.terrain.data),
       snapshot: this.getNetworkSnapshot(0),
     };
@@ -992,6 +1078,7 @@ export class GameEngine {
   restoreLocalSaveState(saved: SavedLocalMatch): void {
     if (saved.terrainRle && saved.terrainRle.length > 0) {
       decodeMaskRle(saved.terrainRle, this.terrain.data);
+      this.terrain.markCoarseDirty();
       this.terrainVersion += 1;
     }
     if (typeof saved.rngState === 'number' && Number.isFinite(saved.rngState)) {
@@ -1003,11 +1090,119 @@ export class GameEngine {
     if (typeof saved.lastBiomeEventRound === 'number') {
       this.lastBiomeEventRound = saved.lastBiomeEventRound;
     }
+    if (typeof saved.lastSuddenDeathRound === 'number') {
+      this.lastSuddenDeathRound = saved.lastSuddenDeathRound;
+    }
+    if (typeof saved.suddenDeathAnnounced === 'boolean') {
+      this.suddenDeathAnnounced = saved.suddenDeathAnnounced;
+    }
+    if (typeof saved.entityIdCounter === 'number' && saved.entityIdCounter >= 1) {
+      this.entityIdCounter = Math.floor(saved.entityIdCounter);
+    }
+    if (typeof saved.surfaceZoneNextId === 'number' && saved.surfaceZoneNextId >= 1) {
+      this.surfaceZones.setNextId(saved.surfaceZoneNextId);
+    }
+    this.stats.restoreState(saved.stats);
+    this.ai.restoreState(saved.aiState);
+    this.replayRecorder.restoreState(saved.replayState);
     this.applyNetworkSnapshot(saved.snapshot);
+    // Snap prevX/prevY to exact restored positions so frame 1 has zero interpolation jump,
+    // and restore per-worm lastShot so "Repetir tiro" works immediately after resume!
+    for (const w of this.worms) {
+      w.prevX = w.x;
+      w.prevY = w.y;
+      const savedShot = saved.wormLastShots?.[w.id];
+      if (savedShot) {
+        w.lastShot = {
+          ...savedShot,
+          points: savedShot.points.map((pt) => ({ x: pt.x, y: pt.y })),
+        };
+      }
+    }
     if (typeof saved.suddenDeathActive === 'boolean') {
       this.turnMachine.suddenDeathActive = saved.suddenDeathActive;
     }
+    if (saved.suddenDeathVariant) this.suddenDeathVariant = saved.suddenDeathVariant;
+    if (saved.timeOfDay) this.timeOfDay = saved.timeOfDay;
+    if (Array.isArray(saved.combatLog)) this.combatLog = saved.combatLog.map((e) => ({ ...e }));
+    if (typeof saved.combatLogSeq === 'number') this.combatLogSeq = saved.combatLogSeq;
+    this.skillshots.restoreState(saved.skillshots);
+    if (typeof saved.firstBloodEmitted === 'boolean') this.firstBloodEmitted = saved.firstBloodEmitted;
+    if (Array.isArray(saved.pendingSpeechReplies)) {
+      this.pendingSpeechReplies = saved.pendingSpeechReplies.map((r) => ({ ...r }));
+    }
+    if (saved.lastQuipBySkin) this.lastQuipBySkin = new Map(Object.entries(saved.lastQuipBySkin));
+    if (typeof saved.elapsedTime === 'number' && Number.isFinite(saved.elapsedTime)) {
+      // lastDamagedAt timestamps are relative to elapsedTime (kill-credit windows must keep working)
+      this.elapsedTime = saved.elapsedTime;
+    }
+    this.restoreWormExtras(saved.wormExtras);
     this.emitHudSnapshot(true);
+  }
+
+  private exportWormExtras(): Record<string, SavedWormExtras> {
+    const out: Record<string, SavedWormExtras> = {};
+    for (const w of this.worms) {
+      out[w.id] = {
+        lastDamagedByTeamId: w.lastDamagedByTeamId,
+        lastDamagedByWormId: w.lastDamagedByWormId,
+        lastDamagedAt: w.lastDamagedAt,
+        dyingKillerTeamId: w.dyingKillerTeamId,
+        displayHp: w.displayHp,
+        lastWeaponId: w.lastWeaponId,
+        tombstoneX: w.tombstoneX,
+        tombstoneY: w.tombstoneY,
+        tombstoneVx: w.tombstoneVx,
+        tombstoneVy: w.tombstoneVy,
+        tombstoneAngle: w.tombstoneAngle,
+        tombstoneGrounded: w.tombstoneGrounded,
+      };
+    }
+    return out;
+  }
+
+  private restoreWormExtras(extras: Record<string, SavedWormExtras> | undefined): void {
+    for (const w of this.worms) {
+      const ex = extras?.[w.id];
+      if (!ex) {
+        // Older saves: at least stop HP bars from animating down from full health on load
+        w.displayHp = w.hp;
+        continue;
+      }
+      w.lastDamagedByTeamId = ex.lastDamagedByTeamId;
+      w.lastDamagedByWormId = ex.lastDamagedByWormId;
+      w.lastDamagedAt = ex.lastDamagedAt;
+      w.dyingKillerTeamId = ex.dyingKillerTeamId;
+      w.displayHp = typeof ex.displayHp === 'number' ? ex.displayHp : w.hp;
+      w.lastWeaponId = ex.lastWeaponId;
+      if (typeof ex.tombstoneX === 'number') w.tombstoneX = ex.tombstoneX;
+      if (typeof ex.tombstoneY === 'number') w.tombstoneY = ex.tombstoneY;
+      w.tombstoneVx = ex.tombstoneVx;
+      w.tombstoneVy = ex.tombstoneVy;
+      w.tombstoneAngle = ex.tombstoneAngle;
+      w.tombstoneGrounded = ex.tombstoneGrounded;
+    }
+  }
+
+  /**
+   * Cheap integrity check used by the server after an exception interrupted a handler:
+   * returns a description of the first corrupted value, or null when the state is sane.
+   */
+  findStateCorruption(): string | null {
+    const validPhases: readonly string[] = [
+      'TURN_INTRO', 'PLAYER_CONTROL', 'CHARGING', 'ACTION_ACTIVE', 'RETREAT', 'SETTLING',
+      'DAMAGE_RESOLUTION', 'CRATE_DROP', 'SUDDEN_DEATH_UPDATE', 'VICTORY_CHECK', 'MATCH_OVER',
+    ];
+    if (!validPhases.includes(this.turnMachine.phase)) return `phase=${this.turnMachine.phase}`;
+    if (!Number.isFinite(this.waterLevel) || !Number.isFinite(this.wind)) return 'water/wind not finite';
+    for (const w of this.worms) {
+      if (![w.x, w.y, w.vx, w.vy, w.hp].every(Number.isFinite)) return `worm ${w.id} has non-finite values`;
+    }
+    for (const p of this.projectiles) {
+      if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) return `projectile ${p.id} has non-finite values`;
+    }
+    if (this.activeTeamIndex < 0 || this.activeTeamIndex >= this.teams.length) return 'activeTeamIndex out of range';
+    return null;
   }
 
   centerCameraOnActiveWorm(): void {
@@ -1222,6 +1417,27 @@ export class GameEngine {
     }
     this.speechBubbles.length = sbWrite;
 
+    // Fire scheduled 2-worm conversation replies once their delay elapses
+    if (this.pendingSpeechReplies.length > 0) {
+      let prWrite = 0;
+      for (let i = 0; i < this.pendingSpeechReplies.length; i++) {
+        const rep = this.pendingSpeechReplies[i];
+        rep.delay -= dt;
+        if (rep.delay <= 0) {
+          const responder = this.wormById.get(rep.wormId);
+          if (responder && responder.alive && responder.hp > 0) {
+            this.spawnSpeechBubble(responder, rep.text, rep.duration, rep.color);
+          }
+          continue;
+        }
+        if (prWrite !== i) {
+          this.pendingSpeechReplies[prWrite] = rep;
+        }
+        prWrite++;
+      }
+      this.pendingSpeechReplies.length = prWrite;
+    }
+
     // Drive sequential dramatic KO countdowns (one worm at a time -> last words -> self-detonation!)
     if (this.aimPanicCooldown > 0) this.aimPanicCooldown = Math.max(0, this.aimPanicCooldown - dt);
     this.updateAimPanicAndChessClock(dt);
@@ -1346,9 +1562,12 @@ export class GameEngine {
     const activeTeam = this.getActiveTeam();
     const activeWorm = this.getActiveWorm();
 
-    if (phase === 'TURN_INTRO') {
+    if (phase === 'VICTORY_CHECK') {
+      this.flushPendingZeroHpKOs();
+    } else if (phase === 'TURN_INTRO') {
       // Critical: always clear any held input on turn transition so the next worm never walks stuck!
       this.resetInputs(true);
+      this.flushPendingZeroHpKOs();
       if (prevPhase === 'VICTORY_CHECK') {
         this.rotateToNextAliveTeamAndWorm();
       }
@@ -1359,6 +1578,8 @@ export class GameEngine {
       this.turnDamageDealt = 0;
 
       // Increment team turn counter & compute fair round count
+      this.skillshots.onTurnStart();
+      this.stats.recordTurnHpSnapshot(this.turnMachine.turnCount, this.teams, this.worms);
       const team = this.getActiveTeam();
       if (team) {
         team.turnsTaken += 1;
@@ -1397,7 +1618,7 @@ export class GameEngine {
             Math.hypot(w.x - zoneAdv.propagatedFireX!, w.y - zoneAdv.propagatedFireY!) < 150,
         );
         if (nearbyGrass) {
-          this.spawnSpeechBubble(nearbyGrass, this.rng.pick(FIRE_REACTION_QUIPS), 2.0);
+          this.spawnSpeechBubble(nearbyGrass, this.dialogueRng.pick(FIRE_REACTION_QUIPS), 2.0);
         }
       }
 
@@ -1416,17 +1637,27 @@ export class GameEngine {
       }
 
       const worm = this.getActiveWorm();
-      // Guard against 0-HP worm starting a turn (reap any zero-HP ghost cleanly before turn intro)
-      if (worm && worm.alive && worm.hp <= 0) {
-        worm.alive = false;
+      // Guard against 0-HP worm starting a turn (properly finalize KO/tombstone & switch to living teammate!)
+      if (!worm || !worm.alive || worm.hp <= 0) {
+        this.flushPendingZeroHpKOs();
         this.selectNextWormForActiveTeam();
       }
       const verifiedWorm = this.getActiveWorm();
       if (team && verifiedWorm && verifiedWorm.alive && verifiedWorm.hp > 0) {
         const worm = verifiedWorm;
         const activeSkin = getSkinById(worm.skinId);
-        // Refill movement stamina every turn based on species agility/weight
-        worm.stamina = worm.maxStamina || activeSkin.maxStamina;
+        // Refill movement stamina every turn (normalized in Ranked so species don't differ)
+        worm.stamina = worm.maxStamina || (worm.normalized ? 100 : activeSkin.maxStamina);
+        // Restore this worm's remembered last weapon if still unlocked and has ammo!
+        if (worm.lastWeaponId) {
+          const prevDef = getWeaponById(worm.lastWeaponId);
+          const schemeDef = getSchemeById(this.config.scheme);
+          const unlocked =
+            schemeDef.unlockAllTurn1 || prevDef.unlockTurn <= Math.max(1, team.turnsTaken);
+          if (unlocked && WeaponExecutor.hasAmmo(team, worm.lastWeaponId)) {
+            team.selectedWeapon = worm.lastWeaponId;
+          }
+        }
         this.ensureValidSelectedWeapon(team);
         const ownerSuffix =
           worm.ownerName && worm.ownerName !== worm.name
@@ -1441,22 +1672,57 @@ export class GameEngine {
         this.targetCursorY = Math.max(120, worm.y - 40);
         this.emitEvent({
           type: 'turn_start',
+          x: worm.x,
+          y: worm.y,
           wormId: worm.id,
           teamId: team.id,
+          skinId: worm.skinId,
+          isEnemyTurn: team.controller !== 'human' || Boolean(worm.botControlled),
         });
 
-        // Turn-start quip: occasional Type Rivalry roast against nearest enemy, otherwise species South Park quip!
+        // Turn-start dialogue: 2-worm back-and-forth conversations, type rivalries, or non-repeating species quips!
         this.stats.onNewTurn();
-        if (!this.config.demoMode && this.rng.chance(0.75)) {
+        if (!this.config.demoMode && this.dialogueRng.chance(0.82)) {
           const nearestEnemy = this.worms
             .filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId)
             .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
-          const rivalLine =
-            nearestEnemy && this.rng.chance(0.35)
-              ? pickRivalryQuip(worm.type, nearestEnemy.type, () => this.rng.next())
-              : null;
-          const quips = SPECIES_TURN_QUIPS[worm.skinId] ?? SPECIES_TURN_QUIPS.charizorm;
-          this.spawnSpeechBubble(worm, rivalLine ?? this.rng.pick(quips), 2.4);
+          const nearestAlly = this.worms
+            .filter((w) => w.alive && w.hp > 0 && w.teamId === worm.teamId && w.id !== worm.id)
+            .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
+
+          const useConversation = (nearestEnemy || nearestAlly) && this.dialogueRng.chance(0.46);
+          if (useConversation) {
+            const talkToAlly = Boolean(nearestAlly && (!nearestEnemy || this.dialogueRng.chance(0.24)));
+            const partner = talkToAlly ? nearestAlly! : nearestEnemy!;
+            const exchange = pickBanterConversation(
+              worm.skinId,
+              worm.type,
+              partner.skinId,
+              partner.type,
+              talkToAlly,
+              () => this.dialogueRng.next(),
+            );
+            // Start talking once the turn-intro banner has cleared so bubbles never overlap it
+            this.scheduleSpeechReply(worm.id, exchange.lineA, TURN_START_DIALOGUE_DELAY, 2.5);
+            this.scheduleSpeechReply(partner.id, exchange.lineB, TURN_START_DIALOGUE_DELAY + 1.45, 2.5);
+          } else {
+            const rivalLine =
+              nearestEnemy && this.dialogueRng.chance(0.36)
+                ? pickRivalryQuip(worm.type, nearestEnemy.type, () => this.dialogueRng.next())
+                : null;
+            if (rivalLine) {
+              this.scheduleSpeechReply(worm.id, rivalLine, TURN_START_DIALOGUE_DELAY, 2.4);
+            } else {
+              const quips = SPECIES_TURN_QUIPS[worm.skinId] ?? SPECIES_TURN_QUIPS.charizorm;
+              const prevLine = this.lastQuipBySkin.get(worm.skinId);
+              let picked = this.dialogueRng.pick(quips);
+              if (picked === prevLine && quips.length > 1) {
+                picked = quips[(quips.indexOf(picked) + 1) % quips.length];
+              }
+              this.lastQuipBySkin.set(worm.skinId, picked);
+              this.scheduleSpeechReply(worm.id, picked, TURN_START_DIALOGUE_DELAY, 2.4);
+            }
+          }
         }
 
         // Generalized Species Sustain Passives (Venuworm, Celeworm, Gardeworm, Sylveworm, Togeworm, Torterworm, Jigglyworm)
@@ -1513,9 +1779,32 @@ export class GameEngine {
       this.bannerText = null;
       const curW = this.getActiveWorm();
       if (!curW || !curW.alive || curW.hp <= 0) {
-        if (curW && curW.hp <= 0) curW.alive = false;
-        this.turnMachine.phase = 'SETTLING';
-        this.turnMachine.phaseTimer = 0.2;
+        // Select a living teammate BEFORE finalizing the 0-HP KO so its tombstone detonation
+        // never triggers onActiveWormDamaged() and cancels the team's turn!
+        this.selectNextWormForActiveTeam();
+        if (this.activeWormId === curW?.id) {
+          this.activeWormId = '';
+          this.activeWormCache = undefined;
+        }
+        this.flushPendingZeroHpKOs();
+        let replacement = this.getActiveWorm();
+        if (!replacement || !replacement.alive || replacement.hp <= 0) {
+          this.selectNextWormForActiveTeam();
+          replacement = this.getActiveWorm();
+        }
+        const team = this.getActiveTeam();
+        if (team && replacement && replacement.alive && replacement.hp > 0) {
+          replacement.stamina =
+            replacement.maxStamina ||
+            (replacement.normalized ? 100 : getSkinById(replacement.skinId).maxStamina);
+          this.ensureValidSelectedWeapon(team);
+          this.camera.follow(replacement.x, replacement.y, true);
+          this.targetCursorX = replacement.x + replacement.facing * 90;
+          this.targetCursorY = Math.max(120, replacement.y - 40);
+        } else {
+          this.turnMachine.transitionTo('SETTLING', 0.2);
+          return;
+        }
       }
     } else if (phase === 'RETREAT') {
       this.bannerText = '¡RETIRADA!';
@@ -1563,6 +1852,13 @@ export class GameEngine {
             : `-${tick.damage} Veneno`;
         const color = tick.status === 'burn' ? '#FB923C' : '#C084FC';
         this.emitFloatingText(w.x, w.y - 26, label, color, 1.0);
+        this.emitEvent({
+          type: 'status_tick',
+          statusKind: tick.status,
+          x: w.x,
+          y: w.y,
+          wormId: w.id,
+        });
       }
 
       // Sandstorm chip damage (-4 HP to non-Rock worms of the team that just acted)
@@ -1612,22 +1908,60 @@ export class GameEngine {
       this.lastCrateDropRound = this.turnMachine.roundCount;
       this.spawnRandomCrate();
     } else if (phase === 'SUDDEN_DEATH_UPDATE') {
+      const sdLabel = SuddenDeathManager.getVariantLabel(this.suddenDeathVariant, 'es');
       if (!this.suddenDeathAnnounced) {
         this.suddenDeathAnnounced = true;
         this.bannerText =
           this.config.suddenDeathTurn > 0
-            ? '¡MUERTE SÚBITA! ¡SUBE EL NIVEL!'
-            : '¡LÍMITE DE RONDAS! ¡MUERTE SÚBITA!';
+            ? `¡MUERTE SÚBITA! ${sdLabel.toUpperCase()}`
+            : `¡LÍMITE DE RONDAS! ${sdLabel.toUpperCase()}`;
         this.bannerColor = '#EF4444';
-        this.pushLog('¡MUERTE SÚBITA! Sube el líquido y los supervivientes pierden energía.');
-        this.emitEvent({ type: 'sudden_death' });
+        this.pushLog(`¡MUERTE SÚBITA (${sdLabel})! Los supervivientes pierden energía cada ronda.`);
+        this.emitEvent({ type: 'sudden_death', text: this.suddenDeathVariant });
       }
-      // Advance water & HP attrition ONCE per full round (fair for 2, 3, and 4 teams!)
+      // Advance variant effects & HP attrition ONCE per full round (fair for 2, 3, and 4 teams!)
       const curRound = this.turnMachine.roundCount;
       if (curRound > this.lastSuddenDeathRound) {
         this.lastSuddenDeathRound = curRound;
-        this.waterLevel = Math.max(60, this.waterLevel - 36);
-        this.camera.triggerShake(6, 0.45);
+        const sdStep = SuddenDeathManager.stepRound(
+          this.suddenDeathVariant,
+          this.rng,
+          this.terrain,
+          this.waterLevel,
+        );
+        this.waterLevel = Math.max(60, this.waterLevel - sdStep.waterRisePx);
+        this.bannerText = sdStep.bannerText;
+        this.bannerColor = '#EF4444';
+        if (sdStep.forcedWeather) {
+          this.applyWeatherChange(sdStep.forcedWeather, 3, sdStep.bannerText);
+        }
+        if (sdStep.windBoost !== undefined) {
+          this.wind = Math.max(-100, Math.min(100, Math.round(sdStep.windBoost)));
+        }
+        if (sdStep.crumbleBlasts.length > 0) {
+          const hpBefore = new Map(this.worms.map((w) => [w.id, w.hp]));
+          for (const b of sdStep.crumbleBlasts) {
+            this.triggerExplosion({
+              cx: b.x,
+              cy: b.y,
+              blastRadius: b.radius,
+              baseDamage: 16,
+              weaponKnockback: 0.9,
+              attackType: 'neutral_mine',
+              weaponId: 'mine',
+              destroysTerrain: true,
+            });
+          }
+          // Environmental tremors: a worm they hurt must not credit its KO to whoever shot it earlier
+          for (const w of this.worms) {
+            if ((hpBefore.get(w.id) ?? w.hp) > w.hp) {
+              w.lastDamagedByTeamId = undefined;
+              w.lastDamagedByWormId = undefined;
+              w.dyingKillerTeamId = undefined;
+            }
+          }
+        }
+        this.camera.triggerShake(7, 0.45);
         for (const w of this.worms) {
           if (!w.alive) continue;
           if (w.hp > 1) {
@@ -1642,6 +1976,7 @@ export class GameEngine {
       }
     } else if (phase === 'MATCH_OVER') {
       this.resetInputs(true);
+      this.stats.recordTurnHpSnapshot(this.turnMachine.turnCount, this.teams, this.worms);
       this.matchSummary = {
         ...this.stats.buildSummary(
           this.teams,
@@ -1650,6 +1985,7 @@ export class GameEngine {
         ),
         combosTriggered: this.combosTriggered,
         wormsEvolved: this.wormsEvolved,
+        skillshotBonusXp: this.skillshots.totalBonusXp,
         isDailyChallenge: this.config.isDailyChallenge,
         dailyDateKey: this.config.dailyDateKey,
       };
@@ -1682,8 +2018,24 @@ export class GameEngine {
       }
     }
     if (nearest) {
-      this.spawnSpeechBubble(nearest, this.rng.pick(MISSED_SHOT_QUIPS), 2.1);
+      this.spawnSpeechBubble(nearest, this.dialogueRng.pick(MISSED_SHOT_QUIPS), 2.1);
+      this.emitEvent({ type: 'miss_shot', x: activeWorm.x, y: activeWorm.y, wormId: activeWorm.id });
+      if (activeWorm.alive && activeWorm.hp > 0 && this.dialogueRng.chance(0.55)) {
+        this.scheduleSpeechReply(activeWorm.id, this.dialogueRng.pick(MISS_RETORT_REPLIES), 1.35, 2.1);
+      }
     }
+  }
+
+  private scheduleSpeechReply(
+    wormId: string,
+    text: string,
+    delay: number,
+    duration: number = 2.3,
+    color?: string,
+  ): void {
+    // Keep at most one pending reply per worm so bubbles never stack awkwardly
+    this.pendingSpeechReplies = this.pendingSpeechReplies.filter((r) => r.wormId !== wormId);
+    this.pendingSpeechReplies.push({ wormId, text, delay, duration, color });
   }
 
   private spawnSpeechBubble(
@@ -1693,7 +2045,6 @@ export class GameEngine {
     color?: string,
   ): void {
     const team = this.teamById.get(worm.teamId);
-    const displayText = filterDialogueText(text, this.familyFilter);
     // Keep speech bubbles readable a bit longer so players enjoy every line
     const finalDur = duration + 1.65;
     this.speechBubbles = this.speechBubbles.filter((b) => b.wormId !== worm.id);
@@ -1705,7 +2056,7 @@ export class GameEngine {
       y: worm.y,
       prevX: worm.x,
       prevY: worm.y,
-      text: displayText,
+      text,
       color: color ?? team?.color ?? '#FACC15',
       life: finalDur,
       maxLife: finalDur,
@@ -1714,7 +2065,7 @@ export class GameEngine {
       type: 'speech_bubble',
       x: worm.x,
       y: worm.y,
-      text: displayText,
+      text,
       wormId: worm.id,
     });
   }
@@ -1746,9 +2097,15 @@ export class GameEngine {
 
     this.camera.follow(next.x, next.y, true);
     if (!this.config.demoMode) {
-      this.spawnSpeechBubble(next, this.rng.pick(LAST_WORDS_QUIPS), 1.4, '#EF4444');
+      this.spawnSpeechBubble(next, this.dialogueRng.pick(LAST_WORDS_QUIPS), 1.4, '#EF4444');
     }
-    this.emitEvent({ type: 'ko_countdown', x: next.x, y: next.y, wormId: next.id });
+    this.emitEvent({
+      type: 'ko_countdown',
+      x: next.x,
+      y: next.y,
+      wormId: next.id,
+      skinId: next.skinId,
+    });
   }
 
   private updateDyingSequence(dt: number): void {
@@ -1789,6 +2146,32 @@ export class GameEngine {
     for (const w of this.worms) {
       w.dig.active = false;
       w.rope.active = false;
+    }
+  }
+
+  private flushPendingZeroHpKOs(): void {
+    this.enforceTutorialHpFloor();
+    if (this.activeDyingWormId !== null) {
+      const dying = this.worms.find((w) => w.id === this.activeDyingWormId);
+      this.activeDyingWormId = null;
+      if (dying && dying.alive && dying.hp <= 0) {
+        const killer =
+          dying.dyingKillerTeamId ??
+          (dying.lastDamagedByTeamId && dying.lastDamagedByTeamId !== dying.teamId
+            ? dying.lastDamagedByTeamId
+            : undefined);
+        this.killWormOnLand(dying, killer);
+      }
+    }
+    for (const w of this.worms) {
+      if (w.alive && w.hp <= 0) {
+        const killer =
+          w.dyingKillerTeamId ??
+          (w.lastDamagedByTeamId && w.lastDamagedByTeamId !== w.teamId
+            ? w.lastDamagedByTeamId
+            : undefined);
+        this.killWormOnLand(w, killer);
+      }
     }
   }
 
@@ -1967,6 +2350,11 @@ export class GameEngine {
           if (!this.isActiveWormAI()) {
             this.stats.humanMovedThisMatch = true;
           }
+          if (this.elapsedTime - this.lastFootstepAt >= 0.18) {
+            this.lastFootstepAt = this.elapsedTime;
+            const mat = this.terrain.get(Math.round(worm.x), Math.round(worm.y + WORM_HALF_H + 2));
+            this.emitEvent({ type: 'footstep', x: worm.x, y: worm.y + WORM_HALF_H, material: mat });
+          }
           this.camera.follow(worm.x, worm.y, true);
         }
       }
@@ -2061,6 +2449,7 @@ export class GameEngine {
       }
 
       if (outcome.bounced) {
+        proj.bounces = (proj.bounces ?? 0) + 1;
         this.emitEvent({ type: 'bounce', x: proj.x, y: proj.y, weaponId: proj.weaponId });
       }
 
@@ -2090,6 +2479,7 @@ export class GameEngine {
     proj.alive = false;
 
     const attacker = this.worms.find((w) => w.id === proj.ownerWormId);
+    const dmgBefore = this.turnDamageDealt;
     this.triggerExplosion({
       cx: proj.x,
       cy: proj.y,
@@ -2103,6 +2493,26 @@ export class GameEngine {
       destroysTerrain: proj.destroysTerrain,
       statusEffect: proj.statusEffect,
     });
+    // Award Skillshot XP & callouts if this projectile damaged an enemy!
+    if (this.turnDamageDealt > dmgBefore && !this.config.demoMode) {
+      if (proj.perfectShot) {
+        const perf = this.skillshots.recordPerfectShot();
+        if (perf) {
+          this.emitEvent({ type: 'skillshot', x: proj.x, y: proj.y, text: perf.labelEs, color: perf.color, value: perf.xpBonus });
+        }
+      }
+      const dist =
+        proj.originX !== undefined && proj.originY !== undefined
+          ? Math.hypot(proj.x - proj.originX, proj.y - proj.originY)
+          : 0;
+      const awards = this.skillshots.recordImpactShot(dist, proj.bounces ?? 0);
+      for (let ai = 0; ai < awards.length; ai++) {
+        const aw = awards[ai];
+        this.emitFloatingText(proj.x, proj.y - 54 - ai * 24, aw.labelEs, aw.color, 1.18);
+        this.pushLog(aw.labelEs);
+        this.emitEvent({ type: 'skillshot', x: proj.x, y: proj.y, text: aw.labelEs, color: aw.color, value: aw.xpBonus });
+      }
+    }
 
     if (proj.kind === 'cluster_parent') {
       const def = getWeaponById('draco_meteor');
@@ -2255,9 +2665,10 @@ export class GameEngine {
           text: combo.name,
           color: combo.color,
           teamId: attackerTeamId,
+          value: this.combosTriggered,
         });
-        if (attacker && !this.config.demoMode && this.rng.chance(0.75)) {
-          this.spawnSpeechBubble(attacker, this.rng.pick(COMBO_QUIPS), 1.9);
+        if (attacker && !this.config.demoMode && this.dialogueRng.chance(0.75)) {
+          this.spawnSpeechBubble(attacker, this.dialogueRng.pick(COMBO_QUIPS), 1.9);
         }
         // Charge attacker team's Legendary Surge bar on elemental combos (disabled in No-RNG mode)
         if (attackerTeamId && !disableRng && this.config.legendaryEventEnabled !== false) {
@@ -2353,6 +2764,7 @@ export class GameEngine {
       y: cy,
       radius: blastRadius,
       weaponId: weaponId === 'mine' ? undefined : weaponId,
+      attackType: attackType === 'neutral_mine' ? undefined : attackType,
       intensity,
       material: dominantMaterial,
     });
@@ -2381,6 +2793,16 @@ export class GameEngine {
     const target = this.worms.find((w) => w.id === hit.wormId);
     if (!target || !target.alive || target.hp <= 0) return;
 
+    // Protect defensive shield absorbs the incoming hit cleanly!
+    if (target.shieldActive && hit.damage > 0) {
+      target.shieldActive = false;
+      target.hurtTimer = 0.2;
+      this.emitFloatingText(target.x, target.y - 34, '🛡️ ¡BLOQUEADO!', '#38BDF8', 1.2);
+      this.pushLog(`🛡️ ¡La Protección de ${target.name} bloqueó el golpe!`);
+      this.emitEvent({ type: 'shield_block', x: target.x, y: target.y, wormId: target.id });
+      return;
+    }
+
     const prevHp = target.hp;
     let focusSashSaved = false;
     if (
@@ -2406,6 +2828,10 @@ export class GameEngine {
     target.skidding = false;
     target.hurtTimer = 0.5;
     target.animState = 'flying';
+    if (hit.damage > 0) {
+      target.recentDamageTaken = (target.recentDamageTaken ?? 0) + hit.damage;
+      target.recentDamageTimer = 1.9;
+    }
     this.turnDamageDealt += hit.damage;
 
     // Rocky Helmet reflection damage back to close attacker
@@ -2454,7 +2880,7 @@ export class GameEngine {
           this.pushLog(`💢 ¡${target.name} le guarda Rencor a ${attacker.name} (+18% daño)!`);
           this.emitEvent({ type: 'grudge', x: target.x, y: target.y, wormId: target.id });
           if (!this.config.demoMode) {
-            this.spawnSpeechBubble(target, this.rng.pick(GRUDGE_TRIGGER_QUIPS), 2.1);
+            this.spawnSpeechBubble(target, this.dialogueRng.pick(GRUDGE_TRIGGER_QUIPS), 2.1);
           }
         }
       }
@@ -2480,21 +2906,22 @@ export class GameEngine {
       );
       const launchSpd = Math.hypot(target.vx, target.vy);
       if (isFriendlyFire) {
-        this.spawnSpeechBubble(target, this.rng.pick(FRIENDLY_FIRE_QUIPS), 2.1);
+        this.spawnSpeechBubble(target, this.dialogueRng.pick(FRIENDLY_FIRE_QUIPS), 2.1);
+        this.emitEvent({ type: 'friendly_fire', x: target.x, y: target.y, wormId: target.id });
         this.pushLog(
-          formatTemplate(this.rng.pick(TICKER_FRIENDLY_TEMPLATES), {
+          formatTemplate(this.dialogueRng.pick(TICKER_FRIENDLY_TEMPLATES), {
             attacker: attacker!.name,
             victim: target.name,
           }),
         );
       } else if (launchSpd > 330 && target.hp > 0) {
-        this.spawnSpeechBubble(target, this.rng.pick(FLYING_PANIC_QUIPS), 1.9);
+        this.spawnSpeechBubble(target, this.dialogueRng.pick(FLYING_PANIC_QUIPS), 1.9);
       } else if (target.hp > 0 && hit.damage >= 14) {
-        this.spawnSpeechBubble(target, this.rng.pick(HURT_QUIPS), 1.9);
+        this.spawnSpeechBubble(target, this.dialogueRng.pick(HURT_QUIPS), 1.9);
       }
       if (hit.effectivenessCategory === 'super') {
         this.pushLog(
-          formatTemplate(this.rng.pick(TICKER_SUPER_EFFECTIVE_TEMPLATES), {
+          formatTemplate(this.dialogueRng.pick(TICKER_SUPER_EFFECTIVE_TEMPLATES), {
             attacker: attacker?.name ?? 'Ataque',
             victim: target.name,
             dmg: hit.damage,
@@ -2524,6 +2951,33 @@ export class GameEngine {
     }
 
     const effectiveWeapon = weaponId ?? this.lastFiredWeaponId;
+    if (hit.damage > 0) {
+      const aTeam = attackerTeamId ? this.teamById.get(attackerTeamId) : undefined;
+      const vTeam = this.teamById.get(target.teamId);
+      const wDef = getWeaponById(effectiveWeapon);
+      this.combatLog.unshift({
+        id: this.combatLogSeq++,
+        turn: this.turnMachine.turnCount,
+        round: this.turnMachine.roundCount,
+        attackerName: attacker?.name ?? 'Entorno',
+        attackerColor: aTeam?.color ?? '#94A3B8',
+        victimName: target.name,
+        victimColor: vTeam?.color ?? '#94A3B8',
+        weaponName: wDef?.name ?? 'Impacto',
+        damage: hit.damage,
+        effectiveness: hit.effectivenessCategory,
+        ko: isLethalHit,
+      });
+      if (this.combatLog.length > 40) this.combatLog.pop();
+    }
+    if (isLethalHit && attackerTeamId && attackerTeamId !== target.teamId && !this.config.demoMode) {
+      const multiKo = this.skillshots.recordEnemyKo();
+      if (multiKo) {
+        this.emitFloatingText(target.x, target.y - 64, multiKo.labelEs, multiKo.color, 1.28);
+        this.pushLog(multiKo.labelEs);
+        this.emitEvent({ type: 'skillshot', x: target.x, y: target.y, text: multiKo.labelEs, color: multiKo.color, value: multiKo.xpBonus });
+      }
+    }
     this.stats.recordDamage(
       attackerTeamId,
       attacker?.id,
@@ -2587,8 +3041,14 @@ export class GameEngine {
         target.y - 44,
         hit.effectivenessLabel,
         hit.effectivenessCategory === 'super' ? '#FDE047' : '#CBD5E1',
-        hit.effectivenessCategory === 'super' ? 1.15 : 0.9,
+        hit.effectivenessCategory === 'super' ? 1.18 : 0.92,
       );
+    } else if (hit.effectivenessCategory === 'super') {
+      this.emitFloatingText(target.x, target.y - 44, '⚡ ¡SÚPER EFICAZ! ×2', '#4ADE80', 1.22);
+    } else if (hit.effectivenessCategory === 'weak') {
+      this.emitFloatingText(target.x, target.y - 44, '↓ Poco eficaz ×0.5', '#94A3B8', 0.92);
+    } else if (hit.effectivenessCategory === 'immune') {
+      this.emitFloatingText(target.x, target.y - 44, '🚫 ¡INMUNE!', '#E2E8F0', 1.1);
     }
 
     if (hit.passiveTriggered) {
@@ -2615,6 +3075,13 @@ export class GameEngine {
             ? '#C084FC'
             : '#FACC15';
       this.emitFloatingText(target.x, target.y - 54, stLabel, stColor, 0.95);
+      this.emitEvent({
+        type: 'status_apply',
+        statusKind: hit.appliedStatus,
+        x: target.x,
+        y: target.y,
+        wormId: target.id,
+      });
     }
 
     this.emitEvent({
@@ -2623,6 +3090,8 @@ export class GameEngine {
       y: target.y,
       value: hit.damage,
       wormId: target.id,
+      skinId: target.skinId,
+      effectiveness: hit.effectivenessCategory,
     });
   }
 
@@ -2652,6 +3121,20 @@ export class GameEngine {
 
       if (!worm.alive) continue;
       if (worm.hurtTimer > 0) worm.hurtTimer = Math.max(0, worm.hurtTimer - dt);
+      // Smooth HP drain trail & cumulative recent damage popup timer
+      if (worm.displayHp === undefined) {
+        worm.displayHp = worm.hp;
+      } else if (worm.displayHp > worm.hp) {
+        worm.displayHp = Math.max(worm.hp, worm.displayHp - Math.max(24, (worm.displayHp - worm.hp) * 3.5) * dt);
+      } else if (worm.displayHp < worm.hp) {
+        worm.displayHp = Math.min(worm.hp, worm.displayHp + 60 * dt);
+      }
+      if (worm.recentDamageTimer && worm.recentDamageTimer > 0) {
+        worm.recentDamageTimer = Math.max(0, worm.recentDamageTimer - dt);
+        if (worm.recentDamageTimer <= 0) {
+          worm.recentDamageTaken = 0;
+        }
+      }
 
       const isActive = worm.id === activeWorm?.id;
       const ropeControls =
@@ -2796,11 +3279,25 @@ export class GameEngine {
         worm.teamId,
         killerWorm?.ownerPlayerId,
       );
+      if (!this.config.demoMode) {
+        const ringAward = this.skillshots.recordRingOut();
+        if (ringAward) {
+          this.emitFloatingText(worm.x, this.waterLevel - 56, ringAward.labelEs, ringAward.color, 1.2);
+          this.pushLog(ringAward.labelEs);
+          this.emitEvent({ type: 'skillshot', x: worm.x, y: this.waterLevel, text: ringAward.labelEs, color: ringAward.color, value: ringAward.xpBonus });
+        }
+        const multiKo = this.skillshots.recordEnemyKo();
+        if (multiKo) {
+          this.emitFloatingText(worm.x, this.waterLevel - 82, multiKo.labelEs, multiKo.color, 1.25);
+          this.pushLog(multiKo.labelEs);
+          this.emitEvent({ type: 'skillshot', x: worm.x, y: this.waterLevel, text: multiKo.labelEs, color: multiKo.color, value: multiKo.xpBonus });
+        }
+      }
     }
 
     const drownHeadline =
       biome.id === 'kanto_meadow'
-        ? formatTemplate(this.rng.pick(TICKER_DROWN_TEMPLATES), { name: worm.name })
+        ? formatTemplate(this.dialogueRng.pick(TICKER_DROWN_TEMPLATES), { name: worm.name })
         : `¡${worm.name} ${biome.fluidDrownVerb}!`;
     this.pushLog(drownHeadline);
     this.emitFloatingText(
@@ -2817,6 +3314,19 @@ export class GameEngine {
       isLava: biome.isLavaLike,
       intensity: 1.4,
     });
+
+    if (!this.firstBloodEmitted && !this.config.demoMode) {
+      this.firstBloodEmitted = true;
+      this.emitEvent({ type: 'first_blood', x: worm.x, y: this.waterLevel, wormId: worm.id });
+    }
+    const teamAliveLeft = this.worms.filter((w) => w.teamId === worm.teamId && w.alive && w.hp > 0).length;
+    if (!this.config.demoMode) {
+      if (teamAliveLeft === 0) {
+        this.emitEvent({ type: 'team_eliminated', x: worm.x, y: this.waterLevel, teamId: worm.teamId });
+      } else if (teamAliveLeft === 1) {
+        this.emitEvent({ type: 'last_worm', x: worm.x, y: this.waterLevel, teamId: worm.teamId });
+      }
+    }
 
     if (worm.id === this.activeWormId) {
       this.turnMachine.notifyActiveWormLost();
@@ -2846,8 +3356,20 @@ export class GameEngine {
       killerWorm?.id,
       this.lastFiredWormId === killerWorm?.id ? this.lastFiredWeaponId : undefined,
     );
-    this.pushLog(formatTemplate(this.rng.pick(TICKER_KO_TEMPLATES), { name: worm.name }));
+    this.pushLog(formatTemplate(this.dialogueRng.pick(TICKER_KO_TEMPLATES), { name: worm.name }));
     this.emitFloatingText(worm.x, worm.y - 34, '¡BOOM! ¡KO!', '#EF4444', 1.35);
+    if (!this.firstBloodEmitted && !this.config.demoMode) {
+      this.firstBloodEmitted = true;
+      this.emitEvent({ type: 'first_blood', x: worm.x, y: worm.y, wormId: worm.id });
+    }
+    const teamAliveOnLand = this.worms.filter((w) => w.teamId === worm.teamId && w.alive && w.hp > 0).length;
+    if (!this.config.demoMode) {
+      if (teamAliveOnLand === 0) {
+        this.emitEvent({ type: 'team_eliminated', x: worm.x, y: worm.y, teamId: worm.teamId });
+      } else if (teamAliveOnLand === 1) {
+        this.emitEvent({ type: 'last_worm', x: worm.x, y: worm.y, teamId: worm.teamId });
+      }
+    }
 
     // Spawn a Cursed Zone where the worm fell (boosts Ghost attacks!)
     this.surfaceZones.spawnCursedZone(worm.x, worm.y);
@@ -2858,7 +3380,7 @@ export class GameEngine {
         (w) => w.alive && w.hp > 0 && w.teamId === worm.teamId && w.id !== worm.id,
       );
       if (teammate && this.rng.chance(0.85)) {
-        const line = formatTemplate(this.rng.pick(TEAMMATE_KO_QUIPS), { ally: worm.name });
+        const line = formatTemplate(this.dialogueRng.pick(TEAMMATE_KO_QUIPS), { ally: worm.name });
         this.spawnSpeechBubble(teammate, line, 2.6);
       }
     }
@@ -2898,18 +3420,16 @@ export class GameEngine {
     const mineCount = this.crates.filter((c) => c.alive && c.kind === 'mine').length;
 
     let kind: CrateKind;
-    const roll = this.rng.next();
     if (pickupCount >= MAX_PICKUP_CRATES && mineCount >= MAX_ACTIVE_MINES) {
-      // Replace oldest crate cleanly
       const oldest = this.crates.shift();
       if (oldest) oldest.alive = false;
-      kind = roll < 0.36 ? 'medkit' : roll < 0.68 ? 'ammo' : 'berry';
+      kind = CrateManager.pickDropKind(this.rng, false);
     } else if (pickupCount >= MAX_PICKUP_CRATES) {
       kind = 'mine';
     } else if (mineCount >= MAX_ACTIVE_MINES) {
-      kind = roll < 0.36 ? 'medkit' : roll < 0.68 ? 'ammo' : 'berry';
+      kind = CrateManager.pickDropKind(this.rng, false);
     } else {
-      kind = roll < 0.28 ? 'medkit' : roll < 0.56 ? 'ammo' : roll < 0.78 ? 'berry' : 'mine';
+      kind = CrateManager.pickDropKind(this.rng, true);
     }
 
     // Find open drop column & height (works cleanly inside Cavern roofs too!)
@@ -2919,9 +3439,8 @@ export class GameEngine {
       const tx = this.rng.range(200, WORLD_WIDTH - 200);
       const dropY = this.terrain.findOpenDropY(tx, this.waterLevel - 40);
       if (dropY === null) continue;
-      // Avoid dropping mines directly on top of a worm's head
       if (
-        kind === 'mine' &&
+        (kind === 'mine' || kind === 'trap') &&
         this.worms.some((w) => w.alive && Math.abs(w.x - tx) < 55)
       ) {
         continue;
@@ -2932,10 +3451,23 @@ export class GameEngine {
     }
 
     if (chosenX === null) {
-      // Defer settling cleanly to the next tick (avoid nested transitionTo inside onPhaseEnter!)
       this.pendingCrateSkip = true;
       return;
     }
+
+    const rewardWeaponId =
+      kind === 'ammo'
+        ? this.rng.pick(CRATE_REWARD_WEAPONS)
+        : kind === 'rare_weapon'
+          ? CrateManager.createDroppedCrate({
+              id: 'tmp',
+              rng: this.rng,
+              terrain: this.terrain,
+              waterLevel: this.waterLevel,
+              roundCount: curRound,
+              kind: 'rare_weapon',
+            })?.rewardWeaponId
+          : undefined;
 
     const crate: CrateEntity = {
       id: this.nextId('crate'),
@@ -2945,8 +3477,7 @@ export class GameEngine {
       vy: 155,
       grounded: false,
       parachute: true,
-      rewardWeaponId:
-        kind === 'ammo' ? this.rng.pick(CRATE_REWARD_WEAPONS) : undefined,
+      rewardWeaponId,
       mineArmed: false,
       mineTriggered: false,
       mineFuse: 1.2,
@@ -2959,23 +3490,18 @@ export class GameEngine {
     this.activeCrateDropId = crate.id;
     this.camera.follow(crate.x, crate.y, true);
 
-    const crateLabel =
-      kind === 'medkit'
-        ? '¡Cae un Botiquín!'
-        : kind === 'ammo'
-          ? '¡Cae una Caja de Arsenal!'
-          : kind === 'berry'
-            ? '¡Cae una Caja de Bayas!'
-            : '¡Cuidado: Mina Pokéball!';
-    this.bannerText = crateLabel;
-    this.bannerColor =
-      kind === 'medkit'
-        ? '#22C55E'
-        : kind === 'ammo'
-          ? '#F59E0B'
-          : kind === 'berry'
-            ? '#EC4899'
-            : '#EF4444';
+    const crateMeta: Record<CrateKind, { label: string; color: string }> = {
+      medkit: { label: '¡Cae un Botiquín!', color: '#22C55E' },
+      ammo: { label: '¡Cae una Caja de Arsenal!', color: '#F59E0B' },
+      berry: { label: '¡Cae una Caja de Bayas!', color: '#EC4899' },
+      mine: { label: '¡Cuidado: Mina Pokéball!', color: '#EF4444' },
+      rare_weapon: { label: '🌟 ¡Cae una Caja de Arma Rara!', color: '#E879F9' },
+      trap: { label: '¡Cae una Caja Misteriosa!', color: '#F59E0B' },
+      weather: { label: '🌦️ ¡Cae una Caja de Clima!', color: '#38BDF8' },
+      held_item: { label: '🎒 ¡Cae una Caja de Objeto!', color: '#14B8A6' },
+    };
+    this.bannerText = crateMeta[kind].label;
+    this.bannerColor = crateMeta[kind].color;
     this.emitEvent({ type: 'crate_drop', x: crate.x, y: crate.y });
   }
 
@@ -3007,6 +3533,9 @@ export class GameEngine {
         continue;
       }
 
+      if (step.landed) {
+        this.emitEvent({ type: 'crate_land', x: crate.x, y: crate.y, crateKind: crate.kind });
+      }
       if (step.landed && crate.id === this.activeCrateDropId) {
         this.activeCrateDropId = null;
         // If a mine landed right next to a worm, trigger immediately inside CRATE_DROP so it won't hijack next turn
@@ -3073,6 +3602,9 @@ export class GameEngine {
             worm.status.burnTurns = 0;
             worm.status.poisonTurns = 0;
             worm.status.paralyzeTurns = 0;
+            if (hadStatus) {
+              this.emitEvent({ type: 'status_cure', x: worm.x, y: worm.y, wormId: worm.id });
+            }
             const text =
               heal > 0
                 ? `+${heal} HP${hadStatus ? ' y Curado' : ''}`
@@ -3084,9 +3616,16 @@ export class GameEngine {
           } else if (crate.kind === 'berry') {
             const heal = Math.min(20, worm.maxHp - worm.hp);
             worm.hp = Math.min(worm.maxHp, worm.hp + 20);
+            const berryHadStatus =
+              worm.status.burnTurns > 0 ||
+              worm.status.poisonTurns > 0 ||
+              worm.status.paralyzeTurns > 0;
             worm.status.burnTurns = 0;
             worm.status.poisonTurns = 0;
             worm.status.paralyzeTurns = 0;
+            if (berryHadStatus) {
+              this.emitEvent({ type: 'status_cure', x: worm.x, y: worm.y, wormId: worm.id });
+            }
             this.grantEvolutionCharge(worm, 30);
             this.emitFloatingText(
               worm.x,
@@ -3103,8 +3642,28 @@ export class GameEngine {
             }
             this.emitFloatingText(worm.x, worm.y - 32, `+1 ${wDef.name}`, '#FACC15', 1.1);
             this.pushLog(`${worm.name} encontró +1 ${wDef.name}!`);
+          } else if (team) {
+            CrateManager.resolvePickup(crate, worm, team, this.rng, {
+              emitFloatingText: (x, y, txt, col, sc) => this.emitFloatingText(x, y, txt, col, sc),
+              pushLog: (msg) => this.pushLog(msg),
+              triggerTrapBlast: (bx, by) => {
+                this.triggerExplosion({
+                  cx: bx,
+                  cy: by,
+                  blastRadius: 42,
+                  baseDamage: 26,
+                  weaponKnockback: 1.25,
+                  attackType: 'neutral_mine',
+                  weaponId: 'mine',
+                  destroysTerrain: true,
+                });
+              },
+              triggerWeatherShift: (nextWeather) => {
+                this.applyWeatherChange(nextWeather, 4);
+              },
+            });
           }
-          this.emitEvent({ type: 'crate_pickup', x: crate.x, y: crate.y });
+          this.emitEvent({ type: 'crate_pickup', x: crate.x, y: crate.y, crateKind: crate.kind });
           if (crate.id === this.activeCrateDropId) {
             this.activeCrateDropId = null;
             this.turnMachine.notifyCrateSettled();
@@ -3360,10 +3919,11 @@ export class GameEngine {
       x: worm.x,
       y: worm.y,
       wormId: worm.id,
+      skinId: worm.skinId,
       color: '#FACC15',
     });
     if (!this.config.demoMode) {
-      this.spawnSpeechBubble(worm, this.rng.pick(EVOLUTION_QUIPS), 2.2, '#FACC15');
+      this.spawnSpeechBubble(worm, this.dialogueRng.pick(EVOLUTION_QUIPS), 2.2, '#FACC15');
     }
     this.hudDirty = true;
   }
@@ -3639,8 +4199,8 @@ export class GameEngine {
         const isTargeted = dot > 0.965;
         if (isTargeted && !w.aimedAt && this.aimPanicCooldown <= 0 && !this.config.demoMode) {
           this.aimPanicCooldown = 5.5;
-          if (this.rng.chance(0.5)) {
-            this.spawnSpeechBubble(w, this.rng.pick(AIM_PANIC_QUIPS), 1.6);
+          if (this.dialogueRng.chance(0.5)) {
+            this.spawnSpeechBubble(w, this.dialogueRng.pick(AIM_PANIC_QUIPS), 1.6);
           }
         }
         w.aimedAt = isTargeted;
@@ -3750,6 +4310,9 @@ export class GameEngine {
       wind: this.wind,
       waterLevel: this.waterLevel,
       suddenDeathActive: this.turnMachine.suddenDeathActive,
+      suddenDeathVariant: this.suddenDeathVariant,
+      timeOfDay: this.timeOfDay,
+      combatLog: this.combatLog.slice(0, 30),
       activeTeamId: activeTeam?.id ?? '',
       activeWormId: activeWorm?.id ?? '',
       activeWormName: activeWorm?.evolved ? activeSkin.evolvedName : (activeWorm?.name ?? ''),
@@ -5016,6 +5579,7 @@ export class GameEngine {
     const maxCells = this.config.topography === 'floating' ? 220 : 360;
     const detached = this.terrain.extractDetachedChunks(cx, cy, blastRadius, maxCells, 8);
     if (detached.length === 0) return;
+    this.emitEvent({ type: 'terrain_collapse', x: cx, y: cy, value: detached.length });
 
     for (let i = 0; i < detached.length; i++) {
       const d = detached[i];
@@ -5279,10 +5843,11 @@ export class GameEngine {
       }
       if (beam.pixelsRemoved >= 24) {
         const maxCells = this.config.topography === 'floating' ? 220 : 360;
+        const beamHalfLen = Math.hypot(op.x1 - op.x0, op.y1 - op.y0) * 0.5;
         const detached = this.terrain.extractDetachedChunks(
           (op.x0 + op.x1) * 0.5,
           (op.y0 + op.y1) * 0.5,
-          op.radius + 20,
+          beamHalfLen + op.radius + 20,
           maxCells,
           8,
         );
@@ -5331,6 +5896,7 @@ export class GameEngine {
 
   applyFullTerrainRle(rle: readonly number[], targetVersion: number): void {
     decodeMaskRle(rle, this.terrain.data);
+    this.terrain.markCoarseDirty();
     this.terrainVersion = targetVersion;
     this.fallingChunks = [];
   }

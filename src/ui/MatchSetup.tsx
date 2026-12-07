@@ -10,6 +10,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { soundEngine } from '../audio/SoundEngine';
 import { BIOMES, TOPOGRAPHIES } from '../data/biomes';
 import { HELD_ITEMS, HeldItemId } from '../data/heldItems';
 import {
@@ -29,8 +30,9 @@ import {
   MATCH_SCHEMES,
   saveCustomScheme,
 } from '../data/schemes';
-import { TYPE_META } from '../data/typeChart';
+import { ALL_TYPES, getTypeEffectiveness, TYPE_META } from '../data/typeChart';
 import { ControllerType } from '../engine/types';
+import { tr } from '../i18n';
 import {
   randomSeed,
   TEAM_PALETTE,
@@ -38,6 +40,7 @@ import {
 } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
+import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 const CONTROLLER_OPTIONS: { value: ControllerType; label: string }[] = [
   { value: 'human', label: 'Humano' },
@@ -62,17 +65,27 @@ export function MatchSetup() {
   const setSeed = useGameStore((s) => s.setSeed);
   const setTurnTime = useGameStore((s) => s.setTurnTime);
   const setSuddenDeathTurn = useGameStore((s) => s.setSuddenDeathTurn);
+  const setSuddenDeathVariant = useGameStore((s) => s.setSuddenDeathVariant);
   const setCrateFrequency = useGameStore((s) => s.setCrateFrequency);
   const applyScheme = useGameStore((s) => s.applyScheme);
   const setWeatherEnabled = useGameStore((s) => s.setWeatherEnabled);
   const setLegendaryEventEnabled = useGameStore((s) => s.setLegendaryEventEnabled);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
+  const language = useGameStore((s) => s.language);
+  const saveTeamPreset = useGameStore((s) => s.saveTeamPreset);
+  const loadTeamPreset = useGameStore((s) => s.loadTeamPreset);
+  const deleteTeamPreset = useGameStore((s) => s.deleteTeamPreset);
   const unlockedOffline = getUnlockedOfflineSkins(trainerProfile);
+  const savedPresets = trainerProfile.savedTeamPresets ?? [];
 
   const [selectedSlot, setSelectedSlot] = useState<{
     teamIdx: number;
     memberIdx: number;
   }>({ teamIdx: 0, memberIdx: 0 });
+  const [compareSkinId, setCompareSkinId] = useState<PokemonSkinId | null>(null);
+  const [presetName, setPresetName] = useState('');
+
+  useMenuGamepadNav(true, () => setScreen('menu'));
   const [roleFilter, setRoleFilter] = useState<PokemonRole | 'all'>('all');
   const [seedText, setSeedText] = useState<string>(String(setupConfig.seed));
   const [customSchemes, setCustomSchemes] = useState<CustomSchemeRecord[]>(() =>
@@ -88,6 +101,8 @@ export function MatchSetup() {
     activeTeam?.members[selectedSlot.memberIdx] ?? activeTeam?.members[0];
 
   const handleAssignSkin = (skinId: PokemonSkinId) => {
+    soundEngine.playUi('pick_worm');
+    soundEngine.playCry(skinId);
     const tIdx = Math.min(selectedSlot.teamIdx, setupConfig.teams.length - 1);
     const mIdx = Math.min(
       selectedSlot.memberIdx,
@@ -384,6 +399,133 @@ export function MatchSetup() {
                 </div>
               </div>
 
+              {/* Saved Team Presets Bar */}
+              <div className="flex flex-wrap items-center gap-2 bg-slate-950/75 p-2.5 rounded-xl border border-slate-800">
+                <span className="text-[0.6875rem] font-black uppercase text-sky-300">
+                  {tr('setup.presets', language)}:
+                </span>
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder={activeTeam?.name ?? 'Mi Equipo'}
+                  maxLength={18}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-white w-32"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveTeamPreset(presetName || activeTeam?.name || 'Mi Equipo', selectedSlot.teamIdx);
+                    setPresetName('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" /> {tr('setup.savePreset', language)}
+                </button>
+                {savedPresets.map((p) => (
+                  <div key={p.id} className="inline-flex items-center rounded-lg bg-slate-800 border border-slate-700 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => loadTeamPreset(p.id, selectedSlot.teamIdx)}
+                      className="px-2 py-1 text-xs font-black text-amber-200 hover:bg-slate-700 cursor-pointer"
+                      title={`Cargar ${p.name} en ${activeTeam?.name}`}
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteTeamPreset(p.id)}
+                      aria-label={`Eliminar ${p.name}`}
+                      className="px-1.5 py-1 text-rose-400 hover:bg-rose-950 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Active Creature Card (Weaknesses, Resistances & 2-Creature Comparator) */}
+              {activeMember && (() => {
+                const curSkin = getSkinById(activeMember.skinId);
+                const cmpSkin = compareSkinId ? getSkinById(compareSkinId) : null;
+                const weakTo = ALL_TYPES.filter((t) => getTypeEffectiveness(t, curSkin.type).category === 'super');
+                const resists = ALL_TYPES.filter((t) => {
+                  const cat = getTypeEffectiveness(t, curSkin.type).category;
+                  return cat === 'weak' || cat === 'immune';
+                });
+                return (
+                  <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-700/80 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <WormPreviewCanvas skinId={curSkin.id} size={40} animate={false} />
+                        <div>
+                          <div className="font-black text-white flex items-center gap-1.5">
+                            <span>{curSkin.name}</span>
+                            <span className="text-emerald-300">{curSkin.baseHp} HP</span>
+                            <span className="text-sky-300">STM {curSkin.maxStamina}</span>
+                            <span className="text-amber-300">Peso {curSkin.weight}</span>
+                          </div>
+                          <div className="text-[0.6875rem] text-slate-300">
+                            <span className="text-rose-300 font-black">Débil ×1.75:</span>{' '}
+                            {weakTo.length > 0 ? weakTo.map((t) => TYPE_META[t].shortLabel).join(', ') : '—'}
+                            {' · '}
+                            <span className="text-emerald-300 font-black">Resiste:</span>{' '}
+                            {resists.length > 0 ? resists.map((t) => TYPE_META[t].shortLabel).join(', ') : '—'}
+                          </div>
+                        </div>
+                      </div>
+                      <select
+                        value={compareSkinId ?? ''}
+                        onChange={(e) => setCompareSkinId((e.target.value || null) as PokemonSkinId | null)}
+                        aria-label={tr('setup.compare', language)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[0.7rem] font-bold text-amber-200 cursor-pointer"
+                      >
+                        <option value="">⚖️ {tr('setup.compare', language)}...</option>
+                        {POKEMON_SKINS.map((sk) => (
+                          <option key={sk.id} value={sk.id}>
+                            vs {sk.name} ({sk.baseHp} HP)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {cmpSkin && (
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800 text-center text-[0.7rem] font-black">
+                        <div className="bg-slate-900/90 p-1.5 rounded-lg">
+                          <div className="text-slate-400">HP</div>
+                          <div>
+                            <span className={curSkin.baseHp >= cmpSkin.baseHp ? 'text-emerald-400' : 'text-rose-300'}>
+                              {curSkin.baseHp}
+                            </span>
+                            {' vs '}
+                            <span className={cmpSkin.baseHp >= curSkin.baseHp ? 'text-emerald-400' : 'text-rose-300'}>
+                              {cmpSkin.baseHp}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="bg-slate-900/90 p-1.5 rounded-lg">
+                          <div className="text-slate-400">Estamina</div>
+                          <div>
+                            <span className={curSkin.maxStamina >= cmpSkin.maxStamina ? 'text-emerald-400' : 'text-rose-300'}>
+                              {curSkin.maxStamina}
+                            </span>
+                            {' vs '}
+                            <span className={cmpSkin.maxStamina >= curSkin.maxStamina ? 'text-emerald-400' : 'text-rose-300'}>
+                              {cmpSkin.maxStamina}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="bg-slate-900/90 p-1.5 rounded-lg">
+                          <div className="text-slate-400">Peso · Coste</div>
+                          <div>
+                            {curSkin.weight} ({curSkin.cost}pt) vs {cmpSkin.weight} ({cmpSkin.cost}pt)
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Role Filter Tabs */}
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -670,6 +812,35 @@ export function MatchSetup() {
                       onClick={() => setSuddenDeathTurn(opt.val)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
                         setupConfig.suddenDeathTurn === opt.val
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Sudden Death variant (random by default, or pick one) */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">Tipo de Muerte Súbita</span>
+                <div className="flex gap-1.5 flex-wrap justify-end">
+                  {(
+                    [
+                      { val: undefined, label: '🎲 Azar', title: 'Se elige una variante al azar en cada partida' },
+                      { val: 'water_rise', label: '🌊 Marea', title: 'El agua sube rápidamente cada ronda' },
+                      { val: 'terrain_crumble', label: '🌋 Terremoto', title: 'Temblores que derrumban el terreno + sube el agua' },
+                      { val: 'storm_fury', label: '⛈️ Tormenta', title: 'Viento extremo y granizo/vendaval + sube el agua' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      title={opt.title}
+                      onClick={() => setSuddenDeathVariant(opt.val)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        setupConfig.suddenDeathVariant === opt.val
                           ? 'bg-rose-500 text-white'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}

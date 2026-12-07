@@ -17,11 +17,31 @@ import {
   TeamState,
   WORLD_WIDTH,
   WORM_HALF_H,
+  WORM_HALF_W,
   WormEntity,
 } from './types';
 
+export type AiPersonality = 'aggressive' | 'cautious' | 'water_pusher' | 'tactician';
+
+const AI_PERSONALITIES: readonly AiPersonality[] = [
+  'aggressive',
+  'cautious',
+  'water_pusher',
+  'tactician',
+];
+
+export function getAiPersonality(wormId: string): AiPersonality {
+  let h = 0;
+  for (let i = 0; i < wormId.length; i++) {
+    h = (h * 31 + wormId.charCodeAt(i)) | 0;
+  }
+  return AI_PERSONALITIES[Math.abs(h) % AI_PERSONALITIES.length];
+}
+
 export interface AIPlan {
   weaponId: WeaponId;
+  previewWeaponId?: WeaponId;
+  personality?: AiPersonality;
   targetWormId: string;
   desiredFacing: 1 | -1;
   desiredAimAngle: number;
@@ -29,7 +49,7 @@ export interface AIPlan {
   targetClickPoint?: { x: number; y: number };
   airstrikeDir?: 1 | -1;
   grenadeFuse?: number;
-  stage: 'walking' | 'planning' | 'aiming' | 'charging' | 'done';
+  stage: 'walking' | 'planning' | 'thinking' | 'aiming' | 'charging' | 'done';
   stageTimer: number;
   walkDir: -1 | 0 | 1;
   retreatDir: -1 | 0 | 1;
@@ -57,6 +77,13 @@ function emptyInput(): InputState {
   };
 }
 
+export interface SerializedAIState {
+  plan: AIPlan | null;
+  plannedForWormId: string | null;
+  plannedTurn: number;
+  clickFailedCount: number;
+}
+
 export class AIController {
   private plan: AIPlan | null = null;
   private plannedForWormId: string | null = null;
@@ -68,6 +95,40 @@ export class AIController {
     this.plannedForWormId = null;
     this.plannedTurn = -1;
     this.clickFailedCount = 0;
+  }
+
+  exportState(): SerializedAIState {
+    return {
+      plan: this.plan
+        ? {
+            ...this.plan,
+            targetClickPoint: this.plan.targetClickPoint
+              ? { ...this.plan.targetClickPoint }
+              : undefined,
+          }
+        : null,
+      plannedForWormId: this.plannedForWormId,
+      plannedTurn: this.plannedTurn,
+      clickFailedCount: this.clickFailedCount,
+    };
+  }
+
+  restoreState(saved: SerializedAIState | undefined): void {
+    if (!saved) {
+      this.reset();
+      return;
+    }
+    this.plan = saved.plan
+      ? {
+          ...saved.plan,
+          targetClickPoint: saved.plan.targetClickPoint
+            ? { ...saved.plan.targetClickPoint }
+            : undefined,
+        }
+      : null;
+    this.plannedForWormId = saved.plannedForWormId ?? null;
+    this.plannedTurn = typeof saved.plannedTurn === 'number' ? saved.plannedTurn : -1;
+    this.clickFailedCount = Number(saved.clickFailedCount) || 0;
   }
 
   /**
@@ -91,15 +152,19 @@ export class AIController {
     dir: -1 | 1,
     waterLevel: number,
   ): boolean {
-    const checkDists = [14, 28, 44];
+    if (worm.y + WORM_HALF_H >= waterLevel - 26) return false;
+    const checkDists = [6, 14, 24, 38];
+    let prevSurf = worm.y + WORM_HALF_H;
     for (const d of checkDists) {
       const tx = worm.x + dir * d;
-      if (tx < 36 || tx > WORLD_WIDTH - 36) return false;
-      const surface = terrain.findSurfaceY(tx, Math.max(20, worm.y - 14), waterLevel + 8);
+      if (tx < 40 || tx > WORLD_WIDTH - 40) return false;
+      const surface = terrain.findSurfaceY(tx, Math.max(20, prevSurf - 20), waterLevel + 8);
       if (surface === null) return false;
-      // Avoid walking into water or off a steep > 58px drop
-      if (surface >= waterLevel - 16) return false;
-      if (surface - (worm.y + WORM_HALF_H) > 58) return false;
+      // Avoid walking into water or off a steep > 48px drop
+      if (surface >= waterLevel - 26) return false;
+      if (surface - prevSurf > 34) return false;
+      if (surface - (worm.y + WORM_HALF_H) > 48) return false;
+      prevSurf = surface;
     }
     return true;
   }
@@ -176,33 +241,59 @@ export class AIController {
     let y = worm.y;
     let vx = dir * speed;
     let vy = vy0;
+    let tumbling = false;
     for (let t = 0; t < 3; t += step) {
-      vx += windAccel * step;
-      x += vx * step;
       vy += g * step;
-      y += vy * step;
-      if (x < 40 || x > WORLD_WIDTH - 40) return false;
-      if (y + WORM_HALF_H >= waterLevel - 24) return false;
-      const feetY = Math.round(y + WORM_HALF_H);
-      const sideX = Math.round(x + dir * 10);
-      const hitsWall = terrain.isSolid(sideX, Math.round(y));
-      const lands = vy > 0 && terrain.isSolid(Math.round(x), feetY);
-      if (hitsWall || lands) {
-        // Wherever the arc stops, the worm drops straight down from there: that ground must be safe.
-        const probeX = hitsWall ? x - dir * 4 : x;
-        const surface = terrain.findSurfaceY(probeX, Math.max(20, Math.round(y) - WORM_HALF_H), waterLevel + 8);
-        if (surface === null || surface >= waterLevel - 24) return false;
-        if (surface - (y + WORM_HALF_H) > 75) return false;
-        // The worm keeps skidding after touching down: the ground just past the landing spot
-        // (in the direction it is moving) must not be a cliff or water either.
-        const skidDir: -1 | 1 = vx < 0 ? -1 : 1;
-        for (const d of [16, 36, 60]) {
-          const sx = probeX + skidDir * d;
-          if (sx < 36 || sx > WORLD_WIDTH - 36) return false;
-          const s2 = terrain.findSurfaceY(sx, Math.max(20, surface - 40), waterLevel + 8);
-          if (s2 === null || s2 >= waterLevel - 16 || s2 - surface > 58) return false;
+      vx += windAccel * step;
+      // Same sub-stepped integration as Physics.updateWorm (wall probes at 4 heights, then feet)
+      const dx = vx * step;
+      const dy = vy * step;
+      const subSteps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 2.5));
+      for (let i = 0; i < subSteps; i++) {
+        const testX = x + dx / subSteps;
+        const leadX = testX + Math.sign(dx) * (WORM_HALF_W - 2);
+        if (testX < 40 || testX > WORLD_WIDTH - 40) return false;
+        if (
+          dx !== 0 &&
+          (terrain.isSolid(leadX, y - WORM_HALF_H + 2) ||
+            terrain.isSolid(leadX, y - 8) ||
+            terrain.isSolid(leadX, y) ||
+            terrain.isSolid(leadX, y + 6))
+        ) {
+          // Real physics smacks off walls and flies BACKWARDS (often off the ledge behind)
+          if (Math.abs(vx) > 95) tumbling = true;
+          vx = -vx * 0.48;
+          break;
         }
-        return true;
+        x = testX;
+        const testY = y + dy / subSteps;
+        if (testY + WORM_HALF_H >= waterLevel - 24) return false;
+        if (dy > 0 && terrain.hasGroundSupport(x, testY + WORM_HALF_H, 6)) {
+          // A tumbling landing bounces/skids unpredictably: never gamble a retreat on it
+          if (tumbling) return false;
+          const surface = Math.round(testY + WORM_HALF_H);
+          if (surface >= waterLevel - 24) return false;
+          // Fast landings keep skidding (Physics: > 145 px/s), slow ones stop dead
+          if (Math.abs(vx) > 145) {
+            const skidDir: -1 | 1 = vx < 0 ? -1 : 1;
+            for (const d of [16, 36, 60, 90]) {
+              const sx = x + skidDir * d;
+              if (sx < 36 || sx > WORLD_WIDTH - 36) return false;
+              const s2 = terrain.findSurfaceY(sx, Math.max(20, surface - 40), waterLevel + 8);
+              if (s2 === null || s2 >= waterLevel - 16 || s2 - surface > 58) return false;
+            }
+          }
+          // Retreat keeps walking the same way after landing: the next step must be solid too
+          const walkDir: -1 | 1 = dir;
+          const ahead = terrain.findSurfaceY(x + walkDir * 18, Math.max(20, surface - 30), waterLevel + 8);
+          if (ahead === null || ahead >= waterLevel - 16 || ahead - surface > 40) return false;
+          return true;
+        }
+        if (dy < 0 && terrain.isSolid(x, testY - WORM_HALF_H)) {
+          vy = 0;
+          break;
+        }
+        y = testY;
       }
     }
     return false;
@@ -399,9 +490,43 @@ export class AIController {
         surfaceZones,
       });
       Object.assign(plan, solved);
+      // Human-like visible thinking & occasional weapon double-take before locking final weapon!
+      if (solved.stage === 'aiming' && !solved.targetClickPoint) {
+        const altPreview =
+          plan.weaponId !== 'flamethrower' && rng.chance(0.45)
+            ? ('flamethrower' as WeaponId)
+            : plan.weaponId;
+        plan.previewWeaponId = altPreview;
+        plan.stage = 'thinking';
+        plan.stageTimer = rng.range(0.32, 0.58);
+        cmd.selectWeapon = altPreview;
+        return cmd;
+      }
       cmd.selectWeapon = plan.weaponId;
       if (plan.grenadeFuse) cmd.setGrenadeFuse = plan.grenadeFuse;
       if (plan.airstrikeDir) cmd.setAirstrikeDir = plan.airstrikeDir;
+      return cmd;
+    }
+
+    if (plan.stage === 'thinking') {
+      // Gently sweep aim toward target while hesitating like a human player
+      if (worm.facing !== plan.desiredFacing) {
+        if (plan.desiredFacing < 0) cmd.input.left = true;
+        else cmd.input.right = true;
+      } else {
+        const diff = plan.desiredAimAngle + 0.14 - worm.aimAngle;
+        if (Math.abs(diff) > 0.08) {
+          if (diff > 0) cmd.input.up = true;
+          else cmd.input.down = true;
+        }
+      }
+      if (plan.stageTimer <= 0) {
+        plan.stage = 'aiming';
+        plan.stageTimer = 1.25;
+        cmd.selectWeapon = plan.weaponId;
+        if (plan.grenadeFuse) cmd.setGrenadeFuse = plan.grenadeFuse;
+        if (plan.airstrikeDir) cmd.setAirstrikeDir = plan.airstrikeDir;
+      }
       return cmd;
     }
 
@@ -493,11 +618,12 @@ export class AIController {
     }
 
     const level = getAiDifficultyLevel(controller);
-    // Smooth difficulty progression from novice (Lv1) to champion (Lv5)
-    const angleSpreadByLevel = [0, 9.0, 6.2, 4.0, 2.4, 1.3];
-    const powerSpreadByLevel = [0, 0.12, 0.085, 0.055, 0.032, 0.016];
-    const angleSpreadDeg = angleSpreadByLevel[level] ?? 4.0;
-    const powerSpread = powerSpreadByLevel[level] ?? 0.055;
+    const personality = getAiPersonality(worm.id);
+    // Smooth difficulty progression from novice (Lv1) to champion (Lv5) with credible near-misses
+    const angleSpreadByLevel = [0, 7.6, 5.4, 3.6, 2.2, 1.2];
+    const powerSpreadByLevel = [0, 0.095, 0.072, 0.048, 0.028, 0.015];
+    const angleSpreadDeg = angleSpreadByLevel[level] ?? 3.6;
+    const powerSpread = powerSpreadByLevel[level] ?? 0.048;
 
     const availableWeapons = WEAPONS.filter(
       (w) =>
@@ -505,6 +631,46 @@ export class AIController {
         (team.ammo[w.id] === Infinity || (team.ammo[w.id] ?? 0) > 0),
     );
     const hasWeapon = (id: WeaponId) => availableWeapons.some((w) => w.id === id);
+
+    // -1) Defensive Abilities (Heal Pulse & Protect): cautious/tactician AI protects itself & allies!
+    const hpRatio = worm.hp / Math.max(1, worm.maxHp);
+    if (level >= 2 && hasWeapon('heal_pulse')) {
+      const injuredNearbyAllies = allies.filter(
+        (a) => a.hp < a.maxHp * 0.72 && Math.hypot(a.x - worm.x, a.y - worm.y) <= 165,
+      ).length;
+      const healDesire =
+        personality === 'cautious' || personality === 'tactician' ? 0.65 : 0.35;
+      if ((hpRatio <= 0.52 || injuredNearbyAllies >= 1) && rng.chance(healDesire)) {
+        return {
+          weaponId: 'heal_pulse',
+          personality,
+          targetWormId: worm.id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.3,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.55,
+        };
+      }
+    }
+    if (level >= 2 && hasWeapon('protect') && !worm.shieldActive) {
+      const shieldDesire =
+        personality === 'cautious' ? 0.6 : personality === 'tactician' ? 0.42 : 0.18;
+      if (hpRatio <= 0.44 && rng.chance(shieldDesire)) {
+        return {
+          weaponId: 'protect',
+          personality,
+          targetWormId: worm.id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.3,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.5,
+        };
+      }
+    }
 
     // 0) Weather synergy (Lv3+): cast Rain Dance or Sunny Day when team elements benefit strongly
     if (level >= 3 && weather !== 'rain' && hasWeapon('rain_dance')) {
@@ -738,8 +904,18 @@ export class AIController {
         if (enemy.id === worm.grudgeTargetWormId || enemy.id === worm.lastDamagedByWormId) {
           score += 18;
         }
-        // Push-to-water tactical bonus
-        if (nearEdge && (weaponId === 'hydro_pump' || wDef.knockback >= 1.4)) score += 44;
+        // Push-to-water tactical bonus (amplified for water_pusher personality!)
+        if (nearEdge && (weaponId === 'hydro_pump' || wDef.knockback >= 1.4)) {
+          score += personality === 'water_pusher' ? 72 : 44;
+        }
+        // Personality preferences
+        if (personality === 'aggressive' && wDef.baseDamage >= 45) {
+          score += 18;
+        } else if (personality === 'cautious' && dist < 175 && wDef.blastRadius >= 42) {
+          score -= 22;
+        } else if (personality === 'tactician' && eff.multiplier >= 1.5) {
+          score += 20;
+        }
         // Elemental zone combo synergy bonus
         if (surfaceZones) {
           const enemyZones = surfaceZones.zones.filter(
@@ -811,58 +987,86 @@ export class AIController {
         }
       }
 
-      if (hasWeapon('vine_whip') && level >= 3 && worm.y > waterLevel - 280 && rng.chance(0.45)) {
+      if (hasWeapon('vine_whip') && level >= 3 && worm.y > waterLevel - 260 && rng.chance(0.45)) {
         const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
-        return {
-          weaponId: 'vine_whip',
-          targetWormId: target.id,
-          desiredFacing: dir,
-          desiredAimAngle: 1.05,
-          desiredPower: 1,
-          retreatDir: dir,
-          stage: 'aiming',
-          stageTimer: 0.75,
-        };
+        // Only grapple if there is solid overhead anchor AND solid landing ground below (never swing into water!)
+        const ropeWorldAngle = dir === 1 ? -1.05 : Math.PI + 1.05;
+        const rdx = Math.cos(ropeWorldAngle);
+        const rdy = Math.sin(ropeWorldAngle);
+        const anchorHit = terrain.raycast(worm.x, worm.y - 8, rdx, rdy, 210, 4);
+        const landingSafe =
+          anchorHit !== null &&
+          anchorHit.y < worm.y - 36 &&
+          this.isDirectionSafeToWalk(terrain, worm, dir, waterLevel);
+        if (landingSafe) {
+          return {
+            weaponId: 'vine_whip',
+            targetWormId: target.id,
+            desiredFacing: dir,
+            desiredAimAngle: 1.05,
+            desiredPower: 1,
+            retreatDir: dir,
+            stage: 'aiming',
+            stageTimer: 0.75,
+          };
+        }
       }
 
-      if (hasWeapon('dig')) {
+      if (hasWeapon('dig') && worm.y < waterLevel - 75) {
         const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
-        return {
-          weaponId: 'dig',
-          targetWormId: target.id,
-          desiredFacing: dir,
-          desiredAimAngle: 0.35,
-          desiredPower: 1,
-          retreatDir: dir,
-          stage: 'aiming',
-          stageTimer: 1.0,
-        };
+        // Only dig if digging gently upward into solid terrain (never dig out into open air over water!)
+        const probeX = worm.x + dir * 24;
+        const probeY = worm.y - 6;
+        const exitX = worm.x + dir * 95;
+        const exitSurf = terrain.findSurfaceY(exitX, Math.max(20, worm.y - 60), waterLevel + 8);
+        if (
+          terrain.isSolid(probeX, probeY) &&
+          exitSurf !== null &&
+          exitSurf < waterLevel - 34
+        ) {
+          return {
+            weaponId: 'dig',
+            targetWormId: target.id,
+            desiredFacing: dir,
+            desiredAimAngle: 0.35,
+            desiredPower: 1,
+            retreatDir: dir,
+            stage: 'aiming',
+            stageTimer: 1.0,
+          };
+        }
       }
 
       const facing: 1 | -1 = target.x >= worm.x ? 1 : -1;
+      // Avoid lobbing a grenade straight into a low ceiling above the worm
+      const hasOverheadCeiling = terrain.raycast(worm.x, worm.y - 10, facing * 0.4, -0.92, 68, 4) !== null;
       return {
-        weaponId: 'seed_bomb',
+        weaponId: hasOverheadCeiling ? 'flamethrower' : 'seed_bomb',
         targetWormId: target.id,
         desiredFacing: facing,
-        desiredAimAngle: 1.15,
-        desiredPower: 0.65,
-        grenadeFuse: 3,
+        // Last-resort lob: thrown long & flatter so it never lands (and rolls back) at our own feet
+        desiredAimAngle: hasOverheadCeiling ? 0.35 : 0.95,
+        desiredPower: hasOverheadCeiling ? 0.8 : 0.92,
+        grenadeFuse: hasOverheadCeiling ? undefined : 3,
         retreatDir: (-facing) as -1 | 1,
         stage: 'aiming',
         stageTimer: 1.0,
       };
     }
 
+    // Credible near-miss error: never aim backwards into own face at low difficulty!
+    const safeAngleMin = bestShot.localAngle > 0.15 ? -0.15 : -Math.PI * 0.44;
     const angleErrRad = ((rng.range(-1, 1) * angleSpreadDeg) * Math.PI) / 180;
     const powerErr = rng.range(-1, 1) * powerSpread;
     const clampedAngle = Math.max(
-      -Math.PI * 0.46,
+      safeAngleMin,
       Math.min(Math.PI * 0.46, bestShot.localAngle + angleErrRad),
     );
-    const clampedPower = Math.max(0.18, Math.min(0.98, bestShot.power + powerErr));
+    const clampedPower = Math.max(0.24, Math.min(0.98, bestShot.power + powerErr));
 
     return {
       weaponId: bestShot.weaponId,
+      personality,
       targetWormId: bestShot.enemy.id,
       desiredFacing: bestShot.facing,
       desiredAimAngle: clampedAngle,
@@ -1029,6 +1233,15 @@ export class AIController {
         }
 
         if (hitTooClose || hitAlly) continue;
+
+        // Reject any shot (including bouncing grenades!) that detonates within self-blast radius
+        const selfSafeDist = Math.max(76, wDef.blastRadius + 24);
+        const sdx = impactX - originX;
+        const sdy = impactY - originY;
+        if (sdx * sdx + sdy * sdy < selfSafeDist * selfSafeDist) continue;
+        // Never blow up our own footing: a blast just below/beside our feet collapses the ledge
+        // we stand on and drops us into the water during the retreat.
+        if (sdy > 0 && sdy < 240 && Math.abs(sdx) < wDef.blastRadius + 70) continue;
 
         for (let a = 0; a < allies.length; a++) {
           const adx = impactX - allies[a].x;

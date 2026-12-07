@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { POKEMON_SKINS } from '../data/pokemonSkins';
 import { getRankTierForElo, PresenceStatus } from '../net/protocol';
+import { isRememberSessionEnabled, setRememberSessionEnabled } from '../net/onlineStorage';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
@@ -408,6 +409,32 @@ export function RankingTabPanel() {
         </div>
       </div>
 
+      {/* Ranked Season Rewards Tier Ladder */}
+      <div className="bg-slate-950/75 p-3.5 rounded-2xl border border-amber-500/35 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-black uppercase text-amber-300">
+            🏆 Recompensas de Temporada Ranked
+          </span>
+          <span className="text-[0.6875rem] text-slate-400">
+            Basadas en tu liga máxima al cerrar la temporada
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[0.7rem]">
+          {[
+            { tier: 'Bronce / Plata', elo: '1000+', reward: '🎨 Estela Ascuas', color: 'border-orange-500/40 text-orange-200' },
+            { tier: 'Oro', elo: '1250+', reward: '💎 Lápida Cristal', color: 'border-amber-400/50 text-amber-200' },
+            { tier: 'Platino / Maestro', elo: '1500+', reward: '⚡ Estela Plasma', color: 'border-cyan-400/50 text-cyan-200' },
+            { tier: 'Campeón', elo: '1800+', reward: '👑 Lápida Corona + Título', color: 'border-fuchsia-400/60 text-fuchsia-200' },
+          ].map((r) => (
+            <div key={r.tier} className={`p-2 rounded-xl bg-slate-900/90 border ${r.color}`}>
+              <div className="font-black">{r.tier}</div>
+              <div className="text-[0.625rem] opacity-80">{r.elo} ELO</div>
+              <div className="mt-1 font-bold text-white">{r.reward}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {leaderboard.length === 0 ? (
         <div className="p-8 text-center text-sm font-bold text-slate-400 border border-dashed border-slate-800 rounded-xl">
           Aún no hay entrenadores registrados en el ranking. ¡Crea tu cuenta y juega tu primer combate!
@@ -500,6 +527,47 @@ export function RankingTabPanel() {
   );
 }
 
+/** Shows the one-time recovery code until the player confirms they saved it. */
+function RecoveryCodeNotice() {
+  const code = useOnlineStore((s) => s.pendingRecoveryCode);
+  const dismiss = useOnlineStore((s) => s.dismissRecoveryCode);
+  const [copied, setCopied] = useState(false);
+  if (!code) return null;
+  return (
+    <div
+      role="alert"
+      className="max-w-lg mx-auto bg-amber-400/95 text-slate-950 p-4 rounded-2xl comic-border space-y-2"
+    >
+      <h3 className="text-sm font-black">🔑 Tu código de recuperación (guárdalo ahora)</h3>
+      <p className="text-xs font-bold">
+        Si olvidas la contraseña, con tu usuario y este código podrás poner una nueva. Solo se muestra
+        esta vez: apúntalo o haz una captura.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="px-3 py-2 rounded-lg bg-slate-950 text-amber-300 font-black tracking-wider text-sm select-all">
+          {code}
+        </code>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(code).then(() => setCopied(true));
+          }}
+          className="px-3 py-2 rounded-lg bg-slate-900 text-white font-black text-xs cursor-pointer"
+        >
+          {copied ? '¡Copiado!' : 'Copiar'}
+        </button>
+        <button
+          type="button"
+          onClick={dismiss}
+          className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-black text-xs cursor-pointer"
+        >
+          Ya lo he guardado
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AccountTabPanel() {
   const account = useOnlineStore((s) => s.account);
   const recentMatches = useOnlineStore((s) => s.recentMatches);
@@ -509,9 +577,17 @@ export function AccountTabPanel() {
   const loginAccount = useOnlineStore((s) => s.loginAccount);
   const logoutAccount = useOnlineStore((s) => s.logoutAccount);
   const logoutAllSessions = useOnlineStore((s) => s.logoutAllSessions);
+  const deleteAccount = useOnlineStore((s) => s.deleteAccount);
+  const [deletePw, setDeletePw] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const changePassword = useOnlineStore((s) => s.changePassword);
+  const recoverAccount = useOnlineStore((s) => s.recoverAccount);
+  const regenerateRecoveryCode = useOnlineStore((s) => s.regenerateRecoveryCode);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [rememberSession, setRememberSession] = useState(() => isRememberSessionEnabled());
+  const [regenPw, setRegenPw] = useState('');
 
-  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('register');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState(playerName);
@@ -520,8 +596,14 @@ export function AccountTabPanel() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setRememberSessionEnabled(rememberSession);
     if (mode === 'register') {
       await registerAccount(username, password, displayName);
+    } else if (mode === 'recover') {
+      if (await recoverAccount(username, recoveryInput, password)) {
+        setRecoveryInput('');
+        setPassword('');
+      }
     } else {
       await loginAccount(username, password);
     }
@@ -546,7 +628,7 @@ export function AccountTabPanel() {
             type="button"
             onClick={() => setMode('login')}
             className={`flex-1 py-2.5 rounded-xl font-black text-xs cursor-pointer ${
-              mode === 'login'
+              mode !== 'register'
                 ? 'bg-sky-400 text-slate-950'
                 : 'bg-slate-800 text-slate-300'
             }`}
@@ -584,8 +666,25 @@ export function AccountTabPanel() {
             </label>
           )}
 
+          {mode === 'recover' && (
+            <label className="block space-y-1">
+              <span className="text-xs font-black text-slate-300">Código de recuperación</span>
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                value={recoveryInput}
+                onChange={(e) => setRecoveryInput(e.target.value)}
+                placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-white tracking-wider"
+              />
+            </label>
+          )}
+
           <label className="block space-y-1">
-            <span className="text-xs font-black text-slate-300">Contraseña</span>
+            <span className="text-xs font-black text-slate-300">
+              {mode === 'recover' ? 'Contraseña nueva' : 'Contraseña'}
+            </span>
             <input
               type="password"
               required
@@ -597,14 +696,37 @@ export function AccountTabPanel() {
             />
           </label>
 
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rememberSession}
+              onChange={(e) => setRememberSession(e.target.checked)}
+              className="w-4 h-4 accent-emerald-500"
+            />
+            Mantener sesión iniciada en este dispositivo (no lo marques en ordenadores compartidos)
+          </label>
+
           <button
             type="submit"
             disabled={busy}
             className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm comic-border-sm cursor-pointer disabled:opacity-50"
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-            {mode === 'register' ? 'Registrar Cuenta & Activar Ranking' : 'Iniciar Sesión'}
+            {mode === 'register'
+              ? 'Registrar Cuenta & Activar Ranking'
+              : mode === 'recover'
+                ? 'Poner contraseña nueva'
+                : 'Iniciar Sesión'}
           </button>
+          {mode !== 'register' && (
+            <button
+              type="button"
+              onClick={() => setMode(mode === 'recover' ? 'login' : 'recover')}
+              className="w-full text-xs font-bold text-sky-300 hover:text-sky-200 underline cursor-pointer"
+            >
+              {mode === 'recover' ? 'Volver a iniciar sesión' : '¿Olvidaste tu contraseña?'}
+            </button>
+          )}
         </form>
       </div>
     );
@@ -652,6 +774,41 @@ export function AccountTabPanel() {
         </div>
       </div>
 
+      <RecoveryCodeNotice />
+
+      {/* Security: Recovery code (forgotten-password safety net) */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await regenerateRecoveryCode(regenPw)) setRegenPw('');
+        }}
+        className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
+      >
+        <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+          Seguridad · Código de recuperación
+        </h3>
+        <p className="text-xs text-slate-300">
+          Sirve para entrar si olvidas la contraseña. Generar uno nuevo invalida el anterior.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="password"
+            required
+            value={regenPw}
+            onChange={(e) => setRegenPw(e.target.value)}
+            placeholder="Tu contraseña actual"
+            className="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-50"
+          >
+            Generar código nuevo
+          </button>
+        </div>
+      </form>
+
       {/* Security: Change Password */}
       <form
         onSubmit={async (e) => {
@@ -693,6 +850,67 @@ export function AccountTabPanel() {
           </button>
         </div>
       </form>
+
+      {/* Privacy / GDPR: Permanent Account Deletion */}
+      <div className="bg-rose-950/35 p-4 rounded-2xl border border-rose-500/40 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
+              Privacidad (RGPD) · Eliminar Cuenta
+            </h3>
+            <p className="text-[0.6875rem] text-slate-400">
+              Elimina permanentemente tu cuenta, sesiones, amigos, historial, reportes y datos asociados.
+            </p>
+          </div>
+          {!confirmDelete && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-black text-xs cursor-pointer"
+            >
+              Eliminar cuenta...
+            </button>
+          )}
+        </div>
+        {confirmDelete && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await deleteAccount(deletePw);
+              setDeletePw('');
+              setConfirmDelete(false);
+            }}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1"
+          >
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={deletePw}
+              onChange={(e) => setDeletePw(e.target.value)}
+              placeholder="Confirma tu contraseña"
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-rose-500/60 text-xs font-bold text-white"
+            />
+            <button
+              type="submit"
+              disabled={busy || deletePw.length < 8}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
+            >
+              Confirmar eliminación definitiva
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDelete(false);
+                setDeletePw('');
+              }}
+              className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-black text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </form>
+        )}
+      </div>
 
       {/* ELO Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

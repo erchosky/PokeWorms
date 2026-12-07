@@ -4,9 +4,14 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { Client } from '@colyseus/sdk';
 import { GameEngine } from '../src/engine/GameEngine';
 import { CombatResolver } from '../src/engine/CombatResolver';
+import { GamepadPoller, sanitizeKeyBindings } from '../src/engine/InputManager';
+import { PRNG } from '../src/engine/PRNG';
+import { TERRAIN_EARTH, TerrainMask } from '../src/engine/TerrainMask';
 import { isLocalDevHost } from '../src/net/onlineStorage';
 import { GuestSessionResponse, LobbySnapshot, MatchInitPayload, PROTOCOL_VERSION } from '../src/net/protocol';
+import { useGameStore } from '../src/store/useGameStore';
 import { mountApiRoutes } from '../server/apiRoutes';
+import { presenceRegistry } from '../server/presenceRegistry';
 import { PokeMatchRoom } from '../server/rooms/PokeMatchRoom';
 import { PartyRoom } from '../server/rooms/PartyRoom';
 import { TournamentManager } from '../server/rooms/TournamentManager';
@@ -241,10 +246,237 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     const ok = eng.handleMapClick(w.x + 42, w.y, false, 0);
     expect(ok).toBe(false);
 
-    // Normalized stats equal weight, knockback, and status immunity across Pikaworm & Snorworm
+    // Normalized stats equal weight, knockback, stamina, and status immunity across Pikaworm & Snorworm
     expect(CombatResolver.getEffectiveWeight(eng.worms[0])).toBe(CombatResolver.getEffectiveWeight(eng.worms[1]));
     expect(CombatResolver.getEffectiveKnockbackMod(eng.worms[0])).toBe(CombatResolver.getEffectiveKnockbackMod(eng.worms[1]));
+    expect(eng.worms[0].maxStamina).toBe(eng.worms[1].maxStamina);
     expect(CombatResolver.canApplyStatus(eng.worms[0], 'paralyze')).toBe(true);
+  });
+
+  it('allows CORS preflight with X-Protocol-Version header from frontend origin', async () => {
+    const res = await fetch(`http://localhost:${AUDIT_PORT}/api/health`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Content-Type, Authorization, X-Protocol-Version',
+      },
+    });
+    expect(res.status).toBe(204);
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '').toLowerCase();
+    expect(allowed).toContain('x-protocol-version');
+  });
+
+  it('0-HP active worm switches to a living teammate instead of skipping the whole team turn', () => {
+    const cfg = {
+      seed: 91234,
+      biome: 'kanto_meadow' as const,
+      topography: 'islands' as const,
+      turnTime: 30,
+      suddenDeathTurn: 12,
+      crateFrequency: 0.4,
+      scheme: 'classic' as const,
+      teams: [
+        {
+          id: 't1',
+          name: 'Rojo',
+          color: '#EF4444',
+          controller: 'human' as const,
+          members: [
+            { name: 'W1', skinId: 'charizorm' as const },
+            { name: 'W2', skinId: 'pikaworm' as const },
+          ],
+        },
+        {
+          id: 't2',
+          name: 'Azul',
+          color: '#3B82F6',
+          controller: 'human' as const,
+          members: [
+            { name: 'B1', skinId: 'blastworm' as const },
+            { name: 'B2', skinId: 'venuworm' as const },
+          ],
+        },
+      ],
+    };
+    const eng = new GameEngine(cfg);
+    const w1 = eng.getActiveWorm()!;
+    w1.hp = 0; // Active worm hits 0 HP right before PLAYER_CONTROL
+    eng.turnMachine.transitionTo('PLAYER_CONTROL', 0);
+
+    // Team must NOT lose its turn: living teammate W2 takes control in PLAYER_CONTROL!
+    expect(eng.turnMachine.phase).toBe('PLAYER_CONTROL');
+    expect(eng.getActiveWorm()?.id).not.toBe(w1.id);
+    expect(eng.getActiveWorm()?.alive).toBe(true);
+    expect(eng.getActiveWorm()?.hp).toBeGreaterThan(0);
+    expect(w1.alive).toBe(false);
+  });
+
+  it('TerrainMask incremental coarse cache detects detached chunks identically for beam/small carves and RLE restore', () => {
+    const mask = new TerrainMask(320, 240);
+    // Build a tall pillar grounded at bottom (y=239) with an upper block joined by a thin neck
+    for (let y = 160; y < 240; y++) {
+      for (let x = 140; x < 180; x++) mask.set(x, y, TERRAIN_EARTH);
+    }
+    for (let y = 120; y < 160; y++) {
+      for (let x = 152; x < 168; x++) mask.set(x, y, TERRAIN_EARTH);
+    }
+    for (let y = 70; y < 120; y++) {
+      for (let x = 136; x < 184; x++) mask.set(x, y, TERRAIN_EARTH);
+    }
+
+    // Prime the incremental cache via an unrelated check first
+    expect(mask.extractDetachedChunks(40, 40, 20).length).toBe(0);
+
+    // Now sever the neck with carveBeam (Dig / Hyper Beam) and call extractDetachedChunks with a small radius
+    mask.carveBeam(130, 140, 190, 140, 12);
+    const chunks = mask.extractDetachedChunks(160, 140, 14);
+    expect(chunks.length).toBe(1);
+    expect(chunks[0].pixelCount).toBeGreaterThan(500);
+  });
+
+  it('post-resume continuation preserves sudden death round, entity IDs, MatchStats, prevX/prevY, lastShot, and PRNG(0)', () => {
+    const prng = new PRNG(1);
+    prng.setState(0);
+    expect(prng.getState()).toBe(0);
+
+    const cfg = {
+      seed: 314159,
+      biome: 'kanto_meadow' as const,
+      topography: 'islands' as const,
+      turnTime: 30,
+      suddenDeathTurn: 1,
+      crateFrequency: 0.4,
+      scheme: 'classic' as const,
+      teams: [
+        { id: 't1', name: 'R', color: '#EF4444', controller: 'human' as const, members: [{ name: 'A', skinId: 'charizorm' as const }] },
+        { id: 't2', name: 'B', color: '#3B82F6', controller: 'human' as const, members: [{ name: 'B', skinId: 'blastworm' as const }] },
+      ],
+    };
+    const eng1 = new GameEngine(cfg);
+    eng1.stats.recordDamage('t1', eng1.worms[0].id, 't2', 42, true);
+    eng1.worms[0].lastShot = {
+      weaponId: 'flamethrower',
+      points: [{ x: 100, y: 100 }],
+      impactX: 200,
+      impactY: 150,
+      facing: 1,
+      aimAngle: 0.5,
+      power: 0.7,
+    };
+    // Trigger SUDDEN_DEATH_UPDATE once in round 1
+    eng1.turnMachine.transitionTo('SUDDEN_DEATH_UPDATE', 1.0);
+    const waterAfterFirstSD = eng1.waterLevel;
+    const hpAfterFirstSD = eng1.worms[0].hp;
+
+    const saved = eng1.exportLocalSaveState();
+    const eng2 = new GameEngine(cfg);
+    eng2.restoreLocalSaveState(saved);
+
+    // 1) prevX/prevY snapped so frame 1 has 0px jump
+    expect(eng2.worms[0].prevX).toBe(eng2.worms[0].x);
+    expect(eng2.worms[0].prevY).toBe(eng2.worms[0].y);
+    // 2) lastShot restored
+    expect(eng2.worms[0].lastShot?.power).toBe(0.7);
+    // 3) Re-entering SUDDEN_DEATH_UPDATE in the SAME round does NOT rise water or drain HP a second time!
+    eng2.turnMachine.transitionTo('VICTORY_CHECK', 0);
+    eng2.turnMachine.transitionTo('SUDDEN_DEATH_UPDATE', 1.0);
+    expect(eng2.waterLevel).toBe(waterAfterFirstSD);
+    expect(eng2.worms[0].hp).toBe(hpAfterFirstSD);
+    // 4) MatchStats survived resume
+    const summary = eng2.stats.buildSummary(eng2.teams, eng2.worms, eng2.turnMachine.turnCount);
+    expect(summary.teamStats.find((t) => t.teamId === 't1')?.totalDamageDealt).toBe(42);
+  });
+
+  it('prevents spectators from receiving Red Team XP in finishMatch, deduplicates KeyBindings, and fixes Gamepad Start + dual-pad drift', () => {
+    // 1) Keybind deduplication: { moveLeft: 'KeyD' } MUST NOT leave KeyD duplicated on moveRight!
+    const kb = sanitizeKeyBindings({ moveLeft: 'KeyD' });
+    const values = Object.values(kb);
+    expect(new Set(values).size).toBe(values.length);
+    expect(kb.moveLeft).toBe('KeyD');
+    expect(kb.moveRight).not.toBe('KeyD');
+
+    // 2) Gamepad Start does NOT double-fire across reset(false), and button-press pad beats stick-drift pad!
+    const origGetGamepads = (navigator as unknown as { getGamepads?: unknown }).getGamepads;
+    let pads: Array<{ connected: boolean; mapping: string; axes: number[]; buttons: { pressed: boolean; value: number }[] }> = [
+      { connected: true, mapping: 'standard', axes: [0.45, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) },
+      { connected: true, mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 16 }, (_, idx) => ({ pressed: idx === 0, value: idx === 0 ? 1 : 0 })) },
+    ];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => pads,
+    });
+    try {
+      const gp = new GamepadPoller();
+      const f1 = gp.poll();
+      expect(f1?.fireHeld).toBe(true); // Pad 1 pressing Fire beats Pad 0 stick drift!
+      expect(f1?.right).toBe(false);
+
+      // Hold Start on frame 1, call reset(false), keep holding Start on frame 2 -> pausePressed MUST be false on frame 2!
+      pads = [
+        { connected: true, mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 16 }, (_, idx) => ({ pressed: idx === 9, value: idx === 9 ? 1 : 0 })) },
+      ];
+      const p1 = gp.poll();
+      expect(p1?.pausePressed).toBe(true);
+      gp.reset(false);
+      const p2 = gp.poll();
+      expect(p2?.pausePressed).toBe(false);
+    } finally {
+      Object.defineProperty(navigator, 'getGamepads', {
+        configurable: true,
+        value: origGetGamepads,
+      });
+    }
+
+    // 3) Online spectator finishMatch MUST NOT earn Red Team XP/progression!
+    useGameStore.setState({
+      activeMatchConfig: {
+        seed: 1,
+        biome: 'kanto_meadow',
+        topography: 'islands',
+        turnTime: 30,
+        suddenDeathTurn: 12,
+        crateFrequency: 0.4,
+        scheme: 'classic',
+        teams: [
+          { id: 'team_1', name: 'Rojo', color: '#EF4444', controller: 'human', members: [{ name: 'A', skinId: 'charizorm', ownerPlayerId: 'player_red' }] },
+          { id: 'team_2', name: 'Azul', color: '#3B82F6', controller: 'human', members: [{ name: 'B', skinId: 'blastworm', ownerPlayerId: 'player_blue' }] },
+        ],
+      },
+    });
+    useGameStore.getState().finishMatch(
+      {
+        winnerTeamId: 'team_1',
+        winnerTeamName: 'Rojo',
+        winnerColor: '#EF4444',
+        isDraw: false,
+        totalTurns: 6,
+        teamStats: [
+          { teamId: 'team_1', teamName: 'Rojo', color: '#EF4444', aliveWorms: 2, totalDamageDealt: 200, superEffectiveHits: 2, kos: 3, drownings: 0, terrainDestroyed: 100 },
+          { teamId: 'team_2', teamName: 'Azul', color: '#3B82F6', aliveWorms: 0, totalDamageDealt: 50, superEffectiveHits: 0, kos: 1, drownings: 0, terrainDestroyed: 40 },
+        ],
+        survivorSkins: [{ name: 'A', skinId: 'charizorm' }],
+        awards: [],
+      },
+      'spectator_xyz',
+    );
+    expect(useGameStore.getState().lastProgressionReward).toBeNull();
+  });
+
+  it('PresenceRegistry hides private room codes and resets matched rooms reliably by roomId', () => {
+    presenceRegistry.setStatus(
+      'priv_user_1',
+      'in_lobby',
+      'En sala 1V1',
+      { kind: 'room', code: 'SECRET', isPrivate: true },
+      'room_priv_99',
+    );
+    const status = presenceRegistry.getStatus('priv_user_1');
+    expect(status.joinableCode).toBeUndefined();
+    expect(status.detail).not.toContain('SECRET');
+
+    presenceRegistry.setOnlineIfRoomMatches('priv_user_1', '', 'room_priv_99');
+    expect(presenceRegistry.getStatus('priv_user_1').status).toBe('online');
   });
 
   it('supports GDPR account deletion via DELETE /api/auth/account and automatic season soft-reset', async () => {

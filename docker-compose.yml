@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     container_name: pokeworms-server
     restart: unless-stopped
+    # `docker compose down/restart` lets running matches finish first (server drains up to 20 min)
+    stop_grace_period: 21m
     # Bind to loopback by default so reverse proxy (Caddy/nginx) terminates TLS & X-Forwarded-For
     ports:
       - "127.0.0.1:${PORT:-2567}:2567"

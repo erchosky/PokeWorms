@@ -8,6 +8,7 @@ import { POKEMON_SKINS, PokemonSkinId } from '../../src/data/pokemonSkins';
 import {
   AccountPublicProfile,
   AuthSessionResponse,
+  CURRENT_SEASON_ID,
   FriendEntry,
   FriendRequestEntry,
   FriendsOverviewResponse,
@@ -115,6 +116,8 @@ export function applyInactivityDecay(elo: number, inactiveDays: number): number 
 }
 const MAX_BACKUPS_RETAINED = 7;
 const DUMMY_LOGIN_SALT = 'a9f3e7b1c5d2048613579bdf02468ace';
+/** Statements slower than this are logged (they block every room's simulation tick). */
+const SLOW_QUERY_MS = 8;
 const MAX_BACKUP_DEFER_MS = 24 * 60 * 60_000;
 
 function sanitizeSkin(raw: unknown): PokemonSkinId {
@@ -147,6 +150,25 @@ async function verifyPasswordAsync(
   const expected = Buffer.from(expectedHex, 'hex');
   if (actual.length !== expected.length) return false;
   return crypto.timingSafeEqual(actual, expected);
+}
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** 20 random chars (≈100 bits) shown as XXXXX-XXXXX-XXXXX-XXXXX. */
+function generateRecoveryCode(): string {
+  const bytes = crypto.randomBytes(20);
+  let out = '';
+  for (let i = 0; i < 20; i++) {
+    out += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+    if (i % 5 === 4 && i < 19) out += '-';
+  }
+  return out;
+}
+
+function normalizeRecoveryCode(raw: string): string {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
 }
 
 function expectedScore(ratingA: number, ratingB: number): number {
@@ -182,6 +204,7 @@ export class AccountStore {
 
     this.db = new DatabaseSync(this.dbPath ?? ':memory:');
     this.initSchema();
+    this.migrateSchema();
     this.ensureCurrentSeason();
 
     // Periodic cleanup of expired sessions & daily inactivity decay sweep
@@ -208,10 +231,124 @@ export class AccountStore {
   private stmt(sql: string): StatementSync {
     let s = this.stmts.get(sql);
     if (!s) {
-      s = this.db.prepare(sql);
+      s = this.instrumentStatement(sql, this.db.prepare(sql));
       this.stmts.set(sql, s);
     }
     return s;
+  }
+
+  /**
+   * SQLite runs synchronously on the same thread as every room's 60 Hz simulation, so any slow
+   * statement stalls ALL matches. Time every run/get/all and keep a slow-query log for /api/health.
+   */
+  private instrumentStatement(sql: string, statement: StatementSync): StatementSync {
+    const onSlow = (ms: number) => this.recordSlowQuery(sql, ms);
+    return new Proxy(statement, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== 'run' && prop !== 'get' && prop !== 'all') {
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return (...args: unknown[]) => {
+          const t0 = performance.now();
+          try {
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          } finally {
+            const ms = performance.now() - t0;
+            if (ms >= SLOW_QUERY_MS) onSlow(ms);
+          }
+        };
+      },
+    });
+  }
+
+  private slowQueries: Array<{ ts: number; ms: number; sql: string }> = [];
+  private slowQueryCount: number = 0;
+
+  private recordSlowQuery(sql: string, ms: number): void {
+    this.slowQueryCount++;
+    this.slowQueries.push({ ts: Date.now(), ms: Math.round(ms * 10) / 10, sql: sql.replace(/\s+/g, ' ').slice(0, 160) });
+    if (this.slowQueries.length > 50) this.slowQueries.shift();
+    if (ms >= SLOW_QUERY_MS * 4) {
+      console.warn(`[AccountStore] Slow SQLite statement ${ms.toFixed(1)} ms: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`);
+    }
+  }
+
+  /** Slow-statement diagnostics (admin-only in /api/health). */
+  getDbDiagnostics(): { slowQueryCount: number; recentSlowQueries: ReadonlyArray<{ ts: number; ms: number; sql: string }> } {
+    return { slowQueryCount: this.slowQueryCount, recentSlowQueries: this.slowQueries.slice(-20) };
+  }
+
+  /** Additive, idempotent column migrations for databases created by older versions. */
+  private migrateSchema(): void {
+    const cols = new Set(
+      (this.db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    if (!cols.has('recovery_hash')) this.db.exec('ALTER TABLE accounts ADD COLUMN recovery_hash TEXT');
+    if (!cols.has('recovery_salt')) this.db.exec('ALTER TABLE accounts ADD COLUMN recovery_salt TEXT');
+  }
+
+  /** Creates (or rotates) the account's recovery code and stores only its scrypt hash. */
+  private async issueRecoveryCode(userId: string): Promise<string> {
+    const code = generateRecoveryCode();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = await scryptAsync(normalizeRecoveryCode(code), salt);
+    this.stmt('UPDATE accounts SET recovery_hash = ?, recovery_salt = ? WHERE id = ?').run(hash, salt, userId);
+    return code;
+  }
+
+  /** Authenticated: re-confirm the password, then show a brand-new recovery code (old one stops working). */
+  async regenerateRecoveryCode(userId: string, password: string): Promise<string> {
+    const acc = this.getAccountRowById(userId);
+    if (!acc) throw new Error('Cuenta no encontrada.');
+    const ok = await verifyPasswordAsync(String(password ?? ''), acc.password_salt, acc.password_hash);
+    if (!ok) throw new Error('Contraseña incorrecta.');
+    securityLogger.log('RECOVERY_CODE_ROTATED', 'info', {}, { userId });
+    return this.issueRecoveryCode(userId);
+  }
+
+  /**
+   * Forgotten password: username + recovery code set a new password, revoke every session
+   * and rotate the recovery code (the used one can never be replayed).
+   */
+  async recoverWithCode(
+    rawUsername: string,
+    rawCode: string,
+    newPassword: string,
+    ip?: string,
+  ): Promise<AuthSessionResponse> {
+    const generic = 'Usuario o código de recuperación incorrectos.';
+    const account = this.getAccountRowByUsername(rawUsername) as
+      | (ReturnType<AccountStore['getAccountRowByUsername']> & { recovery_hash?: string | null; recovery_salt?: string | null })
+      | undefined;
+    const code = normalizeRecoveryCode(rawCode);
+    if (!account || !account.recovery_hash || !account.recovery_salt || code.length !== 20) {
+      // Same scrypt cost on every path so the response time does not reveal which accounts exist
+      await scryptAsync(code || 'dummy', DUMMY_LOGIN_SALT);
+      securityLogger.log('RECOVERY_FAILED', 'warn', { username: rawUsername }, { ip });
+      throw new Error(generic);
+    }
+    const ok = await verifyPasswordAsync(code, account.recovery_salt, account.recovery_hash);
+    if (!ok) {
+      securityLogger.log('RECOVERY_FAILED', 'warn', { username: rawUsername }, { ip });
+      throw new Error(generic);
+    }
+    const pwErr = validatePasswordStrength(newPassword, account.username);
+    if (pwErr) throw new Error(pwErr);
+
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    const newHash = await scryptAsync(newPassword, newSalt);
+    this.stmt('UPDATE accounts SET password_hash = ?, password_salt = ?, last_seen_at = ? WHERE id = ?').run(
+      newHash,
+      newSalt,
+      Date.now(),
+      account.id,
+    );
+    this.logoutAllSessions(account.id);
+    const recoveryCode = await this.issueRecoveryCode(account.id);
+    const token = this.createSession(account.id);
+    securityLogger.log('PASSWORD_RECOVERED', 'info', {}, { userId: account.id, ip });
+    return { token, account: this.toPublicProfile(this.getAccountRowById(account.id)!), recoveryCode };
   }
 
   private initSchema(): void {
@@ -774,11 +911,13 @@ export class AccountStore {
     }
 
     const token = this.createSession(id);
+    const recoveryCode = await this.issueRecoveryCode(id);
     this.leaderboardVersion++;
     const row = this.getAccountRowById(id)!;
     return {
       token,
       account: this.toPublicProfile(row),
+      recoveryCode,
     };
   }
 
@@ -889,6 +1028,7 @@ export class AccountStore {
 
   /**
    * GDPR-compliant permanent account deletion (requires current password verification).
+   * Commits DB deletion BEFORE kicking active sessions, and cleans reports (including IP) + pair_daily_matches.
    */
   async deleteAccount(userId: string, password: string): Promise<void> {
     const acc = this.getAccountRowById(userId);
@@ -896,13 +1036,14 @@ export class AccountStore {
     const ok = await verifyPasswordAsync(password, acc.password_salt, acc.password_hash);
     if (!ok) throw new Error('Contraseña incorrecta.');
 
-    roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
     this.db.exec('BEGIN');
     try {
       this.stmt('DELETE FROM sessions WHERE user_id = ?').run(userId);
       this.stmt('DELETE FROM friends WHERE user_id = ? OR friend_id = ?').run(userId, userId);
       this.stmt('DELETE FROM friend_requests WHERE from_user_id = ? OR to_user_id = ?').run(userId, userId);
       this.stmt('DELETE FROM match_history WHERE user_id = ?').run(userId);
+      this.stmt('DELETE FROM reports WHERE reporter_id = ? OR target_player_id = ?').run(userId, userId);
+      this.stmt('DELETE FROM pair_daily_matches WHERE user_a = ? OR user_b = ?').run(userId, userId);
       this.stmt('DELETE FROM accounts WHERE id = ?').run(userId);
       this.db.exec('COMMIT');
       this.leaderboardVersion++;
@@ -910,12 +1051,13 @@ export class AccountStore {
       this.db.exec('ROLLBACK');
       throw err;
     }
+    roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
   }
 
   /**
    * Checks stored season id and executes soft-reset automatically when transitioning to a new season.
    */
-  ensureCurrentSeason(targetSeasonId: string = 'S1-2026'): boolean {
+  ensureCurrentSeason(targetSeasonId: string = CURRENT_SEASON_ID): boolean {
     const row = this.stmt("SELECT value FROM server_meta WHERE key = 'current_season_id'").get() as
       | { value: string }
       | undefined;

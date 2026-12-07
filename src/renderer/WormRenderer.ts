@@ -15,6 +15,9 @@ export interface WormDrawOptions {
   slopeAngle: number;
   hp: number;
   maxHp: number;
+  displayHp?: number;
+  recentDamageTaken?: number;
+  shieldActive?: boolean;
   isCharging: boolean;
   airSpinAngle: number;
   hurtTimer?: number;
@@ -45,24 +48,39 @@ export interface WormDrawOptions {
 const OUTLINE = '#141416';
 const BASE_SPRITE_DRAW_SIZE = 44;
 
-// Offscreen sprite caches eliminate per-frame strokeText / fillText / measureText / roundRect!
-const overheadCache = new Map<string, HTMLCanvasElement>();
+interface CachedUiBitmap {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+function getUiBakeScale(): number {
+  if (typeof window === 'undefined') return 2;
+  return Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+}
+
+// Offscreen HiDPI supersampled sprite caches: razor-sharp Retina text with zero per-frame strokeText!
+const overheadCache = new Map<string, CachedUiBitmap>();
 const OVERHEAD_CACHE_MAX = 80;
 
-const bubbleCache = new Map<string, HTMLCanvasElement>();
-const BUBBLE_CACHE_MAX = 36;
+const bubbleCache = new Map<string, CachedUiBitmap>();
+const BUBBLE_CACHE_MAX = 48;
 
-const tombstoneCache = new Map<string, HTMLCanvasElement>();
+const tombstoneCache = new Map<string, CachedUiBitmap>();
 const TOMBSTONE_CACHE_MAX = 32;
 
-function getOrBakeTombstone(name: string): HTMLCanvasElement | null {
+export type TombstoneStyle = 'pokeball' | 'crystal' | 'crown' | 'skull';
+
+function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeball'): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
+  const scale = getUiBakeScale();
   const label = name.slice(0, 8);
-  const hit = tombstoneCache.get(label);
+  const cacheKey = `${label}|${style}|${scale}`;
+  const hit = tombstoneCache.get(cacheKey);
   if (hit) {
     // True LRU promotion on hit
-    tombstoneCache.delete(label);
-    tombstoneCache.set(label, hit);
+    tombstoneCache.delete(cacheKey);
+    tombstoneCache.set(cacheKey, hit);
     return hit;
   }
   if (tombstoneCache.size >= TOMBSTONE_CACHE_MAX) {
@@ -72,13 +90,14 @@ function getOrBakeTombstone(name: string): HTMLCanvasElement | null {
   const cw = 64;
   const ch = 48;
   const c = document.createElement('canvas');
-  c.width = cw;
-  c.height = ch;
+  c.width = Math.ceil(cw * scale);
+  c.height = Math.ceil(ch * scale);
   const g = c.getContext('2d');
   if (!g) return null;
+  g.scale(scale, scale);
 
   g.translate(cw * 0.5, 31);
-  g.fillStyle = '#475569';
+  g.fillStyle = style === 'crown' ? '#92400E' : style === 'crystal' ? '#1E3A8A' : '#475569';
   g.strokeStyle = OUTLINE;
   g.lineWidth = 2.2;
   g.beginPath();
@@ -86,72 +105,128 @@ function getOrBakeTombstone(name: string): HTMLCanvasElement | null {
   g.fill();
   g.stroke();
 
-  g.fillStyle = '#CBD5E1';
-  g.beginPath();
-  g.rect(-11, -1, 22, 8);
-  g.fill();
+  if (style === 'crystal') {
+    g.fillStyle = '#38BDF8';
+    g.beginPath();
+    g.moveTo(0, -14);
+    g.lineTo(10, -2);
+    g.lineTo(7, 7);
+    g.lineTo(-7, 7);
+    g.lineTo(-10, -2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    g.beginPath();
+    g.moveTo(0, -12);
+    g.lineTo(5, -2);
+    g.lineTo(0, 5);
+    g.closePath();
+    g.fill();
+  } else if (style === 'crown') {
+    g.fillStyle = '#FACC15';
+    g.beginPath();
+    g.moveTo(-10, 7);
+    g.lineTo(-11, -7);
+    g.lineTo(-5, -1);
+    g.lineTo(0, -11);
+    g.lineTo(5, -1);
+    g.lineTo(11, -7);
+    g.lineTo(10, 7);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#EF4444';
+    g.beginPath();
+    g.arc(0, 1, 2.5, 0, Math.PI * 2);
+    g.fill();
+  } else if (style === 'skull') {
+    g.fillStyle = '#E2E8F0';
+    g.beginPath();
+    g.arc(0, -3, 10, Math.PI, 0);
+    g.lineTo(8, 7);
+    g.lineTo(-8, 7);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#0F172A';
+    g.beginPath();
+    g.arc(-4, -2, 2.5, 0, Math.PI * 2);
+    g.arc(4, -2, 2.5, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    g.fillStyle = '#CBD5E1';
+    g.beginPath();
+    g.rect(-11, -1, 22, 8);
+    g.fill();
 
-  g.fillStyle = '#B91C1C';
-  g.beginPath();
-  g.arc(0, -1, 11, Math.PI, 0);
-  g.closePath();
-  g.fill();
+    g.fillStyle = '#B91C1C';
+    g.beginPath();
+    g.arc(0, -1, 11, Math.PI, 0);
+    g.closePath();
+    g.fill();
 
-  g.fillStyle = '#1E293B';
-  g.fillRect(-11, -2.5, 22, 3);
+    g.fillStyle = '#1E293B';
+    g.fillRect(-11, -2.5, 22, 3);
 
-  g.strokeStyle = OUTLINE;
-  g.lineWidth = 2.2;
-  g.beginPath();
-  g.arc(0, -1, 11, Math.PI, 0);
-  g.lineTo(11, 7);
-  g.lineTo(-11, 7);
-  g.closePath();
-  g.stroke();
+    g.strokeStyle = OUTLINE;
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.arc(0, -1, 11, Math.PI, 0);
+    g.lineTo(11, 7);
+    g.lineTo(-11, 7);
+    g.closePath();
+    g.stroke();
 
-  g.fillStyle = '#E2E8F0';
-  g.beginPath();
-  g.arc(0, -1, 3.2, 0, Math.PI * 2);
-  g.fill();
-  g.stroke();
+    g.fillStyle = '#E2E8F0';
+    g.beginPath();
+    g.arc(0, -1, 3.2, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
 
-  g.lineWidth = 1.5;
-  g.beginPath();
-  g.moveTo(-4, -10);
-  g.lineTo(-1, -5);
-  g.lineTo(-3, -2);
-  g.stroke();
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(-4, -10);
+    g.lineTo(-1, -5);
+    g.lineTo(-3, -2);
+    g.stroke();
+  }
 
-  g.font = '800 8px ui-rounded, sans-serif';
+  g.font = '800 8.5px ui-rounded, system-ui, sans-serif';
   g.textAlign = 'center';
   g.fillStyle = '#E2E8F0';
   g.strokeStyle = OUTLINE;
-  g.lineWidth = 2.2;
+  g.lineWidth = 2.4;
   g.strokeText(label, 0, -16);
   g.fillText(label, 0, -16);
 
-  tombstoneCache.set(label, c);
-  return c;
+  const entry: CachedUiBitmap = { canvas: c, w: cw, h: ch };
+  tombstoneCache.set(cacheKey, entry);
+  return entry;
 }
 
-const effBadgeCache = new Map<string, HTMLCanvasElement>();
-function getOrBakeEffBadge(label: string, color: string, highlight: boolean): HTMLCanvasElement | null {
+const effBadgeCache = new Map<string, CachedUiBitmap>();
+function getOrBakeEffBadge(label: string, color: string, highlight: boolean): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
-  const key = `${label}|${color}|${highlight ? 1 : 0}`;
+  const scale = getUiBakeScale();
+  const key = `${label}|${color}|${highlight ? 1 : 0}|${scale}`;
   const hit = effBadgeCache.get(key);
   if (hit) return hit;
+  const cw = 116;
+  const ch = 26;
   const c = document.createElement('canvas');
-  c.width = 112;
-  c.height = 24;
+  c.width = Math.ceil(cw * scale);
+  c.height = Math.ceil(ch * scale);
   const g = c.getContext('2d');
   if (!g) return null;
+  g.scale(scale, scale);
   g.font = highlight
     ? '900 11px ui-rounded, system-ui, sans-serif'
     : '800 9.5px ui-rounded, system-ui, sans-serif';
-  const tw = Math.min(106, g.measureText(label).width + 12);
-  const cx = 56;
-  const cy = 12;
-  g.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  const tw = Math.min(110, g.measureText(label).width + 12);
+  const cx = cw * 0.5;
+  const cy = ch * 0.5;
+  g.fillStyle = 'rgba(15, 23, 42, 0.9)';
   g.strokeStyle = color;
   g.lineWidth = highlight ? 2.2 : 1.4;
   g.beginPath();
@@ -162,8 +237,9 @@ function getOrBakeEffBadge(label: string, color: string, highlight: boolean): HT
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(label, cx, cy + 0.5);
-  effBadgeCache.set(key, c);
-  return c;
+  const entry: CachedUiBitmap = { canvas: c, w: cw, h: ch };
+  effBadgeCache.set(key, entry);
+  return entry;
 }
 
 function getOrBakeOverhead(
@@ -175,14 +251,15 @@ function getOrBakeOverhead(
   botControlled: boolean,
   disconnected: boolean,
   teamShape?: string,
-): HTMLCanvasElement | null {
+): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
+  const scale = getUiBakeScale();
   const hpInt = Math.max(0, Math.ceil(hp));
   const low = hp / Math.max(1, maxHp) <= 0.25 ? 1 : 0;
   const badge = disconnected ? 'wifi' : botControlled ? 'bot' : '';
   const showOwner = ownerName && ownerName !== name ? ownerName : '';
   const shapePrefix = teamShape ? `${teamShape} ` : '';
-  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}`;
+  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${scale}`;
 
   const cached = overheadCache.get(key);
   if (cached) {
@@ -196,13 +273,14 @@ function getOrBakeOverhead(
     if (firstKey) overheadCache.delete(firstKey);
   }
 
-  const cw = 156;
+  const cw = 160;
   const ch = showOwner ? 58 : 44;
   const c = document.createElement('canvas');
-  c.width = cw;
-  c.height = ch;
+  c.width = Math.ceil(cw * scale);
+  c.height = Math.ceil(ch * scale);
   const g = c.getContext('2d');
   if (!g) return null;
+  g.scale(scale, scale);
 
   const cx = cw * 0.5;
   g.textAlign = 'center';
@@ -210,7 +288,7 @@ function getOrBakeOverhead(
 
   let cursorY = 10;
   if (showOwner) {
-    g.font = '800 9px ui-rounded, system-ui, sans-serif';
+    g.font = '800 9.5px ui-rounded, system-ui, sans-serif';
     g.lineWidth = 3;
     g.strokeStyle = OUTLINE;
     const ownerLabel = badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
@@ -228,7 +306,7 @@ function getOrBakeOverhead(
         : `${shapePrefix}${name}`
     : `${shapePrefix}${name}`;
 
-  g.font = '900 11px ui-rounded, system-ui, sans-serif';
+  g.font = '900 11.5px ui-rounded, system-ui, sans-serif';
   g.lineWidth = 3.5;
   g.strokeStyle = OUTLINE;
   g.strokeText(displayName, cx, cursorY);
@@ -236,7 +314,7 @@ function getOrBakeOverhead(
   g.fillText(displayName, cx, cursorY);
 
   const hpText = `${hpInt}`;
-  const boxW = hpText.length >= 3 ? 34 : 28;
+  const boxW = hpText.length >= 3 ? 36 : 30;
   const boxH = 16;
   const boxY = cursorY + 17;
   g.fillStyle = '#0B1020';
@@ -249,8 +327,9 @@ function getOrBakeOverhead(
   g.fillStyle = low ? '#FCA5A5' : '#FFFFFF';
   g.fillText(hpText, cx, boxY + 0.5);
 
-  overheadCache.set(key, c);
-  return c;
+  const entry: CachedUiBitmap = { canvas: c, w: cw, h: ch };
+  overheadCache.set(key, entry);
+  return entry;
 }
 
 function wrapBubbleLines(
@@ -276,10 +355,11 @@ function wrapBubbleLines(
   return lines;
 }
 
-function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 1): HTMLCanvasElement | null {
+function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 1): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
+  const scale = getUiBakeScale();
   const scaleBucket = Math.round(textScale * 100);
-  const key = `${text}|${color}|${scaleBucket}`;
+  const key = `${text}|${color}|${scaleBucket}|${scale}`;
   const cached = bubbleCache.get(key);
   if (cached) {
     bubbleCache.delete(key);
@@ -292,29 +372,31 @@ function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 
     if (firstKey) bubbleCache.delete(firstKey);
   }
 
-  const fontSize = Math.round(14.5 * textScale);
+  const fontSize = Math.round(13.5 * textScale);
   const lineH = Math.round(fontSize * 1.32);
-  const fontSpec = `900 ${fontSize}px ui-rounded, system-ui, sans-serif`;
+  const fontSpec = `800 ${fontSize}px ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif`;
 
   const probe = document.createElement('canvas');
   const pctx = probe.getContext('2d');
   if (!pctx) return null;
   pctx.font = fontSpec;
-  const maxTextW = Math.round(255 * textScale);
+  const maxTextW = Math.round(240 * textScale);
   const lines = wrapBubbleLines(pctx, text, maxTextW);
   const textW = Math.ceil(Math.max(...lines.map((l) => pctx.measureText(l).width)));
-  const padX = Math.round(16 * textScale);
-  const padY = Math.round(8 * textScale);
+  const padX = Math.round(15 * textScale);
+  const padY = Math.round(7 * textScale);
   const boxW = Math.max(Math.round(88 * textScale), textW + padX * 2 + 8);
   const boxH = lines.length * lineH + padY * 2;
-  const tailH = Math.round(10 * textScale);
+  const tailH = Math.round(9 * textScale);
   const cw = boxW + 14;
   const ch = boxH + tailH + 10;
 
-  probe.width = cw;
-  probe.height = ch;
+  // Bake at native Retina/HiDPI pixel density so dialogue text matches HTML/CSS crispness!
+  probe.width = Math.ceil(cw * scale);
+  probe.height = Math.ceil(ch * scale);
   const g = probe.getContext('2d');
   if (!g) return null;
+  g.scale(scale, scale);
 
   const cx = cw * 0.5;
   const cy = boxH * 0.5 + 3;
@@ -323,13 +405,13 @@ function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 
   // Comic hard shadow
   g.fillStyle = OUTLINE;
   g.beginPath();
-  g.roundRect(cx - boxW * 0.5 + 3, cy - boxH * 0.5 + 3, boxW, boxH, radius);
+  g.roundRect(cx - boxW * 0.5 + 2.5, cy - boxH * 0.5 + 2.5, boxW, boxH, radius);
   g.fill();
 
   // Bubble body
   g.fillStyle = '#FFFDF5';
   g.strokeStyle = OUTLINE;
-  g.lineWidth = 2.8;
+  g.lineWidth = 2.4;
   g.beginPath();
   g.roundRect(cx - boxW * 0.5, cy - boxH * 0.5, boxW, boxH, radius);
   g.fill();
@@ -337,23 +419,23 @@ function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 
 
   // Tail pointer
   g.beginPath();
-  g.moveTo(cx - 7, cy + boxH * 0.5 - 1);
+  g.moveTo(cx - 6, cy + boxH * 0.5 - 1);
   g.lineTo(cx, cy + boxH * 0.5 + tailH);
-  g.lineTo(cx + 7, cy + boxH * 0.5 - 1);
+  g.lineTo(cx + 6, cy + boxH * 0.5 - 1);
   g.closePath();
   g.fill();
   g.stroke();
   g.fillStyle = '#FFFDF5';
-  g.fillRect(cx - 6, cy + boxH * 0.5 - 3, 12, 4);
+  g.fillRect(cx - 5, cy + boxH * 0.5 - 3, 10, 4);
 
   // Team accent dot
   g.fillStyle = color;
   g.beginPath();
-  g.arc(cx - boxW * 0.5 + 10, cy, 3.8 * textScale, 0, Math.PI * 2);
+  g.arc(cx - boxW * 0.5 + 10, cy, 3.6 * textScale, 0, Math.PI * 2);
   g.fill();
 
   g.font = fontSpec;
-  g.fillStyle = '#111827';
+  g.fillStyle = '#0F172A';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const startY = cy - ((lines.length - 1) * lineH) * 0.5;
@@ -361,8 +443,9 @@ function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 
     g.fillText(lines[i], cx + 4, startY + i * lineH + 0.5);
   }
 
-  bubbleCache.set(key, probe);
-  return probe;
+  const entry: CachedUiBitmap = { canvas: probe, w: cw, h: ch };
+  bubbleCache.set(key, entry);
+  return entry;
 }
 
 export class WormRenderer {
@@ -430,7 +513,35 @@ export class WormRenderer {
         opts.teamShape,
       );
       if (tag) {
-        ctx.drawImage(tag, -tag.width * 0.5, -tag.height - 17);
+        ctx.drawImage(tag.canvas, -tag.w * 0.5, -tag.h - 17, tag.w, tag.h);
+      }
+
+      // Smooth draining HP micro-bar + cumulative recent damage badge (-35)
+      if (opts.maxHp > 0) {
+        const bw = 36;
+        const bh = 3.5;
+        const by = -20;
+        const curRatio = Math.max(0, Math.min(1, opts.hp / opts.maxHp));
+        const dispRatio = Math.max(curRatio, Math.min(1, (opts.displayHp ?? opts.hp) / opts.maxHp));
+        ctx.fillStyle = 'rgba(11, 16, 32, 0.85)';
+        ctx.fillRect(-bw * 0.5 - 1, by - 1, bw + 2, bh + 2);
+        if (dispRatio > curRatio + 0.005) {
+          ctx.fillStyle = '#F87171';
+          ctx.fillRect(-bw * 0.5, by, bw * dispRatio, bh);
+        }
+        ctx.fillStyle = curRatio > 0.5 ? '#4ADE80' : curRatio > 0.25 ? '#FACC15' : '#EF4444';
+        ctx.fillRect(-bw * 0.5, by, bw * curRatio, bh);
+
+        if (opts.recentDamageTaken && opts.recentDamageTaken > 0) {
+          ctx.font = '900 10px ui-rounded, system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 2.8;
+          const dmgTxt = `-${Math.round(opts.recentDamageTaken)}`;
+          ctx.strokeText(dmgTxt, bw * 0.5 + 4, by + 3);
+          ctx.fillStyle = '#FCA5A5';
+          ctx.fillText(dmgTxt, bw * 0.5 + 4, by + 3);
+        }
       }
 
       // Active worm Stamina mini-bar underneath feet (only during active turn!)
@@ -529,7 +640,7 @@ export class WormRenderer {
         const h = opts.effectivenessHint;
         const badge = getOrBakeEffBadge(h.label, h.color, h.highlight);
         if (badge) {
-          ctx.drawImage(badge, -badge.width * 0.5, -80 - (hasOwnerLine ? 12 : 0));
+          ctx.drawImage(badge.canvas, -badge.w * 0.5, -80 - (hasOwnerLine ? 12 : 0), badge.w, badge.h);
         }
       }
     }
@@ -659,6 +770,24 @@ export class WormRenderer {
       WormRenderer.drawStatusOverlaysLocal(ctx, opts.status, t, scale);
     }
 
+    // Protect defensive energy shield dome!
+    if (opts.shieldActive && !isDying) {
+      const pulse = 1 + Math.sin(t * 7) * 0.06;
+      const r = 24 * pulse * scale;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, -1, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, -1, r * 0.78, -Math.PI * 0.7, -Math.PI * 0.25);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 
@@ -693,6 +822,8 @@ export class WormRenderer {
     drawX?: number,
     drawY?: number,
     textScale: number = 1,
+    viewportW?: number,
+    viewportH?: number,
   ): void {
     const fadeIn = Math.min(1, (bubble.maxLife - bubble.life) * 8);
     const fadeOut = Math.min(1, bubble.life * 3.5);
@@ -702,14 +833,24 @@ export class WormRenderer {
     const cached = getOrBakeSpeechBubble(bubble.text, bubble.color, textScale);
     if (!cached) return;
 
-    const pop = 0.85 + Math.min(1, (bubble.maxLife - bubble.life) * 10) * 0.15;
-    const bx = drawX ?? bubble.x;
-    const by = drawY ?? bubble.y;
+    const pop = 0.88 + Math.min(1, (bubble.maxLife - bubble.life) * 10) * 0.12;
+    let bx = drawX ?? bubble.x;
+    let by = drawY ?? bubble.y;
+    if (viewportW !== undefined && viewportH !== undefined) {
+      // Screen-space rendering: snap to pixel grid and keep inside visible viewport!
+      by -= cached.h * 0.55;
+      const marginX = cached.w * 0.5 + 10;
+      bx = Math.max(marginX, Math.min(viewportW - marginX, bx));
+      by = Math.max(cached.h * 0.5 + 58, Math.min(viewportH - cached.h * 0.5 - 86, by));
+    } else {
+      by -= 78 + cached.h * 0.35;
+    }
+
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(bx, by - 78 - cached.height * 0.35);
-    ctx.scale(pop, pop);
-    ctx.drawImage(cached, -cached.width * 0.5, -cached.height * 0.5);
+    ctx.translate(Math.round(bx), Math.round(by));
+    if (pop < 0.999) ctx.scale(pop, pop);
+    ctx.drawImage(cached.canvas, -cached.w * 0.5, -cached.h * 0.5, cached.w, cached.h);
     ctx.restore();
   }
 
@@ -769,17 +910,18 @@ export class WormRenderer {
     y: number,
     name: string,
     angle: number = 0,
+    style: TombstoneStyle = 'pokeball',
   ): void {
-    const sprite = getOrBakeTombstone(name);
+    const sprite = getOrBakeTombstone(name, style);
     if (sprite) {
       if (angle !== 0) {
         ctx.save();
         ctx.translate(x, y + 4);
         ctx.rotate(angle);
-        ctx.drawImage(sprite, -32, -31);
+        ctx.drawImage(sprite.canvas, -32, -31, sprite.w, sprite.h);
         ctx.restore();
       } else {
-        ctx.drawImage(sprite, x - 32, y - 27);
+        ctx.drawImage(sprite.canvas, x - 32, y - 27, sprite.w, sprite.h);
       }
       return;
     }

@@ -16,15 +16,17 @@ import {
   Minimize2,
   Pause,
   RotateCcw,
+  Star,
   Wind,
   X,
 } from 'lucide-react';
 import { getHeldItemById } from '../data/heldItems';
 import { TYPE_META } from '../data/typeChart';
-import { getWeaponById } from '../data/weapons';
+import { getWeaponById, WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
 import { formatKeyCode } from '../engine/InputManager';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
+import { tr } from '../i18n';
 import { PhotoFilterId } from '../renderer/CanvasRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
@@ -68,8 +70,10 @@ interface GameHUDProps {
   onCenterCamera: () => void;
   onSetFuse: (sec: number) => void;
   onToggleAirstrikeDir: () => void;
+  onSelectWeapon?: (id: WeaponId) => void;
   onRepeatLastShot?: () => void;
   onCapturePhoto?: () => void;
+  onRotateGirder?: (deltaRad: number) => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
 }
@@ -91,8 +95,10 @@ export const GameHUD = memo(function GameHUD({
   onCenterCamera,
   onSetFuse,
   onToggleAirstrikeDir,
+  onSelectWeapon,
   onRepeatLastShot,
   onCapturePhoto,
+  onRotateGirder,
   onTouchInput,
   onResetInputs,
 }: GameHUDProps) {
@@ -103,10 +109,37 @@ export const GameHUD = memo(function GameHUD({
   const textScale = useGameStore((s) => s.textScale);
   const language = useGameStore((s) => s.language);
   const keyBindings = useGameStore((s) => s.keyBindings);
+  const chargeMode = useGameStore((s) => s.chargeMode);
+  const touchScale = useGameStore((s) => s.touchScale);
+  const touchOpacity = useGameStore((s) => s.touchOpacity);
+  const touchOffsetY = useGameStore((s) => s.touchOffsetY);
+  const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
+  const liveToast = useGameStore((s) => s.liveToast);
+  const dismissLiveToast = useGameStore((s) => s.dismissLiveToast);
   const photoMode = useGameStore((s) => s.photoMode);
   const photoFilter = useGameStore((s) => s.photoFilter);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
+  const [favWheelOpen, setFavWheelOpen] = useState(false);
+  const [hasGamepad, setHasGamepad] = useState(false);
+
+  useEffect(() => {
+    const checkPad = () => {
+      if (typeof navigator !== 'undefined' && navigator.getGamepads) {
+        setHasGamepad(Boolean(navigator.getGamepads().some((p) => p && p.connected)));
+      }
+    };
+    checkPad();
+    window.addEventListener('gamepadconnected', checkPad);
+    window.addEventListener('gamepaddisconnected', checkPad);
+    const onToggleFav = () => setFavWheelOpen((v) => !v);
+    window.addEventListener('pokeworms:toggle-favorites', onToggleFav);
+    return () => {
+      window.removeEventListener('gamepadconnected', checkPad);
+      window.removeEventListener('gamepaddisconnected', checkPad);
+      window.removeEventListener('pokeworms:toggle-favorites', onToggleFav);
+    };
+  }, []);
 
   // Show touch controls on touch/coarse-pointer devices or narrow screens (via matchMedia listener, zero resize spam!)
   const [showTouchControls, setShowTouchControls] = useState(false);
@@ -271,11 +304,12 @@ export const GameHUD = memo(function GameHUD({
           <button
             type="button"
             onClick={onCenterCamera}
-            aria-label="Centrar cámara en el gusano activo"
-            className="inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-emerald-400 comic-border-sm cursor-pointer"
-            title="Centrar cámara (C)"
+            aria-label={tr('hud.centerWorm', language)}
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 pointer-coarse:min-w-[2.75rem] pointer-coarse:min-h-[2.75rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-emerald-400 text-xs font-black comic-border-sm cursor-pointer"
+            title={`${tr('hud.centerWorm', language)} (C)`}
           >
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden md:inline short:hidden">{tr('hud.centerWorm', language)}</span>
           </button>
           {onRepeatLastShot && canControl && (
             <button
@@ -318,12 +352,35 @@ export const GameHUD = memo(function GameHUD({
             </div>
           )}
 
-          {/* First-Turn Quick Controls Helper so players immediately know how to play */}
-          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && !showTouchControls && (
+          {/* Live Achievement Unlock Toast */}
+          {liveToast && (
+            <button
+              type="button"
+              onClick={dismissLiveToast}
+              className="pointer-events-auto animate-fade-in-up flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-slate-950/96 border-2 shadow-2xl cursor-pointer"
+              style={{ borderColor: liveToast.color ?? '#FACC15' }}
+            >
+              <span className="text-sm font-black text-amber-300">{liveToast.title}</span>
+              {liveToast.subtitle && (
+                <span className="text-xs font-bold text-slate-200 hidden sm:inline">
+                  {liveToast.subtitle}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Device-aware First-Turn Quick Controls Helper */}
+          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && (
             <div className="px-3 py-1 rounded-xl bg-amber-400/95 text-slate-950 text-[0.6875rem] font-black border-2 border-black shadow">
-              {language === 'en'
-                ? `Controls: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Move · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Aim · ${formatKeyCode(keyBindings.fire)} Fire · ${formatKeyCode(keyBindings.arsenal)} Arsenal`
-                : `Controles: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Mover · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Apuntar · ${formatKeyCode(keyBindings.fire)} Disparar · ${formatKeyCode(keyBindings.arsenal)} Armas`}
+              {showTouchControls
+                ? tr('hud.touchHint', language)
+                : hasGamepad
+                  ? tr('hud.gamepadHint', language)
+                  : chargeMode === 'toggle'
+                    ? tr('hud.toggleChargeHint', language)
+                    : language === 'en'
+                      ? `Controls: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Move · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Aim · ${formatKeyCode(keyBindings.fire)} Fire · 1-9 Weapons · Q Favorites`
+                      : `Controles: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Mover · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Apuntar · ${formatKeyCode(keyBindings.fire)} Disparar · 1-9 Armas · Q Favoritas`}
             </div>
           )}
 
@@ -455,9 +512,16 @@ export const GameHUD = memo(function GameHUD({
 
       {/* BOTTOM BAR — Classic Worms Arcade Corners (Timer + Team HP left, Wind + Weapon + Minimap right) */}
       <div className="flex flex-col gap-2">
-        {/* Complete Touch Controls (coarse pointer OR < 1024px, includes Backflip!) */}
+        {/* Complete Touch Controls (coarse pointer OR < 1024px, customizable size/opacity/offset, >=44px targets!) */}
         {showTouchControls && canControl && (
-          <div className="pointer-events-auto flex items-end justify-between gap-2 px-1 short:px-0">
+          <div
+            className="pointer-events-auto flex items-end justify-between gap-2 px-1 short:px-0"
+            style={{
+              opacity: touchOpacity,
+              transform: `translateY(-${touchOffsetY}px) scale(${touchScale})`,
+              transformOrigin: 'bottom center',
+            }}
+          >
             {/* Movement + aim: 2x2 pad on narrow portrait phones, single row elsewhere */}
             <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center sm:gap-2 short:flex short:gap-1.5">
               <button
@@ -494,8 +558,28 @@ export const GameHUD = memo(function GameHUD({
               </button>
             </div>
 
-            {/* Actions: FIRE big on the right, jumps stacked on narrow screens */}
+            {/* Actions: Girder rotate buttons when Rock Girder selected + FIRE / Jumps */}
             <div className="grid grid-cols-[auto_auto] gap-1.5 sm:flex sm:items-center sm:gap-2 short:gap-1.5">
+              {hud.selectedWeapon === 'rock_girder' && onRotateGirder && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onRotateGirder(-Math.PI / 12)}
+                    aria-label="Rotar viga a la izquierda"
+                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                  >
+                    ⟲ Viga
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRotateGirder(Math.PI / 12)}
+                    aria-label="Rotar viga a la derecha"
+                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                  >
+                    Viga ⟳
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => onTouchInput({ jumpBack: true })}
@@ -543,11 +627,12 @@ export const GameHUD = memo(function GameHUD({
         <div className="flex flex-wrap items-end justify-between gap-1.5 sm:gap-2 short:flex-nowrap">
           {/* Bottom-Left: Chunky Worms Arcade Clock + Compact Stacked Team HP Bars */}
           <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2 min-w-0">
-            {/* Chunky WA Turn Timer Box */}
+            {/* Chunky WA Turn Timer Box (pulses red & scales up on final 5 seconds!) */}
             <div
-              className={`shrink-0 min-w-[3.25rem] h-[3.125rem] sm:min-w-[3.625rem] sm:h-[3.375rem] short:min-w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl comic-border font-black text-2xl sm:text-3xl short:text-2xl tabular-nums ${
+              aria-label={`Tiempo restante: ${secondsDisplay} segundos`}
+              className={`shrink-0 min-w-[3.25rem] h-[3.125rem] sm:min-w-[3.625rem] sm:h-[3.375rem] short:min-w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl comic-border font-black text-2xl sm:text-3xl short:text-2xl tabular-nums transition-transform ${
                 timerUrgent
-                  ? 'bg-rose-600 text-white'
+                  ? 'bg-rose-600 text-white scale-110 animate-pulse ring-2 ring-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
                   : hud.phase === 'RETREAT'
                     ? 'bg-amber-400 text-slate-950'
                     : 'bg-slate-950/94 text-amber-300'
@@ -654,20 +739,24 @@ export const GameHUD = memo(function GameHUD({
                 </div>
 
                 {weapon.configurableFuse ? (
-                  <div className="flex items-center gap-1 mt-0.5">
+                  <div className="flex items-center gap-1 mt-1">
+                    <span className="text-[0.6875rem] font-black text-amber-300 mr-0.5">
+                      ⏱ {hud.grenadeFuse}s:
+                    </span>
                     {[1, 2, 3, 4, 5].map((s) => (
                       <button
                         key={s}
                         type="button"
                         disabled={!isHumanTurn}
                         onClick={() => onSetFuse(s)}
-                        className={`w-4 h-4 pointer-coarse:w-6 pointer-coarse:h-6 pointer-coarse:text-xs rounded text-[0.625rem] font-black disabled:opacity-40 cursor-pointer ${
+                        title={`Explota a los ${s} segundos`}
+                        className={`px-1.5 py-0.5 pointer-coarse:px-2 pointer-coarse:py-1 rounded text-[0.6875rem] font-black disabled:opacity-40 cursor-pointer ${
                           hud.grenadeFuse === s
                             ? 'bg-amber-400 text-slate-950'
-                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                         }`}
                       >
-                        {s}
+                        {s}s
                       </button>
                     ))}
                   </div>
@@ -687,26 +776,77 @@ export const GameHUD = memo(function GameHUD({
                 )}
               </div>
 
+              {/* Quick Favorites Wheel Popover */}
+              {favWheelOpen && isHumanTurn && onSelectWeapon && (
+                <div
+                  role="menu"
+                  aria-label={tr('hud.favorites', language)}
+                  className="absolute bottom-24 right-4 z-30 flex flex-wrap gap-1.5 p-2 rounded-2xl bg-slate-950/96 border-2 border-amber-400 shadow-2xl max-w-xs"
+                >
+                  {favoriteWeapons.map((wid, idx) => {
+                    const wDef = getWeaponById(wid);
+                    const cnt = hud.activeTeamAmmo[wid] ?? 0;
+                    const disabled = cnt <= 0 || wDef.unlockTurn > hud.activeTeamTurnNumber;
+                    return (
+                      <button
+                        key={wid}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          onSelectWeapon(wid);
+                          setFavWheelOpen(false);
+                        }}
+                        className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs font-black cursor-pointer disabled:opacity-40 ${
+                          hud.selectedWeapon === wid
+                            ? 'bg-amber-400 text-slate-950 border-black'
+                            : 'bg-slate-800 hover:bg-slate-700 text-white border-slate-700'
+                        }`}
+                      >
+                        <span className="text-[0.6rem] opacity-70">{idx + 1}</span>
+                        <WeaponSpriteIcon weaponId={wid} fallbackGlyph={wDef.iconGlyph} size={20} className="w-5 h-5" />
+                        <span className="truncate max-w-[5.5rem]">{wDef.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {onSelectWeapon && (
+                <button
+                  type="button"
+                  onClick={() => setFavWheelOpen((v) => !v)}
+                  disabled={!isHumanTurn}
+                  aria-label={tr('hud.favorites', language)}
+                  className={`shrink-0 inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.75rem] pointer-coarse:min-h-[2.75rem] rounded-lg border border-black font-black text-xs cursor-pointer disabled:opacity-45 ${
+                    favWheelOpen ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+                  }`}
+                  title={`${tr('hud.favorites', language)} (Q)`}
+                >
+                  <Star className="w-4 h-4 fill-current" aria-hidden="true" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setArsenalOpen(true)}
                 disabled={!isHumanTurn}
-                className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.5rem] pointer-coarse:px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
+                aria-label="Abrir Arsenal de Armas"
+                className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
                 title="Abrir Arsenal (Clic Derecho o Tab)"
               >
-                <Backpack className="w-3.5 h-3.5" /> Armas
+                <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Armas
               </button>
             </div>
 
             <div className="flex items-end gap-2 max-sm:items-stretch">
               {/* Classic Animated Worms Wind Bar (Bottom-Right!) */}
               <div className="bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border min-w-[6.5rem] min-[400px]:min-w-[8rem] sm:min-w-[10.5rem] short:min-w-[8.75rem] max-sm:h-full max-sm:flex max-sm:flex-col max-sm:justify-center">
-                <div className="flex items-center justify-between text-[0.625rem] font-black text-slate-200 mb-1">
+                <div className="flex items-center justify-between text-[0.6875rem] font-black text-slate-200 mb-1">
                   <span className="inline-flex items-center gap-1 text-sky-300 uppercase">
-                    <Wind className="w-3 h-3" /> Viento
+                    <Wind className="w-3.5 h-3.5" aria-hidden="true" /> {tr('hud.wind', language)}
                   </span>
-                  <span className="tabular-nums text-amber-300">
-                    {hud.wind === 0 ? 'CALMA' : `${hud.wind < 0 ? '◄' : '►'} ${windAbs}`}
+                  <span className="tabular-nums text-amber-300 text-xs">
+                    {hud.wind === 0 ? tr('hud.calm', language) : `${hud.wind < 0 ? '◄◄' : '►►'} ${windAbs}`}
                   </span>
                 </div>
                 <div className="relative h-3.5 w-full rounded bg-slate-900 border-2 border-black overflow-hidden">

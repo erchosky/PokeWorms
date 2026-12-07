@@ -197,6 +197,10 @@ export interface ServerHealthInfo {
   p95TickMs?: number;
   p99TickMs?: number;
   maxTickMs?: number;
+  /** Admin-only: last server room exceptions (method, message, short stack) for debugging */
+  recentRoomErrors?: ReadonlyArray<{ ts: number; roomId: string; method: string; message: string; stack?: string }>;
+  /** Admin-only: SQLite statements slow enough to stall room ticks */
+  db?: { slowQueryCount: number; recentSlowQueries: ReadonlyArray<{ ts: number; ms: number; sql: string }> };
 }
 
 export type TerrainCarveOp =
@@ -540,6 +544,11 @@ export interface AccountPublicProfile {
 export interface AuthSessionResponse {
   token: string;
   account: AccountPublicProfile;
+  /**
+   * One-time password-recovery code (shown ONCE at registration, regeneration or after a recovery).
+   * The server only stores its hash: if the player loses it, it cannot be shown again.
+   */
+  recoveryCode?: string;
 }
 
 export interface GuestSessionResponse {

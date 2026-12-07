@@ -16,9 +16,15 @@ pokeworms.example.com {
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://pokeworms.example.com https://pokeworms.example.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' wss: https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
 		-Server
 	}
+
+	# Never cache SPA shell or Service Worker across deploys
+	@no_cache_shell {
+		path / /index.html /sw.js
+	}
+	header @no_cache_shell Cache-Control "no-cache, no-store, must-revalidate"
 
 	# Long-lived immutable cache ONLY for Vite content-hashed bundles
 	@hashed_assets {

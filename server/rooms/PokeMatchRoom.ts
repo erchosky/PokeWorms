@@ -41,6 +41,7 @@ import {
   SurrenderVoteState,
   TerrainCarveOp,
 } from '../../src/net/protocol';
+import { balanceTelemetryStore } from '../balanceTelemetryStore';
 import { ExpectedPlayerAssignment } from '../MatchmakerService';
 import { presenceRegistry } from '../presenceRegistry';
 import { roomRegistry } from '../roomRegistry';
@@ -170,6 +171,8 @@ export class PokeMatchRoom extends Room {
     1: null,
   };
   private endedBySurrender: boolean = false;
+  private matchExceptionCount: number = 0;
+  private lastFootstepBroadcastAt: number = 0;
   private surrenderedTeamIndex: OnlineTeamSide | null = null;
   /** Humans for whom the CPU actually played at least one turn this match (disconnect / AFK cover). */
   private cpuCoveredPlayerIds = new Set<string>();
@@ -293,6 +296,20 @@ export class PokeMatchRoom extends Room {
     roomRegistry.registerKickHandler(this.roomId, {
       kickPlayer: (playerId, reason) => this.kickPlayerById(playerId, reason),
       kickIp: (ip, reason) => this.kickClientsByIp(ip, reason),
+      isMatchInProgress: () => this.phase === 'playing' && this.engine !== null,
+      notifyDraining: () => {
+        if (this.phase === 'countdown') this.cancelCountdown();
+        this.pushChat(
+          undefined,
+          'Sistema',
+          -1,
+          this.phase === 'playing'
+            ? '⚠️ El servidor se reiniciará en cuanto termine esta partida (podéis acabarla con normalidad).'
+            : '⚠️ El servidor se va a reiniciar: no se pueden empezar partidas nuevas ahora mismo.',
+          true,
+        );
+        this.broadcastLobbyState();
+      },
     });
 
     void this.setMetadata({
@@ -367,17 +384,57 @@ export class PokeMatchRoom extends Room {
 
   override onUncaughtException(err: Error, methodName: string): void {
     if (methodName === 'onAuth') return;
-    // Log ONLY safe message (never dump raw client objects or tokens!)
-    console.error(`[PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}:`, err.message);
-    if (methodName === 'onCreate' || methodName === 'onDispose' || this.phase === 'playing') {
-      this.engine = null;
-      this.phase = 'finished';
-      this.autoDispose = true;
-      this.broadcast('room_error', {
-        message: 'La sala encontró un error interno inesperado y se cerrará.',
-      });
-      void this.disconnect();
+    // Root cause (Colyseus wraps the original error) with a short stack for debugging — never raw client objects/tokens
+    const cause = (err as Error & { cause?: unknown }).cause instanceof Error
+      ? ((err as Error & { cause?: Error }).cause as Error)
+      : err;
+    const stackHead = typeof cause.stack === 'string' ? cause.stack.split('\n').slice(0, 6).join(' | ') : '';
+    console.error(
+      `[${new Date().toISOString()}] [PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}: ${cause.message} ${stackHead}`,
+    );
+    roomRegistry.recordRoomError(this.roomId, methodName, cause);
+
+    // Colyseus 0.18 reports simulation ticks as 'setTimestep' / 'setFixedTimestep' (old names kept for safety)
+    const isFatalLifecycle =
+      methodName === 'onCreate' ||
+      methodName === 'onDispose' ||
+      methodName === 'setTimestep' ||
+      methodName === 'setFixedTimestep' ||
+      methodName === 'setSimulationInterval' ||
+      methodName === 'onSimulationInterval';
+    if (isFatalLifecycle) {
+      this.abortMatchAfterError('La sala encontró un error interno inesperado y se cerrará.', true);
+      return;
     }
+
+    if (methodName === 'onMessage' && this.phase === 'playing' && this.engine) {
+      this.matchExceptionCount += 1;
+      const offender = (err as Error & { client?: Client }).client;
+      offender?.send('room_error', { message: 'Acción rechazada por un error interno del servidor.' });
+      // A handler that threw half-way may have left the simulation inconsistent: verify it,
+      // and void the match (no ELO change) instead of letting a corrupted game continue.
+      const problem = this.engine.findStateCorruption();
+      if (problem || this.matchExceptionCount >= 5) {
+        console.error(
+          `[PokeMatchRoom ${this.roomId}] Voiding match after message exception: ${problem ?? 'too many exceptions'}`,
+        );
+        this.abortMatchAfterError(
+          'La partida se ha anulado por un error interno del servidor (no cuenta para el ranking).',
+          false,
+        );
+      }
+    }
+  }
+
+  /** Ends the current match without results/ELO after an internal error. */
+  private abortMatchAfterError(message: string, closeRoom: boolean): void {
+    this.engine = null;
+    this.phase = 'finished';
+    this.autoDispose = true;
+    this.clearSurrenderTimers();
+    presenceRegistry.clearActiveMatchesForRoom(this.roomId);
+    this.broadcast('room_error', { message });
+    if (closeRoom) void this.disconnect();
   }
 
   private allowCooldown(key: string, minMs: number): boolean {
@@ -466,6 +523,7 @@ export class PokeMatchRoom extends Room {
         const candidate = sanitizePlayerName(msg.name, player.name);
         if (!isReservedDisplayName(candidate)) {
           player.name = candidate;
+          this.tournament.updatePlayerName(player.playerId, candidate);
         }
       }
       if (msg.skinId !== undefined) {
@@ -626,10 +684,11 @@ export class PokeMatchRoom extends Room {
         targetClient?.leave(4009, 'Kicked by host');
         return;
       }
-      // Allow host to kick spectators by playerId as well
+      // Allow host to kick spectators by playerId (also short guest-IP block so kicked guest spectator can't instantly rejoin with new tab!)
       for (const [sid, spec] of this.spectators.entries()) {
         if (spec.playerId === msg.playerId) {
-          this.messageGuard.markKicked(spec.playerId, undefined, false);
+          const specIp = this.sessionIp.get(sid);
+          this.messageGuard.markKicked(spec.playerId, specIp, false);
           const targetClient = this.clients.find((c) => c.sessionId === sid);
           targetClient?.send('room_error', { message: 'Has sido expulsado de la sala por el anfitrión.' });
           targetClient?.leave(4009, 'Kicked by host');
@@ -816,8 +875,9 @@ export class PokeMatchRoom extends Room {
       // In tournament matches, map side strictly to active bracket slot (never lobby teamIndex!)
       let side: OnlineTeamSide = player.teamIndex;
       if (this.tournament.isActive()) {
+        if (!this.tournament.isActiveDuelist(player.playerId)) return;
         const cur = this.tournament.getCurrentMatch();
-        if (!cur || (cur.playerAId !== player.playerId && cur.playerBId !== player.playerId)) return;
+        if (!cur) return;
         side = cur.playerAId === player.playerId ? 0 : 1;
       }
       const now = Date.now();
@@ -1190,9 +1250,9 @@ export class PokeMatchRoom extends Room {
     }
 
     if (wantsSpectate) {
-      if (this.isMatchedRoom || this.isRankedMatch) {
+      if (this.isRankedMatch) {
         connectionGuard.releaseConnection(resolved.ip);
-        throw new Error('No se puede espectar una partida emparejada o ranked.');
+        throw new Error('No se puede espectar una partida ranked.');
       }
       if (this.roomLocked) {
         connectionGuard.releaseConnection(resolved.ip);
@@ -1349,7 +1409,9 @@ export class PokeMatchRoom extends Room {
         presenceRegistry.setStatus(
           playerId,
           'in_match',
-          `Jugando ${this.settings.mode.toUpperCase()} · ${this.settings.roomCode}`,
+          `Jugando ${this.settings.mode.toUpperCase()}`,
+          undefined,
+          this.roomId,
         );
       } else {
         presenceRegistry.setStatus(
@@ -1363,6 +1425,7 @@ export class PokeMatchRoom extends Room {
                 isPrivate: this.settings.privacy === 'private',
               }
             : undefined,
+          this.roomId,
         );
       }
       this.pushThrottledJoinLeaveChat(playerId, `✅ ${existing.name} se ha reconectado y retoma el control.`, client);
@@ -1511,6 +1574,7 @@ export class PokeMatchRoom extends Room {
             isPrivate: this.settings.privacy === 'private',
           }
         : undefined,
+      this.roomId,
     );
 
     this.pushChat(undefined, 'Sistema', -1, `${info.name} entró a la sala.`, true, client);
@@ -1688,8 +1752,7 @@ export class PokeMatchRoom extends Room {
     presenceRegistry.clearActiveMatchesForRoom(this.roomId);
     const code = this.settings?.roomCode ?? '';
     for (const p of this.players.values()) {
-      if (code) presenceRegistry.setOnlineIfRoomMatches(p.playerId, code);
-      else presenceRegistry.setStatus(p.playerId, 'online');
+      presenceRegistry.setOnlineIfRoomMatches(p.playerId, code, this.roomId);
     }
     this.messageGuard.dispose();
     this.serverPingProbe.clear();
@@ -1788,6 +1851,12 @@ export class PokeMatchRoom extends Room {
   }
 
   private beginCountdown(seconds: number): void {
+    if (roomRegistry.isDraining()) {
+      this.broadcast('room_error', {
+        message: 'El servidor se está reiniciando: espera un momento y vuelve a intentarlo.',
+      });
+      return;
+    }
     this.cancelCountdown();
     this.phase = 'countdown';
     this.countdownSeconds = seconds;
@@ -1858,8 +1927,15 @@ export class PokeMatchRoom extends Room {
       presenceRegistry.setStatus(
         p.playerId,
         'in_lobby',
-        `En sala ${this.settings.mode.toUpperCase()} · ${this.settings.roomCode}`,
-        !this.isMatchedRoom ? { kind: 'room', code: this.settings.roomCode } : undefined,
+        `En sala ${this.settings.mode.toUpperCase()}`,
+        !this.isMatchedRoom
+          ? {
+              kind: 'room',
+              code: this.settings.roomCode,
+              isPrivate: this.settings.privacy === 'private',
+            }
+          : undefined,
+        this.roomId,
       );
     }
     if (!this.hostSessionId) this.reassignHost();
@@ -2002,6 +2078,14 @@ export class PokeMatchRoom extends Room {
   }
 
   private launchAuthoritativeMatch(): void {
+    if (roomRegistry.isDraining()) {
+      this.phase = 'lobby';
+      this.broadcast('room_error', {
+        message: 'El servidor se está reiniciando: espera un momento y vuelve a intentarlo.',
+      });
+      this.broadcastLobbyState();
+      return;
+    }
     if (this.finishedEngineCleanupTimer) {
       clearTimeout(this.finishedEngineCleanupTimer);
       this.finishedEngineCleanupTimer = null;
@@ -2009,10 +2093,12 @@ export class PokeMatchRoom extends Room {
     this.clearSurrenderTimers();
     this.endedBySurrender = false;
     this.surrenderedTeamIndex = null;
+    this.matchExceptionCount = 0;
     this.cpuCoveredPlayerIds.clear();
     presenceRegistry.revokeInvitesForCode(this.settings.roomCode);
-    // Resolve absent tournament players by forfeit BEFORE starting a match (CPU never wins for an absent player!)
+    // Resolve absent tournament players cleanly (with 15s reconnect grace window + clear announcements!)
     if (this.tournament.isActive()) {
+      const nowMs = Date.now();
       let cur = this.tournament.getCurrentMatch();
       while (cur && this.tournament.isActive()) {
         const pA = cur.playerAId ? this.players.get(cur.playerAId) : undefined;
@@ -2020,6 +2106,24 @@ export class PokeMatchRoom extends Room {
         const aOk = Boolean(pA && pA.connected);
         const bOk = Boolean(pB && pB.connected);
         if (aOk && bOk) break;
+
+        // Reconnect grace window: if a duelist dropped < 15s ago, pause launch instead of instant forfeit!
+        const aRecentDrop = !aOk && cur.playerAId && nowMs - (this.disconnectedAtByPlayerId.get(cur.playerAId) ?? 0) < 15_000;
+        const bRecentDrop = !bOk && cur.playerBId && nowMs - (this.disconnectedAtByPlayerId.get(cur.playerBId) ?? 0) < 15_000;
+        if (aRecentDrop || bRecentDrop) {
+          const missingName = aRecentDrop ? (cur.playerAName ?? 'Jugador A') : (cur.playerBName ?? 'Jugador B');
+          this.pushChat(
+            undefined,
+            'Sistema',
+            -1,
+            `⏳ Esperando reconexión de ${missingName} (15s de margen antes de incomparecencia)...`,
+            true,
+          );
+          this.phase = 'lobby';
+          this.broadcastLobbyState();
+          return;
+        }
+
         if (aOk && !bOk && cur.playerAId) {
           this.pushChat(undefined, 'Sistema', -1, `🏆 ${cur.playerBName ?? 'Rival'} está ausente — ${cur.playerAName} avanza por incomparecencia.`, true);
           this.tournament.recordWinner(cur.playerAId);
@@ -2027,6 +2131,13 @@ export class PokeMatchRoom extends Room {
           this.pushChat(undefined, 'Sistema', -1, `🏆 ${cur.playerAName ?? 'Rival'} está ausente — ${cur.playerBName} avanza por incomparecencia.`, true);
           this.tournament.recordWinner(cur.playerBId);
         } else {
+          this.pushChat(
+            undefined,
+            'Sistema',
+            -1,
+            `🏆 Ambos jugadores del cruce (${cur.playerAName ?? '?'} vs ${cur.playerBName ?? '?'}) están ausentes — el torneo se cancela.`,
+            true,
+          );
           this.tournament.reset();
           break;
         }
@@ -2083,6 +2194,12 @@ export class PokeMatchRoom extends Room {
 
     this.engine = new GameEngine(config, {
       onEvent: (ev) => {
+        // Footsteps fire every 0.18 s while walking: forward at most ~3/s to every client (pure cosmetics)
+        if (ev.type === 'footstep') {
+          const nowMs = Date.now();
+          if (nowMs - this.lastFootstepBroadcastAt < 340) return;
+          this.lastFootstepBroadcastAt = nowMs;
+        }
         this.pendingEvents.push(ev);
       },
       onTerrainCarved: (cx, cy, radius, isFire) => {
@@ -2319,46 +2436,89 @@ export class PokeMatchRoom extends Room {
         this.clearSurrenderTimers();
         this.phase = 'finished';
         this.autoDispose = true;
+        // Authoritatively record online match balance telemetry ONCE on the server!
+        balanceTelemetryStore.recordFromMatchSummary(this.engine.matchSummary);
+
         if (this.tournament.isActive() && this.engine.matchSummary) {
+          const curMatch = this.tournament.getCurrentMatch();
+          let winnerId: string | null = null;
+          let tieReason = '';
+          const pA = curMatch?.playerAId ? this.players.get(curMatch.playerAId) : undefined;
+          const pB = curMatch?.playerBId ? this.players.get(curMatch.playerBId) : undefined;
+          const aConnected = Boolean(pA?.connected);
+          const bConnected = Boolean(pB?.connected);
+
           if (this.engine.matchSummary.isDraw) {
-            this.pushChat(
-              undefined,
-              'Sistema',
-              -1,
-              '🏆 ¡Empate en el cruce del torneo! Pulsa "Iniciar Ya" para repetir el enfrentamiento.',
-              true,
-            );
+            // Deterministic tiebreaker so tournament brackets NEVER deadlock indefinitely on draws!
+            const sA = this.engine.matchSummary.teamStats.find((t) => t.teamId === 'team_1');
+            const sB = this.engine.matchSummary.teamStats.find((t) => t.teamId === 'team_2');
+            const dmgA = sA?.totalDamageDealt ?? 0;
+            const dmgB = sB?.totalDamageDealt ?? 0;
+            if (aConnected && !bConnected && curMatch?.playerAId) {
+              winnerId = curMatch.playerAId;
+              tieReason = 'por conexión activa';
+            } else if (!aConnected && bConnected && curMatch?.playerBId) {
+              winnerId = curMatch.playerBId;
+              tieReason = 'por conexión activa';
+            } else if (dmgA !== dmgB && curMatch) {
+              winnerId = dmgA > dmgB ? curMatch.playerAId : curMatch.playerBId;
+              tieReason = `por mayor daño (${Math.max(dmgA, dmgB)} vs ${Math.min(dmgA, dmgB)})`;
+            } else if (curMatch?.playerAId) {
+              winnerId = curMatch.playerAId;
+              tieReason = 'por mejor cabeza de serie';
+            }
           } else {
-            const curMatch = this.tournament.getCurrentMatch();
             const winIdx = this.engine.matchSummary.winnerTeamId === 'team_1' ? 0 : 1;
-            const winnerId = winIdx === 0 ? curMatch?.playerAId : curMatch?.playerBId;
-            if (winnerId) {
-              const nextBracket = this.tournament.recordWinner(winnerId);
-              if (nextBracket?.championName) {
+            const rawWinnerId = winIdx === 0 ? curMatch?.playerAId : curMatch?.playerBId;
+            const otherId = winIdx === 0 ? curMatch?.playerBId : curMatch?.playerAId;
+            const rawWinnerConnected = winIdx === 0 ? aConnected : bConnected;
+            const otherConnected = winIdx === 0 ? bConnected : aConnected;
+            // Never allow an absent/disconnected player to advance via CPU victory!
+            if (!rawWinnerConnected && otherConnected && otherId) {
+              winnerId = otherId;
+              tieReason = 'por desconexión del rival (CPU no clasifica)';
+            } else {
+              winnerId = rawWinnerId ?? null;
+            }
+          }
+
+          if (winnerId) {
+            if (tieReason) {
+              const wName =
+                winnerId === curMatch?.playerAId ? curMatch?.playerAName : curMatch?.playerBName;
+              this.pushChat(
+                undefined,
+                'Sistema',
+                -1,
+                `🏆 Desempate del torneo: ${wName ?? 'Ganador'} avanza ${tieReason}.`,
+                true,
+              );
+            }
+            const nextBracket = this.tournament.recordWinner(winnerId);
+            if (nextBracket?.championName) {
+              this.pushChat(
+                undefined,
+                'Sistema',
+                -1,
+                `🏆 ¡${nextBracket.championName} se corona CAMPEÓN DEL TORNEO!`,
+                true,
+              );
+              const prev = this.tournament.getPreviousRoomSettings();
+              if (prev) {
+                this.settings.mode = prev.mode;
+                this.settings.fillWithBots = prev.fillWithBots;
+                this.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+              }
+            } else {
+              const nextMatch = this.tournament.getCurrentMatch();
+              if (nextMatch) {
                 this.pushChat(
                   undefined,
                   'Sistema',
                   -1,
-                  `🏆 ¡${nextBracket.championName} se corona CAMPEÓN DEL TORNEO!`,
+                  `🏆 Siguiente cruce del torneo: ${nextMatch.playerAName ?? '?'} vs ${nextMatch.playerBName ?? '?'}.`,
                   true,
                 );
-                const prev = this.tournament.getPreviousRoomSettings();
-                if (prev) {
-                  this.settings.mode = prev.mode;
-                  this.settings.fillWithBots = prev.fillWithBots;
-                  this.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
-                }
-              } else {
-                const nextMatch = this.tournament.getCurrentMatch();
-                if (nextMatch) {
-                  this.pushChat(
-                    undefined,
-                    'Sistema',
-                    -1,
-                    `🏆 Siguiente cruce del torneo: ${nextMatch.playerAName ?? '?'} vs ${nextMatch.playerBName ?? '?'}.`,
-                    true,
-                  );
-                }
               }
             }
           }

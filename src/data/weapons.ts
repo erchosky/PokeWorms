@@ -16,6 +16,8 @@ export type WeaponId =
   | 'rain_dance'
   | 'sunny_day'
   | 'rock_girder'
+  | 'protect'
+  | 'heal_pulse'
   | 'hyper_beam'
   | 'super_pokeball';
 
@@ -388,6 +390,44 @@ export const WEAPONS: readonly WeaponDef[] = [
     iconGlyph: 'shield',
   },
   {
+    id: 'protect',
+    name: 'Protección',
+    type: 'psychic',
+    category: 'utility',
+    categoryLabel: 'Utilidad',
+    description: 'Crea un escudo de energía alrededor de tu Poké-Worm que bloquea completamente el próximo golpe.',
+    initialAmmo: 2,
+    unlockTurn: 1,
+    baseDamage: 0,
+    blastRadius: 0,
+    knockback: 0,
+    affectedByWind: 0,
+    endsTurn: true,
+    chargeable: false,
+    noRetreat: false,
+    destroysTerrain: false,
+    iconGlyph: 'shield',
+  },
+  {
+    id: 'heal_pulse',
+    name: 'Pulso Cura',
+    type: 'grass',
+    category: 'utility',
+    categoryLabel: 'Utilidad',
+    description: 'Cura +25 HP al gusano activo y a aliados cercanos (170px), eliminando Quemadura y Veneno.',
+    initialAmmo: 2,
+    unlockTurn: 1,
+    baseDamage: 0,
+    blastRadius: 170,
+    knockback: 0,
+    affectedByWind: 0,
+    endsTurn: true,
+    chargeable: false,
+    noRetreat: false,
+    destroysTerrain: false,
+    iconGlyph: 'sparkles',
+  },
+  {
     id: 'hyper_beam',
     name: 'Hiperrayo',
     type: 'normal',
@@ -462,6 +502,15 @@ export const CRATE_REWARD_WEAPONS: readonly WeaponId[] = [
   'vine_whip',
   'teleport',
   'rock_girder',
+  'protect',
+  'heal_pulse',
   'hyper_beam',
   'super_pokeball',
+];
+
+export const RARE_CRATE_WEAPONS: readonly WeaponId[] = [
+  'super_pokeball',
+  'hyper_beam',
+  'draco_meteor',
+  'thunder',
 ];

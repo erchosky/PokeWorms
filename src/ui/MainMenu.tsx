@@ -25,11 +25,14 @@ import { hasCompletedTutorial } from '../data/tutorial';
 import { WEAPONS } from '../data/weapons';
 import { GameEngine } from '../engine/GameEngine';
 import { loadLocalMatch } from '../engine/MatchPersistence';
+import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
 import { CanvasRenderer } from '../renderer/CanvasRenderer';
 import { spriteLoader } from '../renderer/SpriteLoader';
 import { TEAM_PALETTE, useGameStore } from '../store/useGameStore';
 import { PokeWormsLogo } from './AssetIcons';
+import { LoadingProgressBar } from './LoadingProgressBar';
+import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 // Cache the scenic demo engine & renderer across menu visits so returning from a match
 // never stalls the main thread regenerating & rebuilding a 2400x1100 terrain!
@@ -58,6 +61,9 @@ export function MainMenu() {
   const claimMission = useGameStore((s) => s.claimMission);
   const language = useGameStore((s) => s.language);
 
+  // Always on: navigation is scoped to the front-most dialog, so menu modals work with a pad too
+  useMenuGamepadNav(true);
+
   const [missionRefresh, setMissionRefresh] = useState(0);
   const savedMatch = useMemo(() => loadLocalMatch(), []);
   const todayKey = useMemo(() => getTodayDateKey(), []);
@@ -81,14 +87,14 @@ export function MainMenu() {
     const { engine, renderer } = getOrCreateDemoEngine();
     let logicalW = window.innerWidth;
     let logicalH = window.innerHeight;
-    // Render scenic blurred/dimmed menu background at 0.75 DPR max (4x less GPU fill-rate!)
-    let dpr = Math.min(0.75, window.devicePixelRatio || 1);
+    // Crisp scenic menu background (1.25 DPR max at 30 FPS — sharp without wasting GPU)
+    let dpr = Math.min(1.25, window.devicePixelRatio || 1);
 
     const resize = () => {
       const r = canvas.getBoundingClientRect();
       const nextW = Math.max(1, Math.round(r.width || window.innerWidth));
       const nextH = Math.max(1, Math.round(r.height || window.innerHeight));
-      const nextDpr = Math.min(0.75, window.devicePixelRatio || 1);
+      const nextDpr = Math.min(1.25, window.devicePixelRatio || 1);
       const pw = Math.max(1, Math.round(nextW * nextDpr));
       const ph = Math.max(1, Math.round(nextH * nextDpr));
       if (canvas.width === pw && canvas.height === ph && logicalW === nextW && logicalH === nextH) {
@@ -169,11 +175,12 @@ export function MainMenu() {
       <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain custom-scroll safe-screen flex">
       <div className="animate-fade-in-up relative w-full max-w-lg short:max-w-3xl m-auto flex flex-col items-center text-center">
         <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider comic-border-sm mb-2">
-          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Artillería 2D Destructible
+          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> {tr('menu.badge', language)}
         </div>
 
         <h1 className="sr-only">PokéWorms</h1>
         <PokeWormsLogo className="h-20 sm:h-28 short:h-16 w-auto" />
+        <LoadingProgressBar />
 
         {/* Visible Trainer Level & XP Bar */}
         <button
@@ -210,50 +217,67 @@ export function MainMenu() {
               <RotateCw className="w-4 h-4" aria-hidden="true" /> {tr('menu.resumeMatch', language)} (Ronda {savedMatch.roundCount} · Turno {savedMatch.turnCount})
             </button>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 short:grid-cols-1 gap-2.5">
+          {/* Big Prominent Primary CTA: PLAY / JUGAR */}
+          <button
+            type="button"
+            onMouseEnter={() => soundEngine.playUiHover()}
+            onClick={() => {
+              soundEngine.playUiClick();
+              startQuickMatch();
+            }}
+            className="w-full flex flex-col items-center justify-center py-4 px-6 rounded-2xl bg-gradient-to-b from-emerald-400 via-emerald-500 to-green-600 hover:from-emerald-300 hover:to-green-500 text-slate-950 font-black text-xl sm:text-2xl comic-border shadow-[0_6px_24px_rgba(16,185,129,0.4)] cursor-pointer transition-all duration-150 hover:scale-[1.025] active:scale-[0.98]"
+          >
+            <span className="inline-flex items-center gap-2.5 tracking-wide">
+              <Play className="w-6 h-6 fill-slate-950" aria-hidden="true" /> {tr('menu.play', language)} · {tr('menu.quickMatch', language)}
+            </span>
+            <span className="text-[0.7rem] font-extrabold text-emerald-950/90 mt-0.5">
+              {tr('menu.quickMatchSub', language)}
+            </span>
+          </button>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={startQuickMatch}
-              className="flex flex-col items-center justify-center py-2.5 px-5 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black text-base min-[400px]:text-lg comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
+              onMouseEnter={() => soundEngine.playUiHover()}
+              onClick={() => {
+                soundEngine.playUiClick();
+                setScreen('online');
+              }}
+              className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-b from-sky-400 to-indigo-500 hover:from-sky-300 hover:to-indigo-400 text-slate-950 font-black text-sm sm:text-base comic-border cursor-pointer transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
             >
-              <span className="inline-flex items-center gap-2">
-                <Play className="w-5 h-5 fill-slate-950" aria-hidden="true" /> {tr('menu.quickMatch', language)}
-              </span>
-              <span className="text-[0.65rem] font-extrabold text-emerald-950/90">
-                {tr('menu.quickMatchSub', language)}
-              </span>
+              <Globe className="w-5 h-5 shrink-0" aria-hidden="true" /> {tr('menu.online', language)}
             </button>
 
             <button
               type="button"
-              onClick={startDailyChallenge}
-              className="flex flex-col items-center justify-center py-2.5 px-4 rounded-2xl bg-gradient-to-b from-fuchsia-400 to-purple-600 hover:from-fuchsia-300 hover:to-purple-500 text-white font-black text-sm comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
+              onMouseEnter={() => soundEngine.playUiHover()}
+              onClick={() => {
+                soundEngine.playUiClick();
+                startDailyChallenge();
+              }}
+              className="flex flex-col items-center justify-center py-2.5 px-4 rounded-2xl bg-gradient-to-b from-fuchsia-400 to-purple-600 hover:from-fuchsia-300 hover:to-purple-500 text-white font-black text-sm comic-border cursor-pointer transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
             >
-              <span className="inline-flex items-center gap-1.5 text-base">
-                <Calendar className="w-4 h-4" aria-hidden="true" /> Reto Diario ({todayKey.slice(5)})
+              <span className="inline-flex items-center gap-1.5 text-sm sm:text-base">
+                <Calendar className="w-4 h-4" aria-hidden="true" /> {tr('menu.daily', language)} ({todayKey.slice(5)})
               </span>
-              <span className="text-[0.6875rem] font-bold text-purple-100">
+              <span className="text-[0.65rem] font-bold text-purple-100">
                 {dailyRecord?.completed
-                  ? `🏆 Récord hoy: ${dailyRecord.bestScore} pts`
-                  : 'Misma semilla para todos'}
+                  ? `🏆 ${dailyRecord.bestScore} pts`
+                  : tr('menu.dailySub', language)}
               </span>
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => setScreen('online')}
-            className="w-full flex items-center justify-center gap-3 py-3.5 short:py-2.5 px-4 min-[400px]:px-6 rounded-2xl bg-gradient-to-b from-sky-400 to-indigo-500 hover:from-sky-300 hover:to-indigo-400 text-slate-950 font-black text-base min-[400px]:text-lg comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
+            onMouseEnter={() => soundEngine.playUiHover()}
+            onClick={() => {
+              soundEngine.playUiClick();
+              setScreen('setup');
+            }}
+            className="w-full flex items-center justify-center gap-3 py-3 short:py-2.5 px-4 min-[400px]:px-6 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 text-slate-950 font-black text-base comic-border cursor-pointer transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <Globe className="w-5 h-5" aria-hidden="true" /> Multijugador Online (1v1 · 4v4)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setScreen('setup')}
-            className="w-full flex items-center justify-center gap-3 py-3.5 short:py-2.5 px-4 min-[400px]:px-6 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 text-slate-950 font-black text-base min-[400px]:text-lg comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <Sliders className="w-5 h-5" aria-hidden="true" /> Configurar Partida & Draft
+            <Sliders className="w-5 h-5" aria-hidden="true" /> {tr('menu.customMatch', language)}
           </button>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 short:pt-0">
@@ -276,7 +300,7 @@ export function MainMenu() {
               onClick={() => setTypeChartOpen(true)}
               className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl bg-slate-900/90 hover:bg-indigo-600 text-white font-extrabold text-xs comic-border cursor-pointer transition-all duration-150 hover:scale-[1.02]"
             >
-              <BookOpen className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" /> Bestiario
+              <BookOpen className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" /> {tr('menu.bestiary', language)}
             </button>
 
             <button
@@ -300,7 +324,7 @@ export function MainMenu() {
           {/* Daily & Weekly Missions Pass with Claimable Real XP Rewards */}
           <div className="mt-2 short:mt-0 bg-slate-950/88 rounded-2xl p-3 border border-slate-700/80 text-left space-y-1.5">
             <div className="flex items-center justify-between text-[0.6875rem] font-black uppercase text-amber-300">
-              <span>Pase de Misiones (XP Real)</span>
+              <span>{tr('menu.missionsTitle', language)}</span>
               <span className="text-slate-400">
                 {missions.filter((m) => missionProgress[m.id]?.completed).length}/{missions.length}
               </span>
@@ -340,7 +364,7 @@ export function MainMenu() {
                       </button>
                     ) : claimed ? (
                       <span className="text-[0.625rem] font-black text-emerald-400 shrink-0">
-                        Reclamado
+                        {tr('menu.claimed', language)}
                       </span>
                     ) : (
                       <span className="text-[0.625rem] font-black tabular-nums text-amber-300 shrink-0">
