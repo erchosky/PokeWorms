@@ -292,7 +292,10 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
           name: 'Azul',
           color: '#3B82F6',
           controller: 'human' as const,
-          members: [{ name: 'B1', skinId: 'blastworm' as const }],
+          members: [
+            { name: 'B1', skinId: 'blastworm' as const },
+            { name: 'B2', skinId: 'venuworm' as const },
+          ],
         },
       ],
     };

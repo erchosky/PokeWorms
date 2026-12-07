@@ -100,6 +100,7 @@ export interface SerializedMatchStats {
   drownedThisTurn: number;
   tombstoneKills: number;
   focusSashSaves: number;
+  hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
 }
 
 export class MatchStats {
@@ -118,6 +119,7 @@ export class MatchStats {
   private drownedThisTurn: number = 0;
   tombstoneKills: number = 0;
   focusSashSaves: number = 0;
+  hpTimeline: { turn: number; teamHps: Record<string, number> }[] = [];
 
   initTeams(teams: readonly TeamState[]): void {
     this.teamCounters.clear();
@@ -134,6 +136,7 @@ export class MatchStats {
     this.drownedThisTurn = 0;
     this.tombstoneKills = 0;
     this.focusSashSaves = 0;
+    this.hpTimeline = [];
 
     for (let i = 0; i < teams.length; i++) {
       this.teamCounters.set(teams[i].id, {
@@ -176,6 +179,7 @@ export class MatchStats {
       drownedThisTurn: this.drownedThisTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
   }
 
@@ -216,6 +220,25 @@ export class MatchStats {
     this.drownedThisTurn = Number(saved.drownedThisTurn) || 0;
     this.tombstoneKills = Number(saved.tombstoneKills) || 0;
     this.focusSashSaves = Number(saved.focusSashSaves) || 0;
+    this.hpTimeline = Array.isArray(saved.hpTimeline)
+      ? saved.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } }))
+      : [];
+  }
+
+  recordTurnHpSnapshot(turn: number, teams: readonly TeamState[], worms: readonly WormEntity[]): void {
+    const teamHps: Record<string, number> = {};
+    for (const t of teams) teamHps[t.id] = 0;
+    for (const w of worms) {
+      if (w.alive && w.hp > 0) {
+        teamHps[w.teamId] = (teamHps[w.teamId] ?? 0) + Math.round(w.hp);
+      }
+    }
+    const last = this.hpTimeline[this.hpTimeline.length - 1];
+    if (last && last.turn === turn) {
+      last.teamHps = teamHps;
+    } else {
+      this.hpTimeline.push({ turn, teamHps });
+    }
   }
 
   onNewTurn(): void {
@@ -520,6 +543,7 @@ export class MatchStats {
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
   }
 }

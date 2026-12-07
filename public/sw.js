@@ -1,11 +1,12 @@
-// PokéWorms PWA Service Worker v3
+// PokéWorms PWA Service Worker v4
 // - Network-First for navigations (never caches ?sala= invite query URLs; protects app shell from eviction)
 // - Cache-First ONLY for immutable Vite content-hashed /assets/* bundles
-// - Stale-While-Revalidate for unhashed /sprites/* and /icons/* so sprite updates reach players
+// - Stale-While-Revalidate for unhashed /sprites/*, /icons/*, /audio/sfx/* and /audio/voice/* (offline-ready SFX)
 // - Rejects text/html responses on non-navigation fetches (prevents 404 HTML fallback cache poisoning!)
-// - NEVER intercepts HTTP Range requests or /audio/ streaming (prevents broken 206 audio seeking!)
-const CACHE_NAME = 'pokeworms-pwa-v3';
-const MAX_CACHE_ENTRIES = 120;
+// - NEVER intercepts HTTP Range requests or /audio/music/ streaming (prevents broken 206 audio seeking!)
+const CACHE_NAME = 'pokeworms-pwa-v4';
+// Sprites (~290) + compressed SFX/voice (~345, ~8 MB) + hashed bundles all fit comfortably
+const MAX_CACHE_ENTRIES = 900;
 const CORE_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.webp'];
 const PROTECTED_PATHS = new Set(['/', '/index.html', '/manifest.webmanifest']);
 
@@ -62,7 +63,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/') ||
     url.pathname === '/matchmake' ||
     url.pathname.startsWith('/matchmake/') ||
-    url.pathname.startsWith('/audio/')
+    url.pathname.startsWith('/audio/music/')
   ) {
     return;
   }
@@ -107,7 +108,12 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Stale-While-Revalidate for unhashed sprites & icons so updated art reaches players promptly
-  if (url.pathname.startsWith('/sprites/') || url.pathname.startsWith('/icons/')) {
+  if (
+    url.pathname.startsWith('/sprites/') ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/audio/sfx/') ||
+    url.pathname.startsWith('/audio/voice/')
+  ) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(req).then((cached) => {

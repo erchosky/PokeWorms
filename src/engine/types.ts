@@ -80,6 +80,24 @@ export interface LastShotRecord {
   power?: number;
 }
 
+export type SuddenDeathVariant = 'water_rise' | 'terrain_crumble' | 'storm_fury';
+export type TimeOfDay = 'day' | 'dawn' | 'night';
+
+export interface CombatLogEntry {
+  id: number;
+  turn: number;
+  round: number;
+  attackerName: string;
+  attackerColor: string;
+  victimName: string;
+  victimColor?: string;
+  weaponName: string;
+  damage: number;
+  effectiveness?: 'super' | 'weak' | 'immune' | 'neutral';
+  ko?: boolean;
+  drowned?: boolean;
+}
+
 export type MatchSchemeId = 'classic' | 'roper' | 'chaos_1hp' | 'super_rain' | 'competitive' | 'custom';
 
 export interface SpeechBubbleEntity {
@@ -213,6 +231,15 @@ export interface WormEntity {
   grudgeTargetWormId?: string;
   aimedAt?: boolean;
   lastShot?: LastShotRecord;
+  /** Protective energy barrier that absorbs the next incoming hit */
+  shieldActive?: boolean;
+  /** Remember last weapon selected by this specific worm */
+  lastWeaponId?: WeaponId;
+  /** Smoothly animated visual HP for gradual drain feedback */
+  displayHp?: number;
+  /** Cumulative recent damage popup counter (-35) */
+  recentDamageTaken?: number;
+  recentDamageTimer?: number;
   /** True in Ranked/Competitive normalized mode (equal species HP/speed/weight/knockback/passives) */
   normalized?: boolean;
 }
@@ -305,9 +332,21 @@ export interface ProjectileEntity {
   rotation: number;
   trailTimer: number;
   alive: boolean;
+  originX?: number;
+  originY?: number;
+  bounces?: number;
+  perfectShot?: boolean;
 }
 
-export type CrateKind = 'medkit' | 'ammo' | 'mine' | 'berry';
+export type CrateKind =
+  | 'medkit'
+  | 'ammo'
+  | 'mine'
+  | 'berry'
+  | 'rare_weapon'
+  | 'trap'
+  | 'weather'
+  | 'held_item';
 
 export interface CrateEntity {
   id: string;
@@ -377,6 +416,10 @@ export interface MatchConfig {
   humanFirst?: boolean;
   /** Custom scheme overrides when scheme === 'custom'. */
   customSchemeId?: string;
+  /** Sudden Death variant (defaults deterministically from seed if omitted). */
+  suddenDeathVariant?: SuddenDeathVariant;
+  /** Time of day atmosphere variant (defaults deterministically from seed if omitted). */
+  timeOfDay?: TimeOfDay;
 }
 
 export interface InputState {
@@ -413,7 +456,9 @@ export interface EngineEvent {
     | 'jump'
     | 'crate_pickup'
     | 'crate_drop'
+    | 'crate_land'
     | 'turn_start'
+    | 'turn_timeout'
     | 'sudden_death'
     | 'holy_choir'
     | 'countdown_tick'
@@ -439,7 +484,22 @@ export interface EngineEvent {
     | 'item_trigger'
     | 'legendary_event'
     | 'girder_place'
-    | 'hitstop';
+    | 'hitstop'
+    | 'footstep'
+    | 'shield_activate'
+    | 'shield_block'
+    | 'heal_pulse'
+    | 'perfect_shot'
+    | 'skillshot'
+    | 'terrain_collapse'
+    | 'status_apply'
+    | 'status_tick'
+    | 'status_cure'
+    | 'first_blood'
+    | 'team_eliminated'
+    | 'last_worm'
+    | 'friendly_fire'
+    | 'miss_shot';
   x?: number;
   y?: number;
   radius?: number;
@@ -448,6 +508,11 @@ export interface EngineEvent {
   scale?: number;
   weaponId?: WeaponId;
   attackType?: ElementType;
+  skinId?: PokemonSkinId;
+  crateKind?: CrateKind;
+  effectiveness?: 'super' | 'weak' | 'immune' | 'neutral';
+  statusKind?: 'burn' | 'poison' | 'paralyze';
+  isEnemyTurn?: boolean;
   isLava?: boolean;
   intensity?: number;
   wormId?: string;
@@ -520,6 +585,9 @@ export interface MatchSummary {
   maxDrownedInOneTurn?: number;
   tombstoneKills?: number;
   focusSashSaves?: number;
+  skillshotBonusXp?: number;
+  /** Per-turn team HP history for the Victory Screen HP-over-time graph */
+  hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
 }
 
 export interface TurnQueueEntry {
@@ -543,6 +611,8 @@ export interface HudSnapshot {
   wind: number;
   waterLevel: number;
   suddenDeathActive: boolean;
+  suddenDeathVariant?: SuddenDeathVariant;
+  timeOfDay?: TimeOfDay;
   activeTeamId: string;
   activeWormId: string;
   activeWormName: string;
@@ -592,6 +662,7 @@ export interface HudSnapshot {
   tickerId: number;
   killCamActive: boolean;
   eventLog: string[];
+  combatLog?: CombatLogEntry[];
   matchSummary: MatchSummary | null;
   turnQueue?: TurnQueueEntry[];
   turnsUntilMyTurn?: number | null;

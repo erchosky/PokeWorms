@@ -20,8 +20,27 @@ import {
   WormEntity,
 } from './types';
 
+export type AiPersonality = 'aggressive' | 'cautious' | 'water_pusher' | 'tactician';
+
+const AI_PERSONALITIES: readonly AiPersonality[] = [
+  'aggressive',
+  'cautious',
+  'water_pusher',
+  'tactician',
+];
+
+export function getAiPersonality(wormId: string): AiPersonality {
+  let h = 0;
+  for (let i = 0; i < wormId.length; i++) {
+    h = (h * 31 + wormId.charCodeAt(i)) | 0;
+  }
+  return AI_PERSONALITIES[Math.abs(h) % AI_PERSONALITIES.length];
+}
+
 export interface AIPlan {
   weaponId: WeaponId;
+  previewWeaponId?: WeaponId;
+  personality?: AiPersonality;
   targetWormId: string;
   desiredFacing: 1 | -1;
   desiredAimAngle: number;
@@ -29,7 +48,7 @@ export interface AIPlan {
   targetClickPoint?: { x: number; y: number };
   airstrikeDir?: 1 | -1;
   grenadeFuse?: number;
-  stage: 'walking' | 'planning' | 'aiming' | 'charging' | 'done';
+  stage: 'walking' | 'planning' | 'thinking' | 'aiming' | 'charging' | 'done';
   stageTimer: number;
   walkDir: -1 | 0 | 1;
   retreatDir: -1 | 0 | 1;
@@ -444,9 +463,43 @@ export class AIController {
         surfaceZones,
       });
       Object.assign(plan, solved);
+      // Human-like visible thinking & occasional weapon double-take before locking final weapon!
+      if (solved.stage === 'aiming' && !solved.targetClickPoint) {
+        const altPreview =
+          plan.weaponId !== 'flamethrower' && rng.chance(0.45)
+            ? ('flamethrower' as WeaponId)
+            : plan.weaponId;
+        plan.previewWeaponId = altPreview;
+        plan.stage = 'thinking';
+        plan.stageTimer = rng.range(0.32, 0.58);
+        cmd.selectWeapon = altPreview;
+        return cmd;
+      }
       cmd.selectWeapon = plan.weaponId;
       if (plan.grenadeFuse) cmd.setGrenadeFuse = plan.grenadeFuse;
       if (plan.airstrikeDir) cmd.setAirstrikeDir = plan.airstrikeDir;
+      return cmd;
+    }
+
+    if (plan.stage === 'thinking') {
+      // Gently sweep aim toward target while hesitating like a human player
+      if (worm.facing !== plan.desiredFacing) {
+        if (plan.desiredFacing < 0) cmd.input.left = true;
+        else cmd.input.right = true;
+      } else {
+        const diff = plan.desiredAimAngle + 0.14 - worm.aimAngle;
+        if (Math.abs(diff) > 0.08) {
+          if (diff > 0) cmd.input.up = true;
+          else cmd.input.down = true;
+        }
+      }
+      if (plan.stageTimer <= 0) {
+        plan.stage = 'aiming';
+        plan.stageTimer = 1.25;
+        cmd.selectWeapon = plan.weaponId;
+        if (plan.grenadeFuse) cmd.setGrenadeFuse = plan.grenadeFuse;
+        if (plan.airstrikeDir) cmd.setAirstrikeDir = plan.airstrikeDir;
+      }
       return cmd;
     }
 
@@ -538,11 +591,12 @@ export class AIController {
     }
 
     const level = getAiDifficultyLevel(controller);
-    // Smooth difficulty progression from novice (Lv1) to champion (Lv5)
-    const angleSpreadByLevel = [0, 9.0, 6.2, 4.0, 2.4, 1.3];
-    const powerSpreadByLevel = [0, 0.12, 0.085, 0.055, 0.032, 0.016];
-    const angleSpreadDeg = angleSpreadByLevel[level] ?? 4.0;
-    const powerSpread = powerSpreadByLevel[level] ?? 0.055;
+    const personality = getAiPersonality(worm.id);
+    // Smooth difficulty progression from novice (Lv1) to champion (Lv5) with credible near-misses
+    const angleSpreadByLevel = [0, 7.6, 5.4, 3.6, 2.2, 1.2];
+    const powerSpreadByLevel = [0, 0.095, 0.072, 0.048, 0.028, 0.015];
+    const angleSpreadDeg = angleSpreadByLevel[level] ?? 3.6;
+    const powerSpread = powerSpreadByLevel[level] ?? 0.048;
 
     const availableWeapons = WEAPONS.filter(
       (w) =>
@@ -550,6 +604,46 @@ export class AIController {
         (team.ammo[w.id] === Infinity || (team.ammo[w.id] ?? 0) > 0),
     );
     const hasWeapon = (id: WeaponId) => availableWeapons.some((w) => w.id === id);
+
+    // -1) Defensive Abilities (Heal Pulse & Protect): cautious/tactician AI protects itself & allies!
+    const hpRatio = worm.hp / Math.max(1, worm.maxHp);
+    if (level >= 2 && hasWeapon('heal_pulse')) {
+      const injuredNearbyAllies = allies.filter(
+        (a) => a.hp < a.maxHp * 0.72 && Math.hypot(a.x - worm.x, a.y - worm.y) <= 165,
+      ).length;
+      const healDesire =
+        personality === 'cautious' || personality === 'tactician' ? 0.65 : 0.35;
+      if ((hpRatio <= 0.52 || injuredNearbyAllies >= 1) && rng.chance(healDesire)) {
+        return {
+          weaponId: 'heal_pulse',
+          personality,
+          targetWormId: worm.id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.3,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.55,
+        };
+      }
+    }
+    if (level >= 2 && hasWeapon('protect') && !worm.shieldActive) {
+      const shieldDesire =
+        personality === 'cautious' ? 0.6 : personality === 'tactician' ? 0.42 : 0.18;
+      if (hpRatio <= 0.44 && rng.chance(shieldDesire)) {
+        return {
+          weaponId: 'protect',
+          personality,
+          targetWormId: worm.id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.3,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.5,
+        };
+      }
+    }
 
     // 0) Weather synergy (Lv3+): cast Rain Dance or Sunny Day when team elements benefit strongly
     if (level >= 3 && weather !== 'rain' && hasWeapon('rain_dance')) {
@@ -783,8 +877,18 @@ export class AIController {
         if (enemy.id === worm.grudgeTargetWormId || enemy.id === worm.lastDamagedByWormId) {
           score += 18;
         }
-        // Push-to-water tactical bonus
-        if (nearEdge && (weaponId === 'hydro_pump' || wDef.knockback >= 1.4)) score += 44;
+        // Push-to-water tactical bonus (amplified for water_pusher personality!)
+        if (nearEdge && (weaponId === 'hydro_pump' || wDef.knockback >= 1.4)) {
+          score += personality === 'water_pusher' ? 72 : 44;
+        }
+        // Personality preferences
+        if (personality === 'aggressive' && wDef.baseDamage >= 45) {
+          score += 18;
+        } else if (personality === 'cautious' && dist < 175 && wDef.blastRadius >= 42) {
+          score -= 22;
+        } else if (personality === 'tactician' && eff.multiplier >= 1.5) {
+          score += 20;
+        }
         // Elemental zone combo synergy bonus
         if (surfaceZones) {
           const enemyZones = surfaceZones.zones.filter(
@@ -922,16 +1026,19 @@ export class AIController {
       };
     }
 
+    // Credible near-miss error: never aim backwards into own face at low difficulty!
+    const safeAngleMin = bestShot.localAngle > 0.15 ? -0.15 : -Math.PI * 0.44;
     const angleErrRad = ((rng.range(-1, 1) * angleSpreadDeg) * Math.PI) / 180;
     const powerErr = rng.range(-1, 1) * powerSpread;
     const clampedAngle = Math.max(
-      -Math.PI * 0.46,
+      safeAngleMin,
       Math.min(Math.PI * 0.46, bestShot.localAngle + angleErrRad),
     );
-    const clampedPower = Math.max(0.18, Math.min(0.98, bestShot.power + powerErr));
+    const clampedPower = Math.max(0.24, Math.min(0.98, bestShot.power + powerErr));
 
     return {
       weaponId: bestShot.weaponId,
+      personality,
       targetWormId: bestShot.enemy.id,
       desiredFacing: bestShot.facing,
       desiredAimAngle: clampedAngle,

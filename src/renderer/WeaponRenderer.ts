@@ -179,6 +179,24 @@ const HELD_WEAPON_RIG: Record<WeaponId, HeldWeaponRig> = {
     keepUpright: true,
     hands: [[8, 4]],
   },
+  protect: {
+    w: 24,
+    h: 24,
+    offsetX: 14,
+    offsetY: -3,
+    style: 'orb',
+    keepUpright: true,
+    hands: [[6, 5]],
+  },
+  heal_pulse: {
+    w: 24,
+    h: 24,
+    offsetX: 14,
+    offsetY: -3,
+    style: 'orb',
+    keepUpright: true,
+    hands: [[6, 5]],
+  },
 };
 
 let shadowBallSprite: HTMLCanvasElement | null = null;
@@ -288,19 +306,35 @@ export class WeaponRenderer {
       ctx.restore();
     }
 
-    // 2. Tapered Power Charge Bar (single wedge fill + stroke instead of 12 outlined circles)
+    // 2. Tapered Power Charge Bar + Golden Perfect-Shot Sweet Spot (0.72..0.82)
     if (worm.isCharging && worm.chargeRatio > 0) {
       ctx.save();
       ctx.translate(pivotX, pivotY);
       ctx.rotate(worldAngle);
       const maxLen = 58;
       const ratio = Math.min(1, Math.max(0.05, worm.chargeRatio));
+      const inSweetSpot = ratio >= 0.72 && ratio <= 0.82;
       const x0 = 16;
       const x1 = x0 + ratio * maxLen;
       const r0 = 2.8;
       const r1 = 2.8 + ratio * 5.2;
-      ctx.fillStyle =
-        ratio < 0.45 ? '#22C55E' : ratio < 0.78 ? '#FACC15' : '#EF4444';
+
+      // Subtle guide outline + golden sweet-spot bracket (72%-82%)
+      const sweetX0 = x0 + 0.72 * maxLen;
+      const sweetX1 = x0 + 0.82 * maxLen;
+      ctx.fillStyle = inSweetSpot ? 'rgba(250, 204, 21, 0.55)' : 'rgba(250, 204, 21, 0.25)';
+      ctx.fillRect(sweetX0, -9.5, sweetX1 - sweetX0, 19);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(sweetX0, -9.5, sweetX1 - sweetX0, 19);
+
+      ctx.fillStyle = inSweetSpot
+        ? '#FEF08A'
+        : ratio < 0.45
+          ? '#22C55E'
+          : ratio < 0.78
+            ? '#FACC15'
+            : '#EF4444';
       ctx.strokeStyle = OUTLINE;
       ctx.lineWidth = 1.8;
       ctx.beginPath();

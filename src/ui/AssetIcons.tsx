@@ -238,7 +238,7 @@ export function PokeWormsLogo({ className = 'h-20 sm:h-24 w-auto' }: { className
       fetchPriority="high"
       draggable={false}
       onError={() => setFailed(true)}
-      className={`object-contain select-none drop-shadow-[0_6px_18px_rgba(0,0,0,0.7)] ${className}`}
+      className={`object-contain select-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] ${className}`}
     />
   );
 }

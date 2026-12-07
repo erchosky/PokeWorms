@@ -1004,19 +1004,40 @@ export class TerrainGenerator {
       }
     }
 
+    // Classic Worms mixed placement: interleave all teams across the ENTIRE map
+    // (never all-left vs all-right like Tekken!), while using snake-draft by elevation
+    // so both player and AI get a fair, balanced average height & safety!
     if (teamSizes && teamSizes.length > 1) {
-      const sorted = [...chosen].sort((a, b) => a.x - b.x);
+      const byElevation = [...chosen].sort((a, b) => a.y - b.y);
       const teamIndices = teamSizes.map((_, i) => i);
       for (let i = teamIndices.length - 1; i > 0; i--) {
         const j = rng.int(0, i);
         [teamIndices[i], teamIndices[j]] = [teamIndices[j], teamIndices[i]];
       }
       const buckets: { x: number; y: number }[][] = teamSizes.map(() => []);
+      const remaining = [...teamSizes];
+      let roundDir = 1;
       let cursor = 0;
-      for (const tIdx of teamIndices) {
-        const sz = teamSizes[tIdx];
-        for (let k = 0; k < sz && cursor < sorted.length; k++) {
-          buckets[tIdx].push(sorted[cursor++]);
+
+      while (cursor < byElevation.length) {
+        const order = roundDir === 1 ? teamIndices : [...teamIndices].reverse();
+        let assignedAny = false;
+        for (const tIdx of order) {
+          if (remaining[tIdx] > 0 && cursor < byElevation.length) {
+            buckets[tIdx].push(byElevation[cursor++]);
+            remaining[tIdx]--;
+            assignedAny = true;
+          }
+        }
+        if (!assignedAny) break;
+        roundDir *= -1;
+      }
+
+      // Shuffle within each team so spawn order doesn't correlate with altitude
+      for (const b of buckets) {
+        for (let i = b.length - 1; i > 0; i--) {
+          const j = rng.int(0, i);
+          [b[i], b[j]] = [b[j], b[i]];
         }
       }
       return buckets.flat();

@@ -9,13 +9,17 @@ import {
   Globe,
   Home,
   Keyboard,
+  Monitor,
   Music,
+  Palette,
   Play,
   RotateCcw,
-  ShieldCheck,
+  ScrollText,
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import { soundEngine } from '../audio/SoundEngine';
+import { DEFAULT_COSMETICS } from '../data/progression';
 import {
   formatKeyCode,
   KEY_ACTION_LABELS,
@@ -26,6 +30,7 @@ import { getRecentClientErrors } from '../net/errorReporter';
 import { TextScaleOption, useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { ModalDialog } from './ModalDialog';
+import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 interface PauseModalProps {
   open: boolean;
@@ -51,29 +56,45 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const musicVolume = useGameStore((s) => s.musicVolume);
   const musicEnabled = useGameStore((s) => s.musicEnabled);
+  const narratorEnabled = useGameStore((s) => s.narratorEnabled);
   const particleQuality = useGameStore((s) => s.particleQuality);
   const showFps = useGameStore((s) => s.showFps);
   const screenShake = useGameStore((s) => s.screenShake);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
   const textScale = useGameStore((s) => s.textScale);
-  const familyFilter = useGameStore((s) => s.familyFilter);
+  const uiScale = useGameStore((s) => s.uiScale);
+  const chargeMode = useGameStore((s) => s.chargeMode);
+  const overheadMode = useGameStore((s) => s.overheadMode);
+  const touchScale = useGameStore((s) => s.touchScale);
+  const touchOpacity = useGameStore((s) => s.touchOpacity);
+  const touchOffsetY = useGameStore((s) => s.touchOffsetY);
   const adaptiveAi = useGameStore((s) => s.adaptiveAi);
   const language = useGameStore((s) => s.language);
   const keyBindings = useGameStore((s) => s.keyBindings);
+  const hud = useGameStore((s) => s.hud);
+  const trainerProfile = useGameStore((s) => s.trainerProfile);
 
   const setSfxVolume = useGameStore((s) => s.setSfxVolume);
   const setMusicVolume = useGameStore((s) => s.setMusicVolume);
   const setMusicEnabled = useGameStore((s) => s.setMusicEnabled);
+  const setNarratorEnabled = useGameStore((s) => s.setNarratorEnabled);
   const setParticleQuality = useGameStore((s) => s.setParticleQuality);
   const setShowFps = useGameStore((s) => s.setShowFps);
   const setScreenShake = useGameStore((s) => s.setScreenShake);
   const setColorblindMode = useGameStore((s) => s.setColorblindMode);
   const setTextScale = useGameStore((s) => s.setTextScale);
-  const setFamilyFilter = useGameStore((s) => s.setFamilyFilter);
+  const setUiScale = useGameStore((s) => s.setUiScale);
+  const setChargeMode = useGameStore((s) => s.setChargeMode);
+  const setOverheadMode = useGameStore((s) => s.setOverheadMode);
+  const setTouchScale = useGameStore((s) => s.setTouchScale);
+  const setTouchOpacity = useGameStore((s) => s.setTouchOpacity);
+  const setTouchOffsetY = useGameStore((s) => s.setTouchOffsetY);
   const setAdaptiveAi = useGameStore((s) => s.setAdaptiveAi);
   const setLanguage = useGameStore((s) => s.setLanguage);
   const setKeyBinding = useGameStore((s) => s.setKeyBinding);
   const resetKeyBindings = useGameStore((s) => s.resetKeyBindings);
+  const resetSettingsToDefaults = useGameStore((s) => s.resetSettingsToDefaults);
+  const setCosmetics = useGameStore((s) => s.setCosmetics);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const restartSameSeed = useGameStore((s) => s.restartSameSeed);
@@ -86,8 +107,14 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   const isRankedOnline = Boolean(inOnlineMatch && onlineLobby?.isRankedMatch);
 
   const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
-  const [tab, setTab] = useState<'general' | 'accessibility' | 'keys'>('general');
+  const [tab, setTab] = useState<
+    'audio' | 'video' | 'controls' | 'accessibility' | 'cosmetics' | 'language' | 'combatLog'
+  >('audio');
   const [rebindingAction, setRebindingAction] = useState<KeyAction | null>(null);
+  const cosmetics = { ...DEFAULT_COSMETICS, ...(trainerProfile.cosmetics ?? {}) };
+  const combatLog = hud?.combatLog ?? [];
+
+  useMenuGamepadNav(open && !rebindingAction, onClose);
 
   useEffect(() => {
     if (!rebindingAction) return;
@@ -117,49 +144,73 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
     <ModalDialog
       open={open}
       onClose={handleClose}
-      title={inMatch ? (inOnlineMatch ? 'Ajustes (Online)' : 'Partida en Pausa') : tr('settings.title', language)}
+      title={
+        inMatch
+          ? inOnlineMatch
+            ? tr('settings.onlineTitle', language)
+            : tr('settings.pauseTitle', language)
+          : tr('settings.title', language)
+      }
       subtitle={
         inMatch
           ? inOnlineMatch
             ? 'La partida online sigue corriendo en el servidor mientras ajustas tus opciones.'
             : 'Audio, accesibilidad, controles reasignables y Modo Foto.'
-          : 'Configura audio, accesibilidad, filtro de lenguaje, mando y teclas.'
+          : 'Configura audio, accesibilidad, mando y teclas.'
       }
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
-        {/* Section tabs */}
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-700/80 pb-2.5">
-          {[
-            { id: 'general', label: 'Audio y Juego', icon: Volume2 },
-            { id: 'accessibility', label: tr('settings.accessibility', language), icon: Eye },
-            { id: 'keys', label: tr('settings.keybinds', language), icon: Keyboard },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id as typeof tab)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
-                  tab === item.id
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                {item.label}
-              </button>
-            );
-          })}
+        {/* Section tabs: Audio | Video | Controls | Accessibility | Cosmetics | Language (+ Combat Log in match) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2.5">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'audio', label: tr('settings.tab.audio', language), icon: Volume2 },
+              { id: 'video', label: tr('settings.tab.video', language), icon: Monitor },
+              { id: 'controls', label: tr('settings.tab.controls', language), icon: Keyboard },
+              { id: 'accessibility', label: tr('settings.tab.accessibility', language), icon: Eye },
+              { id: 'cosmetics', label: tr('settings.tab.cosmetics', language), icon: Palette },
+              { id: 'language', label: tr('settings.tab.language', language), icon: Globe },
+              ...(inMatch
+                ? [{ id: 'combatLog', label: `${tr('settings.tab.combatLog', language)} (${combatLog.length})`, icon: ScrollText }]
+                : []),
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUi('tab');
+                    setTab(item.id as typeof tab);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                    tab === item.id
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={resetSettingsToDefaults}
+            className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-rose-700/80 text-[0.6875rem] font-extrabold text-slate-300 hover:text-white border border-slate-700 cursor-pointer"
+          >
+            {tr('settings.resetDefaults', language)}
+          </button>
         </div>
 
-        {tab === 'general' && (
+        {tab === 'audio' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
             <div>
               <label htmlFor="sfx-range" className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
                 <span className="inline-flex items-center gap-1.5">
-                  <Volume2 className="w-4 h-4 text-amber-400" aria-hidden="true" /> Volumen SFX
+                  <Volume2 className="w-4 h-4 text-amber-400" aria-hidden="true" /> {tr('settings.sfxVolume', language)}
                 </span>
                 <span>{Math.round(sfxVolume * 100)}%</span>
               </label>
@@ -178,7 +229,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
             <div>
               <div className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
                 <label htmlFor="music-range" className="inline-flex items-center gap-1.5">
-                  <Music className="w-4 h-4 text-sky-400" aria-hidden="true" /> Música BSO
+                  <Music className="w-4 h-4 text-sky-400" aria-hidden="true" /> {tr('settings.musicVolume', language)}
                 </label>
                 <button
                   type="button"
@@ -187,7 +238,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                     musicEnabled ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
                   }`}
                 >
-                  {musicEnabled ? 'ACTIVA' : 'SILENCIADA'}
+                  {musicEnabled ? tr('settings.musicOn', language) : tr('settings.musicOff', language)}
                 </button>
               </div>
               <input
@@ -203,11 +254,41 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
               />
             </div>
 
-            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
-                  <Sparkles className="w-4 h-4 text-purple-400" aria-hidden="true" /> Calidad VFX
-                </span>
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
+              <div>
+                <p className="text-xs font-black text-white">
+                  🎙️ {language === 'en' ? 'Stadium Announcer (Spanish Voice)' : 'Narrador de Estadio (Voz ES)'}
+                </p>
+                <p className="text-[0.6875rem] text-slate-400">
+                  {language === 'en'
+                    ? '45 dynamic commentary lines for super-effective hits, KOs, weather, and sudden death.'
+                    : '45 frases dinámicas para golpes súper eficaces, bajas, clima y muerte súbita.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !narratorEnabled;
+                  setNarratorEnabled(next);
+                  soundEngine.playUi(next ? 'toggle_on' : 'toggle_off');
+                }}
+                className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer shrink-0 ${
+                  narratorEnabled ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {narratorEnabled ? tr('settings.musicOn', language) : tr('settings.musicOff', language)}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'video' && (
+          <div className="space-y-3 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                <Sparkles className="w-4 h-4 text-purple-400" aria-hidden="true" /> {tr('settings.vfxQuality', language)}
+              </span>
+              <div className="flex gap-1.5">
                 {(['high', 'low'] as const).map((q) => (
                   <button
                     key={q}
@@ -219,52 +300,199 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                         : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
                     }`}
                   >
-                    {q === 'high' ? 'Alta' : 'Ligera'}
+                    {q === 'high' ? tr('settings.vfxHigh', language) : tr('settings.vfxLow', language)}
                   </button>
                 ))}
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowFps(!showFps)}
-                  className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                    showFps ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
-                  }`}
-                >
-                  FPS: {showFps ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdaptiveAi(!adaptiveAi)}
-                  className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                    adaptiveAi ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
-                  }`}
-                >
-                  {tr('settings.adaptiveAi', language)}: {adaptiveAi ? 'ON' : 'OFF'}
-                </button>
-              </div>
             </div>
 
-            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
-                <Globe className="w-4 h-4 text-emerald-400" aria-hidden="true" /> {tr('settings.language', language)}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
+              <span className="text-xs font-bold text-slate-200">{tr('settings.overheadMode', language)}</span>
               <div className="flex gap-1.5">
-                {(['es', 'en'] as const).map((lang) => (
+                {(['always', 'aiming'] as const).map((m) => (
                   <button
-                    key={lang}
+                    key={m}
                     type="button"
-                    onClick={() => setLanguage(lang)}
-                    className={`px-3 py-1 rounded-xl text-xs font-black uppercase cursor-pointer ${
-                      language === lang ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                    onClick={() => setOverheadMode(m)}
+                    className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                      overheadMode === m ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300'
                     }`}
                   >
-                    {lang === 'es' ? 'Español' : 'English'}
+                    {m === 'always' ? tr('settings.overheadAlways', language) : tr('settings.overheadAiming', language)}
                   </button>
                 ))}
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700/70">
+              <button
+                type="button"
+                onClick={() => setShowFps(!showFps)}
+                className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  showFps ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                FPS: {showFps ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdaptiveAi(!adaptiveAi)}
+                className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  adaptiveAi ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {tr('settings.adaptiveAi', language)}: {adaptiveAi ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'language' && (
+          <div className="bg-slate-800/70 p-4 rounded-2xl border border-slate-700 flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-sm font-black text-white">
+              <Globe className="w-4 h-4 text-emerald-400" aria-hidden="true" /> {tr('settings.language', language)}
+            </span>
+            <div className="flex gap-2">
+              {(['es', 'en'] as const).map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() => setLanguage(lang)}
+                  className={`px-4 py-2 rounded-xl text-xs font-black uppercase cursor-pointer ${
+                    language === lang ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                  }`}
+                >
+                  {lang === 'es' ? '🇪🇸 Español' : '🇬🇧 English'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'cosmetics' && (
+          <div className="space-y-3 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-black text-white">{tr('cosmetics.tombstone', language)}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'pokeball', label: 'Pokéball' },
+                    { id: 'crystal', label: '💎 Cristal' },
+                    { id: 'crown', label: '👑 Corona' },
+                    { id: 'skull', label: '💀 Calavera' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCosmetics({ tombstoneStyle: opt.id })}
+                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                      cosmetics.tombstoneStyle === opt.id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <span className="text-xs font-black text-white">{tr('cosmetics.trail', language)}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'classic', label: 'Clásica' },
+                    { id: 'rainbow', label: '🌈 Arcoíris' },
+                    { id: 'ember', label: '🔥 Ascuas' },
+                    { id: 'plasma', label: '⚡ Plasma' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCosmetics({ shotTrailStyle: opt.id })}
+                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                      cosmetics.shotTrailStyle === opt.id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <span className="text-xs font-black text-white">{tr('cosmetics.banner', language)}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'kanto', label: '🌿 Kanto' },
+                    { id: 'volcano', label: '🌋 Volcán' },
+                    { id: 'glacier', label: '❄️ Glaciar' },
+                    { id: 'ghost', label: '👻 Torre' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCosmetics({ trainerBanner: opt.id })}
+                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                      cosmetics.trainerBanner === opt.id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'combatLog' && inMatch && (
+          <div className="bg-slate-800/70 p-3.5 rounded-2xl border border-slate-700 max-h-64 overflow-y-auto custom-scroll space-y-1.5">
+            {combatLog.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                {tr('settings.combatLogEmpty', language)}
+              </p>
+            ) : (
+              combatLog.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/70 text-xs"
+                >
+                  <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[0.65rem] font-black text-slate-300">
+                      T{entry.turn}
+                    </span>
+                    <span className="font-black" style={{ color: entry.attackerColor }}>
+                      {entry.attackerName}
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="font-black" style={{ color: entry.victimColor ?? '#F8FAFC' }}>
+                      {entry.victimName}
+                    </span>
+                    <span className="text-slate-400 text-[0.7rem]">({entry.weaponName})</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {entry.effectiveness === 'super' && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[0.625rem] font-black">
+                        ×2
+                      </span>
+                    )}
+                    {entry.ko && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[0.625rem] font-black">
+                        K.O.
+                      </span>
+                    )}
+                    <span className="font-black text-rose-300 tabular-nums">-{entry.damage}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
@@ -335,24 +563,98 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="text-xs font-black text-white">{tr('settings.familyFilter', language)}</p>
-                  <p className="text-[0.6875rem] text-slate-400">
-                    Desactivado = humor ácido sin filtro estilo South Park. Activado = suaviza tacos en bocadillos.
-                  </p>
-                </div>
+              <div className="flex-1 min-w-[200px]">
+                <label htmlFor="uiscale-range" className="flex items-center justify-between text-xs font-black text-white mb-1">
+                  <span>{tr('settings.uiScale', language)}</span>
+                  <span className="text-amber-300">{Math.round(uiScale * 100)}%</span>
+                </label>
+                <input
+                  id="uiscale-range"
+                  type="range"
+                  min={0.85}
+                  max={1.3}
+                  step={0.05}
+                  value={uiScale}
+                  onChange={(e) => setUiScale(Number(e.target.value))}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => setFamilyFilter(!familyFilter)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
-                  familyFilter ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
-                }`}
-              >
-                {familyFilter ? 'FAMILIAR' : 'SIN FILTRO'}
-              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <div>
+                <p className="text-xs font-black text-white">{tr('settings.chargeMode', language)}</p>
+                <p className="text-[0.6875rem] text-slate-400">
+                  {chargeMode === 'toggle'
+                    ? tr('settings.chargeToggle', language)
+                    : tr('settings.chargeHold', language)}
+                </p>
+              </div>
+              <div className="flex gap-1.5">
+                {(['hold', 'toggle'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setChargeMode(mode)}
+                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                      chargeMode === mode ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {mode === 'hold' ? (language === 'en' ? 'Hold' : 'Mantener') : (language === 'en' ? 'Toggle' : 'Alternado')}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-700/70 text-[0.7rem]">
+              <div>
+                <label htmlFor="touch-scale" className="flex justify-between font-bold text-slate-300 mb-1">
+                  <span>{tr('settings.touchSize', language)}</span>
+                  <span>{Math.round(touchScale * 100)}%</span>
+                </label>
+                <input
+                  id="touch-scale"
+                  type="range"
+                  min={0.8}
+                  max={1.35}
+                  step={0.05}
+                  value={touchScale}
+                  onChange={(e) => setTouchScale(Number(e.target.value))}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </div>
+              <div>
+                <label htmlFor="touch-opacity" className="flex justify-between font-bold text-slate-300 mb-1">
+                  <span>{tr('settings.touchOpacity', language)}</span>
+                  <span>{Math.round(touchOpacity * 100)}%</span>
+                </label>
+                <input
+                  id="touch-opacity"
+                  type="range"
+                  min={0.45}
+                  max={1}
+                  step={0.05}
+                  value={touchOpacity}
+                  onChange={(e) => setTouchOpacity(Number(e.target.value))}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </div>
+              <div>
+                <label htmlFor="touch-offset" className="flex justify-between font-bold text-slate-300 mb-1">
+                  <span>{tr('settings.touchOffset', language)}</span>
+                  <span>+{touchOffsetY}px</span>
+                </label>
+                <input
+                  id="touch-offset"
+                  type="range"
+                  min={0}
+                  max={48}
+                  step={4}
+                  value={touchOffsetY}
+                  onChange={(e) => setTouchOffsetY(Number(e.target.value))}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </div>
             </div>
 
             <details className="pt-2 border-t border-slate-700/70">
@@ -378,7 +680,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
           </div>
         )}
 
-        {tab === 'keys' && (
+        {tab === 'controls' && (
           <div className="bg-slate-800/70 p-4 rounded-2xl border border-slate-700 space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-300 uppercase">
@@ -524,7 +826,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
             onClick={handleClose}
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 font-black text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
           >
-            <Play className="w-4 h-4" aria-hidden="true" /> {inMatch ? 'Reanudar' : 'Listo'}
+            <Play className="w-4 h-4" aria-hidden="true" /> {inMatch ? tr('settings.resume', language) : tr('settings.done', language)}
           </button>
         </div>
       </div>
