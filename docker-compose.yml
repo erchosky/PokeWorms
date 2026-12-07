@@ -5,12 +5,16 @@ services:
       dockerfile: Dockerfile
     container_name: pokeworms-server
     restart: unless-stopped
+    # Bind to loopback by default so reverse proxy (Caddy/nginx) terminates TLS & X-Forwarded-For
     ports:
-      - "${PORT:-2567}:2567"
+      - "127.0.0.1:${PORT:-2567}:2567"
     environment:
       NODE_ENV: production
       PORT: 2567
+      BIND_HOST: 0.0.0.0
+      TRUST_PROXY: "true"
       POKEWORMS_DATA_DIR: /app/data
+      # Set ALLOWED_ORIGINS in .env to your public HTTPS domain (e.g. https://pokeworms.example.com)
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:2567}
       GUEST_TOKEN_SECRET: ${GUEST_TOKEN_SECRET:-}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}

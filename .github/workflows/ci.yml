@@ -25,8 +25,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Typecheck client & server
-        run: npx tsc --noEmit && npm run typecheck:server
+      - name: Typecheck client, tests & server
+        run: npx tsc -b && npm run typecheck:server
 
       - name: Run unit, integration, and UI tests
         run: npm test
