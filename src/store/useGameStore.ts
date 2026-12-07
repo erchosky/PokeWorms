@@ -787,57 +787,60 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   finishMatch: (summary, localPlayerId) => {
     clearLocalMatch();
     const cfg = get().activeMatchConfig;
-    // In online matches both teams are 'human': match localPlayerId to their actual team (Red OR Blue!)
-    const humanTeam =
-      (localPlayerId
-        ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
-        : undefined) ??
-      cfg?.teams.find((t) => t.controller === 'human') ??
-      cfg?.teams[0];
-    const won = Boolean(humanTeam && summary.winnerTeamId === humanTeam.id);
-    const playerTypes = (humanTeam?.members ?? []).map((m) => getSkinById(m.skinId).type);
-    const enemyDrownings = summary.teamStats
-      .filter((ts) => ts.teamId !== humanTeam?.id)
-      .reduce((acc, ts) => acc + ts.drownings, 0);
-    const humanDmg =
-      summary.teamStats.find((ts) => ts.teamId === humanTeam?.id)?.totalDamageDealt ?? 0;
+    // In online matches (localPlayerId provided), ONLY match teams containing localPlayerId.
+    // Spectators & non-duelist tournament observers have NO team and MUST NOT earn Red Team XP/wins!
+    const isOnlineSession = typeof localPlayerId === 'string' && localPlayerId.length > 0;
+    const humanTeam = isOnlineSession
+      ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
+      : (cfg?.teams.find((t) => t.controller === 'human') ?? cfg?.teams[0]);
 
     saveBalanceTelemetry(summary);
 
-    const missionOutcome = recordMissionMatchResult({
-      won,
-      playerTypes,
-      combosTriggered: summary.combosTriggered ?? 0,
-      enemiesDrowned: enemyDrownings,
-      wormsEvolved: summary.wormsEvolved ?? 0,
-      isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
-      dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
-      turnsPlayed: summary.totalTurns,
-      totalDamage: humanDmg,
-      biome: cfg?.biome,
-      topography: cfg?.topography,
-      seed: cfg?.seed,
-    });
+    let enrichedSummary: MatchSummary = summary;
+    let newlyCompleted: ReturnType<typeof recordMissionMatchResult>['newlyCompleted'] = [];
+    let progressionReward: ReturnType<typeof applyMatchProgression> | null = null;
 
-    const enrichedSummary: MatchSummary =
-      missionOutcome.dailyScore !== undefined
-        ? { ...summary, dailyScore: missionOutcome.dailyScore }
-        : summary;
+    if (humanTeam && !cfg?.tutorial && !cfg?.demoMode) {
+      const won = summary.winnerTeamId === humanTeam.id;
+      const playerTypes = humanTeam.members.map((m) => getSkinById(m.skinId).type);
+      const enemyDrownings = summary.teamStats
+        .filter((ts) => ts.teamId !== humanTeam.id)
+        .reduce((acc, ts) => acc + ts.drownings, 0);
+      const humanDmg =
+        summary.teamStats.find((ts) => ts.teamId === humanTeam.id)?.totalDamageDealt ?? 0;
 
-    const progressionReward =
-      !cfg?.tutorial && !cfg?.demoMode && humanTeam
-        ? applyMatchProgression({
-            summary: enrichedSummary,
-            humanTeamId: humanTeam.id,
-            humanInitialWormCount: humanTeam.members.length,
-          })
-        : null;
+      const missionOutcome = recordMissionMatchResult({
+        won,
+        playerTypes,
+        combosTriggered: summary.combosTriggered ?? 0,
+        enemiesDrowned: enemyDrownings,
+        wormsEvolved: summary.wormsEvolved ?? 0,
+        isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
+        dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
+        turnsPlayed: summary.totalTurns,
+        totalDamage: humanDmg,
+        biome: cfg?.biome,
+        topography: cfg?.topography,
+        seed: cfg?.seed,
+      });
+
+      if (missionOutcome.dailyScore !== undefined) {
+        enrichedSummary = { ...summary, dailyScore: missionOutcome.dailyScore };
+      }
+      newlyCompleted = missionOutcome.newlyCompleted;
+
+      progressionReward = applyMatchProgression({
+        summary: enrichedSummary,
+        humanTeamId: humanTeam.id,
+        humanInitialWormCount: humanTeam.members.length,
+      });
+    }
 
     set({
       lastSummary: enrichedSummary,
       lastProgressionReward: progressionReward,
       trainerProfile: progressionReward?.profile ?? loadTrainerProfile(),
-      recentlyCompletedMissions: missionOutcome.newlyCompleted,
+      recentlyCompletedMissions: newlyCompleted,
       screen: 'victory',
       arsenalOpen: false,
       pauseOpen: false,

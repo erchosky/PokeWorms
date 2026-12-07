@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Lock, Wind, X } from 'lucide-react';
 import {
   ElementType,
@@ -52,6 +52,37 @@ export const WeaponArsenal = memo(function WeaponArsenal({
   onSelectWeapon,
 }: WeaponArsenalProps) {
   const [hoveredId, setHoveredId] = useState<WeaponId | null>(null);
+
+  // Allow Gamepad D-pad/stick + A/B navigation inside the Arsenal dialog
+  useEffect(() => {
+    if (!open) return;
+    const onGpNav = (ev: Event) => {
+      const dir = (ev as CustomEvent<'left' | 'right' | 'up' | 'down' | 'confirm' | 'cancel'>).detail;
+      if (dir === 'cancel') {
+        onClose();
+        return;
+      }
+      const usable = WEAPONS.filter(
+        (w) => (unlockAllTurn1 || w.unlockTurn <= turnCount) && (ammo[w.id] ?? 0) !== 0,
+      );
+      if (usable.length === 0) return;
+      const curId = hoveredId ?? selectedWeapon;
+      const idx = Math.max(0, usable.findIndex((w) => w.id === curId));
+      if (dir === 'confirm') {
+        const chosen = usable[idx];
+        if (chosen) {
+          onSelectWeapon(chosen.id);
+          onClose();
+        }
+        return;
+      }
+      const step = dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -4 : 4;
+      const next = usable[(idx + step + usable.length) % usable.length];
+      if (next) setHoveredId(next.id);
+    };
+    window.addEventListener('pokeworms:gp-arsenal-nav', onGpNav);
+    return () => window.removeEventListener('pokeworms:gp-arsenal-nav', onGpNav);
+  }, [open, hoveredId, selectedWeapon, ammo, turnCount, unlockAllTurn1, onSelectWeapon, onClose]);
 
   if (!open) return null;
 
