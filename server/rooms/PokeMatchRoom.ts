@@ -2210,8 +2210,9 @@ export class PokeMatchRoom extends Room {
         ? Math.min(deltaMs, 250) / 1000
         : FIXED_DT;
     this.simAccumulator += dtSec;
+    // Cap catch-up ticks to 2 per frame so a single 6ms spike never cascades into a 24ms multi-room freeze!
     let steps = 0;
-    while (this.simAccumulator >= FIXED_DT - 1e-6 && steps < 4) {
+    while (this.simAccumulator >= FIXED_DT - 1e-6 && steps < 2) {
       this.simAccumulator -= FIXED_DT;
       steps++;
       this.onSimulationTick();
@@ -2220,8 +2221,8 @@ export class PokeMatchRoom extends Room {
         return;
       }
     }
-    if (steps >= 4) {
-      this.simAccumulator = Math.min(this.simAccumulator, FIXED_DT);
+    if (steps >= 2) {
+      this.simAccumulator = Math.min(this.simAccumulator, FIXED_DT * 1.5);
     }
   }
 
