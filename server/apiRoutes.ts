@@ -307,6 +307,8 @@ export function mountApiRoutes(app: Application): void {
       p95TickMs: tel?.p95TickMs,
       p99TickMs: tel?.p99TickMs,
       maxTickMs: tel?.maxTickMs,
+      recentRoomErrors: adminOk || process.env.NODE_ENV !== 'production' ? roomRegistry.getRecentRoomErrors().slice(-30) : undefined,
+      db: adminOk || process.env.NODE_ENV !== 'production' ? accountStore.getDbDiagnostics() : undefined,
     };
     sendCompressedJson(req, res, payload, false);
   });
@@ -646,6 +648,62 @@ export function mountApiRoutes(app: Application): void {
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'No se pudo cambiar la contraseña.',
+      });
+    }
+  });
+
+  // Forgotten password: username + one-time recovery code -> new password (strictly rate-limited)
+  app.post('/api/auth/recover', async (req, res) => {
+    const ip = getClientIp(req);
+    const { username, recoveryCode, newPassword } = (req.body ?? {}) as {
+      username?: string;
+      recoveryCode?: string;
+      newPassword?: string;
+    };
+    const userKey = String(username ?? '').trim().toLowerCase().slice(0, 24);
+    const rlIp = rateLimiter.consume(`recover:ip:${ip}`, 5, 15 * 60_000);
+    const rlUser = rateLimiter.consume(`recover:user:${userKey}`, 5, 60 * 60_000);
+    if (!rlIp.allowed || !rlUser.allowed) {
+      securityLogger.log('AUTH_RATE_LIMITED', 'warn', { route: 'recover' }, { ip });
+      res.status(429).json({ error: 'Demasiados intentos de recuperación. Espera un rato.' });
+      return;
+    }
+    try {
+      const session = await accountStore.recoverWithCode(
+        String(username ?? ''),
+        String(recoveryCode ?? ''),
+        String(newPassword ?? ''),
+        ip,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(session);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo recuperar la cuenta.',
+      });
+    }
+  });
+
+  // Logged-in players can (re)generate their recovery code after re-entering their password
+  app.post('/api/auth/recovery-code', async (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Debes iniciar sesión.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`recovery-code:${acc.id}`, 5, 15 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: `Demasiados intentos. Espera ${rl.retryAfterSec}s.` });
+      return;
+    }
+    try {
+      const { password } = (req.body ?? {}) as { password?: string };
+      const recoveryCode = await accountStore.regenerateRecoveryCode(acc.id, String(password ?? ''));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ recoveryCode });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo generar el código.',
       });
     }
   });

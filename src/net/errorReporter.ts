@@ -21,10 +21,11 @@ let installed = false;
 let lastPostAt = 0;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 const pendingRemoteBatch: ClientErrorRecord[] = [];
-// Enabled automatically in production browser builds (tests/dev can override via setRemoteErrorTelemetryEnabled)
+// Enabled automatically ONLY in production browser builds: `npm run dev` and tests never post
+// developer errors to the server (they show in the console instead). Override with setRemoteErrorTelemetryEnabled.
+const buildEnv = (import.meta as { env?: { DEV?: boolean; PROD?: boolean; MODE?: string } }).env;
 let remoteTelemetryEnabled =
-  typeof window !== 'undefined' &&
-  !(typeof import.meta !== 'undefined' && (import.meta as { env?: { DEV?: boolean; MODE?: string } }).env?.MODE === 'test');
+  typeof window !== 'undefined' && Boolean(buildEnv?.PROD) && buildEnv?.MODE !== 'test';
 let lastWarnKey = '';
 let lastWarnAt = 0;
 

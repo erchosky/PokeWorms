@@ -8,6 +8,38 @@ const IPV4_172_RE = /^172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(
 export const PROFILE_STORAGE_KEY = 'pokeworms_online_profile_v1';
 export const SERVER_URL_STORAGE_KEY = 'pokeworms_online_server_url';
 export const MUTED_PLAYERS_STORAGE_KEY = 'pokeworms_muted_players_v1';
+export const AUTH_TAB_TOKEN_STORAGE_KEY = 'pokeworms_tab_auth_token';
+export const AUTH_GLOBAL_TOKEN_STORAGE_KEY = 'pokeworms_global_auth_token';
+const REMEMBER_SESSION_KEY = 'pokeworms_remember_session';
+
+/**
+ * "Mantener sesión iniciada" is opt-in: by default the account token only lives in this tab's
+ * sessionStorage (gone when the browser closes), so a stolen/shared device does not keep a
+ * 30-day token in localStorage.
+ */
+export function isRememberSessionEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(REMEMBER_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setRememberSessionEnabled(enabled: boolean): void {
+  try {
+    if (enabled) {
+      window.localStorage.setItem(REMEMBER_SESSION_KEY, '1');
+      const tabToken = window.sessionStorage.getItem(AUTH_TAB_TOKEN_STORAGE_KEY);
+      if (tabToken) window.localStorage.setItem(AUTH_GLOBAL_TOKEN_STORAGE_KEY, tabToken);
+    } else {
+      window.localStorage.removeItem(REMEMBER_SESSION_KEY);
+      window.localStorage.removeItem(AUTH_GLOBAL_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // storage blocked
+  }
+}
+
 
 /**
  * Strict check for loopback or RFC-1918 IPv4 LAN hosts ONLY.

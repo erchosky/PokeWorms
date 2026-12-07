@@ -171,6 +171,8 @@ export class PokeMatchRoom extends Room {
     1: null,
   };
   private endedBySurrender: boolean = false;
+  private matchExceptionCount: number = 0;
+  private lastFootstepBroadcastAt: number = 0;
   private surrenderedTeamIndex: OnlineTeamSide | null = null;
   /** Humans for whom the CPU actually played at least one turn this match (disconnect / AFK cover). */
   private cpuCoveredPlayerIds = new Set<string>();
@@ -294,6 +296,20 @@ export class PokeMatchRoom extends Room {
     roomRegistry.registerKickHandler(this.roomId, {
       kickPlayer: (playerId, reason) => this.kickPlayerById(playerId, reason),
       kickIp: (ip, reason) => this.kickClientsByIp(ip, reason),
+      isMatchInProgress: () => this.phase === 'playing' && this.engine !== null,
+      notifyDraining: () => {
+        if (this.phase === 'countdown') this.cancelCountdown();
+        this.pushChat(
+          undefined,
+          'Sistema',
+          -1,
+          this.phase === 'playing'
+            ? '⚠️ El servidor se reiniciará en cuanto termine esta partida (podéis acabarla con normalidad).'
+            : '⚠️ El servidor se va a reiniciar: no se pueden empezar partidas nuevas ahora mismo.',
+          true,
+        );
+        this.broadcastLobbyState();
+      },
     });
 
     void this.setMetadata({
@@ -368,23 +384,57 @@ export class PokeMatchRoom extends Room {
 
   override onUncaughtException(err: Error, methodName: string): void {
     if (methodName === 'onAuth') return;
-    // Log ONLY safe message with timestamp + roomId (never dump raw client objects or tokens!)
-    console.error(`[${new Date().toISOString()}] [PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}:`, err.message);
-    // ONLY terminate the room on fatal lifecycle/simulation crashes — NEVER let a malformed client message kill everyone's match!
+    // Root cause (Colyseus wraps the original error) with a short stack for debugging — never raw client objects/tokens
+    const cause = (err as Error & { cause?: unknown }).cause instanceof Error
+      ? ((err as Error & { cause?: Error }).cause as Error)
+      : err;
+    const stackHead = typeof cause.stack === 'string' ? cause.stack.split('\n').slice(0, 6).join(' | ') : '';
+    console.error(
+      `[${new Date().toISOString()}] [PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}: ${cause.message} ${stackHead}`,
+    );
+    roomRegistry.recordRoomError(this.roomId, methodName, cause);
+
+    // Colyseus 0.18 reports simulation ticks as 'setTimestep' / 'setFixedTimestep' (old names kept for safety)
     const isFatalLifecycle =
       methodName === 'onCreate' ||
       methodName === 'onDispose' ||
-      methodName === 'onSimulationInterval' ||
-      methodName === 'setSimulationInterval';
+      methodName === 'setTimestep' ||
+      methodName === 'setFixedTimestep' ||
+      methodName === 'setSimulationInterval' ||
+      methodName === 'onSimulationInterval';
     if (isFatalLifecycle) {
-      this.engine = null;
-      this.phase = 'finished';
-      this.autoDispose = true;
-      this.broadcast('room_error', {
-        message: 'La sala encontró un error interno inesperado y se cerrará.',
-      });
-      void this.disconnect();
+      this.abortMatchAfterError('La sala encontró un error interno inesperado y se cerrará.', true);
+      return;
     }
+
+    if (methodName === 'onMessage' && this.phase === 'playing' && this.engine) {
+      this.matchExceptionCount += 1;
+      const offender = (err as Error & { client?: Client }).client;
+      offender?.send('room_error', { message: 'Acción rechazada por un error interno del servidor.' });
+      // A handler that threw half-way may have left the simulation inconsistent: verify it,
+      // and void the match (no ELO change) instead of letting a corrupted game continue.
+      const problem = this.engine.findStateCorruption();
+      if (problem || this.matchExceptionCount >= 5) {
+        console.error(
+          `[PokeMatchRoom ${this.roomId}] Voiding match after message exception: ${problem ?? 'too many exceptions'}`,
+        );
+        this.abortMatchAfterError(
+          'La partida se ha anulado por un error interno del servidor (no cuenta para el ranking).',
+          false,
+        );
+      }
+    }
+  }
+
+  /** Ends the current match without results/ELO after an internal error. */
+  private abortMatchAfterError(message: string, closeRoom: boolean): void {
+    this.engine = null;
+    this.phase = 'finished';
+    this.autoDispose = true;
+    this.clearSurrenderTimers();
+    presenceRegistry.clearActiveMatchesForRoom(this.roomId);
+    this.broadcast('room_error', { message });
+    if (closeRoom) void this.disconnect();
   }
 
   private allowCooldown(key: string, minMs: number): boolean {
@@ -1801,6 +1851,12 @@ export class PokeMatchRoom extends Room {
   }
 
   private beginCountdown(seconds: number): void {
+    if (roomRegistry.isDraining()) {
+      this.broadcast('room_error', {
+        message: 'El servidor se está reiniciando: espera un momento y vuelve a intentarlo.',
+      });
+      return;
+    }
     this.cancelCountdown();
     this.phase = 'countdown';
     this.countdownSeconds = seconds;
@@ -2022,6 +2078,14 @@ export class PokeMatchRoom extends Room {
   }
 
   private launchAuthoritativeMatch(): void {
+    if (roomRegistry.isDraining()) {
+      this.phase = 'lobby';
+      this.broadcast('room_error', {
+        message: 'El servidor se está reiniciando: espera un momento y vuelve a intentarlo.',
+      });
+      this.broadcastLobbyState();
+      return;
+    }
     if (this.finishedEngineCleanupTimer) {
       clearTimeout(this.finishedEngineCleanupTimer);
       this.finishedEngineCleanupTimer = null;
@@ -2029,6 +2093,7 @@ export class PokeMatchRoom extends Room {
     this.clearSurrenderTimers();
     this.endedBySurrender = false;
     this.surrenderedTeamIndex = null;
+    this.matchExceptionCount = 0;
     this.cpuCoveredPlayerIds.clear();
     presenceRegistry.revokeInvitesForCode(this.settings.roomCode);
     // Resolve absent tournament players cleanly (with 15s reconnect grace window + clear announcements!)
@@ -2129,6 +2194,12 @@ export class PokeMatchRoom extends Room {
 
     this.engine = new GameEngine(config, {
       onEvent: (ev) => {
+        // Footsteps fire every 0.18 s while walking: forward at most ~3/s to every client (pure cosmetics)
+        if (ev.type === 'footstep') {
+          const nowMs = Date.now();
+          if (nowMs - this.lastFootstepBroadcastAt < 340) return;
+          this.lastFootstepBroadcastAt = nowMs;
+        }
         this.pendingEvents.push(ev);
       },
       onTerrainCarved: (cx, cy, radius, isFire) => {

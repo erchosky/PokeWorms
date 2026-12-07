@@ -6,6 +6,13 @@ export interface SkillshotAward {
   color: string;
 }
 
+export interface SerializedSkillshots {
+  turnKos: number;
+  awardedThisTurn: string[];
+  totalBonusXp: number;
+  awards: SkillshotAward[];
+}
+
 /**
  * Tracks spectacular plays per turn (long-range snipes, bounce bank shots,
  * knockback ring-outs, double/triple KOs, and perfect-charge releases)
@@ -16,6 +23,24 @@ export class SkillshotTracker {
   private awardedThisTurn = new Set<string>();
   totalBonusXp: number = 0;
   readonly awards: SkillshotAward[] = [];
+
+  exportState(): SerializedSkillshots {
+    return {
+      turnKos: this.turnKos,
+      awardedThisTurn: Array.from(this.awardedThisTurn),
+      totalBonusXp: this.totalBonusXp,
+      awards: this.awards.map((a) => ({ ...a })),
+    };
+  }
+
+  restoreState(saved: SerializedSkillshots | undefined): void {
+    if (!saved) return;
+    this.turnKos = Number.isFinite(saved.turnKos) ? saved.turnKos : 0;
+    this.awardedThisTurn = new Set(Array.isArray(saved.awardedThisTurn) ? saved.awardedThisTurn : []);
+    this.totalBonusXp = Number.isFinite(saved.totalBonusXp) ? saved.totalBonusXp : 0;
+    this.awards.length = 0;
+    if (Array.isArray(saved.awards)) this.awards.push(...saved.awards.map((a) => ({ ...a })));
+  }
 
   onTurnStart(): void {
     this.turnKos = 0;

@@ -401,7 +401,28 @@ function MatchView() {
               summary.finalKillShot ?? null,
             );
           }, 0);
-          // NOTE: Online balance telemetry is recorded authoritatively ONCE on the server (never double-counted by clients/spectators!)
+          // Online balance telemetry is recorded authoritatively ONCE on the server. Offline matches
+          // (vs CPU, most of the play time) are reported by the client — only with a registered account.
+          if (
+            !useOnlineStore.getState().inOnlineMatch &&
+            useOnlineStore.getState().account &&
+            !activeMatchConfig.tutorial &&
+            !activeMatchConfig.demoMode
+          ) {
+            const client = getLoadedOnlineClient();
+            if (client) {
+              const weapons: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
+              for (const [wid, st] of Object.entries(summary.weaponTelemetry ?? {})) {
+                if (st) weapons[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
+              }
+              const skins: Record<string, { picks: number; wins: number; kos: number }> = {};
+              for (const [sid, st] of Object.entries(summary.skinTelemetry ?? {})) {
+                const prev = skins[sid] ?? { picks: 0, wins: 0, kos: 0 };
+                skins[sid] = { picks: prev.picks + 1, wins: prev.wins + (st.won ? 1 : 0), kos: prev.kos + st.kos };
+              }
+              void client.reportBalanceTelemetry({ weapons, skins });
+            }
+          }
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
             const pid = useOnlineStore.getState().inOnlineMatch
@@ -1088,6 +1109,7 @@ function MatchView() {
     let dprDownscaleCount = 0;
     let dprUpscaleAllowedAt = 0;
     const gamepadPoller = new GamepadPoller();
+    let gamepadWasInModal = false;
     let gamepadWasActive = false;
     let consecutiveLoopErrors = 0;
 
@@ -1124,6 +1146,7 @@ function MatchView() {
 
         // Poll Gamepad controller (preserves toggle-button edge state so Start/Y never flicker!)
         if (pausedNow || store.arsenalOpen) {
+          gamepadWasInModal = true;
           if (gamepadWasActive) {
             gamepadWasActive = false;
             gamepadPoller.reset(false);
@@ -1157,7 +1180,12 @@ function MatchView() {
           }
         } else {
           const gp = gamepadPoller.poll();
-          if (gp) {
+          if (gamepadWasInModal) {
+            // First frame after a menu/modal closed: the button that closed it (B = jump,
+            // A = fire, Start…) is still held. This poll only primes edge detection so it
+            // can never leak into the match as a jump or a shot.
+            gamepadWasInModal = false;
+          } else if (gp) {
             if (gp.pausePressed) {
               sendOrResetInputs(true);
               store.setPauseOpen(true);

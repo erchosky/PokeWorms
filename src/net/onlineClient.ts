@@ -36,7 +36,10 @@ import {
   WireStateSync,
 } from './protocol';
 import {
+  AUTH_GLOBAL_TOKEN_STORAGE_KEY,
+  AUTH_TAB_TOKEN_STORAGE_KEY,
   getDefaultServerUrl,
+  isRememberSessionEnabled,
   isTrustedAuthOrigin,
   loadSavedOnlineProfile,
   saveOnlineProfile,
@@ -47,8 +50,8 @@ export { getDefaultServerUrl, isTrustedAuthOrigin, loadSavedOnlineProfile, saveO
 
 const TAB_GUEST_ID_KEY = 'pokeworms_tab_guest_id';
 const TAB_GUEST_TOKEN_KEY = 'pokeworms_tab_guest_token';
-const TAB_AUTH_TOKEN_KEY = 'pokeworms_tab_auth_token';
-const GLOBAL_AUTH_TOKEN_KEY = 'pokeworms_global_auth_token';
+const TAB_AUTH_TOKEN_KEY = AUTH_TAB_TOKEN_STORAGE_KEY;
+const GLOBAL_AUTH_TOKEN_KEY = AUTH_GLOBAL_TOKEN_STORAGE_KEY;
 
 export class HttpStatusError extends Error {
   readonly status: number;
@@ -142,7 +145,7 @@ function loadSavedAuthToken(): string | null {
   try {
     const tabToken = window.sessionStorage.getItem(TAB_AUTH_TOKEN_KEY);
     if (tabToken) return tabToken;
-    const globalToken = window.localStorage.getItem(GLOBAL_AUTH_TOKEN_KEY);
+    const globalToken = isRememberSessionEnabled() ? window.localStorage.getItem(GLOBAL_AUTH_TOKEN_KEY) : null;
     if (globalToken) {
       window.sessionStorage.setItem(TAB_AUTH_TOKEN_KEY, globalToken);
       return globalToken;
@@ -157,7 +160,11 @@ function persistAuthToken(token: string | null): void {
   try {
     if (token) {
       window.sessionStorage.setItem(TAB_AUTH_TOKEN_KEY, token);
-      window.localStorage.setItem(GLOBAL_AUTH_TOKEN_KEY, token);
+      if (isRememberSessionEnabled()) {
+        window.localStorage.setItem(GLOBAL_AUTH_TOKEN_KEY, token);
+      } else {
+        window.localStorage.removeItem(GLOBAL_AUTH_TOKEN_KEY);
+      }
     } else {
       window.sessionStorage.removeItem(TAB_AUTH_TOKEN_KEY);
       window.localStorage.removeItem(GLOBAL_AUTH_TOKEN_KEY);
@@ -443,6 +450,29 @@ export class OnlineClientManager {
     });
     this.setAuthSession(session.token, session.account);
     return session;
+  }
+
+  /** Forgotten password: sets a new one with the account's recovery code (returns a NEW recovery code). */
+  async recoverAccount(
+    username: string,
+    recoveryCode: string,
+    newPassword: string,
+  ): Promise<AuthSessionResponse> {
+    const session = await this.apiJson<AuthSessionResponse>('/api/auth/recover', {
+      method: 'POST',
+      body: JSON.stringify({ username, recoveryCode, newPassword }),
+    });
+    this.setAuthSession(session.token, session.account);
+    return session;
+  }
+
+  /** Generates a fresh recovery code for the logged-in account (the previous one stops working). */
+  async regenerateRecoveryCode(password: string): Promise<string> {
+    const res = await this.apiJson<{ recoveryCode: string }>('/api/auth/recovery-code', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    return res.recoveryCode;
   }
 
   async fetchMe(): Promise<{

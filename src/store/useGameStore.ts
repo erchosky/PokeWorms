@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from '../data/biomes';
-import { HeldItemId } from '../data/heldItems';
+import { HELD_ITEMS, HeldItemId } from '../data/heldItems';
 import {
   buildDailyChallengeConfig,
   claimMissionReward,
@@ -20,7 +20,7 @@ import {
   unlockLiveAchievement,
 } from '../data/progression';
 import { WeaponId } from '../data/weapons';
-import { getSchemeById } from '../data/schemes';
+import { getSchemeById, MATCH_SCHEMES } from '../data/schemes';
 import { createTutorialConfig } from '../data/tutorial';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -37,6 +37,7 @@ import {
   MatchConfig,
   MatchSchemeId,
   MatchSummary,
+  SuddenDeathVariant,
   TeamConfig,
 } from '../engine/types';
 import { AppLanguage } from '../i18n';
@@ -320,8 +321,41 @@ export function buildRandomMembers(count: number, offset: number = 0): TeamConfi
   return shuffled.map((s) => ({ name: s.name, skinId: s.id }));
 }
 
+const VALID_CONTROLLERS: ReadonlySet<string> = new Set([
+  'human',
+  'ai_novice',
+  'ai_trainer',
+  'ai_champion',
+  'ai_lv1',
+  'ai_lv2',
+  'ai_lv3',
+  'ai_lv4',
+  'ai_lv5',
+]);
+const VALID_SD_VARIANTS: ReadonlySet<string> = new Set(['water_rise', 'terrain_crumble', 'storm_fury']);
+const VALID_TIMES_OF_DAY: ReadonlySet<string> = new Set(['day', 'dawn', 'night']);
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+}
+
 export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
-  const cfg = cloneMatchConfig(raw);
+  // Saved setups come from localStorage (older versions, manual edits): validate every id
+  // so a removed biome/item/scheme can never crash match start.
+  const defaults = createDefaultSetup();
+  const base = raw && Array.isArray(raw.teams) && raw.teams.length >= 2 ? raw : defaults;
+  const cfg = cloneMatchConfig(base);
+  cfg.biome = BIOMES.some((b) => b.id === cfg.biome) ? cfg.biome : defaults.biome;
+  cfg.topography = TOPOGRAPHIES.some((t) => t.id === cfg.topography) ? cfg.topography : defaults.topography;
+  if (cfg.scheme !== undefined && !MATCH_SCHEMES.some((sc) => sc.id === cfg.scheme)) cfg.scheme = undefined;
+  cfg.turnTime = clampInt(cfg.turnTime, 10, 120, defaults.turnTime);
+  cfg.suddenDeathTurn = clampInt(cfg.suddenDeathTurn, 0, 60, defaults.suddenDeathTurn);
+  cfg.crateFrequency = clampInt(cfg.crateFrequency, 0, 10, defaults.crateFrequency);
+  if (cfg.suddenDeathVariant !== undefined && !VALID_SD_VARIANTS.has(cfg.suddenDeathVariant)) {
+    cfg.suddenDeathVariant = undefined;
+  }
+  if (cfg.timeOfDay !== undefined && !VALID_TIMES_OF_DAY.has(cfg.timeOfDay)) cfg.timeOfDay = undefined;
   const usedColors = new Set<string>();
   cfg.teams = cfg.teams.slice(0, 4).map((t, idx) => {
     let color = t.color;
@@ -331,16 +365,19 @@ export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
         TEAM_PALETTE[idx % TEAM_PALETTE.length];
     }
     usedColors.add(color);
-    const name = t.name.trim() || `Equipo ${idx + 1}`;
-    const members = t.members.slice(0, 5).map((m) => {
-      const skin = POKEMON_SKINS.find((s) => s.id === m.skinId) ?? POKEMON_SKINS[0];
+    const name = (typeof t.name === 'string' ? t.name.trim() : '') || `Equipo ${idx + 1}`;
+    const controller = VALID_CONTROLLERS.has(t.controller) ? t.controller : idx === 0 ? 'human' : 'ai_lv3';
+    const rawMembers = Array.isArray(t.members) && t.members.length > 0 ? t.members : defaults.teams[0].members;
+    const members = rawMembers.slice(0, 5).map((m) => {
+      const skin = POKEMON_SKINS.find((s) => s.id === m?.skinId) ?? POKEMON_SKINS[0];
+      const heldItem: HeldItemId = HELD_ITEMS.some((h) => h.id === m?.heldItem) ? m.heldItem! : 'none';
       return {
         skinId: skin.id,
-        name: m.name.trim() || skin.name,
-        heldItem: m.heldItem ?? 'none',
+        name: (typeof m?.name === 'string' ? m.name.trim() : '') || skin.name,
+        heldItem,
       };
     });
-    return { ...t, name, color, members };
+    return { ...t, id: typeof t.id === 'string' && t.id ? t.id : `team_${idx + 1}`, name, color, controller, members };
   });
   cfg.seed = Math.max(0, Math.floor(Math.abs(Number(cfg.seed) || 0)));
   return cfg;
@@ -508,6 +545,7 @@ interface GameStoreState {
   setSeed: (seed: number) => void;
   setTurnTime: (seconds: number) => void;
   setSuddenDeathTurn: (turn: number) => void;
+  setSuddenDeathVariant: (variant: SuddenDeathVariant | undefined) => void;
   setCrateFrequency: (freq: number) => void;
   applyScheme: (scheme: MatchSchemeId) => void;
   setLegendaryEventEnabled: (enabled: boolean) => void;
@@ -983,6 +1021,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => ({ setupConfig: { ...s.setupConfig, turnTime } })),
   setSuddenDeathTurn: (suddenDeathTurn) =>
     set((s) => ({ setupConfig: { ...s.setupConfig, suddenDeathTurn } })),
+  setSuddenDeathVariant: (suddenDeathVariant) =>
+    set((s) => ({ setupConfig: { ...s.setupConfig, suddenDeathVariant } })),
   setCrateFrequency: (crateFrequency) =>
     set((s) => ({ setupConfig: { ...s.setupConfig, crateFrequency } })),
   applyScheme: (schemeId) =>

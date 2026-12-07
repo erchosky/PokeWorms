@@ -114,6 +114,11 @@ interface OnlineStoreState {
   logoutAllSessions: () => Promise<void>;
   deleteAccount: (password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** One-time recovery code to show the player (after register / recovery / regeneration). */
+  pendingRecoveryCode: string | null;
+  dismissRecoveryCode: () => void;
+  recoverAccount: (username: string, recoveryCode: string, newPassword: string) => Promise<boolean>;
+  regenerateRecoveryCode: (password: string) => Promise<boolean>;
 
   // Friends & Invites
   refreshFriends: () => Promise<void>;
@@ -510,6 +515,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         const msg = `¡Cuenta creada! Tu código de amigo es ${res.account.friendCode}`;
         set({
           busy: false,
+          pendingRecoveryCode: res.recoveryCode ?? null,
           account: res.account,
           playerId: res.account.id,
           playerName: res.account.displayName,
@@ -588,6 +594,50 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         notice: 'Se han cerrado todas tus sesiones activas en todos los dispositivos.',
       });
       get().pushToast('info', 'Todas las sesiones fueron cerradas.');
+    },
+
+    pendingRecoveryCode: null,
+    dismissRecoveryCode: () => set({ pendingRecoveryCode: null }),
+
+    recoverAccount: async (username, recoveryCode, newPassword) => {
+      set({ busy: true, error: null, notice: null });
+      try {
+        const client = await ensureClient();
+        const res = await client.recoverAccount(username, recoveryCode, newPassword);
+        const msg = `Contraseña restablecida. ¡Bienvenido de nuevo, ${res.account.displayName}!`;
+        set({
+          busy: false,
+          pendingRecoveryCode: res.recoveryCode ?? null,
+          account: res.account,
+          playerId: res.account.id,
+          playerName: res.account.displayName,
+          playerSkinId: res.account.skinId,
+          notice: msg,
+        });
+        get().pushToast('success', msg);
+        await get().refreshServerStatus();
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo recuperar la cuenta.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+        return false;
+      }
+    },
+
+    regenerateRecoveryCode: async (password) => {
+      set({ busy: true, error: null });
+      try {
+        const client = await ensureClient();
+        const code = await client.regenerateRecoveryCode(password);
+        set({ busy: false, pendingRecoveryCode: code });
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo generar el código.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+        return false;
+      }
     },
 
     deleteAccount: async (password) => {

@@ -15,6 +15,9 @@ Environment=POKEWORMS_DATA_DIR=/var/lib/pokeworms
 EnvironmentFile=-/etc/pokeworms/server.env
 ExecStart=/usr/bin/node /opt/pokeworms/dist-server/index.mjs
 Restart=always
+# Let running matches finish on restart/deploy (server drains up to 20 min on SIGTERM)
+KillSignal=SIGTERM
+TimeoutStopSec=21min
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
