@@ -1029,7 +1029,7 @@ const PartyQueueView = memo(function PartyQueueView() {
                 const filled = idx < rc.acceptedCount;
                 return (
                   <span
-                    key={idx}
+                    key={`rc-slot-${idx}`}
                     className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center text-xs font-black ${
                       filled
                         ? 'bg-emerald-400 border-emerald-200 text-slate-950'
@@ -1281,7 +1281,7 @@ const PartyQueueView = memo(function PartyQueueView() {
                   const filled = idx < queuedPlayers;
                   return (
                     <div
-                      key={idx}
+                      key={`q-slot-${idx}`}
                       className={`h-8 flex-1 min-w-[2.125rem] rounded-xl border-2 flex items-center justify-center text-xs font-black transition-all ${
                         filled
                           ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'

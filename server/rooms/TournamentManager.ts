@@ -3,17 +3,36 @@ import { TournamentBracketState, TournamentMatchSlot } from '../../src/net/proto
 export interface TournamentSeedPlayer {
   playerId: string;
   name: string;
+  elo?: number;
 }
 
+const BRACKET_SEED_ORDER_4 = [0, 3, 1, 2];
+const BRACKET_SEED_ORDER_8 = [0, 7, 3, 4, 1, 6, 2, 5];
+
 /**
- * Single-elimination tournament bracket manager (4 or 8 players) for private online rooms.
- * Pure stateful logic decoupled from Colyseus transport so it can be unit-tested cleanly.
+ * Single-elimination tournament bracket manager (3 to 8 players) for private online rooms.
+ * Uses standard ELO seeding so top seeds receive BYEs and NO round-0 match is ever empty-vs-empty,
+ * guaranteeing 3, 4, 5, 6, 7, and 8 player brackets always progress cleanly to a champion.
  */
 export class TournamentManager {
   private state: TournamentBracketState | null = null;
+  private previousRoomMode: '1v1' | '4v4' | null = null;
+  private previousFillWithBots: boolean | null = null;
 
   isActive(): boolean {
     return Boolean(this.state?.active);
+  }
+
+  getPreviousRoomSettings(): { mode: '1v1' | '4v4'; fillWithBots: boolean } | null {
+    if (!this.previousRoomMode || this.previousFillWithBots === null) return null;
+    return { mode: this.previousRoomMode, fillWithBots: this.previousFillWithBots };
+  }
+
+  setPreviousRoomSettings(mode: '1v1' | '4v4', fillWithBots: boolean): void {
+    if (!this.previousRoomMode) {
+      this.previousRoomMode = mode;
+      this.previousFillWithBots = fillWithBots;
+    }
   }
 
   getSnapshot(): TournamentBracketState | null {
@@ -26,9 +45,22 @@ export class TournamentManager {
 
   reset(): void {
     this.state = null;
+    this.previousRoomMode = null;
+    this.previousFillWithBots = null;
   }
 
-  start(players: TournamentSeedPlayer[]): { ok: true; state: TournamentBracketState } | { ok: false; error: string } {
+  updatePlayerName(playerId: string, newName: string): void {
+    if (!this.state) return;
+    if (this.state.championId === playerId) this.state.championName = newName;
+    for (const m of this.state.matches) {
+      if (m.playerAId === playerId) m.playerAName = newName;
+      if (m.playerBId === playerId) m.playerBName = newName;
+    }
+  }
+
+  start(
+    players: TournamentSeedPlayer[],
+  ): { ok: true; state: TournamentBracketState; byeCount: number } | { ok: false; error: string } {
     const unique: TournamentSeedPlayer[] = [];
     const seen = new Set<string>();
     for (const p of players) {
@@ -44,15 +76,17 @@ export class TournamentManager {
       return { ok: false, error: 'El torneo admite un máximo de 8 jugadores.' };
     }
 
-    const size: 4 | 8 = unique.length <= 4 ? 4 : 8;
+    // Seed descending by ELO so top seeds earn BYEs cleanly
+    const seeded = [...unique].sort((a, b) => (b.elo ?? 1000) - (a.elo ?? 1000));
+    const size: 4 | 8 = seeded.length <= 4 ? 4 : 8;
     const totalRounds = size === 4 ? 2 : 3;
+    const seedOrder = size === 4 ? BRACKET_SEED_ORDER_4 : BRACKET_SEED_ORDER_8;
     const matches: TournamentMatchSlot[] = [];
 
-    // Round 0 pairings (pad empty slots as BYEs so top seeds advance cleanly)
     const r0Count = size / 2;
     for (let i = 0; i < r0Count; i++) {
-      const a = unique[i * 2] ?? null;
-      const b = unique[i * 2 + 1] ?? null;
+      const a = seeded[seedOrder[i * 2]] ?? null;
+      const b = seeded[seedOrder[i * 2 + 1]] ?? null;
       matches.push({
         matchId: `r0_m${i}`,
         roundIndex: 0,
@@ -66,7 +100,6 @@ export class TournamentManager {
       });
     }
 
-    // Subsequent rounds
     for (let r = 1; r < totalRounds; r++) {
       const count = size / Math.pow(2, r + 1);
       for (let i = 0; i < count; i++) {
@@ -94,16 +127,21 @@ export class TournamentManager {
       matches,
     };
 
-    // Resolve any immediate BYEs in round 0
     this.resolveByes();
     this.selectNextActiveMatch();
 
-    return { ok: true, state: this.getSnapshot()! };
+    return { ok: true, state: this.getSnapshot()!, byeCount: size - seeded.length };
   }
 
   getCurrentMatch(): TournamentMatchSlot | null {
     if (!this.state || !this.state.active || !this.state.currentMatchId) return null;
     return this.state.matches.find((m) => m.matchId === this.state!.currentMatchId) ?? null;
+  }
+
+  isActiveDuelist(playerId: string): boolean {
+    const cur = this.getCurrentMatch();
+    if (!cur) return false;
+    return cur.playerAId === playerId || cur.playerBId === playerId;
   }
 
   recordWinner(winnerPlayerId: string): TournamentBracketState | null {
@@ -122,24 +160,12 @@ export class TournamentManager {
     current.winnerId = winnerPlayerId;
     current.status = 'done';
 
-    const nextRound = current.roundIndex + 1;
-    const nextMatchIndex = Math.floor(current.matchIndex / 2);
-    const nextSlot = this.state.matches.find(
-      (m) => m.roundIndex === nextRound && m.matchIndex === nextMatchIndex,
-    );
-
+    const nextSlot = this.findNextSlot(current);
     if (nextSlot) {
-      if (current.matchIndex % 2 === 0) {
-        nextSlot.playerAId = winnerPlayerId;
-        nextSlot.playerAName = winnerName;
-      } else {
-        nextSlot.playerBId = winnerPlayerId;
-        nextSlot.playerBName = winnerName;
-      }
+      this.propagateWinner(current, winnerPlayerId, winnerName);
       this.resolveByes();
       this.selectNextActiveMatch();
     } else {
-      // Final match completed — crown champion!
       this.state.active = false;
       this.state.currentMatchId = null;
       this.state.championId = winnerPlayerId;
@@ -149,22 +175,63 @@ export class TournamentManager {
     return this.getSnapshot();
   }
 
+  private findNextSlot(match: TournamentMatchSlot): TournamentMatchSlot | undefined {
+    if (!this.state) return undefined;
+    const nextRound = match.roundIndex + 1;
+    const nextMatchIndex = Math.floor(match.matchIndex / 2);
+    return this.state.matches.find(
+      (m) => m.roundIndex === nextRound && m.matchIndex === nextMatchIndex,
+    );
+  }
+
+  private areFeedersDone(match: TournamentMatchSlot): boolean {
+    if (!this.state || match.roundIndex === 0) return true;
+    const f0 = this.state.matches.find(
+      (m) => m.roundIndex === match.roundIndex - 1 && m.matchIndex === match.matchIndex * 2,
+    );
+    const f1 = this.state.matches.find(
+      (m) => m.roundIndex === match.roundIndex - 1 && m.matchIndex === match.matchIndex * 2 + 1,
+    );
+    return Boolean((!f0 || f0.status === 'done') && (!f1 || f1.status === 'done'));
+  }
+
   private resolveByes(): void {
     if (!this.state) return;
     let changed = true;
     while (changed) {
       changed = false;
       for (const m of this.state.matches) {
-        if (m.status !== 'pending' || m.roundIndex > 0) continue;
+        if (m.status !== 'pending') continue;
+        if (!this.areFeedersDone(m)) continue;
+
         if (m.playerAId && !m.playerBId) {
           m.winnerId = m.playerAId;
           m.status = 'done';
-          this.propagateWinner(m, m.playerAId, m.playerAName ?? 'Entrenador');
+          const next = this.findNextSlot(m);
+          if (next) {
+            this.propagateWinner(m, m.playerAId, m.playerAName ?? 'Entrenador');
+          } else {
+            this.state.active = false;
+            this.state.currentMatchId = null;
+            this.state.championId = m.playerAId;
+            this.state.championName = m.playerAName ?? 'Entrenador';
+          }
           changed = true;
         } else if (!m.playerAId && m.playerBId) {
           m.winnerId = m.playerBId;
           m.status = 'done';
-          this.propagateWinner(m, m.playerBId, m.playerBName ?? 'Entrenador');
+          const next = this.findNextSlot(m);
+          if (next) {
+            this.propagateWinner(m, m.playerBId, m.playerBName ?? 'Entrenador');
+          } else {
+            this.state.active = false;
+            this.state.currentMatchId = null;
+            this.state.championId = m.playerBId;
+            this.state.championName = m.playerBName ?? 'Entrenador';
+          }
+          changed = true;
+        } else if (!m.playerAId && !m.playerBId) {
+          m.status = 'done';
           changed = true;
         }
       }
@@ -176,12 +243,7 @@ export class TournamentManager {
     winnerId: string,
     winnerName: string,
   ): void {
-    if (!this.state) return;
-    const nextRound = match.roundIndex + 1;
-    const nextMatchIndex = Math.floor(match.matchIndex / 2);
-    const nextSlot = this.state.matches.find(
-      (m) => m.roundIndex === nextRound && m.matchIndex === nextMatchIndex,
-    );
+    const nextSlot = this.findNextSlot(match);
     if (!nextSlot) return;
     if (match.matchIndex % 2 === 0) {
       nextSlot.playerAId = winnerId;
@@ -193,7 +255,7 @@ export class TournamentManager {
   }
 
   private selectNextActiveMatch(): void {
-    if (!this.state) return;
+    if (!this.state || !this.state.active) return;
     const next = this.state.matches.find(
       (m) => m.status === 'pending' && m.playerAId && m.playerBId,
     );

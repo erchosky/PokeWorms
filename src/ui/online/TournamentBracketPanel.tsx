@@ -19,14 +19,17 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
   if (!tournament) {
     if (!isHost) return null;
     const canStart = connectedPlayersCount >= 3 && connectedPlayersCount <= 8;
+    const bracketSize = connectedPlayersCount <= 4 ? 4 : 8;
+    const byes = canStart ? bracketSize - connectedPlayersCount : 0;
     return (
       <div className="bg-amber-950/35 border border-amber-400/35 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-xs font-black text-amber-300 uppercase tracking-wider">
-            🏆 Modo Torneo en Cuadro (4 u 8 jugadores)
+            🏆 Modo Torneo en Cuadro (3 a 8 jugadores · Casual)
           </div>
           <div className="text-[11px] text-amber-100/75">
-            Eliminatorias automáticas 1v1 en esta sala privada. Los demás jugadores espectan cada cruce.
+            Eliminatorias automáticas 1v1 en sala privada (sin ELO). Los demás jugadores espectan cada cruce.
+            {byes > 0 ? ` Con ${connectedPlayersCount} jugadores habrá ${byes} pase(s) directo(s) BYE para los cabezas de serie.` : ''}
           </div>
         </div>
         <button
@@ -36,7 +39,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
           className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-black text-xs transition"
         >
           {canStart
-            ? `Iniciar Torneo (${connectedPlayersCount <= 4 ? 4 : 8})`
+            ? `Iniciar Torneo (${bracketSize})`
             : `Faltan jugadores (${connectedPlayersCount}/3 mín.)`}
         </button>
       </div>
