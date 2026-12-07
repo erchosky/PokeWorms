@@ -36,10 +36,27 @@ const gameServer = new Server({
         express.static(path.join(distDir, 'assets'), {
           maxAge: '365d',
           immutable: true,
+          fallthrough: false,
         }),
       );
-      app.use(express.static(distDir, { maxAge: '1h' }));
-      app.get(/^\/(?!api\/|matchmake\/).*/, (_req, res) => {
+      app.use(
+        express.static(distDir, {
+          maxAge: '1h',
+          index: false,
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            }
+          },
+        }),
+      );
+      // Never return index.html for /api, /matchmake, or missing static files (prevents SW cache poisoning!)
+      app.get(/^\/(?!api(?:\/|$)|matchmake(?:\/|$)).*/, (req, res) => {
+        if (/\.[a-z0-9]{1,8}$/i.test(req.path)) {
+          res.status(404).type('text/plain').send('Not Found');
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(indexHtml);
       });
     }

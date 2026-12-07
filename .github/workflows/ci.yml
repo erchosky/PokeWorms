@@ -33,3 +33,6 @@ jobs:
 
       - name: Build client & server bundles
         run: npm run build && npm run build:server
+
+      - name: Build production Docker image
+        run: docker build -t pokeworms:ci .
