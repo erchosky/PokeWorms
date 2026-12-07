@@ -1,0 +1,177 @@
+import { WORLD_HEIGHT, WORLD_WIDTH } from './types';
+
+export class Camera {
+  x: number = WORLD_WIDTH * 0.5;
+  y: number = WORLD_HEIGHT * 0.5;
+  zoom: number = 0.92;
+  targetX: number = WORLD_WIDTH * 0.5;
+  targetY: number = WORLD_HEIGHT * 0.5;
+  targetZoom: number = 0.92;
+  viewportWidth: number = 1280;
+  viewportHeight: number = 720;
+  manualOverride: boolean = false;
+
+  shakeIntensity: number = 0;
+  shakeTimer: number = 0;
+  shakePhase: number = 0;
+  shakeOffsetX: number = 0;
+  shakeOffsetY: number = 0;
+
+  static readonly DEFAULT_ZOOM = 0.92;
+  static readonly MIN_ZOOM = 0.55;
+  static readonly MAX_ZOOM = 1.4;
+  /** Reference viewport the base zoom levels were tuned for (laptop/desktop). */
+  static readonly REFERENCE_WIDTH = 1280;
+  static readonly REFERENCE_HEIGHT = 720;
+
+  /**
+   * Device-adaptive zoom multiplier relative to the 1280x720 reference:
+   * - small screens (landscape phones, split view) zoom out a bit so the player still sees a
+   *   fair slice of the battlefield;
+   * - big screens (1440p / 27" / 4K / ultrawide) zoom in so worms don't become ants, while still
+   *   showing more of the map than a laptop does.
+   * sqrt() keeps it gentle: 1080p ≈ 1.22, 1440p ≈ 1.41, 4K ≈ 1.73.
+   */
+  viewScale: number = 1;
+
+  static computeViewScale(width: number, height: number): number {
+    const ratio = Math.min(width / Camera.REFERENCE_WIDTH, height / Camera.REFERENCE_HEIGHT);
+    if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+    let scale = Math.sqrt(ratio);
+    // Ultrawide (21:9, 32:9): at the default zoom never show wider than the battlefield itself
+    const fillWidthScale = width / (WORLD_WIDTH * Camera.DEFAULT_ZOOM);
+    if (ratio > 1) scale = Math.max(scale, fillWidthScale);
+    return Math.max(0.68, Math.min(1.8, scale));
+  }
+
+  get minZoom(): number {
+    return Camera.MIN_ZOOM * this.viewScale;
+  }
+
+  get maxZoom(): number {
+    return Camera.MAX_ZOOM * this.viewScale;
+  }
+
+  setViewport(width: number, height: number): void {
+    // Never clamp to a fake minimum: screen<->world mapping must match the real canvas size
+    // (foldable cover screens, smartwatches-sized windows, split view...).
+    this.viewportWidth = Math.max(1, width);
+    this.viewportHeight = Math.max(1, height);
+
+    const nextScale = Camera.computeViewScale(this.viewportWidth, this.viewportHeight);
+    if (nextScale !== this.viewScale) {
+      const ratio = nextScale / this.viewScale;
+      this.viewScale = nextScale;
+      this.zoom *= ratio;
+      this.targetZoom *= ratio;
+    }
+    this.clampPosition();
+  }
+
+  follow(x: number, y: number, force: boolean = false): void {
+    if (force) {
+      this.manualOverride = false;
+    }
+    if (!this.manualOverride) {
+      this.targetX = x;
+      this.targetY = y;
+    }
+  }
+
+  snapTo(x: number, y: number): void {
+    this.targetX = x;
+    this.targetY = y;
+    this.x = x;
+    this.y = y;
+    this.clampPosition();
+  }
+
+  panByScreenDelta(dx: number, dy: number): void {
+    this.manualOverride = true;
+    this.targetX -= dx / this.zoom;
+    this.targetY -= dy / this.zoom;
+    this.x = this.targetX;
+    this.y = this.targetY;
+    this.clampPosition();
+  }
+
+  jumpToWorldPoint(wx: number, wy: number): void {
+    this.manualOverride = true;
+    this.targetX = wx;
+    this.targetY = wy;
+  }
+
+  adjustZoom(delta: number): void {
+    this.targetZoom = Math.max(
+      this.minZoom,
+      Math.min(this.maxZoom, this.targetZoom + delta * this.viewScale),
+    );
+  }
+
+  triggerShake(intensity: number, duration: number = 0.35): void {
+    if (intensity >= this.shakeIntensity) {
+      this.shakeIntensity = intensity;
+      this.shakeTimer = Math.max(this.shakeTimer, duration);
+    }
+  }
+
+  update(dt: number): void {
+    const smooth = 1 - Math.exp(-6.5 * dt);
+    this.x += (this.targetX - this.x) * smooth;
+    this.y += (this.targetY - this.y) * smooth;
+    this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-8 * dt));
+    this.clampPosition();
+
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.shakePhase += dt * 78;
+      const decay = this.shakeTimer > 0 ? this.shakeIntensity * (this.shakeTimer / 0.35) : 0;
+      const clamped = Math.min(this.shakeIntensity, decay);
+      this.shakeOffsetX = Math.sin(this.shakePhase * 1.37) * clamped;
+      this.shakeOffsetY = Math.cos(this.shakePhase * 1.91) * clamped;
+      if (this.shakeTimer <= 0) {
+        this.shakeIntensity = 0;
+        this.shakeOffsetX = 0;
+        this.shakeOffsetY = 0;
+      }
+    } else {
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+    }
+  }
+
+  screenToWorld(sx: number, sy: number): { x: number; y: number } {
+    const wx = (sx - this.viewportWidth * 0.5) / this.zoom + this.x;
+    const wy = (sy - this.viewportHeight * 0.5) / this.zoom + this.y;
+    return { x: wx, y: wy };
+  }
+
+  worldToScreen(wx: number, wy: number): { x: number; y: number } {
+    const sx = (wx - this.x) * this.zoom + this.viewportWidth * 0.5;
+    const sy = (wy - this.y) * this.zoom + this.viewportHeight * 0.5;
+    return { x: sx, y: sy };
+  }
+
+  private clampPosition(): void {
+    const halfViewW = (this.viewportWidth * 0.5) / this.zoom;
+    const halfViewH = (this.viewportHeight * 0.5) / this.zoom;
+
+    if (halfViewW * 2 >= WORLD_WIDTH) {
+      this.x = WORLD_WIDTH * 0.5;
+      this.targetX = WORLD_WIDTH * 0.5;
+    } else {
+      this.x = Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, this.x));
+      this.targetX = Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, this.targetX));
+    }
+
+    const minY = Math.min(halfViewH - 80, WORLD_HEIGHT * 0.5);
+    const maxY = Math.max(WORLD_HEIGHT - halfViewH + 40, WORLD_HEIGHT * 0.5);
+    if (halfViewH * 2 >= WORLD_HEIGHT + 120) {
+      this.y = WORLD_HEIGHT * 0.5;
+      this.targetY = WORLD_HEIGHT * 0.5;
+    } else {
+      this.y = Math.max(minY, Math.min(maxY, this.y));
+      this.targetY = Math.max(minY, Math.min(maxY, this.targetY));
+    }
+  }
+}

@@ -1,0 +1,694 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Dices,
+  Map as MapIcon,
+  Shuffle,
+  Swords,
+  Users,
+} from 'lucide-react';
+import { BIOMES, TOPOGRAPHIES } from '../data/biomes';
+import { HELD_ITEMS, HeldItemId } from '../data/heldItems';
+import {
+  ALL_ROLES,
+  getSkinById,
+  POKEMON_SKINS,
+  PokemonRole,
+  PokemonSkinId,
+  ROLE_META,
+  TEAM_BUDGET_1V1,
+} from '../data/pokemonSkins';
+import { MATCH_SCHEMES } from '../data/schemes';
+import { TYPE_META } from '../data/typeChart';
+import { ControllerType } from '../engine/types';
+import {
+  randomSeed,
+  TEAM_PALETTE,
+  useGameStore,
+} from '../store/useGameStore';
+import { HeldItemSpriteIcon } from './AssetIcons';
+import { WormPreviewCanvas } from './WormPreviewCanvas';
+
+const CONTROLLER_OPTIONS: { value: ControllerType; label: string }[] = [
+  { value: 'human', label: 'Humano' },
+  { value: 'ai_lv1', label: 'CPU Nv.1 Novato' },
+  { value: 'ai_lv2', label: 'CPU Nv.2 Aprendiz' },
+  { value: 'ai_lv3', label: 'CPU Nv.3 Entrenador' },
+  { value: 'ai_lv4', label: 'CPU Nv.4 Élite' },
+  { value: 'ai_lv5', label: 'CPU Nv.5 Campeón' },
+];
+
+export function MatchSetup() {
+  const setupConfig = useGameStore((s) => s.setupConfig);
+  const setScreen = useGameStore((s) => s.setScreen);
+  const startConfiguredMatch = useGameStore((s) => s.startConfiguredMatch);
+  const setTeamCount = useGameStore((s) => s.setTeamCount);
+  const setTeamSize = useGameStore((s) => s.setTeamSize);
+  const updateTeam = useGameStore((s) => s.updateTeam);
+  const setTeamMember = useGameStore((s) => s.setTeamMember);
+  const randomizeTeam = useGameStore((s) => s.randomizeTeam);
+  const setBiome = useGameStore((s) => s.setBiome);
+  const setTopography = useGameStore((s) => s.setTopography);
+  const setSeed = useGameStore((s) => s.setSeed);
+  const setTurnTime = useGameStore((s) => s.setTurnTime);
+  const setSuddenDeathTurn = useGameStore((s) => s.setSuddenDeathTurn);
+  const setCrateFrequency = useGameStore((s) => s.setCrateFrequency);
+  const applyScheme = useGameStore((s) => s.applyScheme);
+  const setWeatherEnabled = useGameStore((s) => s.setWeatherEnabled);
+  const setLegendaryEventEnabled = useGameStore((s) => s.setLegendaryEventEnabled);
+
+  const [selectedSlot, setSelectedSlot] = useState<{
+    teamIdx: number;
+    memberIdx: number;
+  }>({ teamIdx: 0, memberIdx: 0 });
+  const [roleFilter, setRoleFilter] = useState<PokemonRole | 'all'>('all');
+  const [seedText, setSeedText] = useState<string>(String(setupConfig.seed));
+
+  const allCpu = setupConfig.teams.every((t) => t.controller !== 'human');
+
+  const activeTeam =
+    setupConfig.teams[selectedSlot.teamIdx] ?? setupConfig.teams[0];
+  const activeMember =
+    activeTeam?.members[selectedSlot.memberIdx] ?? activeTeam?.members[0];
+
+  const handleAssignSkin = (skinId: PokemonSkinId) => {
+    const tIdx = Math.min(selectedSlot.teamIdx, setupConfig.teams.length - 1);
+    const mIdx = Math.min(
+      selectedSlot.memberIdx,
+      setupConfig.teams[tIdx].members.length - 1,
+    );
+    setTeamMember(tIdx, mIdx, { skinId });
+  };
+
+  return (
+    <div className="w-full h-full bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 overflow-y-auto overscroll-contain custom-scroll safe-screen">
+      <div className="max-w-7xl mx-auto space-y-5">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setScreen('menu')}
+              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white comic-border-sm cursor-pointer"
+              aria-label="Volver al menú"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-black text-amber-300 comic-outline-sm">
+                Sala de Draft & Reglas
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300">
+                Configura equipos (Local Hotseat o vs CPU), elige tus Poké-Worms y el campo de batalla
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={startConfiguredMatch}
+            className="inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black text-lg comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.03] active:scale-[0.97]"
+          >
+            <Swords className="w-5 h-5" /> ¡A COMBATIR!
+          </button>
+        </div>
+
+        {/* Main 2-column layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* LEFT: Teams & Roster (7 cols) */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Team Count & Size controls */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 p-3.5 rounded-2xl comic-border">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-amber-400" />
+                <span className="text-xs font-black uppercase text-slate-300">
+                  Equipos:
+                </span>
+                {[2, 3, 4].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setTeamCount(n)}
+                    className={`w-8 h-8 rounded-lg font-black text-sm cursor-pointer ${
+                      setupConfig.teams.length === n
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black uppercase text-slate-300">
+                  Gusanos/Equipo:
+                </span>
+                {[2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setTeamSize(n)}
+                    className={`w-8 h-8 rounded-lg font-black text-sm cursor-pointer ${
+                      setupConfig.teams[0].members.length === n
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Team Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {setupConfig.teams.map((team, tIdx) => (
+                <div
+                  key={team.id}
+                  className="bg-slate-900/90 p-3.5 rounded-2xl comic-border space-y-2.5"
+                  style={{ borderTopColor: team.color, borderTopWidth: 5 }}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={team.name}
+                      maxLength={18}
+                      onChange={(e) =>
+                        updateTeam(tIdx, { name: e.target.value })
+                      }
+                      aria-label={`Nombre del equipo ${tIdx + 1}`}
+                      className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-sm font-black text-white focus:outline-none focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => randomizeTeam(tIdx)}
+                      title="Equipo aleatorio"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-400 hover:text-slate-950 text-amber-300 transition-colors cursor-pointer"
+                    >
+                      <Shuffle className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Color & Controller row */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {TEAM_PALETTE.map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => updateTeam(tIdx, { color: col })}
+                          aria-label={`Color ${col}`}
+                          className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                            team.color === col
+                              ? 'border-white scale-110'
+                              : 'border-black/60 opacity-65'
+                          }`}
+                          style={{ backgroundColor: col }}
+                        />
+                      ))}
+                    </div>
+
+                    <select
+                      value={
+                        team.controller === 'ai_novice'
+                          ? 'ai_lv1'
+                          : team.controller === 'ai_trainer'
+                            ? 'ai_lv3'
+                            : team.controller === 'ai_champion'
+                              ? 'ai_lv5'
+                              : team.controller
+                      }
+                      onChange={(e) =>
+                        updateTeam(tIdx, {
+                          controller: e.target.value as ControllerType,
+                        })
+                      }
+                      aria-label={`Controlador del equipo ${team.name}`}
+                      className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs font-extrabold text-sky-300 cursor-pointer"
+                    >
+                      {CONTROLLER_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Team budget indicator */}
+                  <div className="flex items-center justify-between text-[0.625rem] font-bold text-slate-400">
+                    <span>
+                      Coste del equipo:{' '}
+                      <strong className="text-amber-300">
+                        {team.members.reduce((sum, m) => sum + getSkinById(m.skinId).cost, 0)}
+                      </strong>{' '}
+                      / {TEAM_BUDGET_1V1} pts
+                    </span>
+                    <span>Objeto equipado</span>
+                  </div>
+
+                  {/* Team Members list */}
+                  <div className="space-y-1.5">
+                    {team.members.map((member, mIdx) => {
+                      const isSel =
+                        selectedSlot.teamIdx === tIdx &&
+                        selectedSlot.memberIdx === mIdx;
+                      const skin = POKEMON_SKINS.find(
+                        (s) => s.id === member.skinId,
+                      )!;
+                      const tMeta = TYPE_META[skin.type];
+                      return (
+                        <div
+                          key={mIdx}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx });
+                            }
+                          }}
+                          className={`flex items-center gap-2 p-1.5 rounded-xl border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                            isSel
+                              ? 'bg-amber-500/20 border-amber-400'
+                              : 'bg-slate-800/70 border-slate-700/80 hover:border-slate-500'
+                          }`}
+                        >
+                          <WormPreviewCanvas skinId={member.skinId} size={36} animate={false} />
+                          <input
+                            type="text"
+                            value={member.name}
+                            maxLength={14}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSlot({
+                                teamIdx: tIdx,
+                                memberIdx: mIdx,
+                              });
+                            }}
+                            onChange={(e) =>
+                              setTeamMember(tIdx, mIdx, {
+                                name: e.target.value,
+                              })
+                            }
+                            aria-label={`Nombre del gusano ${mIdx + 1}`}
+                            className="flex-1 min-w-0 bg-transparent text-xs font-extrabold text-white focus:outline-none focus:bg-slate-900 rounded px-1 py-0.5"
+                          />
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[0.625rem] font-black uppercase shrink-0"
+                            style={{
+                              backgroundColor: tMeta.color,
+                              color: tMeta.textColor,
+                            }}
+                          >
+                            {tMeta.shortLabel}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <HeldItemSpriteIcon
+                              itemId={member.heldItem}
+                              size={18}
+                              className="w-4 h-4"
+                              lowPriority
+                            />
+                            <select
+                              value={member.heldItem ?? 'none'}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                setTeamMember(tIdx, mIdx, {
+                                  heldItem: e.target.value as HeldItemId,
+                                })
+                              }
+                              aria-label={`Objeto de ${member.name}`}
+                              className="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-[0.625rem] font-bold text-amber-200 cursor-pointer max-w-[5.125rem]"
+                            >
+                              {HELD_ITEMS.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.shortName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 40 Poké-Worms Visual Draft Picker with Role Filters */}
+            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-black uppercase text-amber-300">
+                  Selector ({POKEMON_SKINS.length} Poké-Worms) — Editando:{' '}
+                  <span style={{ color: activeTeam?.color }}>
+                    {activeTeam?.name} #{selectedSlot.memberIdx + 1}
+                  </span>
+                </h2>
+                <div className="flex items-center gap-2 text-[0.6875rem] font-bold">
+                  <label className="inline-flex items-center gap-1 cursor-pointer text-sky-300">
+                    <input
+                      type="checkbox"
+                      checked={setupConfig.weatherEnabled !== false}
+                      onChange={(e) => setWeatherEnabled(e.target.checked)}
+                    />
+                    Clima dinámico
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer text-amber-300">
+                    <input
+                      type="checkbox"
+                      checked={setupConfig.legendaryEventEnabled !== false}
+                      onChange={(e) => setLegendaryEventEnabled(e.target.checked)}
+                    />
+                    Evento Legendario
+                  </label>
+                </div>
+              </div>
+
+              {/* Role Filter Tabs */}
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRoleFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg text-[0.6875rem] font-black cursor-pointer border ${
+                    roleFilter === 'all'
+                      ? 'bg-amber-400 text-slate-950 border-black'
+                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
+                >
+                  Todos ({POKEMON_SKINS.length})
+                </button>
+                {ALL_ROLES.map((r) => {
+                  const rm = ROLE_META[r];
+                  const cnt = POKEMON_SKINS.filter((s) => s.role === r).length;
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRoleFilter(r)}
+                      title={rm.description}
+                      className={`px-2.5 py-1 rounded-lg text-[0.6875rem] font-black cursor-pointer border ${
+                        roleFilter === r
+                          ? 'bg-amber-400 text-slate-950 border-black'
+                          : 'bg-slate-800 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      {rm.emoji} {rm.label} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-[21.25rem] overflow-y-auto custom-scroll pr-1">
+                {POKEMON_SKINS.filter(
+                  (s) => roleFilter === 'all' || s.role === roleFilter,
+                ).map((skin) => {
+                  const tMeta = TYPE_META[skin.type];
+                  const rMeta = ROLE_META[skin.role];
+                  const isCurrent = activeMember?.skinId === skin.id;
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      onClick={() => handleAssignSkin(skin.id)}
+                      title={`${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`}
+                      className={`p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all cursor-pointer ${
+                        isCurrent
+                          ? 'bg-amber-400/20 border-amber-400 scale-[1.02]'
+                          : 'bg-slate-800/80 border-slate-700 hover:border-sky-400'
+                      }`}
+                    >
+                      <div className="w-full flex items-center justify-between text-[0.5625rem] font-black">
+                        <span style={{ color: rMeta.color }}>{rMeta.emoji}</span>
+                        <span className="text-amber-300">
+                          {skin.isLegendary ? '🌟' : ''}{skin.cost}pt
+                        </span>
+                      </div>
+                      <WormPreviewCanvas skinId={skin.id} size={46} animate={isCurrent} />
+                      <span className="font-black text-xs text-white mt-0.5 truncate w-full">
+                        {skin.name}
+                      </span>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span
+                          className="px-1.5 py-0.2 rounded text-[0.5625rem] font-black uppercase"
+                          style={{
+                            backgroundColor: tMeta.color,
+                            color: tMeta.textColor,
+                          }}
+                        >
+                          {tMeta.shortLabel}
+                        </span>
+                        <span className="text-[0.625rem] font-bold text-emerald-300">
+                          {skin.baseHp}
+                        </span>
+                        <span className="text-[0.5625rem] font-bold text-slate-400">
+                          ⚖{skin.weight}
+                        </span>
+                      </div>
+                      <span
+                        className="text-[0.625rem] text-sky-300 font-semibold mt-0.5 line-clamp-1"
+                        title={skin.passiveDescription}
+                      >
+                        {skin.passiveName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT: Biome, Topography, Seed & Rules (5 cols) */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-4">
+              <div className="flex items-center gap-2">
+                <MapIcon className="w-5 h-5 text-emerald-400" />
+                <h2 className="text-base font-black text-white">
+                  Mapa y Bioma
+                </h2>
+              </div>
+
+              {/* Biomes */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {BIOMES.map((b) => {
+                  const selected = setupConfig.biome === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBiome(b.id)}
+                      className={`text-left p-3 rounded-xl border-2 transition-all cursor-pointer ${
+                        selected
+                          ? 'border-amber-400 ring-2 ring-amber-400/40'
+                          : 'border-slate-700 hover:border-slate-500'
+                      }`}
+                      style={{
+                        background: `linear-gradient(145deg, ${b.skyTop}, ${b.skyBottom})`,
+                      }}
+                    >
+                      <span className="font-black text-sm text-white comic-outline-sm block">
+                        {b.name}
+                      </span>
+                      <span className="text-[0.6875rem] font-bold text-white/90 drop-shadow block mt-0.5">
+                        {b.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Topography */}
+              <div>
+                <span className="text-xs font-black uppercase text-slate-400 block mb-2">
+                  Topografía del Terreno
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {TOPOGRAPHIES.map((top) => (
+                    <button
+                      key={top.id}
+                      type="button"
+                      onClick={() => setTopography(top.id)}
+                      className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                        setupConfig.topography === top.id
+                          ? 'bg-amber-400/20 border-amber-400 text-white'
+                          : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <span className="font-black text-xs block">{top.name}</span>
+                      <span className="text-[0.625rem] text-slate-400 leading-tight block mt-0.5">
+                        {top.description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Seed */}
+              <div>
+                <label className="text-xs font-black uppercase text-slate-400 block mb-1.5">
+                  Semilla Determinista del Mapa
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={seedText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 9);
+                      setSeedText(digits);
+                      setSeed(digits === '' ? 0 : Number(digits));
+                    }}
+                    placeholder="0"
+                    className="flex-1 bg-slate-800 border-2 border-slate-700 rounded-xl px-3 py-2 text-sm font-black text-amber-300 tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = randomSeed();
+                      setSeed(next);
+                      setSeedText(String(next));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-400 hover:text-slate-950 text-amber-300 font-black text-xs border-2 border-slate-700 cursor-pointer"
+                  >
+                    <Dices className="w-4 h-4" /> Aleatoria
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Rules Box + Worms Armageddon Scheme Presets */}
+            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-black text-white">
+                  Modos (Schemes) & Reglas
+                </h2>
+                {allCpu && (
+                  <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/40 text-[0.6875rem] font-black">
+                    Modo Espectador (IA vs IA)
+                  </span>
+                )}
+              </div>
+
+              {/* Quick Scheme Presets */}
+              <div className="grid grid-cols-2 gap-2">
+                {MATCH_SCHEMES.map((sch) => {
+                  const active = (setupConfig.scheme ?? 'classic') === sch.id;
+                  return (
+                    <button
+                      key={sch.id}
+                      type="button"
+                      onClick={() => applyScheme(sch.id)}
+                      className={`text-left p-2.5 rounded-xl border-2 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-amber-400/20 border-amber-400 text-white'
+                          : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-black text-xs">{sch.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950 text-[0.5625rem] font-black text-amber-300 uppercase">
+                          {sch.badge}
+                        </span>
+                      </div>
+                      <p className="text-[0.625rem] text-slate-400 leading-tight mt-0.5 line-clamp-2">
+                        {sch.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Turn time */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">
+                  Tiempo por turno
+                </span>
+                <div className="flex gap-1.5">
+                  {[20, 35, 50].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setTurnTime(sec)}
+                      className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        setupConfig.turnTime === sec
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Sudden Death (per full round) */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">
+                  Muerte Súbita (por rondas)
+                </span>
+                <div className="flex gap-1.5">
+                  {[
+                    { val: 8, label: 'R8' },
+                    { val: 12, label: 'R12' },
+                    { val: 18, label: 'R18' },
+                    { val: 0, label: 'Off' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      title={
+                        opt.val === 0
+                          ? 'Sin muerte súbita (se activa igualmente en la ronda 40 para que la partida no sea infinita)'
+                          : undefined
+                      }
+                      onClick={() => setSuddenDeathTurn(opt.val)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        setupConfig.suddenDeathTurn === opt.val
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Crate Frequency (per full round) */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">
+                  Cajas y Minas (por rondas)
+                </span>
+                <div className="flex gap-1.5">
+                  {[
+                    { val: 1, label: 'Cada ronda' },
+                    { val: 2, label: 'Cada 2' },
+                    { val: 3, label: 'Cada 3' },
+                    { val: 0, label: 'Off' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setCrateFrequency(opt.val)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        setupConfig.crateFrequency === opt.val
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
