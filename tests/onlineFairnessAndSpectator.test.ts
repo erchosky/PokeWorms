@@ -72,10 +72,10 @@ describe('Online Fairness, Protocol Versioning, Spectator Mode, Seasons & Teleme
   });
 
   it('reconciles lag-compensated shot power fairly while blocking instant-max-power spoofing', () => {
-    // Player released at 0.72 locally, server saw 0.60 due to ~140ms RTT jitter -> honors exact 0.72!
-    expect(reconcileLagCompensatedPower(0.72, 0.60)).toBeCloseTo(0.72, 4);
-    // Cheater sends 1.0 after 10ms of charging (server saw 0.10) -> clamped tightly to 0.34!
-    expect(reconcileLagCompensatedPower(1.0, 0.10)).toBeCloseTo(0.34, 4);
+    // Player released at 0.68 locally, server saw 0.60 due to ~90ms RTT jitter -> honors exact 0.68!
+    expect(reconcileLagCompensatedPower(0.68, 0.60)).toBeCloseTo(0.68, 4);
+    // Cheater sends 1.0 after 10ms of charging (server saw 0.10) -> tightly clamped to 0.20 (+10% max)!
+    expect(reconcileLagCompensatedPower(1.0, 0.10)).toBeCloseTo(0.20, 4);
     // NaN / invalid clientPower rejected cleanly
     expect(reconcileLagCompensatedPower(Number.NaN, 0.5)).toBeUndefined();
   });

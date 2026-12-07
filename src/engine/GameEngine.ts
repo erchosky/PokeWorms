@@ -872,7 +872,12 @@ export class GameEngine {
     worm.aimAngle = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, localAngle));
   }
 
-  handleMapClick(wx: number, wy: number, fromAI: boolean = false): boolean {
+  handleMapClick(
+    wx: number,
+    wy: number,
+    fromAI: boolean = false,
+    angleOverride?: number,
+  ): boolean {
     if (!Number.isFinite(wx) || !Number.isFinite(wy)) return false;
     if (this.turnMachine.phase !== 'PLAYER_CONTROL') return false;
     const team = this.getActiveTeam();
@@ -901,13 +906,17 @@ export class GameEngine {
       );
     }
     if (weapon.id === 'rock_girder') {
+      const angle =
+        typeof angleOverride === 'number' && Number.isFinite(angleOverride)
+          ? ((angleOverride % Math.PI) + Math.PI) % Math.PI
+          : this.girderAngle;
       return this.weaponExecutor.executeRockGirder(
         this.getWeaponHost(),
         worm,
         team,
         wx,
         wy,
-        this.girderAngle,
+        angle,
       );
     }
     return false;

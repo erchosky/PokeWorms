@@ -153,7 +153,7 @@ class RoomRegistry {
     if (!this.cachedOpenPublicRooms) {
       const open: PublicRoomListing[] = [];
       for (const r of this.publicListings.values()) {
-        if (r.phase === 'lobby' && r.playersCount < r.maxPlayers) {
+        if ((r.phase === 'lobby' && r.playersCount < r.maxPlayers) || r.phase === 'playing') {
           open.push(r);
         }
       }

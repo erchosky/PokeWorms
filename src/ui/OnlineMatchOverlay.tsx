@@ -283,6 +283,7 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
 }: OnlineMatchOverlayProps) {
   const lobby = useOnlineStore((s) => s.lobby);
   const playerId = useOnlineStore((s) => s.playerId);
+  const isSpectating = useOnlineStore((s) => s.isSpectating);
   const chatCount = useOnlineStore((s) => s.chatMessages.length);
   const myPingMs = useOnlineStore((s) => s.myPingMs);
   const reconnecting = useOnlineStore((s) => s.reconnecting);
@@ -310,9 +311,26 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
   );
 
   const myPlayer = lobby?.players.find((p) => p.playerId === playerId);
-  const myTeamIndex = myPlayer?.teamIndex;
+  const activeTournamentMatch = lobby?.tournament?.active
+    ? lobby.tournament.matches.find((m) => m.matchId === lobby.tournament?.currentMatchId)
+    : null;
+  const isWatchingOnly =
+    isSpectating ||
+    !myPlayer ||
+    Boolean(
+      activeTournamentMatch &&
+        activeTournamentMatch.playerAId !== playerId &&
+        activeTournamentMatch.playerBId !== playerId,
+    );
+  const myTeamIndex = activeTournamentMatch
+    ? activeTournamentMatch.playerAId === playerId
+      ? 0
+      : activeTournamentMatch.playerBId === playerId
+        ? 1
+        : undefined
+    : myPlayer?.teamIndex;
   const canSurrender = Boolean(
-    lobby && lobby.phase === 'playing' && myTeamIndex !== undefined,
+    !isWatchingOnly && lobby && lobby.phase === 'playing' && myTeamIndex !== undefined,
   );
   const activeSurrender =
     myTeamIndex !== undefined
@@ -338,11 +356,13 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
         >
           <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>
-            {isLocalPlayersTurn
-              ? '¡ES TU TURNO!'
-              : activeWormBotControlled && activeWormOwnerName
-                ? `🤖 CPU cubriendo a ${activeWormOwnerName}`
-                : activeWormBotControlled
+            {isWatchingOnly
+              ? '👁️ Modo Espectador'
+              : isLocalPlayersTurn
+                ? '¡ES TU TURNO!'
+                : activeWormBotControlled && activeWormOwnerName
+                  ? `🤖 CPU cubriendo a ${activeWormOwnerName}`
+                  : activeWormBotControlled
                   ? `Turno CPU (${activeWormName})`
                   : `Turno de ${activeWormOwnerName ?? activeWormName}`}
           </span>
@@ -395,16 +415,18 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
           Chat ({chatCount})
         </button>
 
-        <button
-          type="button"
-          onClick={() => setEmoteOpen((v) => !v)}
-          aria-expanded={emoteOpen}
-          aria-label="Abrir rueda de emotes y pings rápidos"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/92 hover:bg-slate-800 text-xs font-extrabold text-amber-300 border border-slate-700 cursor-pointer"
-        >
-          <Smile className="w-3.5 h-3.5" aria-hidden="true" />
-          Emotes / Ping
-        </button>
+        {!isWatchingOnly && (
+          <button
+            type="button"
+            onClick={() => setEmoteOpen((v) => !v)}
+            aria-expanded={emoteOpen}
+            aria-label="Abrir rueda de emotes y pings rápidos"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/92 hover:bg-slate-800 text-xs font-extrabold text-amber-300 border border-slate-700 cursor-pointer"
+          >
+            <Smile className="w-3.5 h-3.5" aria-hidden="true" />
+            Emotes / Ping
+          </button>
+        )}
 
         {canSurrender && (
           <button
