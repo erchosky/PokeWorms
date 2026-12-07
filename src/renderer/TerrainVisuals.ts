@@ -148,6 +148,7 @@ export class TerrainVisuals {
   private renderedTextureMask: number = 0;
   private lastSeed: number = 0;
   private chunkCanvasPool: HTMLCanvasElement[] = [];
+  private firstPartialTextureAt: number = 0;
   visualVersion: number = 0;
 
   private computeTextureMask(pack: BiomeTexturePack): number {
@@ -161,12 +162,41 @@ export class TerrainVisuals {
   }
 
   /**
-   * Returns true if newly decoded biome terrain textures are ready to paint onto the map.
+   * Coalesces the 5 biome textures into ONE single terrain rebuild instead of 5 x 20ms rebuilds!
+   * Triggers immediately once all 5 textures are ready (mask === 31), or after a 450ms grace
+   * window if any texture fails to load.
    */
   needsTextureRefresh(): boolean {
+    if (this.renderedTextureMask === 31) return false;
     const pack = assetLoader.getBiomeTextures(this.biomeId);
     this.texturePack = pack;
-    return this.computeTextureMask(pack) !== this.renderedTextureMask;
+    const mask = this.computeTextureMask(pack);
+    if (mask === this.renderedTextureMask) return false;
+    if (mask === 31) {
+      this.firstPartialTextureAt = 0;
+      return true;
+    }
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this.firstPartialTextureAt === 0) {
+      this.firstPartialTextureAt = now;
+      return false;
+    }
+    if (now - this.firstPartialTextureAt >= 450) {
+      this.firstPartialTextureAt = 0;
+      return true;
+    }
+    return false;
+  }
+
+  dispose(): void {
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.fullImgData = null;
+    for (const c of this.chunkCanvasPool) {
+      c.width = 0;
+      c.height = 0;
+    }
+    this.chunkCanvasPool.length = 0;
   }
 
   constructor(width: number, height: number) {

@@ -14,6 +14,12 @@ import {
 import { getSchemeById } from './data/schemes';
 import { getWeaponById, WeaponId } from './data/weapons';
 import { GameEngine } from './engine/GameEngine';
+import {
+  GamepadPoller,
+  isEditableEventTarget,
+  matchesActionKey,
+} from './engine/InputManager';
+import { saveLocalMatch } from './engine/MatchPersistence';
 import { InputState } from './engine/types';
 import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
 import { MapPingPayload } from './net/protocol';
@@ -26,12 +32,26 @@ import { useGameStore } from './store/useGameStore';
 import { useOnlineStore } from './store/useOnlineStore';
 import { GameHUD } from './ui/GameHUD';
 import { MainMenu } from './ui/MainMenu';
-import { OnlineMatchOverlay } from './ui/OnlineMatchOverlay';
-import { PauseModal } from './ui/PauseModal';
 import { isPhonePortrait } from './ui/orientation';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
-import { WeaponArsenal } from './ui/WeaponArsenal';
+import { createTutorialDirector, TutorialDirector } from './ui/tutorialDirector';
+
+const AchievementsModal = lazy(() =>
+  import('./ui/AchievementsModal').then((m) => ({ default: m.AchievementsModal })),
+);
+const OnlineMatchOverlay = lazy(() =>
+  import('./ui/OnlineMatchOverlay').then((m) => ({ default: m.OnlineMatchOverlay })),
+);
+const PauseModal = lazy(() =>
+  import('./ui/PauseModal').then((m) => ({ default: m.PauseModal })),
+);
+const TutorialOverlay = lazy(() =>
+  import('./ui/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay })),
+);
+const WeaponArsenal = lazy(() =>
+  import('./ui/WeaponArsenal').then((m) => ({ default: m.WeaponArsenal })),
+);
 
 const MatchSetup = lazy(() =>
   import('./ui/MatchSetup').then((m) => ({ default: m.MatchSetup })),
@@ -102,6 +122,8 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onCenterCamera,
   onSetFuse,
   onToggleAirstrikeDir,
+  onRepeatLastShot,
+  onCapturePhoto,
   onTouchInput,
   onResetInputs,
   onSelectWeapon,
@@ -116,6 +138,8 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onCenterCamera: () => void;
   onSetFuse: (s: number) => void;
   onToggleAirstrikeDir: () => void;
+  onRepeatLastShot?: () => void;
+  onCapturePhoto?: () => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
   onSelectWeapon: (id: WeaponId) => void;
@@ -188,35 +212,41 @@ const MatchHudLayer = memo(function MatchHudLayer({
         onCenterCamera={onCenterCamera}
         onSetFuse={onSetFuse}
         onToggleAirstrikeDir={onToggleAirstrikeDir}
+        onRepeatLastShot={onRepeatLastShot}
+        onCapturePhoto={onCapturePhoto}
         onTouchInput={onTouchInput}
         onResetInputs={onResetInputs}
       />
 
-      {inOnlineMatch && (
-        <OnlineMatchOverlay
-          isLocalPlayersTurn={isLocalPlayersTurn}
-          activeWormName={hud.activeWormName}
-          activeWormOwnerName={hud.activeWormOwnerName}
-          activeWormOwnerPlayerId={hud.activeWormOwnerPlayerId}
-          activeWormBotControlled={Boolean(hud.activeWormBotControlled)}
-          turnsUntilMyTurn={hud.turnsUntilMyTurn ?? null}
-          onGetEmoteTarget={onGetEmoteTarget}
-        />
-      )}
+      <Suspense fallback={null}>
+        {inOnlineMatch && (
+          <OnlineMatchOverlay
+            isLocalPlayersTurn={isLocalPlayersTurn}
+            activeWormName={hud.activeWormName}
+            activeWormOwnerName={hud.activeWormOwnerName}
+            activeWormOwnerPlayerId={hud.activeWormOwnerPlayerId}
+            activeWormBotControlled={Boolean(hud.activeWormBotControlled)}
+            turnsUntilMyTurn={hud.turnsUntilMyTurn ?? null}
+            onGetEmoteTarget={onGetEmoteTarget}
+          />
+        )}
 
-      <WeaponArsenal
-        open={arsenalOpen}
-        onClose={onCloseArsenal}
-        ammo={hud.activeTeamAmmo}
-        selectedWeapon={hud.selectedWeapon}
-        turnCount={hud.activeTeamTurnNumber}
-        unlockAllTurn1={unlockAllTurn1}
-        nearestEnemyType={hud.nearestEnemyType}
-        nearestEnemyName={hud.nearestEnemyName}
-        grenadeFuse={hud.grenadeFuse}
-        onSetFuse={onSetFuse}
-        onSelectWeapon={onSelectWeapon}
-      />
+        {arsenalOpen && (
+          <WeaponArsenal
+            open={arsenalOpen}
+            onClose={onCloseArsenal}
+            ammo={hud.activeTeamAmmo}
+            selectedWeapon={hud.selectedWeapon}
+            turnCount={hud.activeTeamTurnNumber}
+            unlockAllTurn1={unlockAllTurn1}
+            nearestEnemyType={hud.nearestEnemyType}
+            nearestEnemyName={hud.nearestEnemyName}
+            grenadeFuse={hud.grenadeFuse}
+            onSetFuse={onSetFuse}
+            onSelectWeapon={onSelectWeapon}
+          />
+        )}
+      </Suspense>
     </>
   );
 });
@@ -236,6 +266,12 @@ function MatchView() {
   const pauseOpen = useGameStore((s) => s.pauseOpen);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
   const particleQuality = useGameStore((s) => s.particleQuality);
+  const screenShake = useGameStore((s) => s.screenShake);
+  const colorblindMode = useGameStore((s) => s.colorblindMode);
+  const textScale = useGameStore((s) => s.textScale);
+  const familyFilter = useGameStore((s) => s.familyFilter);
+  const photoMode = useGameStore((s) => s.photoMode);
+  const photoFilter = useGameStore((s) => s.photoFilter);
   const setHud = useGameStore((s) => s.setHud);
   const finishMatch = useGameStore((s) => s.finishMatch);
   const setArsenalOpen = useGameStore((s) => s.setArsenalOpen);
@@ -248,6 +284,19 @@ function MatchView() {
   useEffect(() => {
     rendererRef.current?.setMutedPlayerIds(mutedPlayerIds);
   }, [mutedPlayerIds, matchRunId]);
+
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.camera.shakeScale = screenShake;
+      engineRef.current.familyFilter = familyFilter;
+    }
+    if (rendererRef.current) {
+      rendererRef.current.colorblindMode = colorblindMode;
+      rendererRef.current.speechBubbleScale =
+        textScale === 'xlarge' ? 1.32 : textScale === 'large' ? 1.16 : 1.0;
+      rendererRef.current.photoFilter = photoMode ? photoFilter : 'none';
+    }
+  }, [screenShake, familyFilter, colorblindMode, textScale, photoMode, photoFilter, matchRunId]);
 
   // Pause arcade music & suspend AudioContext cleanly when paused/modals open
   useEffect(() => {
@@ -278,29 +327,77 @@ function MatchView() {
     if (!ctx) return;
 
     let victoryScheduled = false;
+    let lastSavedTurn = -1;
+    const isTutorial = Boolean(activeMatchConfig.tutorial);
+    let tutorialDirector: TutorialDirector | null = null;
     const renderer = new CanvasRenderer();
-    renderer.particles.setQuality(useGameStore.getState().particleQuality);
+    const initStore = useGameStore.getState();
+    renderer.particles.setQuality(initStore.particleQuality);
+    renderer.colorblindMode = initStore.colorblindMode;
+    renderer.speechBubbleScale =
+      initStore.textScale === 'xlarge' ? 1.32 : initStore.textScale === 'large' ? 1.16 : 1.0;
     rendererRef.current = renderer;
 
     const engine = new GameEngine(activeMatchConfig, {
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
+        if (snapshot.suddenDeathActive && musicSequencer.getTrack() !== 'sudden_death') {
+          musicSequencer.setTrack('sudden_death');
+        }
+        // Auto-save local offline match asynchronously (never blocks onHudUpdate!) with full terrain RLE & PRNG
+        if (
+          !isTutorial &&
+          !useOnlineStore.getState().inOnlineMatch &&
+          snapshot.phase === 'PLAYER_CONTROL' &&
+          snapshot.turnCount !== lastSavedTurn
+        ) {
+          lastSavedTurn = snapshot.turnCount;
+          window.setTimeout(() => {
+            if (engineRef.current === engine) {
+              saveLocalMatch(engine.exportLocalSaveState());
+            }
+          }, 0);
+        }
         if (
           snapshot.phase === 'MATCH_OVER' &&
           snapshot.matchSummary &&
-          !victoryScheduled
+          !victoryScheduled &&
+          !isTutorial
         ) {
           victoryScheduled = true;
           const summary = snapshot.matchSummary;
+          // Persist replay asynchronously so MATCH_OVER tick stays fast
+          window.setTimeout(() => {
+            engine.replayRecorder.persistLastReplay(
+              summary.bestShot ?? null,
+              summary.finalKillShot ?? null,
+            );
+          }, 0);
+          // Forward anonymized weapon/skin balance telemetry in online matches
+          const liveOnline = useOnlineStore.getState();
+          if (liveOnline.inOnlineMatch && summary.weaponTelemetry) {
+            const client = getLoadedOnlineClient();
+            if (client) {
+              const weaponsPayload: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
+              for (const [wid, st] of Object.entries(summary.weaponTelemetry)) {
+                if (st) weaponsPayload[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
+              }
+              void client.reportBalanceTelemetry({ weapons: weaponsPayload });
+            }
+          }
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
-            finishMatch(summary);
+            const pid = useOnlineStore.getState().inOnlineMatch
+              ? useOnlineStore.getState().playerId
+              : null;
+            finishMatch(summary, pid);
           }, 2000);
         }
       },
       onEvent: (ev) => {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
+        tutorialDirector?.onEvent(ev);
       },
       onTerrainRegionDirty: (rect, applyScorch) => {
         if (document.hidden) {
@@ -321,7 +418,15 @@ function MatchView() {
       },
     });
 
+    engine.camera.shakeScale = initStore.screenShake;
+    engine.familyFilter = initStore.familyFilter;
     engineRef.current = engine;
+    if (initStore.pendingResumeSave && !useOnlineStore.getState().inOnlineMatch) {
+      engine.restoreLocalSaveState(initStore.pendingResumeSave);
+      renderer.syncTerrain(engine);
+      initStore.clearPendingResumeSave();
+    }
+    if (isTutorial) tutorialDirector = createTutorialDirector(engine);
     const onlineState = useOnlineStore.getState();
     const isOnline = onlineState.inOnlineMatch;
     const localPlayerId = isOnline ? onlineState.playerId : null;
@@ -564,12 +669,12 @@ function MatchView() {
       if (!audioUnlockedOnce) {
         audioUnlockedOnce = true;
         soundEngine.unlock();
+        musicSequencer.notifyUserGesture();
       }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (isEditableEventTarget(e.target)) {
         if (e.key === 'Escape') {
           (e.target as HTMLElement).blur();
         }
@@ -578,10 +683,13 @@ function MatchView() {
 
       ensureAudioUnlocked();
       const store = useGameStore.getState();
+      const bindings = store.keyBindings;
       const modalOpen = store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
 
       if (e.key === 'Escape') {
-        if (store.arsenalOpen) {
+        if (store.photoMode) {
+          store.setPhotoMode(false);
+        } else if (store.arsenalOpen) {
           store.setArsenalOpen(false);
         } else if (store.typeChartOpen) {
           store.setTypeChartOpen(false);
@@ -591,69 +699,94 @@ function MatchView() {
         return;
       }
 
-      if (e.key === 'Tab') {
-        if (store.pauseOpen || store.typeChartOpen) {
-          return;
-        }
+      if (matchesActionKey(e.code, 'photoMode', bindings) && !isOnline && !modalOpen) {
         e.preventDefault();
-        if (store.arsenalOpen) {
-          store.setArsenalOpen(false);
-        } else if (canControlNow()) {
-          store.setArsenalOpen(true);
-        }
+        if (!e.repeat) store.setPhotoMode(!store.photoMode);
+        return;
+      }
+
+      if (store.photoMode) return;
+
+      if (matchesActionKey(e.code, 'arsenal', bindings)) {
+        if (store.pauseOpen || store.typeChartOpen) return;
+        e.preventDefault();
+        if (store.arsenalOpen) store.setArsenalOpen(false);
+        else if (canControlNow()) store.setArsenalOpen(true);
         return;
       }
 
       if (modalOpen) return;
 
       const code = e.code;
-      if (code === 'KeyA' || code === 'ArrowLeft') {
+      const activeTeamNow = engine.getActiveTeam();
+      if (activeTeamNow?.selectedWeapon === 'rock_girder') {
+        if (code === 'BracketLeft' || code === 'Comma') {
+          e.preventDefault();
+          engine.rotateGirder(-Math.PI / 12);
+          return;
+        }
+        if (code === 'BracketRight' || code === 'Period') {
+          e.preventDefault();
+          engine.rotateGirder(Math.PI / 12);
+          return;
+        }
+      }
+
+      if (matchesActionKey(code, 'moveLeft', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ left: true });
-      } else if (code === 'KeyD' || code === 'ArrowRight') {
+      } else if (matchesActionKey(code, 'moveRight', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ right: true });
-      } else if (code === 'KeyW' || code === 'ArrowUp') {
+      } else if (matchesActionKey(code, 'aimUp', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ up: true });
-      } else if (code === 'KeyS' || code === 'ArrowDown') {
+      } else if (matchesActionKey(code, 'aimDown', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ down: true });
-      } else if (code === 'Space') {
+      } else if (matchesActionKey(code, 'fire', bindings)) {
         e.preventDefault();
         if (!e.repeat) {
           sendOrSetInput({ fireJustPressed: true, fireHeld: true });
         }
-      } else if (code === 'Enter' || code === 'KeyQ') {
+      } else if (matchesActionKey(code, 'jumpForward', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ jumpForward: true });
-      } else if (code === 'Backspace' || code === 'KeyE') {
+      } else if (matchesActionKey(code, 'jumpBack', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ jumpBack: true });
-      } else if (code === 'KeyC') {
+      } else if (matchesActionKey(code, 'centerCamera', bindings)) {
         engine.centerCameraOnActiveWorm();
-      } else if (e.key >= '1' && e.key <= '5') {
+      } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
+        if (!e.repeat) engine.repeatLastShot();
+      } else if (
+        code === 'Digit1' ||
+        code === 'Digit2' ||
+        code === 'Digit3' ||
+        code === 'Digit4' ||
+        code === 'Digit5'
+      ) {
         if (canControlNow()) {
-          if (isOnline && onlineClient) onlineClient.sendSetFuse(Number(e.key));
-          else engine.setGrenadeFuse(Number(e.key), false);
+          const fuseSec = Number(code.slice(5));
+          if (isOnline && onlineClient) onlineClient.sendSetFuse(fuseSec);
+          else engine.setGrenadeFuse(fuseSec, false);
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-
+      if (isEditableEventTarget(e.target)) return;
+      const bindings = useGameStore.getState().keyBindings;
       const code = e.code;
-      if (code === 'KeyA' || code === 'ArrowLeft') {
+      if (matchesActionKey(code, 'moveLeft', bindings)) {
         sendOrSetInput({ left: false });
-      } else if (code === 'KeyD' || code === 'ArrowRight') {
+      } else if (matchesActionKey(code, 'moveRight', bindings)) {
         sendOrSetInput({ right: false });
-      } else if (code === 'KeyW' || code === 'ArrowUp') {
+      } else if (matchesActionKey(code, 'aimUp', bindings)) {
         sendOrSetInput({ up: false });
-      } else if (code === 'KeyS' || code === 'ArrowDown') {
+      } else if (matchesActionKey(code, 'aimDown', bindings)) {
         sendOrSetInput({ down: false });
-      } else if (code === 'Space') {
+      } else if (matchesActionKey(code, 'fire', bindings)) {
         sendOrSetInput({ fireHeld: false, fireJustReleased: true });
       }
     };
@@ -697,7 +830,7 @@ function MatchView() {
       ) {
         engine.usingKeyboardTarget = false;
         if (isOnline && onlineClient) {
-          onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
           return;
         }
         if (engine.handleMapClick(worldPt.x, worldPt.y, false)) {
@@ -825,7 +958,7 @@ function MatchView() {
             t.clientY - canvasRect.top,
           );
           engine.usingKeyboardTarget = false;
-          if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
           else engine.handleMapClick(worldPt.x, worldPt.y, false);
         }
       }
@@ -883,6 +1016,8 @@ function MatchView() {
     let highFpsStreak = 0;
     let dprDownscaleCount = 0;
     let dprUpscaleAllowedAt = 0;
+    const gamepadPoller = new GamepadPoller();
+    let gamepadWasActive = false;
 
     let wasRotateBlocked = false;
     const frame = (now: number) => {
@@ -898,8 +1033,63 @@ function MatchView() {
         wasRotateBlocked = rotateBlocked;
         const pausedNow = isOnline
           ? document.hidden
-          : store.pauseOpen || store.typeChartOpen || document.hidden || rotateBlocked;
+          : store.pauseOpen || store.typeChartOpen || store.photoMode || document.hidden || rotateBlocked;
         engine.paused = pausedNow;
+
+        // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
+        if (store.photoMode && !document.hidden) {
+          engine.camera.update(dt);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderer.render(ctx, engine, 0, logicalW, logicalH);
+          rafId = requestAnimationFrame(frame);
+          return;
+        }
+
+        // Poll Gamepad controller (handles disconnect cleanly + Start button for Pause + resets on modal open)
+        if (pausedNow || store.arsenalOpen) {
+          if (gamepadWasActive) {
+            gamepadWasActive = false;
+            gamepadPoller.reset();
+            sendOrResetInputs(true);
+          }
+          const gpPause = gamepadPoller.poll();
+          if (gpPause?.pausePressed && !store.arsenalOpen) {
+            store.setPauseOpen(!store.pauseOpen);
+          }
+        } else {
+          const gp = gamepadPoller.poll();
+          if (gp) {
+            if (gp.pausePressed) {
+              gamepadPoller.reset();
+              sendOrResetInputs(true);
+              store.setPauseOpen(true);
+            } else {
+              const anyGp =
+                gp.left || gp.right || gp.up || gp.down || gp.fireHeld || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
+              if (anyGp || gamepadWasActive) {
+                gamepadWasActive = anyGp;
+                sendOrSetInput({
+                  left: gp.left,
+                  right: gp.right,
+                  up: gp.up,
+                  down: gp.down,
+                  fireHeld: gp.fireHeld,
+                  fireJustPressed: gp.fireJustPressed,
+                  fireJustReleased: gp.fireJustReleased,
+                  jumpForward: gp.jumpForward,
+                  jumpBack: gp.jumpBack,
+                });
+              }
+              if (gp.toggleArsenal && canControlNow()) {
+                gamepadPoller.reset();
+                sendOrResetInputs(true);
+                store.setArsenalOpen(!store.arsenalOpen);
+              }
+              if (gp.centerCamera) engine.centerCameraOnActiveWorm();
+              if (gp.repeatShot && !isOnline) engine.repeatLastShot();
+            }
+          }
+        }
 
         if (!pausedNow) {
           // Drain queued hidden-tab dirty rects smoothly (max 16/frame instead of 120 in one spike!)
@@ -911,6 +1101,7 @@ function MatchView() {
             }
           }
           engine.tick(dt);
+          tutorialDirector?.onFrame();
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderer.render(ctx, engine, dt, logicalW, logicalH);
 
@@ -1034,6 +1225,7 @@ function MatchView() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      renderer.dispose();
       if (isOnline && onlineClient) {
         onlineClient.setMatchHandlers({});
       }
@@ -1042,6 +1234,7 @@ function MatchView() {
         victoryTimeoutRef.current = null;
       }
       detachAllListeners();
+      tutorialDirector?.dispose();
     };
   }, [activeMatchConfig, matchRunId, setHud, finishMatch]);
 
@@ -1077,6 +1270,21 @@ function MatchView() {
     if (inOnlineMatch) getLoadedOnlineClient()?.sendToggleAirstrikeDir();
     else engineRef.current?.toggleAirstrikeDirection(false);
   }, [inOnlineMatch]);
+
+  const handleRepeatLastShot = useCallback(() => {
+    if (!inOnlineMatch) {
+      engineRef.current?.repeatLastShot();
+    }
+  }, [inOnlineMatch]);
+
+  const handleCapturePhoto = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = `pokeworms-foto-${Date.now()}.png`;
+    link.click();
+  }, []);
 
   const handleTouchInput = useCallback(
     (patch: Partial<InputState>) => {
@@ -1179,6 +1387,8 @@ function MatchView() {
         onCenterCamera={handleCenterCamera}
         onSetFuse={handleSetFuse}
         onToggleAirstrikeDir={handleToggleAirstrikeDir}
+        onRepeatLastShot={!inOnlineMatch ? handleRepeatLastShot : undefined}
+        onCapturePhoto={!inOnlineMatch ? handleCapturePhoto : undefined}
         onTouchInput={handleTouchInput}
         onResetInputs={handleResetInputs}
         onSelectWeapon={handleSelectWeapon}
@@ -1186,11 +1396,17 @@ function MatchView() {
         onCloseArsenal={handleCloseArsenal}
       />
 
-      <PauseModal
-        open={pauseOpen}
-        onClose={handleClosePause}
-        inMatch={true}
-      />
+      <Suspense fallback={null}>
+        {activeMatchConfig?.tutorial && <TutorialOverlay />}
+
+        {pauseOpen && (
+          <PauseModal
+            open={pauseOpen}
+            onClose={handleClosePause}
+            inMatch={true}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
@@ -1199,9 +1415,33 @@ export default function App() {
   const screen = useGameStore((s) => s.screen);
   const lastSummary = useGameStore((s) => s.lastSummary);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
+  const achievementsOpen = useGameStore((s) => s.achievementsOpen);
   const settingsOpen = useGameStore((s) => s.settingsOpen);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
+  const setAchievementsOpen = useGameStore((s) => s.setAchievementsOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
+
+  // Switch mastered soundtrack tracks smoothly by screen & unlock on first gesture
+  useEffect(() => {
+    if (screen === 'playing') {
+      musicSequencer.setTrack('battle_default');
+    } else if (screen === 'menu' || screen === 'setup' || screen === 'online') {
+      musicSequencer.setTrack('main_menu');
+    }
+  }, [screen]);
+
+  useEffect(() => {
+    const unlock = () => {
+      soundEngine.unlock();
+      musicSequencer.notifyUserGesture();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const [pendingInviteLink, setPendingInviteLink] = useState<{
     kind: 'room' | 'party';
@@ -1255,6 +1495,10 @@ export default function App() {
     () => setTypeChartOpen(false),
     [setTypeChartOpen],
   );
+  const handleCloseAchievements = useCallback(
+    () => setAchievementsOpen(false),
+    [setAchievementsOpen],
+  );
   const handleCloseSettings = useCallback(
     () => setSettingsOpen(false),
     [setSettingsOpen],
@@ -1286,11 +1530,22 @@ export default function App() {
           </Suspense>
         )}
 
-        <PauseModal
-          open={settingsOpen}
-          onClose={handleCloseSettings}
-          inMatch={false}
-        />
+        <Suspense fallback={null}>
+          {achievementsOpen && (
+            <AchievementsModal
+              open={achievementsOpen}
+              onClose={handleCloseAchievements}
+            />
+          )}
+
+          {settingsOpen && (
+            <PauseModal
+              open={settingsOpen}
+              onClose={handleCloseSettings}
+              inMatch={false}
+            />
+          )}
+        </Suspense>
 
         {pendingInviteLink && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">

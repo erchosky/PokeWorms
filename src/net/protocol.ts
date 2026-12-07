@@ -20,6 +20,10 @@ import {
   WormEntity,
 } from '../engine/types';
 
+export const PROTOCOL_VERSION = 2;
+export const CURRENT_SEASON_ID = 'S1-2026';
+export const CURRENT_SEASON_NAME = 'Temporada 1 · Liga Kanto';
+
 export type OnlineGameMode = '1v1' | '4v4';
 export type OnlineQueueType = 'ranked' | 'casual';
 export type OnlineRoomPrivacy = 'private' | 'public';
@@ -80,6 +84,28 @@ export interface SurrenderVoteState {
   expiresAt: number;
 }
 
+export interface TournamentMatchSlot {
+  matchId: string;
+  roundIndex: number;
+  matchIndex: number;
+  playerAId: string | null;
+  playerAName: string | null;
+  playerBId: string | null;
+  playerBName: string | null;
+  winnerId: string | null;
+  status: 'pending' | 'active' | 'done';
+}
+
+export interface TournamentBracketState {
+  active: boolean;
+  size: 4 | 8;
+  currentRound: number;
+  currentMatchId: string | null;
+  championId: string | null;
+  championName: string | null;
+  matches: TournamentMatchSlot[];
+}
+
 export interface LobbySnapshot {
   roomId: string;
   roomCode: string;
@@ -88,6 +114,8 @@ export interface LobbySnapshot {
   isRankedMatch?: boolean;
   isMatchedRoom?: boolean;
   roomLocked?: boolean;
+  spectatorsCount?: number;
+  tournament?: TournamentBracketState | null;
   settings: LobbySettings;
   players: LobbyPlayerInfo[];
   hostSessionId: string;
@@ -157,10 +185,14 @@ export interface PublicRoomListing {
 
 export interface ServerHealthInfo {
   ok: boolean;
+  protocolVersion?: number;
+  seasonId?: string;
   activeRooms: number;
   onlinePlayers: number;
   queue1v1: number;
   queue4v4: number;
+  uptimeSeconds?: number;
+  memoryMb?: number;
   avgTickMs?: number;
   p95TickMs?: number;
   p99TickMs?: number;
@@ -416,6 +448,7 @@ export interface ClientSetFuseMessage {
 export interface ClientMapClickMessage {
   wx: number;
   wy: number;
+  angle?: number;
 }
 
 export interface ClientUpdateProfileMessage {

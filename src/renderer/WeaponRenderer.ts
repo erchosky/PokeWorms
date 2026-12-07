@@ -170,6 +170,15 @@ const HELD_WEAPON_RIG: Record<WeaponId, HeldWeaponRig> = {
     keepUpright: true,
     hands: [[6, 5]],
   },
+  rock_girder: {
+    w: 36,
+    h: 16,
+    offsetX: 15,
+    offsetY: -2,
+    style: 'gadget',
+    keepUpright: true,
+    hands: [[8, 4]],
+  },
 };
 
 let shadowBallSprite: HTMLCanvasElement | null = null;

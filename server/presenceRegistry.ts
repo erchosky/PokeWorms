@@ -83,6 +83,19 @@ class PresenceRegistry {
     });
   }
 
+  /**
+   * Resets a player back to 'online' ONLY if they are still tracked in the given roomCode
+   * (prevents an old disposing room from clobbering a player who already joined a new match).
+   */
+  setOnlineIfRoomMatches(userId: string, roomCode: string): void {
+    if (this.activeMatchByPlayerId.has(userId)) return;
+    const rec = this.presenceByUserId.get(userId);
+    if (!rec) return;
+    if (rec.joinableCode === roomCode || (rec.detail && rec.detail.includes(roomCode))) {
+      this.setStatus(userId, 'online');
+    }
+  }
+
   getStatus(userId: string): {
     status: PresenceStatus;
     detail?: string;

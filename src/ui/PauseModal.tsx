@@ -1,16 +1,28 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  Camera,
+  Eye,
   Flag,
+  Gamepad2,
+  Globe,
   Home,
+  Keyboard,
   Music,
   Play,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import { useGameStore } from '../store/useGameStore';
+import {
+  formatKeyCode,
+  KEY_ACTION_LABELS,
+  KeyAction,
+} from '../engine/InputManager';
+import { tr } from '../i18n';
+import { TextScaleOption, useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { ModalDialog } from './ModalDialog';
 
@@ -20,27 +32,18 @@ interface PauseModalProps {
   inMatch?: boolean;
 }
 
-const CONTROLS_LIST = [
-  { keys: 'A / D  o  ← / →', desc: 'Caminar (o balancear Látigo Cepa)' },
-  { keys: 'W / S  o  ↑ / ↓', desc: 'Subir/bajar puntería (o mover mira de Trueno/Teletransporte)' },
-  { keys: 'Espacio', desc: 'Mantener para cargar disparo / soltar liana / detonar Voltorb' },
-  { keys: 'Enter  o  Q', desc: 'Salto hacia adelante' },
-  { keys: 'Backspace  o  E', desc: 'Salto mortal hacia atrás (subir repisas)' },
-  { keys: '1 – 5', desc: 'Temporizador de granadas (1 a 5 segundos)' },
-  { keys: 'Tab  o  Clic Der.', desc: 'Abrir / cerrar Arsenal de 14 armas' },
-  { keys: 'C  /  Rueda  /  Arrastrar', desc: 'Centrar cámara / Zoom / Explorar mapa' },
-  { keys: 'Shift + Ratón', desc: 'Apuntar con el cursor (opcional)' },
-  { keys: 'Esc', desc: 'Pausa y ajustes' },
-];
-
-const TOUCH_CONTROLS_LIST = [
-  { keys: '← →  /  ↑ ↓', desc: 'Mantén pulsado para caminar / mover la puntería' },
-  { keys: 'FUEGO', desc: 'Mantén para cargar potencia y suelta para disparar' },
-  { keys: 'Salto  /  Mortal', desc: 'Salto hacia delante / salto mortal hacia atrás' },
-  { keys: '1 dedo  /  2 dedos', desc: 'Arrastrar para explorar el mapa / pellizcar para zoom' },
-  { keys: 'Toque en el mapa', desc: 'Fijar objetivo de Trueno o Teletransporte' },
-  { keys: 'Botón Armas', desc: 'Abrir el arsenal y elegir mecha de granada' },
-  { keys: 'Consejo', desc: 'En móvil se juega en horizontal. Añade el juego a la pantalla de inicio (o usa el botón de pantalla completa) para quitar las barras del navegador.' },
+const KEY_ACTIONS_ORDER: KeyAction[] = [
+  'moveLeft',
+  'moveRight',
+  'aimUp',
+  'aimDown',
+  'fire',
+  'jumpForward',
+  'jumpBack',
+  'arsenal',
+  'centerCamera',
+  'repeatShot',
+  'photoMode',
 ];
 
 export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = true }: PauseModalProps) {
@@ -49,28 +52,63 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   const musicEnabled = useGameStore((s) => s.musicEnabled);
   const particleQuality = useGameStore((s) => s.particleQuality);
   const showFps = useGameStore((s) => s.showFps);
+  const screenShake = useGameStore((s) => s.screenShake);
+  const colorblindMode = useGameStore((s) => s.colorblindMode);
+  const textScale = useGameStore((s) => s.textScale);
+  const familyFilter = useGameStore((s) => s.familyFilter);
+  const adaptiveAi = useGameStore((s) => s.adaptiveAi);
+  const language = useGameStore((s) => s.language);
+  const keyBindings = useGameStore((s) => s.keyBindings);
+
   const setSfxVolume = useGameStore((s) => s.setSfxVolume);
   const setMusicVolume = useGameStore((s) => s.setMusicVolume);
   const setMusicEnabled = useGameStore((s) => s.setMusicEnabled);
   const setParticleQuality = useGameStore((s) => s.setParticleQuality);
   const setShowFps = useGameStore((s) => s.setShowFps);
+  const setScreenShake = useGameStore((s) => s.setScreenShake);
+  const setColorblindMode = useGameStore((s) => s.setColorblindMode);
+  const setTextScale = useGameStore((s) => s.setTextScale);
+  const setFamilyFilter = useGameStore((s) => s.setFamilyFilter);
+  const setAdaptiveAi = useGameStore((s) => s.setAdaptiveAi);
+  const setLanguage = useGameStore((s) => s.setLanguage);
+  const setKeyBinding = useGameStore((s) => s.setKeyBinding);
+  const resetKeyBindings = useGameStore((s) => s.resetKeyBindings);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
+  const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const restartSameSeed = useGameStore((s) => s.restartSameSeed);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
+
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const onlineLobby = useOnlineStore((s) => s.lobby);
   const voteSurrender = useOnlineStore((s) => s.voteSurrender);
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
-  const isRankedOnline = Boolean(
-    inOnlineMatch && onlineLobby?.isRankedMatch,
-  );
+  const isRankedOnline = Boolean(inOnlineMatch && onlineLobby?.isRankedMatch);
 
   const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
+  const [tab, setTab] = useState<'general' | 'accessibility' | 'keys'>('general');
+  const [rebindingAction, setRebindingAction] = useState<KeyAction | null>(null);
+
+  useEffect(() => {
+    if (!rebindingAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setRebindingAction(null);
+        return;
+      }
+      setKeyBinding(rebindingAction, e.code);
+      setRebindingAction(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [rebindingAction, setKeyBinding]);
 
   if (!open) return null;
 
   const handleClose = () => {
     setConfirmAction(null);
+    setRebindingAction(null);
     onClose();
   };
 
@@ -78,78 +116,103 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
     <ModalDialog
       open={open}
       onClose={handleClose}
-      title={inMatch ? (inOnlineMatch ? 'Ajustes (Partida Online)' : 'Partida en Pausa') : 'Ajustes y Controles'}
+      title={inMatch ? (inOnlineMatch ? 'Ajustes (Online)' : 'Partida en Pausa') : tr('settings.title', language)}
       subtitle={
         inMatch
           ? inOnlineMatch
             ? 'La partida online sigue corriendo en el servidor mientras ajustas tus opciones.'
-            : 'El reloj, la física y la música están en pausa mientras respiras hondo.'
-          : 'Configura el audio procedural, efectos visuales y repasa los controles.'
+            : 'Audio, accesibilidad, controles reasignables y Modo Foto.'
+          : 'Configura audio, accesibilidad, filtro de lenguaje, mando y teclas.'
       }
       maxWidthClass="max-w-2xl"
     >
-      <div className="space-y-5">
-        {/* Audio & Quality */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
-          <div>
-            <label className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                <Volume2 className="w-4 h-4 text-amber-400" /> Volumen SFX
-              </span>
-              <span>{Math.round(sfxVolume * 100)}%</span>
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={sfxVolume}
-              onChange={(e) => setSfxVolume(Number(e.target.value))}
-              className="w-full accent-amber-400 cursor-pointer"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                <Music className="w-4 h-4 text-sky-400" /> Música Arcade
-              </span>
+      <div className="space-y-4">
+        {/* Section tabs */}
+        <div className="flex flex-wrap gap-1.5 border-b border-slate-700/80 pb-2.5">
+          {[
+            { id: 'general', label: 'Audio y Juego', icon: Volume2 },
+            { id: 'accessibility', label: tr('settings.accessibility', language), icon: Eye },
+            { id: 'keys', label: tr('settings.keybinds', language), icon: Keyboard },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
               <button
+                key={item.id}
                 type="button"
-                onClick={() => setMusicEnabled(!musicEnabled)}
-                className={`px-2 py-0.5 rounded-md text-[0.6875rem] font-black cursor-pointer ${
-                  musicEnabled
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'bg-slate-700 text-slate-300'
+                onClick={() => setTab(item.id as typeof tab)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                  tab === item.id
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                {musicEnabled ? 'ACTIVA' : 'SILENCIADA'}
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                {item.label}
               </button>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={musicVolume}
-              onChange={(e) => setMusicVolume(Number(e.target.value))}
-              disabled={!musicEnabled}
-              className="w-full accent-sky-400 cursor-pointer disabled:opacity-40"
-            />
-          </div>
+            );
+          })}
+        </div>
 
-          <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-700/70">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
-                <Sparkles className="w-4 h-4 text-purple-400" /> Calidad VFX & Resolución
-              </span>
-              <div className="flex gap-1.5">
+        {tab === 'general' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
+            <div>
+              <label htmlFor="sfx-range" className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <Volume2 className="w-4 h-4 text-amber-400" aria-hidden="true" /> Volumen SFX
+                </span>
+                <span>{Math.round(sfxVolume * 100)}%</span>
+              </label>
+              <input
+                id="sfx-range"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={sfxVolume}
+                onChange={(e) => setSfxVolume(Number(e.target.value))}
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
+                <label htmlFor="music-range" className="inline-flex items-center gap-1.5">
+                  <Music className="w-4 h-4 text-sky-400" aria-hidden="true" /> Música BSO
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setMusicEnabled(!musicEnabled)}
+                  className={`px-2 py-0.5 rounded-md text-[0.6875rem] font-black cursor-pointer ${
+                    musicEnabled ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {musicEnabled ? 'ACTIVA' : 'SILENCIADA'}
+                </button>
+              </div>
+              <input
+                id="music-range"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={musicVolume}
+                onChange={(e) => setMusicVolume(Number(e.target.value))}
+                disabled={!musicEnabled}
+                className="w-full accent-sky-400 cursor-pointer disabled:opacity-40"
+              />
+            </div>
+
+            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                  <Sparkles className="w-4 h-4 text-purple-400" aria-hidden="true" /> Calidad VFX
+                </span>
                 {(['high', 'low'] as const).map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => setParticleQuality(q)}
-                    className={`px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
                       particleQuality === q
                         ? 'bg-amber-400 text-slate-950'
                         : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
@@ -159,54 +222,186 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                   </button>
                 ))}
               </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowFps(!showFps)}
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    showFps ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  FPS: {showFps ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdaptiveAi(!adaptiveAi)}
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    adaptiveAi ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {tr('settings.adaptiveAi', language)}: {adaptiveAi ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowFps(!showFps)}
-              className={`px-3 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${
-                showFps
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-              }`}
-            >
-              Contador FPS: {showFps ? 'ON' : 'OFF'}
-            </button>
-          </div>
-        </div>
-
-        {/* Controls Guide */}
-        <div className="bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
-          <h2 className="text-xs font-black uppercase tracking-wider text-amber-300 mb-3">
-            Guía de Controles
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-            {CONTROLS_LIST.map((row) => (
-              <div
-                key={row.keys}
-                className="flex flex-col gap-0.5 bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-700/70"
-              >
-                <span className="font-black text-sky-300">{row.keys}</span>
-                <span className="text-slate-300">{row.desc}</span>
+            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                <Globe className="w-4 h-4 text-emerald-400" aria-hidden="true" /> {tr('settings.language', language)}
+              </span>
+              <div className="flex gap-1.5">
+                {(['es', 'en'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => setLanguage(lang)}
+                    className={`px-3 py-1 rounded-xl text-xs font-black uppercase cursor-pointer ${
+                      language === lang ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {lang === 'es' ? 'Español' : 'English'}
+                  </button>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
+        )}
 
-          <h2 className="text-xs font-black uppercase tracking-wider text-amber-300 mt-4 mb-3">
-            Controles Táctiles (móvil y tablet)
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-            {TOUCH_CONTROLS_LIST.map((row) => (
-              <div
-                key={row.keys}
-                className="flex flex-col gap-0.5 bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-700/70"
-              >
-                <span className="font-black text-emerald-300">{row.keys}</span>
-                <span className="text-slate-300">{row.desc}</span>
+        {tab === 'accessibility' && (
+          <div className="space-y-3 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
+            <div>
+              <label htmlFor="shake-range" className="flex items-center justify-between text-xs font-bold text-slate-200 mb-1.5">
+                <span>{tr('settings.screenShake', language)}</span>
+                <span>{screenShake === 0 ? 'Desactivada' : `${Math.round(screenShake * 100)}%`}</span>
+              </label>
+              <input
+                id="shake-range"
+                type="range"
+                min={0}
+                max={1}
+                step={0.1}
+                value={screenShake}
+                onChange={(e) => setScreenShake(Number(e.target.value))}
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <div>
+                <p className="text-xs font-black text-white">{tr('settings.colorblind', language)}</p>
+                <p className="text-[0.6875rem] text-slate-400">
+                  Añade formas geométricas (▲ ● ■ ◆) a cada equipo e iconos de tipo siempre visibles.
+                </p>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => setColorblindMode(!colorblindMode)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                  colorblindMode ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {colorblindMode ? 'ACTIVO' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <div>
+                <p className="text-xs font-black text-white">{tr('settings.textSize', language)}</p>
+                <p className="text-[0.6875rem] text-slate-400">
+                  Escala el HUD y los bocadillos de diálogo de los personajes.
+                </p>
+              </div>
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { id: 'normal', label: 'Normal' },
+                    { id: 'large', label: 'Grande' },
+                    { id: 'xlarge', label: 'XL' },
+                  ] as { id: TextScaleOption; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTextScale(opt.id)}
+                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                      textScale === opt.id ? 'bg-amber-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-black text-white">{tr('settings.familyFilter', language)}</p>
+                  <p className="text-[0.6875rem] text-slate-400">
+                    Desactivado = humor ácido sin filtro estilo South Park. Activado = suaviza tacos en bocadillos.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFamilyFilter(!familyFilter)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                  familyFilter ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {familyFilter ? 'FAMILIAR' : 'SIN FILTRO'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
+
+        {tab === 'keys' && (
+          <div className="bg-slate-800/70 p-4 rounded-2xl border border-slate-700 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-300 uppercase">
+                <Keyboard className="w-4 h-4" aria-hidden="true" /> Haz clic en una tecla para reasignarla
+              </span>
+              <button
+                type="button"
+                onClick={resetKeyBindings}
+                className="px-2.5 py-1 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 cursor-pointer"
+              >
+                Restaurar defecto
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {KEY_ACTIONS_ORDER.map((action) => {
+                const isListening = rebindingAction === action;
+                return (
+                  <div
+                    key={action}
+                    className="flex items-center justify-between gap-2 bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-700/70"
+                  >
+                    <span className="font-bold text-slate-200">{KEY_ACTION_LABELS[action]}</span>
+                    <button
+                      type="button"
+                      onClick={() => setRebindingAction(isListening ? null : action)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black min-w-[74px] cursor-pointer ${
+                        isListening
+                          ? 'bg-amber-400 text-slate-950 animate-pulse'
+                          : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600'
+                      }`}
+                    >
+                      {isListening ? 'Pulsa tecla...' : formatKeyCode(keyBindings[action])}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 text-[0.6875rem] text-slate-300 bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-700/60">
+              <Gamepad2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                Mando (Gamepad) soportado automáticamente: Stick Izq. mover/apuntar · A/RT disparar · B saltar · X mortal · Y arsenal · RB repetir tiro.
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Destructive Action Confirmation Banner */}
         {inMatch && confirmAction && (
@@ -216,16 +411,17 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
               {confirmAction === 'restart'
                 ? '¿Seguro que quieres reiniciar la partida desde el turno 1?'
                 : isRankedOnline
-                  ? '⚠️ ¡ATENCIÓN! Abandonar una partida RANKED cuenta como derrota automática y penaliza tu ELO. ¿Seguro que quieres salir?'
+                  ? 'Abandonar una partida RANKED cuenta como derrota automática y penaliza tu ELO. ¿Salir?'
                   : inOnlineMatch
-                    ? '⚠️ Abandonar la partida online cuenta como derrota para ti y deja a la CPU en tu lugar. ¿Seguro que quieres salir?'
+                    ? 'Abandonar la partida online deja a la CPU en tu lugar. ¿Seguro que quieres salir?'
                     : '¿Seguro que quieres abandonar el combate y volver al menú?'}
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setConfirmAction(null)}
-                className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold cursor-pointer"
               >
                 Cancelar
               </button>
@@ -240,7 +436,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                     returnToMenu();
                   }
                 }}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
               >
                 Sí, confirmar
               </button>
@@ -249,18 +445,27 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
         )}
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {inMatch && (
             <>
+              {!inOnlineMatch && (
+                <button
+                  type="button"
+                  onClick={() => setPhotoMode(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" aria-hidden="true" /> Modo Foto
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   handleClose();
                   setTypeChartOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-extrabold text-sm text-white comic-border-sm cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
               >
-                <BookOpen className="w-4 h-4" /> Tabla de Tipos
+                <BookOpen className="w-4 h-4" aria-hidden="true" /> Pokédex & Tipos
               </button>
               {inOnlineMatch && (
                 <button
@@ -269,35 +474,35 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                     voteSurrender();
                     handleClose();
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-sm text-slate-950 comic-border-sm cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
                 >
-                  <Flag className="w-4 h-4" aria-hidden="true" /> Votar Rendición
+                  <Flag className="w-4 h-4" aria-hidden="true" /> Rendición
                 </button>
               )}
               {!inOnlineMatch && (
                 <button
                   type="button"
                   onClick={() => setConfirmAction('restart')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-sm text-slate-950 comic-border-sm cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" /> Reiniciar (misma semilla)
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" /> Reiniciar
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setConfirmAction('menu')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-extrabold text-sm text-white comic-border-sm cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
               >
-                <Home className="w-4 h-4" /> Menú Principal
+                <Home className="w-4 h-4" aria-hidden="true" /> Menú
               </button>
             </>
           )}
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 font-black text-sm text-slate-950 comic-border-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 font-black text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
           >
-            <Play className="w-4 h-4" /> {inMatch ? 'Reanudar' : 'Listo'}
+            <Play className="w-4 h-4" aria-hidden="true" /> {inMatch ? 'Reanudar' : 'Listo'}
           </button>
         </div>
       </div>

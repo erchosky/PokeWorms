@@ -29,6 +29,9 @@ import { WeaponRenderer } from './WeaponRenderer';
 import { WormDrawOptions, WormRenderer } from './WormRenderer';
 
 const OUTLINE = '#141416';
+const TEAM_SHAPES: readonly ('▲' | '●' | '■' | '◆')[] = ['▲', '●', '■', '◆'];
+
+export type PhotoFilterId = 'none' | 'comic' | 'retro' | 'noir' | 'sunset';
 
 // Static pre-allocated effectiveness hints (zero heap allocations per enemy per frame!)
 const EFF_HINTS = {
@@ -45,8 +48,12 @@ export class CanvasRenderer {
   readonly particles: ParticleSystem;
   hoverWorldX: number | null = null;
   hoverWorldY: number | null = null;
+  speechBubbleScale: number = 1.0;
+  colorblindMode: boolean = false;
+  photoFilter: PhotoFilterId = 'none';
   private lastTrailEmit = new Map<string, number>();
   private teamColorMap = new Map<string, string>();
+  private teamShapeMap = new Map<string, '▲' | '●' | '■' | '◆'>();
   private skidEmitCooldown = new Map<string, number>();
   private mutedPlayerIds = new Set<string>();
   private chunkSprites = new Map<string, HTMLCanvasElement>();
@@ -66,6 +73,30 @@ export class CanvasRenderer {
   private bgDpr: number = 1;
   private farHillCanvas: HTMLCanvasElement | null = null;
   private midHillCanvas: HTMLCanvasElement | null = null;
+
+  dispose(): void {
+    this.terrainVisuals.dispose();
+    if (this.bgCanvas) {
+      this.bgCanvas.width = 0;
+      this.bgCanvas.height = 0;
+      this.bgCanvas = null;
+    }
+    if (this.farHillCanvas) {
+      this.farHillCanvas.width = 0;
+      this.farHillCanvas.height = 0;
+      this.farHillCanvas = null;
+    }
+    if (this.midHillCanvas) {
+      this.midHillCanvas.width = 0;
+      this.midHillCanvas.height = 0;
+      this.midHillCanvas = null;
+    }
+    for (const c of this.chunkSprites.values()) {
+      c.width = 0;
+      c.height = 0;
+    }
+    this.chunkSprites.clear();
+  }
   private hillBiomeId: BiomeId | null = null;
   private hillBandH: number = 0;
 
@@ -129,8 +160,11 @@ export class CanvasRenderer {
     this.skidEmitCooldown.clear();
     this.chunkSprites.clear();
     this.teamColorMap.clear();
-    for (const tm of engine.teams) {
+    this.teamShapeMap.clear();
+    for (let i = 0; i < engine.teams.length; i++) {
+      const tm = engine.teams[i];
       this.teamColorMap.set(tm.id, tm.color);
+      this.teamShapeMap.set(tm.id, TEAM_SHAPES[i % TEAM_SHAPES.length]);
     }
   }
 
@@ -426,6 +460,18 @@ export class CanvasRenderer {
     // 1. Cached Sky & Parallax Background (device-resolution crisp + lower-band hill blits!)
     const curDpr = logicalWidth ? ctx.canvas.width / Math.max(1, logicalWidth) : 1;
     this.ensureCachedSkyAndHills(vw, vh, biome, curDpr);
+    const hasFilter = this.photoFilter !== 'none';
+    if (hasFilter) {
+      ctx.save();
+      ctx.filter =
+        this.photoFilter === 'noir'
+          ? 'grayscale(1) contrast(1.25)'
+          : this.photoFilter === 'retro'
+            ? 'sepia(0.85) hue-rotate(48deg) contrast(1.15) saturate(1.3)'
+            : this.photoFilter === 'comic'
+              ? 'contrast(1.32) saturate(1.45)'
+              : 'sepia(0.38) saturate(1.5) hue-rotate(-14deg)';
+    }
     if (this.bgCanvas) {
       ctx.drawImage(this.bgCanvas, 0, 0, vw, vh);
     }
@@ -624,6 +670,7 @@ export class CanvasRenderer {
       opts.status = worm.status;
       opts.time = t;
       opts.teamColor = this.teamColorMap.get(worm.teamId) ?? '#FACC15';
+      opts.teamShape = this.colorblindMode ? this.teamShapeMap.get(worm.teamId) : undefined;
       opts.name = worm.name;
       opts.ownerName = worm.ownerName;
       opts.botControlled = Boolean(worm.botControlled);
@@ -698,16 +745,19 @@ export class CanvasRenderer {
     // 10. Animated Water / Lava / Mist Fluid Layer (clipped to visible camera X!)
     this.drawFluid(ctx, biome, engine.waterLevel, t, viewMinX, viewMaxX);
 
-    // 11. Explosions, splashes, debris, stars, comic speech bubbles (interpolated!) & floating texts
+    // 11. Explosions, splashes, debris, stars, comic speech bubbles (LOD culled when zoomed far out!) & floating texts
     this.particles.renderParticles(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     const clampedAlpha = Math.min(1, alpha);
-    for (let i = 0; i < engine.speechBubbles.length; i++) {
-      const b = engine.speechBubbles[i];
-      if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
-      const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
-      const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
-      if (bx >= viewMinX - 80 && bx <= viewMaxX + 80) {
-        WormRenderer.drawSpeechBubble(ctx, b, bx, by);
+    const showSpeechLod = cam.zoom >= 0.58 * cam.viewScale;
+    if (showSpeechLod) {
+      for (let i = 0; i < engine.speechBubbles.length; i++) {
+        const b = engine.speechBubbles[i];
+        if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
+        const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
+        const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
+        if (bx >= viewMinX - 80 && bx <= viewMaxX + 80) {
+          WormRenderer.drawSpeechBubble(ctx, b, bx, by, this.speechBubbleScale);
+        }
       }
     }
     this.particles.renderFloatingTexts(ctx);
@@ -718,23 +768,33 @@ export class CanvasRenderer {
     if (engine.weather !== 'clear') {
       this.drawWeatherOverlay(ctx, engine.weather, engine.wind, vw, vh, t);
     }
+    if (hasFilter) {
+      ctx.restore();
+    }
   }
 
   private drawGhostShot(ctx: CanvasRenderingContext2D, shot: LastShotRecord): void {
     // Draw dotted guide path without setLineDash (avoids slow canvas dash tessellation)
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.36)';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
     ctx.beginPath();
     for (let i = 0; i < shot.points.length; i += 2) {
       const p = shot.points[i];
-      ctx.moveTo(p.x + 2, p.y);
-      ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+      ctx.moveTo(p.x + 2.2, p.y);
+      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
     }
     ctx.fill();
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.58)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(shot.impactX, shot.impactY, 7, 0, Math.PI * 2);
+    ctx.arc(shot.impactX, shot.impactY, 7.5, 0, Math.PI * 2);
     ctx.stroke();
+    if (typeof shot.power === 'number') {
+      const pct = Math.round(shot.power * 100);
+      ctx.font = '800 10px ui-rounded, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.fillText(`Anterior ${pct}%`, shot.impactX, shot.impactY - 12);
+    }
   }
 
   private drawSurfaceZone(ctx: CanvasRenderingContext2D, z: SurfaceZoneEntity, t: number): void {
@@ -1166,6 +1226,25 @@ export class CanvasRenderer {
       ctx.arc(0, 0, 16 * pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    } else if (weaponId === 'rock_girder') {
+      const overlapsWorm = engine.worms.some(
+        (w) => w.alive && w.hp > 0 && Math.hypot(w.x - wx, w.y - wy) < 34,
+      );
+      const valid = !overlapsWorm && wy < engine.waterLevel - 16 && wy > 40;
+      ctx.save();
+      ctx.rotate(engine.girderAngle);
+      ctx.fillStyle = valid ? 'rgba(148, 163, 184, 0.45)' : 'rgba(239, 68, 68, 0.35)';
+      ctx.strokeStyle = valid ? '#E2E8F0' : '#EF4444';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-46, -8, 92, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = '800 11px ui-rounded, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = valid ? '#E2E8F0' : '#FCA5A5';
+      ctx.fillText('VIGA (Q/E rotar · Clic colocar)', 0, -24);
     }
     ctx.restore();
   }

@@ -397,10 +397,19 @@ export class TerrainMask {
    * - Indestructible rock only holds fragments if grounded/anchored itself.
    * - Floating maps anchor each island's central core so severed pieces & bridges fall cleanly!
    */
+  private coarseSolidInitialized: boolean = false;
+  private coarseBedrock: Uint8Array | null = null;
+
+  /**
+   * Incremental coarse connectivity check (8x8 cells, zero per-call heap allocations):
+   * - Maintains coarseSolid across blasts and refreshes ONLY cells inside the blast ROI
+   *   instead of re-scanning all 662,400 pixels on every explosion!
+   * - Preserves exact full-map anchor BFS so overhangs & severed bridges still collapse cleanly.
+   */
   extractDetachedChunks(
-    _cx: number,
-    _cy: number,
-    _blastRadius: number,
+    cx: number,
+    cy: number,
+    blastRadius: number,
     maxCellsPerChunk: number = 320,
     maxChunks: number = 8,
   ): DetachedChunkDescriptor[] {
@@ -412,8 +421,11 @@ export class TerrainMask {
     const queue = this.coarseQueue;
     const compCells = this.coarseComp;
     const anchors = this.anchorCells;
+    if (!this.coarseBedrock || this.coarseBedrock.length !== totalCells) {
+      this.coarseBedrock = new Uint8Array(totalCells);
+    }
+    const bedrock = this.coarseBedrock;
 
-    solid.fill(0);
     visited.fill(0);
 
     const w = this.width;
@@ -422,15 +434,33 @@ export class TerrainMask {
     let qHead = 0;
     let qTail = 0;
 
-    // 1) Classify coarse 8x8 cells in one linear pass (sample every 2nd pixel -> 16 probes/cell, super fast!)
-    for (let r = 0; r < rows; r++) {
+    // 1) Classify coarse 8x8 cells: full pass once, then incremental blast-ROI refresh only!
+    const useIncremental =
+      this.coarseSolidInitialized &&
+      Number.isFinite(cx) &&
+      Number.isFinite(cy) &&
+      Number.isFinite(blastRadius) &&
+      blastRadius > 0 &&
+      blastRadius < 420;
+    const pad = Math.ceil(blastRadius) + COARSE_CELL * 3;
+    const rMin = useIncremental ? Math.max(0, Math.floor((cy - pad) / COARSE_CELL)) : 0;
+    const rMax = useIncremental ? Math.min(rows - 1, Math.floor((cy + pad) / COARSE_CELL)) : rows - 1;
+    const cMin = useIncremental ? Math.max(0, Math.floor((cx - pad) / COARSE_CELL)) : 0;
+    const cMax = useIncremental ? Math.min(cols - 1, Math.floor((cx + pad) / COARSE_CELL)) : cols - 1;
+
+    if (!useIncremental) {
+      solid.fill(0);
+      bedrock.fill(0);
+      this.coarseSolidInitialized = true;
+    }
+
+    for (let r = rMin; r <= rMax; r++) {
       const py0 = r * COARSE_CELL;
       const pyEnd = Math.min(h, py0 + COARSE_CELL);
-      const isGroundRow = pyEnd >= h - 10;
       const isCavernBedrockRow = py0 < 24;
       const rOff = r * cols;
 
-      for (let c = 0; c < cols; c++) {
+      for (let c = cMin; c <= cMax; c++) {
         const px0 = c * COARSE_CELL;
         const pxEnd = Math.min(w, px0 + COARSE_CELL);
         let hasSolid = false;
@@ -449,10 +479,21 @@ export class TerrainMask {
           }
         }
 
-        if (!hasSolid) continue;
         const cIdx = rOff + c;
-        solid[cIdx] = 1;
-        if (isGroundRow || hasBedrock || (this.hasCustomAnchors && anchors[cIdx] === 1)) {
+        solid[cIdx] = hasSolid ? 1 : 0;
+        bedrock[cIdx] = hasBedrock ? 1 : 0;
+      }
+    }
+
+    // Seed BFS queue from all solid anchored cells (ground row, cavern roof bedrock, or custom island anchors)
+    const groundStartRow = Math.max(0, Math.floor((h - 10) / COARSE_CELL));
+    for (let r = 0; r < rows; r++) {
+      const rOff = r * cols;
+      const isGroundRow = r >= groundStartRow;
+      for (let c = 0; c < cols; c++) {
+        const cIdx = rOff + c;
+        if (solid[cIdx] === 0) continue;
+        if (isGroundRow || bedrock[cIdx] === 1 || (this.hasCustomAnchors && anchors[cIdx] === 1)) {
           visited[cIdx] = 1;
           queue[qTail++] = cIdx;
         }
@@ -563,6 +604,7 @@ export class TerrainMask {
           const cell = compCells[k];
           const cr = (cell / cols) | 0;
           const cc = cell - cr * cols;
+          solid[cell] = 0;
           const py0 = cr * COARSE_CELL;
           const px0 = cc * COARSE_CELL;
           for (let dy = 0; dy < COARSE_CELL && py0 + dy < h; dy++) {
@@ -585,6 +627,7 @@ export class TerrainMask {
 
       for (let k = 0; k < compLen; k++) {
         const cell = compCells[k];
+        solid[cell] = 0;
         const cr = (cell / cols) | 0;
         const cc = cell - cr * cols;
         const py0 = cr * COARSE_CELL;
@@ -668,11 +711,56 @@ export class TerrainMask {
       }
     }
 
+    this.coarseSolidInitialized = false;
     return {
       minX: Math.max(0, ix - 4),
       minY: Math.max(0, iy - 4),
       maxX: Math.min(w - 1, ix + width + 4),
       maxY: Math.min(h - 1, iy + height + 4),
+    };
+  }
+
+  /**
+   * Stamps a solid, destructible rock girder barrier (Viga Roca) into open air pixels.
+   */
+  stampGirder(
+    cx: number,
+    cy: number,
+    halfLen: number = 46,
+    halfThick: number = 8,
+    angleRad: number = 0,
+  ): DirtyRect {
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
+    const bound = Math.ceil(Math.hypot(halfLen, halfThick)) + 2;
+    const minX = Math.max(0, Math.floor(cx - bound));
+    const maxX = Math.min(this.width - 1, Math.ceil(cx + bound));
+    const minY = Math.max(0, Math.floor(cy - bound));
+    const maxY = Math.min(this.height - 1, Math.ceil(cy + bound));
+    const w = this.width;
+    const data = this.data;
+
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - cy;
+      const row = y * w;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx;
+        const lx = dx * cos + dy * sin;
+        const ly = -dx * sin + dy * cos;
+        if (Math.abs(lx) <= halfLen && Math.abs(ly) <= halfThick) {
+          if (data[row + x] === TERRAIN_AIR) {
+            data[row + x] = TERRAIN_HARD;
+          }
+        }
+      }
+    }
+    this.addAnchorPoint(cx, cy, Math.max(10, Math.round(halfThick * 1.6)));
+    this.coarseSolidInitialized = false;
+    return {
+      minX: Math.max(0, minX - 2),
+      minY: Math.max(0, minY - 2),
+      maxX: Math.min(this.width - 1, maxX + 2),
+      maxY: Math.min(this.height - 1, maxY + 2),
     };
   }
 

@@ -145,4 +145,6 @@ export const BIOME_WEATHER_POOL: Record<BiomeId, readonly WeatherId[]> = {
   cinnabar_volcano: ['sun', 'sandstorm', 'gale', 'clear', 'sun'],
   seafoam_islands: ['hail', 'rain', 'fog', 'gale', 'hail'],
   lavender_tower: ['fog', 'gale', 'rain', 'fog', 'clear'],
+  viridian_ruins: ['rain', 'fog', 'sun', 'clear', 'gale'],
+  cerulean_caverns: ['rain', 'hail', 'fog', 'clear', 'rain'],
 };

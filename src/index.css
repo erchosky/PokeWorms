@@ -262,7 +262,7 @@ dialog::backdrop {
   box-shadow: 0 2px 0 #141416;
 }
 
-/* Classic Worms Armageddon animated wind stripe bars (GPU transform only) */
+/* Animated directional wind stripe bars (GPU transform only) */
 @keyframes wind-stripes-right {
   from {
     transform: translate3d(-24px, 0, 0);

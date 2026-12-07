@@ -2,7 +2,7 @@ import { PokemonSkinId } from '../data/pokemonSkins';
 
 type LoadListener = (skinId?: PokemonSkinId) => void;
 
-const BAKED_SPRITE_SIZE = 96;
+const BAKED_SPRITE_SIZE = 128;
 const MAX_CONCURRENT_LOADS = 8;
 const FAILED_RETRY_COOLDOWN_MS = 5_000;
 
@@ -39,8 +39,9 @@ class SpriteLoaderImpl {
   private getSpriteUrl(skinId: PokemonSkinId, retryAttempt: number = 0): string {
     const base = import.meta.env.BASE_URL || './';
     const normalized = base.endsWith('/') ? base : `${base}/`;
-    const suffix = retryAttempt > 0 ? `?r=${retryAttempt}` : '';
-    return `${normalized}sprites/worms/${skinId}.png${suffix}`;
+    const ext = retryAttempt > 0 ? 'png' : 'webp';
+    const suffix = retryAttempt > 1 ? `?r=${retryAttempt}` : '';
+    return `${normalized}sprites/worms/${skinId}.${ext}${suffix}`;
   }
 
   /**
