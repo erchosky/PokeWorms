@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-server
+.git
+.github
+.claude
+server/data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+SECURITY_AUDIT*.md
+.DS_Store

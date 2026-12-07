@@ -1,5 +1,5 @@
 [Unit]
-Description=PokéWorms Online Server (Colyseus + API)
+Description=PokéWorms Online Server (Colyseus + API + SPA)
 After=network.target
 
 [Service]
@@ -8,7 +8,10 @@ User=pokeworms
 WorkingDirectory=/opt/pokeworms
 Environment=NODE_ENV=production
 Environment=PORT=2567
+Environment=TRUST_PROXY=true
+Environment=BIND_HOST=127.0.0.1
 Environment=POKEWORMS_DATA_DIR=/var/lib/pokeworms
+# Configure ALLOWED_ORIGINS, GUEST_TOKEN_SECRET, and ADMIN_API_KEY in /etc/pokeworms/server.env
 EnvironmentFile=-/etc/pokeworms/server.env
 ExecStart=/usr/bin/node /opt/pokeworms/dist-server/index.mjs
 Restart=always

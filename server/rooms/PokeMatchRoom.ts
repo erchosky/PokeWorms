@@ -2468,7 +2468,6 @@ export class PokeMatchRoom extends Room {
       if (p.teamIndex === 0) coveredTeam0 = true;
       else coveredTeam1 = true;
     }
-    let noLossTeamIndex: OnlineTeamSide | undefined;
     if (!summary.isDraw && winnerTeamIndex !== null && coveredTeam0 !== coveredTeam1) {
       const coveredSide: OnlineTeamSide = coveredTeam0 ? 0 : 1;
       if (winnerTeamIndex === coveredSide) {
@@ -2532,7 +2531,6 @@ export class PokeMatchRoom extends Room {
       {
         totalTurns,
         durationSec,
-        noLossTeamIndex,
       },
     );
   }
