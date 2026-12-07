@@ -15,7 +15,8 @@ module.exports = {
         TRUST_PROXY: 'true',
         BIND_HOST: '127.0.0.1',
         // Override ALLOWED_ORIGINS in your environment with your real HTTPS domain
-        ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'http://localhost:2567',
+        ALLOWED_ORIGINS:
+          process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:2567',
       },
     },
   ],
