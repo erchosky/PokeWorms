@@ -8,7 +8,33 @@ La idea es hacer una webapp de artillería 2D por turnos, rollo Worms pero con s
 
 ## ¿En qué punto está?
 
-Estoy con el desarrollo del juego. A día de hoy el código todavía no está subido a este repositorio, así que lo que cuento aquí es la idea del proyecto y no una lista de cosas que ya estén funcionando. Cuando lo suba, aquí irán también las instrucciones y lo que se pueda jugar realmente.
+El código ya está subido aquí. Hay un motor de juego propio con física, turnos, terreno destructible, IA, armas, equipos, HUD, controles táctiles y una parte online con salas y servidor. Lo estoy desarrollando y todavía hay cosas que revisar; no he comprobado aquí una partida completa ni el funcionamiento del online.
+
+## Cómo arrancarlo
+
+Necesitas Node.js 22.13 o superior. Desde la carpeta del proyecto:
+
+```bash
+npm ci
+npm run dev
+```
+
+Para levantar también el servidor online en local:
+
+```bash
+npm run dev:online
+```
+
+Para compilar y hacer comprobaciones:
+
+```bash
+npm run build
+npm run test
+npm run lint
+npm run typecheck:server
+```
+
+Está hecho con React, TypeScript, Vite y un motor 2D con Canvas. Para el online utiliza Colyseus y un servidor Node.js.
 
 Como el resto de mis proyectos, está hecho con vibecoding. La idea es ver hasta dónde puedo llegar con algo que me apetece hacer y que luego pueda jugar.
 
