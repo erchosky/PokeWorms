@@ -330,13 +330,13 @@ describe('Determinism, Balance, Edge Cases, AI & Progression', () => {
     expect(isEditableEventTarget({ tagName: 'CANVAS' })).toBe(false);
     expect(matchesActionKey('KeyR', 'repeatShot', DEFAULT_KEY_BINDINGS)).toBe(true);
 
-    // 4-player single-elimination TournamentManager
+    // 4-player single-elimination TournamentManager (with explicit ELO seeds)
     const tm = new TournamentManager();
     const started = tm.start([
-      { playerId: 'p1', name: 'Ash' },
-      { playerId: 'p2', name: 'Gary' },
-      { playerId: 'p3', name: 'Misty' },
-      { playerId: 'p4', name: 'Brock' },
+      { playerId: 'p1', name: 'Ash', elo: 1500 },
+      { playerId: 'p2', name: 'Gary', elo: 1400 },
+      { playerId: 'p3', name: 'Misty', elo: 1300 },
+      { playerId: 'p4', name: 'Brock', elo: 1200 },
     ]);
     expect(started.ok).toBe(true);
     if (started.ok) {
