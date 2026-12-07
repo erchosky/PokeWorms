@@ -3,7 +3,8 @@ import zlib from 'node:zlib';
 import cors from 'cors';
 import express, { Application, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
-import { PokemonSkinId } from '../src/data/pokemonSkins';
+import { POKEMON_SKINS, PokemonSkinId } from '../src/data/pokemonSkins';
+import { WEAPONS } from '../src/data/weapons';
 import {
   CURRENT_SEASON_ID,
   HubSummaryResponse,
@@ -11,6 +12,9 @@ import {
   PROTOCOL_VERSION,
   ServerHealthInfo,
 } from '../src/net/protocol';
+
+const VALID_TELEMETRY_WEAPONS = new Set<string>(WEAPONS.map((w) => w.id));
+const VALID_TELEMETRY_SKINS = new Set<string>(POKEMON_SKINS.map((s) => s.id));
 import { matchmakerService } from './MatchmakerService';
 import { presenceRegistry } from './presenceRegistry';
 import { roomRegistry } from './roomRegistry';
@@ -48,14 +52,22 @@ function getClientIp(req: Request): string {
   );
 }
 
-function isAuthorizedAdmin(req: Request): boolean {
+function isAuthorizedAdmin(req: Request, rateLimitKey?: string): boolean {
   const configured = process.env.ADMIN_API_KEY?.trim();
   if (!configured || configured.length < 16) return false;
   const provided = req.headers['x-admin-key'];
   if (typeof provided !== 'string' || !provided) return false;
+  if (rateLimitKey) {
+    const rl = rateLimiter.consume(rateLimitKey, 5, 15 * 60_000);
+    if (!rl.allowed) return false;
+  }
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(configured, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (ok && rateLimitKey) {
+    rateLimiter.unconsumeOne(rateLimitKey);
+  }
+  return ok;
 }
 
 function verifyAdminRequest(req: Request, res: Response): boolean {
@@ -97,11 +109,21 @@ function sendCompressedJson(
   payload: unknown,
   useEtag: boolean = false,
   noStore: boolean = false,
+  etagHint?: string,
 ): void {
-  const body = JSON.stringify(payload);
   if (noStore) {
     res.setHeader('Cache-Control', 'no-store');
-  } else if (useEtag) {
+  } else if (useEtag && etagHint) {
+    const etag = `"${etagHint}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'no-cache');
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+  }
+  const body = JSON.stringify(payload);
+  if (!noStore && useEtag && !etagHint) {
     const etag = `"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16)}"`;
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'no-cache');
@@ -224,27 +246,51 @@ export function mountApiRoutes(app: Application): void {
     next();
   });
 
-  // In-memory bounded telemetry stores (balance stats + client errors)
-  const balanceTelemetry = {
+  // Protocol version header & null-prototype bounded telemetry stores (immune to __proto__ pollution!)
+  app.use('/api', (req, res, next) => {
+    res.setHeader('X-Server-Protocol-Version', String(PROTOCOL_VERSION));
+    const clientProto = req.headers['x-protocol-version'];
+    if (typeof clientProto === 'string' && clientProto.trim()) {
+      const parsed = Number(clientProto);
+      if (Number.isFinite(parsed) && parsed !== PROTOCOL_VERSION) {
+        res.status(426).json({
+          error: `Versión de cliente desactualizada (v${parsed}, servidor v${PROTOCOL_VERSION}). Recarga la página.`,
+          protocolVersion: PROTOCOL_VERSION,
+        });
+        return;
+      }
+    }
+    next();
+  });
+
+  const balanceTelemetry: {
+    matchesReported: number;
+    weapons: Record<string, { shots: number; totalDamage: number; kos: number }>;
+    skins: Record<string, { picks: number; wins: number; kos: number }>;
+  } = {
     matchesReported: 0,
-    weapons: {} as Record<string, { shots: number; totalDamage: number; kos: number }>,
-    skins: {} as Record<string, { picks: number; wins: number; kos: number }>,
+    weapons: Object.create(null) as Record<string, { shots: number; totalDamage: number; kos: number }>,
+    skins: Object.create(null) as Record<string, { picks: number; wins: number; kos: number }>,
   };
   const recentClientErrors: Array<{
     ts: number;
     kind: string;
+    context?: string;
     message: string;
     source?: string;
-    ip: string;
+    stack?: string;
   }> = [];
 
   // ==================== HEALTH & ROOM DISCOVERY ====================
 
   app.get('/api/health', (req, res) => {
+    const ip = getClientIp(req);
     const stats = roomRegistry.getStats();
     const queues = matchmakerService.getQueueCounts();
+    const hasAdminHeader = typeof req.headers['x-admin-key'] === 'string' && req.headers['x-admin-key'].length > 0;
+    const adminOk = hasAdminHeader ? isAuthorizedAdmin(req, `admin:fail:${ip}`) : false;
     const showTelemetry =
-      process.env.NODE_ENV !== 'production' || Boolean(process.env.VITEST) || isAuthorizedAdmin(req);
+      process.env.NODE_ENV !== 'production' || Boolean(process.env.VITEST) || adminOk;
     const tel = showTelemetry ? roomRegistry.getTickTelemetry() : undefined;
     const mem = showTelemetry ? Math.round(process.memoryUsage().rss / (1024 * 1024)) : undefined;
     const payload: ServerHealthInfo = {
@@ -535,6 +581,31 @@ export function mountApiRoutes(app: Application): void {
       return;
     }
     res.json(rotated);
+  });
+
+  app.delete('/api/auth/account', async (req, res) => {
+    const ip = getClientIp(req);
+    const rl = rateLimiter.consume(`auth-del:${ip}`, 5, 15 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiados intentos de eliminación de cuenta.' });
+      return;
+    }
+    const token = extractBearerToken(req);
+    const acc = accountStore.authenticateToken(token);
+    if (!acc) {
+      res.status(401).json({ error: 'Debes iniciar sesión.' });
+      return;
+    }
+    const { password } = (req.body ?? {}) as { password?: string };
+    try {
+      await accountStore.deleteAccount(acc.id, String(password ?? ''));
+      presenceRegistry.setStatus(acc.id, 'offline');
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo eliminar la cuenta.',
+      });
+    }
   });
 
   app.post('/api/auth/logout-all', (req, res) => {
@@ -908,7 +979,12 @@ export function mountApiRoutes(app: Application): void {
 
   app.post('/api/telemetry/balance', (req, res) => {
     const ip = getClientIp(req);
-    const rl = rateLimiter.consume(`tel-bal:${ip}`, 20, 60_000);
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    if (!authedId && !process.env.VITEST) {
+      res.status(401).json({ error: 'Sesión requerida para enviar telemetría.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`tel-bal:${authedId ?? ip}`, 12, 60_000);
     if (!rl.allowed) {
       res.status(429).json({ error: 'Demasiados reportes de telemetría.' });
       return;
@@ -917,47 +993,77 @@ export function mountApiRoutes(app: Application): void {
       weapons?: Record<string, { shots?: number; totalDamage?: number; kos?: number }>;
       skins?: Record<string, { picks?: number; wins?: number; kos?: number }>;
     };
-    balanceTelemetry.matchesReported++;
-    if (body.weapons && typeof body.weapons === 'object') {
-      for (const [wid, s] of Object.entries(body.weapons).slice(0, 30)) {
-        if (!/^[a-z0-9_]{2,32}$/.test(wid) || !s || typeof s !== 'object') continue;
+    let acceptedMetrics = 0;
+    if (body.weapons && typeof body.weapons === 'object' && !Array.isArray(body.weapons)) {
+      for (const wid of Object.keys(body.weapons).slice(0, 24)) {
+        if (!VALID_TELEMETRY_WEAPONS.has(wid)) continue;
+        const s = body.weapons[wid];
+        if (!s || typeof s !== 'object') continue;
+        const shots = Math.max(0, Math.min(200, Math.round(Number(s.shots) || 0)));
+        const dmg = Math.max(0, Math.min(10000, Math.round(Number(s.totalDamage) || 0)));
+        const kos = Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+        if (shots === 0 && dmg === 0 && kos === 0) continue;
         const cur = (balanceTelemetry.weapons[wid] ??= { shots: 0, totalDamage: 0, kos: 0 });
-        cur.shots += Math.max(0, Math.min(200, Math.round(Number(s.shots) || 0)));
-        cur.totalDamage += Math.max(0, Math.min(10000, Math.round(Number(s.totalDamage) || 0)));
-        cur.kos += Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+        cur.shots += shots;
+        cur.totalDamage += dmg;
+        cur.kos += kos;
+        acceptedMetrics++;
       }
     }
-    if (body.skins && typeof body.skins === 'object') {
-      for (const [sid, s] of Object.entries(body.skins).slice(0, 20)) {
-        if (!/^[a-z0-9_]{2,32}$/.test(sid) || !s || typeof s !== 'object') continue;
+    if (body.skins && typeof body.skins === 'object' && !Array.isArray(body.skins)) {
+      for (const sid of Object.keys(body.skins).slice(0, 16)) {
+        if (!VALID_TELEMETRY_SKINS.has(sid)) continue;
+        const s = body.skins[sid];
+        if (!s || typeof s !== 'object') continue;
+        const picks = Math.max(0, Math.min(10, Math.round(Number(s.picks) || 0)));
+        const wins = Math.max(0, Math.min(10, Math.round(Number(s.wins) || 0)));
+        const kos = Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+        if (picks === 0 && wins === 0 && kos === 0) continue;
         const cur = (balanceTelemetry.skins[sid] ??= { picks: 0, wins: 0, kos: 0 });
-        cur.picks += Math.max(0, Math.min(10, Math.round(Number(s.picks) || 0)));
-        cur.wins += Math.max(0, Math.min(10, Math.round(Number(s.wins) || 0)));
-        cur.kos += Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+        cur.picks += picks;
+        cur.wins += wins;
+        cur.kos += kos;
+        acceptedMetrics++;
       }
     }
+    if (acceptedMetrics === 0) {
+      res.status(400).json({ error: 'Sin métricas válidas de armas o personajes.' });
+      return;
+    }
+    balanceTelemetry.matchesReported++;
     res.status(202).json({ ok: true });
   });
 
   app.post('/api/telemetry/client-error', (req, res) => {
     const ip = getClientIp(req);
-    const rl = rateLimiter.consume(`tel-err:${ip}`, 15, 60_000);
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    const rl = rateLimiter.consume(`tel-err:${authedId ?? ip}`, authedId ? 10 : 5, 60_000);
     if (!rl.allowed) {
       res.status(429).json({ error: 'Rate limit de telemetría.' });
       return;
     }
-    const body = (req.body ?? {}) as { kind?: string; message?: string; source?: string };
+    const body = (req.body ?? {}) as {
+      kind?: string;
+      context?: string;
+      message?: string;
+      source?: string;
+      stack?: string;
+    };
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 320) : '';
     if (!message) {
       res.status(400).json({ error: 'Mensaje requerido.' });
       return;
     }
+    const context = typeof body.context === 'string' ? body.context.trim().slice(0, 60) : undefined;
+    const source = typeof body.source === 'string' ? body.source.trim().slice(0, 120) : context;
+    const stack = typeof body.stack === 'string' ? body.stack.slice(0, 400) : undefined;
     recentClientErrors.push({
       ts: Date.now(),
-      kind: typeof body.kind === 'string' ? body.kind.slice(0, 40) : 'error',
+      kind: typeof body.kind === 'string' ? body.kind.slice(0, 40) : (context ?? 'error'),
+      context,
       message,
-      source: typeof body.source === 'string' ? body.source.slice(0, 120) : undefined,
-      ip,
+      source,
+      stack,
     });
     if (recentClientErrors.length > 200) recentClientErrors.shift();
     res.status(202).json({ ok: true });

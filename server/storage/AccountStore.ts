@@ -182,10 +182,12 @@ export class AccountStore {
 
     this.db = new DatabaseSync(this.dbPath ?? ':memory:');
     this.initSchema();
+    this.ensureCurrentSeason();
 
-    // Periodic cleanup of expired sessions every 15 minutes
+    // Periodic cleanup of expired sessions & daily inactivity decay sweep
     this.sessionCleanupTimer = setInterval(() => {
       this.cleanupExpiredSessions();
+      this.applyInactivityDecaySweep();
     }, 15 * 60_000);
     this.sessionCleanupTimer.unref();
 
@@ -307,6 +309,11 @@ export class AccountStore {
         expires_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_bans_lookup ON bans(target_type, target_value);
+
+      CREATE TABLE IF NOT EXISTS server_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
 
       CREATE TABLE IF NOT EXISTS reports (
         id TEXT PRIMARY KEY,
@@ -881,6 +888,108 @@ export class AccountStore {
   }
 
   /**
+   * GDPR-compliant permanent account deletion (requires current password verification).
+   */
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    const acc = this.getAccountRowById(userId);
+    if (!acc) throw new Error('Cuenta no encontrada.');
+    const ok = await verifyPasswordAsync(password, acc.password_salt, acc.password_hash);
+    if (!ok) throw new Error('Contraseña incorrecta.');
+
+    roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
+    this.db.exec('BEGIN');
+    try {
+      this.stmt('DELETE FROM sessions WHERE user_id = ?').run(userId);
+      this.stmt('DELETE FROM friends WHERE user_id = ? OR friend_id = ?').run(userId, userId);
+      this.stmt('DELETE FROM friend_requests WHERE from_user_id = ? OR to_user_id = ?').run(userId, userId);
+      this.stmt('DELETE FROM match_history WHERE user_id = ?').run(userId);
+      this.stmt('DELETE FROM accounts WHERE id = ?').run(userId);
+      this.db.exec('COMMIT');
+      this.leaderboardVersion++;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
+   * Checks stored season id and executes soft-reset automatically when transitioning to a new season.
+   */
+  ensureCurrentSeason(targetSeasonId: string = 'S1-2026'): boolean {
+    const row = this.stmt("SELECT value FROM server_meta WHERE key = 'current_season_id'").get() as
+      | { value: string }
+      | undefined;
+    if (!row) {
+      this.stmt(
+        "INSERT OR REPLACE INTO server_meta (key, value) VALUES ('current_season_id', ?)",
+      ).run(targetSeasonId);
+      return false;
+    }
+    if (row.value === targetSeasonId) return false;
+    const accounts = this.stmt('SELECT id, elo_1v1, elo_4v4 FROM accounts').all() as Array<{
+      id: string;
+      elo_1v1: number;
+      elo_4v4: number;
+    }>;
+    this.db.exec('BEGIN');
+    try {
+      const upd = this.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
+      for (const a of accounts) {
+        upd.run(applySeasonSoftReset(a.elo_1v1), applySeasonSoftReset(a.elo_4v4), a.id);
+      }
+      this.stmt(
+        "INSERT OR REPLACE INTO server_meta (key, value) VALUES ('current_season_id', ?)",
+      ).run(targetSeasonId);
+      this.db.exec('COMMIT');
+      this.leaderboardVersion++;
+      return true;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
+   * Applies gentle inactivity decay to high-ELO accounts (>1500) inactive >21 days (runs at most once per 24h).
+   */
+  applyInactivityDecaySweep(nowMs: number = Date.now()): number {
+    const row = this.stmt("SELECT value FROM server_meta WHERE key = 'last_decay_sweep_at'").get() as
+      | { value: string }
+      | undefined;
+    const lastSweep = row ? Number(row.value) : 0;
+    if (Number.isFinite(lastSweep) && nowMs - lastSweep < 24 * 60 * 60_000) return 0;
+
+    const cutoff = nowMs - 21 * 24 * 60 * 60_000;
+    const candidates = this.stmt(
+      'SELECT id, elo_1v1, elo_4v4, last_seen_at FROM accounts WHERE last_seen_at < ? AND (elo_1v1 > 1500 OR elo_4v4 > 1500)',
+    ).all(cutoff) as Array<{ id: string; elo_1v1: number; elo_4v4: number; last_seen_at: number }>;
+
+    let updatedCount = 0;
+    this.db.exec('BEGIN');
+    try {
+      const upd = this.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
+      for (const c of candidates) {
+        const inactiveDays = Math.floor((nowMs - c.last_seen_at) / (24 * 60 * 60_000));
+        const next1 = applyInactivityDecay(c.elo_1v1, inactiveDays);
+        const next4 = applyInactivityDecay(c.elo_4v4, inactiveDays);
+        if (next1 !== c.elo_1v1 || next4 !== c.elo_4v4) {
+          upd.run(next1, next4, c.id);
+          updatedCount++;
+        }
+      }
+      this.stmt(
+        "INSERT OR REPLACE INTO server_meta (key, value) VALUES ('last_decay_sweep_at', ?)",
+      ).run(String(nowMs));
+      this.db.exec('COMMIT');
+      if (updatedCount > 0) this.leaderboardVersion++;
+      return updatedCount;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
    * Rotates a valid session token: revokes the old token and issues a fresh 30-day token.
    */
   refreshSessionToken(rawToken: string): AuthSessionResponse | null {
@@ -914,7 +1023,10 @@ export class AccountStore {
     const acc = this.getAccountRowById(sess.user_id);
     if (!acc) return null;
 
-    this.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, acc.id);
+    // Throttle SQLite write: only refresh last_seen_at every 5 minutes (avoids DB write on every 10s hub poll)
+    if (now - acc.last_seen_at > 5 * 60_000) {
+      this.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, acc.id);
+    }
     return this.toPublicProfile(acc);
   }
 

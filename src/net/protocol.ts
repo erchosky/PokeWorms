@@ -448,6 +448,7 @@ export interface ClientSetFuseMessage {
 export interface ClientMapClickMessage {
   wx: number;
   wy: number;
+  angle?: number;
 }
 
 export interface ClientUpdateProfileMessage {
