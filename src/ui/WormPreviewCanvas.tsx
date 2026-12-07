@@ -90,7 +90,7 @@ export function WormPreviewCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    spriteLoader.preloadAll();
+    spriteLoader.preloadAll([skinId]);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -152,20 +152,14 @@ export function WormPreviewCanvas({
 
     const unobserve = observeVisibility(canvas, setVisible);
 
-    const onContentVis = (e: Event) => {
-      const skipped = (e as unknown as { skipped?: boolean }).skipped;
-      if (typeof skipped === 'boolean') setVisible(!skipped);
-    };
-    canvas.addEventListener('contentvisibilityautostatechange', onContentVis);
-
-    const unsubSprite = spriteLoader.subscribe(() => {
+    const unsubSprite = spriteLoader.subscribe((loadedSkinId) => {
+      if (loadedSkinId && loadedSkinId !== skinId) return;
       renderAt(animate ? (performance.now() - startEpoch) / 1000 : 0);
     });
     renderAt(animate ? (performance.now() - startEpoch) / 1000 : 0);
 
     return () => {
       unobserve();
-      canvas.removeEventListener('contentvisibilityautostatechange', onContentVis);
       unsubTick?.();
       unsubSprite();
     };
@@ -177,9 +171,8 @@ export function WormPreviewCanvas({
       style={{
         width: `${size / 16}rem`,
         height: `${size / 16}rem`,
-        containIntrinsicSize: `${size / 16}rem ${size / 16}rem`,
       }}
-      className={`preview-lazy ${className}`}
+      className={className}
       aria-hidden="true"
     />
   );

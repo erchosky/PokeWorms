@@ -1,26 +1,46 @@
 import { PokemonSkinId } from '../data/pokemonSkins';
 
-type LoadListener = () => void;
+type LoadListener = (skinId?: PokemonSkinId) => void;
 
 const BAKED_SPRITE_SIZE = 96;
+const MAX_CONCURRENT_LOADS = 8;
+const FAILED_RETRY_COOLDOWN_MS = 5_000;
 
 /**
  * On-demand lazy sprite loader:
- * - Only downloads & bakes sprites that are actually requested (instead of 40 PNGs / 80 canvases at boot!).
+ * - Downloads & bakes sprites with bounded concurrency (max 8 in-flight) so opening the
+ *   40-Pokémon picker never saturates HTTP/1.1 connections or drops sprites.
+ * - Keeps strong references to in-flight Image objects and uses cooldown-based retries
+ *   (never permanently blacklists a sprite after a transient dev-server/network blip).
  * - Builds white hit-flash canvases lazily on first damage hit.
  */
 class SpriteLoaderImpl {
   private sprites = new Map<PokemonSkinId, HTMLCanvasElement | HTMLImageElement>();
   private flashCanvases = new Map<PokemonSkinId, HTMLCanvasElement>();
-  private loading = new Set<PokemonSkinId>();
-  private failed = new Set<PokemonSkinId>();
+  private pendingImages = new Map<PokemonSkinId, HTMLImageElement>();
+  private queue: PokemonSkinId[] = [];
+  private queuedSet = new Set<PokemonSkinId>();
+  private failedUntil = new Map<PokemonSkinId, number>();
   private retries = new Map<PokemonSkinId, number>();
   private listeners = new Set<LoadListener>();
 
-  private getSpriteUrl(skinId: PokemonSkinId): string {
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        if (this.failedUntil.size === 0) return;
+        const toRetry = [...this.failedUntil.keys()];
+        this.failedUntil.clear();
+        this.retries.clear();
+        for (const id of toRetry) this.ensureLoaded(id);
+      });
+    }
+  }
+
+  private getSpriteUrl(skinId: PokemonSkinId, retryAttempt: number = 0): string {
     const base = import.meta.env.BASE_URL || './';
     const normalized = base.endsWith('/') ? base : `${base}/`;
-    return `${normalized}sprites/worms/${skinId}.png`;
+    const suffix = retryAttempt > 0 ? `?r=${retryAttempt}` : '';
+    return `${normalized}sprites/worms/${skinId}.png${suffix}`;
   }
 
   /**
@@ -43,41 +63,81 @@ class SpriteLoaderImpl {
     if (
       typeof Image === 'undefined' ||
       this.sprites.has(skinId) ||
-      this.loading.has(skinId) ||
-      this.failed.has(skinId)
+      this.pendingImages.has(skinId) ||
+      this.queuedSet.has(skinId)
     ) {
       return;
     }
-    this.loading.add(skinId);
-    this.loadSingle(skinId);
+    const cooldownUntil = this.failedUntil.get(skinId);
+    if (cooldownUntil !== undefined && Date.now() < cooldownUntil) {
+      return;
+    }
+    if (cooldownUntil !== undefined) {
+      this.failedUntil.delete(skinId);
+      this.retries.delete(skinId);
+    }
+    this.queuedSet.add(skinId);
+    this.queue.push(skinId);
+    this.drainQueue();
   }
 
-  private loadSingle(skinId: PokemonSkinId): void {
+  private drainQueue(): void {
+    while (this.pendingImages.size < MAX_CONCURRENT_LOADS && this.queue.length > 0) {
+      const next = this.queue.shift()!;
+      this.queuedSet.delete(next);
+      if (this.sprites.has(next) || this.pendingImages.has(next)) continue;
+      this.loadSingle(next, 0);
+    }
+  }
+
+  private loadSingle(skinId: PokemonSkinId, retryAttempt: number): void {
     const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      this.loading.delete(skinId);
-      this.failed.delete(skinId);
+    this.pendingImages.set(skinId, img);
+
+    const finalizeLoaded = () => {
+      if (this.pendingImages.get(skinId) === img) {
+        this.pendingImages.delete(skinId);
+      }
+      this.failedUntil.delete(skinId);
+      this.retries.delete(skinId);
       const baked = this.bakeDownscaled(img);
       this.sprites.set(skinId, baked ?? img);
-      this.notifyListeners();
+      this.notifyListeners(skinId);
+      this.drainQueue();
+    };
+
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(finalizeLoaded, finalizeLoaded);
+      } else {
+        finalizeLoaded();
+      }
     };
     img.onerror = () => {
+      if (this.pendingImages.get(skinId) === img) {
+        this.pendingImages.delete(skinId);
+      }
       const count = (this.retries.get(skinId) ?? 0) + 1;
       this.retries.set(skinId, count);
       if (count <= 2 && typeof window !== 'undefined') {
-        window.setTimeout(() => this.loadSingle(skinId), 800 * count);
+        window.setTimeout(() => {
+          if (!this.sprites.has(skinId) && !this.pendingImages.has(skinId)) {
+            this.loadSingle(skinId, count);
+          }
+        }, 600 * count);
       } else {
-        this.loading.delete(skinId);
-        this.failed.add(skinId);
-        this.notifyListeners();
+        this.failedUntil.set(skinId, Date.now() + FAILED_RETRY_COOLDOWN_MS);
+        this.notifyListeners(skinId);
       }
+      this.drainQueue();
     };
-    img.src = this.getSpriteUrl(skinId);
+    img.src = this.getSpriteUrl(skinId, retryAttempt);
   }
 
   private bakeDownscaled(img: HTMLImageElement): HTMLCanvasElement | null {
-    if (typeof document === 'undefined') return null;
+    if (typeof document === 'undefined' || img.naturalWidth === 0 || img.naturalHeight === 0) {
+      return null;
+    }
     const c = document.createElement('canvas');
     c.width = BAKED_SPRITE_SIZE;
     c.height = BAKED_SPRITE_SIZE;
@@ -128,7 +188,8 @@ class SpriteLoaderImpl {
   }
 
   hasFailed(skinId: PokemonSkinId): boolean {
-    return this.failed.has(skinId);
+    const until = this.failedUntil.get(skinId);
+    return until !== undefined && Date.now() < until;
   }
 
   subscribe(listener: LoadListener): () => void {
@@ -138,8 +199,8 @@ class SpriteLoaderImpl {
     };
   }
 
-  private notifyListeners(): void {
-    for (const cb of this.listeners) cb();
+  private notifyListeners(skinId?: PokemonSkinId): void {
+    for (const cb of this.listeners) cb(skinId);
   }
 }
 
