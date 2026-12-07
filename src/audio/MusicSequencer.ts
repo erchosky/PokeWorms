@@ -26,9 +26,10 @@ const STEP_DURATION_SEC = 0.19;
 
 /**
  * Dual-layer music player:
- * - Plays real mastered MP3 soundtrack tracks (`main_menu`, `battle_default`, `sudden_death`, `loading`)
- *   with smooth looping and instant track switching.
- * - Falls back gracefully to a lightweight Web Audio chiptune loop if HTMLAudio playback fails.
+ * - Caches one HTMLAudioElement per track (`preload="metadata"`) so switching Menu <-> Battle
+ *   never re-downloads tracks or resets playback needlessly.
+ * - Routes active tracks through Web Audio GainNode when available so iOS/iPhone volume sliders work!
+ * - Transient load errors fall back temporarily without permanently disabling real tracks.
  */
 export class MusicSequencer {
   private timerId: number | null = null;
@@ -38,20 +39,22 @@ export class MusicSequencer {
   private enabled: boolean = true;
   private paused: boolean = false;
   private currentTrack: MusicTrackId = 'main_menu';
-  private audioEl: HTMLAudioElement | null = null;
-  private audioTrackLoaded: MusicTrackId | null = null;
-  private usingFallbackSynth: boolean = false;
+  private trackElements = new Map<MusicTrackId, HTMLAudioElement>();
+  private gainNodes = new Map<MusicTrackId, GainNode>();
   private pendingAutoplayRetry: boolean = false;
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.audioEl) {
-      this.audioEl.volume = this.effectiveAudioVolume();
+    const eff = this.effectiveAudioVolume();
+    for (const el of this.trackElements.values()) {
+      el.volume = eff;
+    }
+    for (const gain of this.gainNodes.values()) {
+      gain.gain.value = eff;
     }
   }
 
   private effectiveAudioVolume(): number {
-    // Keep background soundtrack comfortable below SFX
     return Math.max(0, Math.min(1, this.volume * 0.65));
   }
 
@@ -60,13 +63,12 @@ export class MusicSequencer {
   }
 
   setTrack(track: MusicTrackId): void {
-    if (this.currentTrack === track && this.audioTrackLoaded === track) {
-      if (this.enabled && !this.paused) {
-        this.start();
-      }
-      return;
-    }
+    const prevTrack = this.currentTrack;
     this.currentTrack = track;
+    if (prevTrack !== track) {
+      const prevEl = this.trackElements.get(prevTrack);
+      if (prevEl) prevEl.pause();
+    }
     if (this.enabled && !this.paused) {
       this.startAudioTrack(track);
     }
@@ -94,11 +96,46 @@ export class MusicSequencer {
     if (!this.enabled || this.paused || typeof window === 'undefined') {
       return;
     }
-    if (typeof Audio !== 'undefined' && !this.usingFallbackSynth) {
+    if (typeof Audio !== 'undefined') {
       this.startAudioTrack(this.currentTrack);
       return;
     }
     this.startFallbackSynth();
+  }
+
+  private getOrCreateTrackElement(track: MusicTrackId): HTMLAudioElement {
+    let el = this.trackElements.get(track);
+    if (!el) {
+      el = new Audio();
+      el.loop = true;
+      el.preload = 'metadata';
+      el.crossOrigin = 'anonymous';
+      el.src = getPublicAssetUrl(TRACK_PATHS[track]);
+      el.onerror = () => {
+        // Temporary fallback to synth for THIS failure; next track change or gesture retries real audio
+        if (this.enabled && !this.paused && this.currentTrack === track) {
+          this.startFallbackSynth();
+        }
+      };
+      this.trackElements.set(track, el);
+    }
+    // Attach Web Audio GainNode once AudioContext is unlocked so iOS volume slider works reliably
+    if (!this.gainNodes.has(track)) {
+      const ctx = soundEngine.getContext();
+      if (ctx && typeof ctx.createMediaElementSource === 'function') {
+        try {
+          const src = ctx.createMediaElementSource(el);
+          const gain = ctx.createGain();
+          gain.gain.value = this.effectiveAudioVolume();
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          this.gainNodes.set(track, gain);
+        } catch {
+          // Fallback to element.volume if MediaElementSource already attached or unsupported
+        }
+      }
+    }
+    return el;
   }
 
   private startAudioTrack(track: MusicTrackId): void {
@@ -107,46 +144,29 @@ export class MusicSequencer {
       return;
     }
     this.stopFallbackSynth();
-    const url = getPublicAssetUrl(TRACK_PATHS[track]);
-
-    if (!this.audioEl) {
-      const el = new Audio();
-      el.loop = true;
-      el.preload = 'auto';
-      el.onerror = () => {
-        this.usingFallbackSynth = true;
-        if (this.enabled && !this.paused) {
-          this.startFallbackSynth();
-        }
-      };
-      this.audioEl = el;
+    // Pause any other cached track
+    for (const [id, otherEl] of this.trackElements.entries()) {
+      if (id !== track) otherEl.pause();
     }
 
-    if (this.audioTrackLoaded !== track) {
-      this.audioEl.pause();
-      this.audioEl.src = url;
-      this.audioTrackLoaded = track;
-      try {
-        this.audioEl.currentTime = 0;
-      } catch {
-        // Ignore seek errors before metadata loads
-      }
-    }
+    const el = this.getOrCreateTrackElement(track);
+    const eff = this.effectiveAudioVolume();
+    el.volume = eff;
+    const gain = this.gainNodes.get(track);
+    if (gain) gain.gain.value = eff;
 
-    this.audioEl.volume = this.effectiveAudioVolume();
-    const playPromise = this.audioEl.play();
+    const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
-        // Autoplay blocked before first gesture: retry automatically on next unlock/pointerdown
         this.pendingAutoplayRetry = true;
       });
     }
   }
 
-  /** Called on first user gesture so default-on music starts immediately after browser autoplay gate. */
   notifyUserGesture(): void {
     if (!this.enabled || this.paused) return;
-    if (this.pendingAutoplayRetry || (this.audioEl && this.audioEl.paused && !this.usingFallbackSynth)) {
+    const activeEl = this.trackElements.get(this.currentTrack);
+    if (this.pendingAutoplayRetry || !activeEl || activeEl.paused) {
       this.pendingAutoplayRetry = false;
       this.start();
     }
@@ -154,78 +174,68 @@ export class MusicSequencer {
 
   stop(): void {
     this.pendingAutoplayRetry = false;
-    if (this.audioEl) {
-      this.audioEl.pause();
+    for (const el of this.trackElements.values()) {
+      el.pause();
     }
     this.stopFallbackSynth();
   }
 
   private startFallbackSynth(): void {
-    if (!this.enabled || this.paused || this.timerId !== null || typeof window === 'undefined') {
-      return;
-    }
-    const ctx = soundEngine.unlock();
+    if (!this.enabled || this.paused || this.timerId !== null) return;
+    const ctx = soundEngine.getContext();
     if (!ctx) return;
     this.nextNoteTime = ctx.currentTime + 0.05;
-    this.scheduleAhead();
-    this.timerId = window.setInterval(() => {
-      this.scheduleAhead();
-    }, 50);
+    this.timerId = window.setInterval(() => this.scheduleFallback(), 80);
   }
 
   private stopFallbackSynth(): void {
-    if (this.timerId !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.timerId);
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
       this.timerId = null;
     }
   }
 
-  private scheduleAhead(): void {
-    if (!this.enabled || this.paused || this.volume <= 0.01) return;
+  private scheduleFallback(): void {
     const ctx = soundEngine.getContext();
-    const out = soundEngine.getCompressorNode() ?? ctx?.destination;
-    if (!ctx || !out || ctx.state !== 'running') return;
+    if (!ctx || !this.enabled || this.paused) return;
 
-    if (this.nextNoteTime < ctx.currentTime - 0.5) {
-      this.nextNoteTime = ctx.currentTime + 0.04;
-    }
+    while (this.nextNoteTime < ctx.currentTime + 0.16) {
+      const mIdx = this.step % MELODY_HZ.length;
+      const bIdx = this.step % BASS_HZ.length;
+      const mFreq = MELODY_HZ[mIdx];
+      const bFreq = BASS_HZ[bIdx];
 
-    while (this.nextNoteTime < ctx.currentTime + 0.24) {
-      this.scheduleNote(ctx, out, this.nextNoteTime);
+      if (mFreq > 0) {
+        this.playNote(ctx, mFreq, this.nextNoteTime, STEP_DURATION_SEC * 0.8, 'square', this.volume * 0.16);
+      }
+      if (bFreq > 0) {
+        this.playNote(ctx, bFreq, this.nextNoteTime, STEP_DURATION_SEC * 0.9, 'triangle', this.volume * 0.24);
+      }
+
       this.nextNoteTime += STEP_DURATION_SEC;
+      this.step = (this.step + 1) % 32;
     }
   }
 
-  private scheduleNote(ctx: AudioContext, out: AudioNode, atTime: number): void {
-    const mNote = MELODY_HZ[this.step % MELODY_HZ.length];
-    const bNote = BASS_HZ[this.step % BASS_HZ.length];
-    this.step++;
-
-    if (mNote > 0) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(mNote, atTime);
-      gain.gain.setValueAtTime(this.volume * 0.14, atTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, atTime + 0.16);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(atTime);
-      osc.stop(atTime + 0.17);
-    }
-
-    if (bNote > 0) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(bNote, atTime);
-      gain.gain.setValueAtTime(this.volume * 0.18, atTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, atTime + 0.17);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(atTime);
-      osc.stop(atTime + 0.18);
-    }
+  private playNote(
+    ctx: AudioContext,
+    freq: number,
+    time: number,
+    duration: number,
+    type: OscillatorType,
+    gainVal: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainVal), time + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(time);
+    osc.stop(time + duration + 0.01);
   }
 }
 

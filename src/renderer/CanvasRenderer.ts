@@ -73,6 +73,30 @@ export class CanvasRenderer {
   private bgDpr: number = 1;
   private farHillCanvas: HTMLCanvasElement | null = null;
   private midHillCanvas: HTMLCanvasElement | null = null;
+
+  dispose(): void {
+    this.terrainVisuals.dispose();
+    if (this.bgCanvas) {
+      this.bgCanvas.width = 0;
+      this.bgCanvas.height = 0;
+      this.bgCanvas = null;
+    }
+    if (this.farHillCanvas) {
+      this.farHillCanvas.width = 0;
+      this.farHillCanvas.height = 0;
+      this.farHillCanvas = null;
+    }
+    if (this.midHillCanvas) {
+      this.midHillCanvas.width = 0;
+      this.midHillCanvas.height = 0;
+      this.midHillCanvas = null;
+    }
+    for (const c of this.chunkSprites.values()) {
+      c.width = 0;
+      c.height = 0;
+    }
+    this.chunkSprites.clear();
+  }
   private hillBiomeId: BiomeId | null = null;
   private hillBandH: number = 0;
 

@@ -86,18 +86,29 @@ export function MainMenu() {
 
     const resize = () => {
       const r = canvas.getBoundingClientRect();
-      logicalW = Math.max(1, Math.round(r.width || window.innerWidth));
-      logicalH = Math.max(1, Math.round(r.height || window.innerHeight));
-      dpr = Math.min(0.75, window.devicePixelRatio || 1);
-      canvas.width = Math.max(1, Math.round(logicalW * dpr));
-      canvas.height = Math.max(1, Math.round(logicalH * dpr));
+      const nextW = Math.max(1, Math.round(r.width || window.innerWidth));
+      const nextH = Math.max(1, Math.round(r.height || window.innerHeight));
+      const nextDpr = Math.min(0.75, window.devicePixelRatio || 1);
+      const pw = Math.max(1, Math.round(nextW * nextDpr));
+      const ph = Math.max(1, Math.round(nextH * nextDpr));
+      if (canvas.width === pw && canvas.height === ph && logicalW === nextW && logicalH === nextH) {
+        return;
+      }
+      logicalW = nextW;
+      logicalH = nextH;
+      dpr = nextDpr;
+      canvas.width = pw;
+      canvas.height = ph;
       engine.camera.setViewport(logicalW, logicalH);
     };
     resize();
-    window.addEventListener('resize', resize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
-    resizeObserver?.observe(canvas);
+    if (resizeObserver) {
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener('resize', resize);
+    }
 
     let rafId = 0;
     let lastTime = performance.now();

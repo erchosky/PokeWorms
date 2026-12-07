@@ -30,17 +30,28 @@ import { musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
 import { useOnlineStore } from './store/useOnlineStore';
-import { AchievementsModal } from './ui/AchievementsModal';
 import { GameHUD } from './ui/GameHUD';
 import { MainMenu } from './ui/MainMenu';
-import { OnlineMatchOverlay } from './ui/OnlineMatchOverlay';
-import { PauseModal } from './ui/PauseModal';
 import { isPhonePortrait } from './ui/orientation';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
-import { TutorialOverlay } from './ui/TutorialOverlay';
 import { createTutorialDirector, TutorialDirector } from './ui/tutorialDirector';
-import { WeaponArsenal } from './ui/WeaponArsenal';
+
+const AchievementsModal = lazy(() =>
+  import('./ui/AchievementsModal').then((m) => ({ default: m.AchievementsModal })),
+);
+const OnlineMatchOverlay = lazy(() =>
+  import('./ui/OnlineMatchOverlay').then((m) => ({ default: m.OnlineMatchOverlay })),
+);
+const PauseModal = lazy(() =>
+  import('./ui/PauseModal').then((m) => ({ default: m.PauseModal })),
+);
+const TutorialOverlay = lazy(() =>
+  import('./ui/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay })),
+);
+const WeaponArsenal = lazy(() =>
+  import('./ui/WeaponArsenal').then((m) => ({ default: m.WeaponArsenal })),
+);
 
 const MatchSetup = lazy(() =>
   import('./ui/MatchSetup').then((m) => ({ default: m.MatchSetup })),
@@ -207,31 +218,35 @@ const MatchHudLayer = memo(function MatchHudLayer({
         onResetInputs={onResetInputs}
       />
 
-      {inOnlineMatch && (
-        <OnlineMatchOverlay
-          isLocalPlayersTurn={isLocalPlayersTurn}
-          activeWormName={hud.activeWormName}
-          activeWormOwnerName={hud.activeWormOwnerName}
-          activeWormOwnerPlayerId={hud.activeWormOwnerPlayerId}
-          activeWormBotControlled={Boolean(hud.activeWormBotControlled)}
-          turnsUntilMyTurn={hud.turnsUntilMyTurn ?? null}
-          onGetEmoteTarget={onGetEmoteTarget}
-        />
-      )}
+      <Suspense fallback={null}>
+        {inOnlineMatch && (
+          <OnlineMatchOverlay
+            isLocalPlayersTurn={isLocalPlayersTurn}
+            activeWormName={hud.activeWormName}
+            activeWormOwnerName={hud.activeWormOwnerName}
+            activeWormOwnerPlayerId={hud.activeWormOwnerPlayerId}
+            activeWormBotControlled={Boolean(hud.activeWormBotControlled)}
+            turnsUntilMyTurn={hud.turnsUntilMyTurn ?? null}
+            onGetEmoteTarget={onGetEmoteTarget}
+          />
+        )}
 
-      <WeaponArsenal
-        open={arsenalOpen}
-        onClose={onCloseArsenal}
-        ammo={hud.activeTeamAmmo}
-        selectedWeapon={hud.selectedWeapon}
-        turnCount={hud.activeTeamTurnNumber}
-        unlockAllTurn1={unlockAllTurn1}
-        nearestEnemyType={hud.nearestEnemyType}
-        nearestEnemyName={hud.nearestEnemyName}
-        grenadeFuse={hud.grenadeFuse}
-        onSetFuse={onSetFuse}
-        onSelectWeapon={onSelectWeapon}
-      />
+        {arsenalOpen && (
+          <WeaponArsenal
+            open={arsenalOpen}
+            onClose={onCloseArsenal}
+            ammo={hud.activeTeamAmmo}
+            selectedWeapon={hud.selectedWeapon}
+            turnCount={hud.activeTeamTurnNumber}
+            unlockAllTurn1={unlockAllTurn1}
+            nearestEnemyType={hud.nearestEnemyType}
+            nearestEnemyName={hud.nearestEnemyName}
+            grenadeFuse={hud.grenadeFuse}
+            onSetFuse={onSetFuse}
+            onSelectWeapon={onSelectWeapon}
+          />
+        )}
+      </Suspense>
     </>
   );
 });
@@ -1210,6 +1225,7 @@ function MatchView() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      renderer.dispose();
       if (isOnline && onlineClient) {
         onlineClient.setMatchHandlers({});
       }
@@ -1380,13 +1396,17 @@ function MatchView() {
         onCloseArsenal={handleCloseArsenal}
       />
 
-      {activeMatchConfig?.tutorial && <TutorialOverlay />}
+      <Suspense fallback={null}>
+        {activeMatchConfig?.tutorial && <TutorialOverlay />}
 
-      <PauseModal
-        open={pauseOpen}
-        onClose={handleClosePause}
-        inMatch={true}
-      />
+        {pauseOpen && (
+          <PauseModal
+            open={pauseOpen}
+            onClose={handleClosePause}
+            inMatch={true}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
@@ -1510,16 +1530,22 @@ export default function App() {
           </Suspense>
         )}
 
-        <AchievementsModal
-          open={achievementsOpen}
-          onClose={handleCloseAchievements}
-        />
+        <Suspense fallback={null}>
+          {achievementsOpen && (
+            <AchievementsModal
+              open={achievementsOpen}
+              onClose={handleCloseAchievements}
+            />
+          )}
 
-        <PauseModal
-          open={settingsOpen}
-          onClose={handleCloseSettings}
-          inMatch={false}
-        />
+          {settingsOpen && (
+            <PauseModal
+              open={settingsOpen}
+              onClose={handleCloseSettings}
+              inMatch={false}
+            />
+          )}
+        </Suspense>
 
         {pendingInviteLink && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">

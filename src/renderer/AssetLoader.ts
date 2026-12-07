@@ -77,7 +77,7 @@ export function getPublicAssetUrl(relativePath: string): string {
 }
 
 export function getWeaponIconUrl(weaponId: WeaponId): string {
-  const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'png';
+  const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'webp';
   return getPublicAssetUrl(`sprites/weapons/icons/${weaponId}.${ext}`);
 }
 
@@ -120,8 +120,9 @@ class AssetLoaderImpl {
   private failed = new Set<string>();
   private retries = new Map<string, number>();
 
-  private biomePacks = new Map<BiomeId, BiomeTexturePack>();
-  private biomeRequested = new Set<BiomeId>();
+  private biomePacksByPrefix = new Map<string, BiomeTexturePack>();
+  private biomeRequestedPrefixes = new Set<string>();
+  private preloadedCoreMatchAssets = false;
   private listeners = new Set<AssetLoadListener>();
   private biomeListeners = new Set<BiomeLoadListener>();
 
@@ -199,12 +200,24 @@ class AssetLoaderImpl {
   }
 
   getHeldWeapon(weaponId: WeaponId): HTMLImageElement | null {
-    const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'png';
-    return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.${ext}`);
+    if (SVG_WEAPONS.has(weaponId)) {
+      return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.svg`);
+    }
+    return this.requestImage(
+      `weapon_held:${weaponId}`,
+      `sprites/weapons/held/${weaponId}.webp`,
+      undefined,
+      `sprites/weapons/held/${weaponId}.png`,
+    );
   }
 
   getProjectile(weaponId: ProjectileSpriteId): HTMLImageElement | null {
-    return this.requestImage(`projectile:${weaponId}`, `sprites/projectiles/${weaponId}.png`);
+    return this.requestImage(
+      `projectile:${weaponId}`,
+      `sprites/projectiles/${weaponId}.webp`,
+      undefined,
+      `sprites/projectiles/${weaponId}.png`,
+    );
   }
 
   getCrate(crateId: CrateSpriteId): HTMLImageElement | null {
@@ -256,14 +269,15 @@ class AssetLoaderImpl {
   }
 
   getBiomeTextures(biomeId: BiomeId): BiomeTexturePack {
-    let pack = this.biomePacks.get(biomeId);
+    // Share decoded texture packs by canonical prefix (viridian_ruins shares kanto, cerulean_caverns shares seafoam!)
+    const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
+    let pack = this.biomePacksByPrefix.get(prefix);
     if (!pack) {
       pack = { soil: null, rock: null, soft: null, hard: null, crust: null };
-      this.biomePacks.set(biomeId, pack);
+      this.biomePacksByPrefix.set(prefix, pack);
     }
-    if (!this.biomeRequested.has(biomeId) && typeof Image !== 'undefined') {
-      this.biomeRequested.add(biomeId);
-      const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
+    if (!this.biomeRequestedPrefixes.has(prefix) && typeof Image !== 'undefined') {
+      this.biomeRequestedPrefixes.add(prefix);
       const slots: Array<{
         slot: keyof BiomeTexturePack;
         webp: string;
@@ -279,7 +293,7 @@ class AssetLoaderImpl {
       ];
 
       for (const entry of slots) {
-        const key = `terrain:${biomeId}:${entry.slot}`;
+        const key = `terrain:${prefix}:${entry.slot}`;
         this.requestImage(
           key,
           entry.webp,
@@ -287,7 +301,12 @@ class AssetLoaderImpl {
             const decoded = this.decodeImageToPixels(img, entry.w, entry.h);
             if (decoded) {
               pack![entry.slot] = decoded;
-              this.notifyBiomeListeners(biomeId);
+              // Notify for every biome sharing this prefix
+              for (const [bId, bPref] of Object.entries(BIOME_PREFIX)) {
+                if (bPref === prefix) {
+                  this.notifyBiomeListeners(bId as BiomeId);
+                }
+              }
             }
           },
           entry.fallback,
@@ -299,64 +318,75 @@ class AssetLoaderImpl {
 
   preloadMatchAssets(biomeId: BiomeId): void {
     if (typeof Image === 'undefined') return;
+    // Prioritize active biome terrain textures FIRST so they never compete with 40+ weapon/crate fetches!
     this.getBiomeTextures(biomeId);
+    if (this.preloadedCoreMatchAssets) return;
+    this.preloadedCoreMatchAssets = true;
 
-    const crates: CrateSpriteId[] = [
-      'medkit',
-      'ammo',
-      'berry',
-      'mine_idle',
-      'mine_triggered',
-      'parachute',
-    ];
-    for (const c of crates) this.getCrate(c);
+    const loadSecondary = () => {
+      const crates: CrateSpriteId[] = [
+        'medkit',
+        'ammo',
+        'berry',
+        'mine_idle',
+        'mine_triggered',
+        'parachute',
+      ];
+      for (const c of crates) this.getCrate(c);
 
-    const items: ActiveHeldItemId[] = [
-      'focus_sash',
-      'leftovers',
-      'heavy_boots',
-      'air_balloon',
-      'life_orb',
-      'assault_vest',
-      'choice_scarf',
-      'rocky_helmet',
-    ];
-    for (const item of items) this.getHeldItem(item);
+      const items: ActiveHeldItemId[] = [
+        'focus_sash',
+        'leftovers',
+        'heavy_boots',
+        'air_balloon',
+        'life_orb',
+        'assault_vest',
+        'choice_scarf',
+        'rocky_helmet',
+      ];
+      for (const item of items) this.getHeldItem(item);
 
-    const fxList: FxSpriteId[] = [
-      'explosion_puff',
-      'star_bounce',
-      'splash_water',
-      'splash_lava',
-      'teleport_spark',
-      'smoke_puff',
-    ];
-    for (const fx of fxList) this.getFx(fx);
+      const fxList: FxSpriteId[] = [
+        'explosion_puff',
+        'star_bounce',
+        'splash_water',
+        'splash_lava',
+        'teleport_spark',
+        'smoke_puff',
+      ];
+      for (const fx of fxList) this.getFx(fx);
 
-    const coreWeapons: WeaponId[] = [
-      'flamethrower',
-      'hydro_pump',
-      'seed_bomb',
-      'sludge_bomb',
-      'shadow_ball',
-      'draco_meteor',
-      'thunder',
-      'rolling_voltorb',
-      'iron_tail',
-      'dig',
-      'vine_whip',
-      'teleport',
-      'rain_dance',
-      'sunny_day',
-      'rock_girder',
-      'hyper_beam',
-      'super_pokeball',
-    ];
-    for (const w of coreWeapons) {
-      this.getHeldWeapon(w);
-      if (hasProjectileSprite(w)) {
-        this.getProjectile(w);
+      const coreWeapons: WeaponId[] = [
+        'flamethrower',
+        'hydro_pump',
+        'seed_bomb',
+        'sludge_bomb',
+        'shadow_ball',
+        'draco_meteor',
+        'thunder',
+        'rolling_voltorb',
+        'iron_tail',
+        'dig',
+        'vine_whip',
+        'teleport',
+        'rain_dance',
+        'sunny_day',
+        'rock_girder',
+        'hyper_beam',
+        'super_pokeball',
+      ];
+      for (const w of coreWeapons) {
+        this.getHeldWeapon(w);
+        if (hasProjectileSprite(w)) {
+          this.getProjectile(w);
+        }
       }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.setTimeout(loadSecondary, 140);
+    } else {
+      loadSecondary();
     }
   }
 
@@ -375,10 +405,12 @@ class AssetLoaderImpl {
   }
 
   private notifyListeners(): void {
+    if (this.listeners.size === 0) return;
     for (const cb of this.listeners) cb();
   }
 
   private notifyBiomeListeners(biomeId: BiomeId): void {
+    if (this.biomeListeners.size === 0) return;
     for (const cb of this.biomeListeners) cb(biomeId);
   }
 }

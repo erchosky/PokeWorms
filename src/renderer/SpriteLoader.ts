@@ -2,7 +2,7 @@ import { PokemonSkinId } from '../data/pokemonSkins';
 
 type LoadListener = (skinId?: PokemonSkinId) => void;
 
-const BAKED_SPRITE_SIZE = 256;
+const BAKED_SPRITE_SIZE = 128;
 const MAX_CONCURRENT_LOADS = 8;
 const FAILED_RETRY_COOLDOWN_MS = 5_000;
 

@@ -26,11 +26,22 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     renderMapThumbnail(canvas, biome, topography, seed);
-    return assetLoader.subscribeBiome((loadedBiome) => {
-      if (loadedBiome === biome && canvasRef.current) {
-        renderMapThumbnail(canvasRef.current, biome, topography, seed);
-      }
+    let debounceId: number | null = null;
+    const unsub = assetLoader.subscribeBiome((loadedBiome) => {
+      if (loadedBiome !== biome) return;
+      if (debounceId !== null) window.clearTimeout(debounceId);
+      // Coalesce all 5 biome texture arrivals into ONE single thumbnail repaint!
+      debounceId = window.setTimeout(() => {
+        debounceId = null;
+        if (canvasRef.current) {
+          renderMapThumbnail(canvasRef.current, biome, topography, seed);
+        }
+      }, 150);
     });
+    return () => {
+      if (debounceId !== null) window.clearTimeout(debounceId);
+      unsub();
+    };
   }, [biome, topography, seed]);
 
   return (
