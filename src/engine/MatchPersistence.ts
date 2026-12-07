@@ -1,12 +1,33 @@
-import { MatchConfig } from './types';
+import { ReplayInputFrame } from './ReplayRecorder';
+import { CombatLogEntry, LastShotRecord, MatchConfig, SuddenDeathVariant, TimeOfDay } from './types';
 import { EngineNetworkSnapshot } from '../net/protocol';
+import { SerializedMatchStats } from './MatchStats';
+import { SerializedAIState } from './AIController';
+import { SerializedSkillshots } from './SkillshotTracker';
+import { WeaponId } from '../data/weapons';
+
+/** Per-worm state not carried by the network snapshot (kill credit, HP-bar animation, tombstones…). */
+export interface SavedWormExtras {
+  lastDamagedByTeamId?: string;
+  lastDamagedByWormId?: string;
+  lastDamagedAt?: number;
+  dyingKillerTeamId?: string;
+  displayHp?: number;
+  lastWeaponId?: WeaponId;
+  tombstoneX?: number;
+  tombstoneY?: number;
+  tombstoneVx?: number;
+  tombstoneVy?: number;
+  tombstoneAngle?: number;
+  tombstoneGrounded?: boolean;
+}
 
 export const SAVE_SCHEMA_VERSION = 2;
-export const SAVE_APP_VERSION = '2.0';
+export const SAVE_APP_VERSION = '2.1';
 
 export interface SavedLocalMatch {
   version: number;
-  appVersion?: string;
+  appVersion: string;
   savedAt: number;
   config: MatchConfig;
   turnCount: number;
@@ -15,11 +36,29 @@ export interface SavedLocalMatch {
   wind: number;
   waterLevel: number;
   suddenDeathActive?: boolean;
+  suddenDeathVariant?: SuddenDeathVariant;
+  timeOfDay?: TimeOfDay;
+  combatLog?: CombatLogEntry[];
+  suddenDeathAnnounced?: boolean;
+  lastSuddenDeathRound?: number;
   lastCrateRound?: number;
   lastBiomeEventRound?: number;
+  entityIdCounter?: number;
+  surfaceZoneNextId?: number;
   rngState?: number;
+  stats?: SerializedMatchStats;
+  aiState?: SerializedAIState;
+  wormLastShots?: Record<string, LastShotRecord>;
+  replayState?: { tickCount: number; frames: ReplayInputFrame[] };
+  wormExtras?: Record<string, SavedWormExtras>;
+  skillshots?: SerializedSkillshots;
+  firstBloodEmitted?: boolean;
+  combatLogSeq?: number;
+  pendingSpeechReplies?: { wormId: string; text: string; delay: number; duration: number; color?: string }[];
+  lastQuipBySkin?: Record<string, string>;
+  elapsedTime?: number;
   /** Lossless RLE-encoded terrain bitmask so craters and girders survive reload 100% identically */
-  terrainRle?: number[];
+  terrainRle: number[];
   snapshot: EngineNetworkSnapshot;
 }
 
@@ -46,10 +85,14 @@ export function loadLocalMatch(): SavedLocalMatch | null {
     const parsed = JSON.parse(raw) as SavedLocalMatch;
     if (
       !parsed ||
-      (parsed.version !== 1 && parsed.version !== SAVE_SCHEMA_VERSION) ||
+      parsed.version !== SAVE_SCHEMA_VERSION ||
+      parsed.appVersion !== SAVE_APP_VERSION ||
+      !Array.isArray(parsed.terrainRle) ||
+      parsed.terrainRle.length === 0 ||
       !parsed.config ||
       !parsed.snapshot
     ) {
+      clearLocalMatch();
       return null;
     }
     // Discard stale saves older than 7 days

@@ -14,11 +14,23 @@ if [ ! -f "$BACKUP_SRC" ]; then
   exit 1
 fi
 
-# Verify no running process currently holds the SQLite database open before touching WAL files!
-if [ -f "$TARGET_DB" ] && command -v lsof >/dev/null 2>&1; then
-  if lsof "$TARGET_DB" >/dev/null 2>&1; then
-    echo "Error: el archivo $TARGET_DB está abierto por un proceso activo. Detén el servidor PokéWorms antes de restaurar." >&2
-    exit 1
+# Verify no running process currently holds the SQLite database open (works with lsof, fuser, or pgrep on Alpine!)
+if [ -f "$TARGET_DB" ]; then
+  if command -v lsof >/dev/null 2>&1; then
+    if lsof "$TARGET_DB" >/dev/null 2>&1; then
+      echo "Error: el archivo $TARGET_DB está abierto por un proceso activo. Detén el servidor PokéWorms antes de restaurar." >&2
+      exit 1
+    fi
+  elif command -v fuser >/dev/null 2>&1; then
+    if fuser "$TARGET_DB" >/dev/null 2>&1; then
+      echo "Error: el archivo $TARGET_DB está abierto por un proceso activo. Detén el servidor PokéWorms antes de restaurar." >&2
+      exit 1
+    fi
+  elif command -v pgrep >/dev/null 2>&1; then
+    if pgrep -f "dist-server/index.mjs|server/index.ts" >/dev/null 2>&1; then
+      echo "Error: parece que el servidor PokéWorms sigue ejecutándose. Detenlo antes de restaurar $TARGET_DB." >&2
+      exit 1
+    fi
   fi
 fi
 

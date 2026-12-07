@@ -3,8 +3,17 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getHeldItemById, HELD_ITEMS } from '../src/data/heldItems';
 import { buildDailyChallengeConfig, buildDailyMissions } from '../src/data/missions';
-import { getSkinById, POKEMON_SKINS } from '../src/data/pokemonSkins';
-import { SPECIES_TURN_QUIPS } from '../src/data/wormDialogues';
+import { getSkinById, getSkinLore, POKEMON_SKINS } from '../src/data/pokemonSkins';
+import { getAiPersonality } from '../src/engine/AIController';
+import { CrateManager } from '../src/engine/CrateManager';
+import { SkillshotTracker } from '../src/engine/SkillshotTracker';
+import { SuddenDeathManager } from '../src/engine/SuddenDeathManager';
+import { getDictionary, I18N_KEYS } from '../src/i18n';
+import {
+  pickBanterConversation,
+  SPECIES_TURN_QUIPS,
+  TYPE_RIVALRY_QUIPS,
+} from '../src/data/wormDialogues';
 import { CombatResolver } from '../src/engine/CombatResolver';
 import { GameEngine } from '../src/engine/GameEngine';
 import { Physics } from '../src/engine/Physics';
@@ -53,17 +62,45 @@ function createTestConfig(overrides: Partial<MatchConfig> = {}): MatchConfig {
   };
 }
 
-describe('PokéWorms Expansion Features (40 Pokémon, Items, Stamina, Evolution, Combos, Weather, Daily)', () => {
-  it('registers all 40 Pokémon with PNG sprites, dialogues, roles, weight, and stamina', () => {
-    expect(POKEMON_SKINS.length).toBe(40);
+describe('PokéWorms Expansion Features (42 Pokémon, Items, Stamina, Evolution, Combos, Weather, Daily)', () => {
+  it('registers all 42 Pokémon with WebP sprites, lore, dialogues, roles, weight, and stamina', () => {
+    expect(POKEMON_SKINS.length).toBe(42);
     const spriteDir = path.resolve(process.cwd(), 'public/sprites/worms');
     for (const skin of POKEMON_SKINS) {
-      expect(fs.existsSync(path.join(spriteDir, `${skin.id}.png`))).toBe(true);
-      expect(SPECIES_TURN_QUIPS[skin.id]?.length).toBeGreaterThanOrEqual(3);
+      expect(fs.existsSync(path.join(spriteDir, `${skin.id}.webp`))).toBe(true);
+      expect(SPECIES_TURN_QUIPS[skin.id]?.length).toBeGreaterThanOrEqual(6);
+      const lore = getSkinLore(skin.id);
+      expect(lore.habitat.es.length).toBeGreaterThan(3);
+      expect(lore.habitat.en.length).toBeGreaterThan(3);
+      expect(lore.character.es.length).toBeGreaterThan(3);
+      expect(lore.motto.es.length).toBeGreaterThan(3);
       expect(skin.weight).toBeGreaterThanOrEqual(0.65);
       expect(skin.maxStamina).toBeGreaterThanOrEqual(65);
       expect(skin.cost).toBeGreaterThanOrEqual(2);
     }
+    expect(getSkinById('ludicoworm').id).toBe('ludicoworm');
+    expect(getSkinById('gloomworm').id).toBe('gloomworm');
+    expect(Object.keys(TYPE_RIVALRY_QUIPS).length).toBeGreaterThanOrEqual(30);
+    const rivalBanter = pickBanterConversation(
+      'charizorm',
+      'fire',
+      'blastworm',
+      'water',
+      false,
+      () => 0.1,
+    );
+    expect(rivalBanter.lineA.length).toBeGreaterThan(5);
+    expect(rivalBanter.lineB.length).toBeGreaterThan(5);
+    const allyBanter = pickBanterConversation(
+      'pikaworm',
+      'electric',
+      'snorworm',
+      'normal',
+      true,
+      () => 0.2,
+    );
+    expect(allyBanter.lineA.length).toBeGreaterThan(5);
+    expect(allyBanter.lineB.length).toBeGreaterThan(5);
     // Tanks are heavier with less stamina than Agile worms
     expect(getSkinById('onixworm').weight).toBeGreaterThan(getSkinById('greniworm').weight);
     expect(getSkinById('greniworm').maxStamina).toBeGreaterThan(getSkinById('onixworm').maxStamina);
@@ -341,5 +378,68 @@ describe('PokéWorms Expansion Features (40 Pokémon, Items, Stamina, Evolution,
     const initialLen = hudA.eventLog.length;
     hudA.eventLog.push('mutated-externally');
     expect(engine.getHudSnapshot().eventLog.length).toBe(initialLen);
+  });
+
+  it('supports Protect shield, Heal Pulse, 8 crate types, Sudden Death variants, Skillshots, AI personalities, and EN/ES i18n parity', () => {
+    // 1. Protect & Heal Pulse work cleanly in GameEngine
+    const cfg = createTestConfig();
+    cfg.teams[1].controller = 'human';
+    const eng = new GameEngine(cfg);
+    for (let i = 0; i < 90; i++) eng.fixedStep();
+    const active = eng.getActiveWorm()!;
+    expect(eng.selectWeapon('protect')).toBe(true);
+    eng.setInput({ fireJustPressed: true });
+    eng.fixedStep();
+    expect(active.shieldActive).toBe(true);
+
+    // 2. All 8 crate types are selectable by CrateManager & fluid textures exist on disk
+    const rng = new PRNG(777);
+    const seenKinds = new Set<string>();
+    for (let i = 0; i < 400; i++) seenKinds.add(CrateManager.pickDropKind(rng, true));
+    for (const k of ['medkit', 'ammo', 'berry', 'mine', 'rare_weapon', 'trap', 'weather', 'held_item']) {
+      expect(seenKinds.has(k)).toBe(true);
+    }
+    const terrainDir = path.resolve(process.cwd(), 'public/sprites/terrain');
+    for (const f of ['fluid_acid_1.webp', 'fluid_acid_2.webp', 'fluid_water_1.webp', 'fluid_water_2.webp']) {
+      expect(fs.existsSync(path.join(terrainDir, f))).toBe(true);
+    }
+
+    // 3. SuddenDeathManager handles all 3 variants
+    const tMask = new TerrainMask(2400, 1100);
+    // Open sky above y=450, solid ground from y=450..1099
+    for (let y = 450; y < 1100; y++) {
+      tMask.data.fill(TERRAIN_EARTH, y * 2400, (y + 1) * 2400);
+    }
+    const sdWater = SuddenDeathManager.stepRound('water_rise', new PRNG(1), tMask, 980);
+    const sdCrumble = SuddenDeathManager.stepRound('terrain_crumble', new PRNG(2), tMask, 980);
+    const sdStorm = SuddenDeathManager.stepRound('storm_fury', new PRNG(3), tMask, 980);
+    expect(sdWater.waterRisePx).toBeGreaterThan(20);
+    expect(sdCrumble.crumbleBlasts.length).toBeGreaterThan(0);
+    expect(sdStorm.forcedWeather).toBeDefined();
+
+    // 4. SkillshotTracker awards XP for long shots, bank shots, ring-outs, double/triple KO, perfect shots
+    const tracker = new SkillshotTracker();
+    tracker.onTurnStart();
+    expect(tracker.recordPerfectShot()?.xpBonus).toBe(20);
+    expect(tracker.recordImpactShot(720, 2).length).toBe(2);
+    expect(tracker.recordRingOut()?.xpBonus).toBe(40);
+    tracker.recordEnemyKo();
+    expect(tracker.recordEnemyKo()?.id).toBe('double_ko');
+    expect(tracker.recordEnemyKo()?.id).toBe('triple_ko');
+    expect(tracker.totalBonusXp).toBeGreaterThanOrEqual(200);
+
+    // 5. AI personalities are deterministic across worm IDs
+    const pA = getAiPersonality('worm_1');
+    expect(getAiPersonality('worm_1')).toBe(pA);
+    expect(['aggressive', 'cautious', 'water_pusher', 'tactician']).toContain(pA);
+
+    // 6. Full ES/EN i18n dictionary key parity
+    const esDict = getDictionary('es');
+    const enDict = getDictionary('en');
+    expect(I18N_KEYS.length).toBeGreaterThanOrEqual(80);
+    for (const k of I18N_KEYS) {
+      expect(esDict[k]).toBeTruthy();
+      expect(enDict[k]).toBeTruthy();
+    }
   });
 });

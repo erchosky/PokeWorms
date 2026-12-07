@@ -112,7 +112,13 @@ interface OnlineStoreState {
   loginAccount: (username: string, password: string) => Promise<void>;
   logoutAccount: () => Promise<void>;
   logoutAllSessions: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** One-time recovery code to show the player (after register / recovery / regeneration). */
+  pendingRecoveryCode: string | null;
+  dismissRecoveryCode: () => void;
+  recoverAccount: (username: string, recoveryCode: string, newPassword: string) => Promise<boolean>;
+  regenerateRecoveryCode: (password: string) => Promise<boolean>;
 
   // Friends & Invites
   refreshFriends: () => Promise<void>;
@@ -177,6 +183,22 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
       clientWired = true;
       client.setLifecycleHandlers({
         onLobbyState: (snap) => {
+          const prevLobby = get().lobby;
+          if (prevLobby && snap && prevLobby.roomId === snap.roomId && snap.phase === 'lobby') {
+            const prevConnected = prevLobby.players.filter((p) => p.connected).length;
+            const nextConnected = snap.players.filter((p) => p.connected).length;
+            const prevReady = prevLobby.players.filter((p) => p.connected && p.ready).length;
+            const nextReady = snap.players.filter((p) => p.connected && p.ready).length;
+            if (nextConnected > prevConnected) {
+              soundEngine.playOnline('player_join');
+            } else if (nextConnected < prevConnected) {
+              soundEngine.playOnline('player_leave');
+            } else if (nextConnected >= 2 && nextReady === nextConnected && prevReady < nextConnected) {
+              soundEngine.playOnline('all_ready');
+            } else if (nextReady > prevReady) {
+              soundEngine.playOnline('ready');
+            }
+          }
           set((s) => {
             const gameStore = useGameStore.getState();
             const nextChat = snap?.chat ? snap.chat : s.chatMessages;
@@ -213,6 +235,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
           );
         },
         onChatMessage: (msg) => {
+          if (msg.senderName !== get().playerName) {
+            soundEngine.playOnline('message');
+          }
           set((s) => {
             if (s.lobby) {
               return { chatMessages: [...s.chatMessages.slice(-49), msg] };
@@ -224,6 +249,15 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
           });
         },
         onRankingUpdate: (deltas) => {
+          const state = get();
+          const myDelta = deltas.find(
+            (d) =>
+              d.playerId === state.playerId ||
+              (state.account && d.displayName === state.account.displayName),
+          );
+          if (myDelta && myDelta.eloDelta !== 0) {
+            soundEngine.playRankChange(myDelta.eloDelta > 0);
+          }
           set({ lastRankingDeltas: deltas });
           void get().refreshServerStatus();
         },
@@ -231,6 +265,10 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
           set({ playerPings: pings, myPingMs });
         },
         onReconnectingChange: (reconnecting) => {
+          const wasReconnecting = get().reconnecting;
+          if (wasReconnecting && !reconnecting && get().inOnlineMatch) {
+            soundEngine.playOnline('reconnect');
+          }
           set({ reconnecting });
         },
         onSessionReplaced: (message) => {
@@ -274,6 +312,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
             return;
           }
           soundEngine.unlock();
+          soundEngine.playOnline('match_found');
           set({
             inOnlineMatch: true,
             matchInit: payload,
@@ -288,6 +327,9 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         },
         onDisconnected: (reason) => {
           const wasInMatch = get().inOnlineMatch;
+          if (wasInMatch || get().lobby) {
+            soundEngine.playOnline('disconnect');
+          }
           set({
             lobby: null,
             inOnlineMatch: false,
@@ -473,6 +515,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         const msg = `¡Cuenta creada! Tu código de amigo es ${res.account.friendCode}`;
         set({
           busy: false,
+          pendingRecoveryCode: res.recoveryCode ?? null,
           account: res.account,
           playerId: res.account.id,
           playerName: res.account.displayName,
@@ -551,6 +594,79 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         notice: 'Se han cerrado todas tus sesiones activas en todos los dispositivos.',
       });
       get().pushToast('info', 'Todas las sesiones fueron cerradas.');
+    },
+
+    pendingRecoveryCode: null,
+    dismissRecoveryCode: () => set({ pendingRecoveryCode: null }),
+
+    recoverAccount: async (username, recoveryCode, newPassword) => {
+      set({ busy: true, error: null, notice: null });
+      try {
+        const client = await ensureClient();
+        const res = await client.recoverAccount(username, recoveryCode, newPassword);
+        const msg = `Contraseña restablecida. ¡Bienvenido de nuevo, ${res.account.displayName}!`;
+        set({
+          busy: false,
+          pendingRecoveryCode: res.recoveryCode ?? null,
+          account: res.account,
+          playerId: res.account.id,
+          playerName: res.account.displayName,
+          playerSkinId: res.account.skinId,
+          notice: msg,
+        });
+        get().pushToast('success', msg);
+        await get().refreshServerStatus();
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo recuperar la cuenta.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+        return false;
+      }
+    },
+
+    regenerateRecoveryCode: async (password) => {
+      set({ busy: true, error: null });
+      try {
+        const client = await ensureClient();
+        const code = await client.regenerateRecoveryCode(password);
+        set({ busy: false, pendingRecoveryCode: code });
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo generar el código.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+        return false;
+      }
+    },
+
+    deleteAccount: async (password) => {
+      set({ busy: true, error: null, notice: null });
+      try {
+        const client = await ensureClient();
+        await client.leaveAll();
+        await client.deleteAccount(password);
+        const guestProf = client.getProfile();
+        set({
+          busy: false,
+          account: null,
+          playerId: client.playerId,
+          playerName: guestProf.name,
+          playerSkinId: guestProf.skinId,
+          recentMatches: [],
+          friendsOverview: EMPTY_FRIENDS,
+          activeMatchReconnect: null,
+          party: null,
+          lobby: null,
+          inOnlineMatch: false,
+          notice: 'Tu cuenta y todos tus datos asociados han sido eliminados permanentemente.',
+        });
+        get().pushToast('info', 'Cuenta eliminada permanentemente.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo eliminar la cuenta.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+      }
     },
 
     changePassword: async (currentPassword, newPassword) => {

@@ -39,9 +39,9 @@ class SpriteLoaderImpl {
   private getSpriteUrl(skinId: PokemonSkinId, retryAttempt: number = 0): string {
     const base = import.meta.env.BASE_URL || './';
     const normalized = base.endsWith('/') ? base : `${base}/`;
-    const ext = retryAttempt > 0 ? 'png' : 'webp';
-    const suffix = retryAttempt > 1 ? `?r=${retryAttempt}` : '';
-    return `${normalized}sprites/worms/${skinId}.${ext}${suffix}`;
+    // WebP only (PNG twins removed); retries bypass caches with a query suffix
+    const suffix = retryAttempt > 0 ? `?r=${retryAttempt}` : '';
+    return `${normalized}sprites/worms/${skinId}.webp${suffix}`;
   }
 
   /**
@@ -191,6 +191,13 @@ class SpriteLoaderImpl {
   hasFailed(skinId: PokemonSkinId): boolean {
     const until = this.failedUntil.get(skinId);
     return until !== undefined && Date.now() < until;
+  }
+
+  getLoadProgress(): { loaded: number; total: number; ratio: number } {
+    const loaded = this.sprites.size;
+    const pending = this.pendingImages.size + this.queue.length;
+    const total = Math.max(1, loaded + pending);
+    return { loaded, total, ratio: Math.min(1, loaded / total) };
   }
 
   subscribe(listener: LoadListener): () => void {

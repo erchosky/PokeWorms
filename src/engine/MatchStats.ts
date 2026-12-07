@@ -85,6 +85,24 @@ export function saveBalanceTelemetry(summary: MatchSummary): PersistedBalanceTel
   return data;
 }
 
+export interface SerializedMatchStats {
+  teamCounters: Record<string, TeamCounter>;
+  wormDamageDealt: Record<string, number>;
+  wormKos: Record<string, number>;
+  wormBestShot: Record<string, number>;
+  playerDamageDealt: Record<string, number>;
+  playerKos: Record<string, number>;
+  weaponTelemetry: Record<string, WeaponTelemetryEntry>;
+  bestShot: BestShotRecord | null;
+  finalKillShot: BestShotRecord | null;
+  humanMovedThisMatch: boolean;
+  maxDrownedInOneTurn: number;
+  drownedThisTurn: number;
+  tombstoneKills: number;
+  focusSashSaves: number;
+  hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
+}
+
 export class MatchStats {
   private teamCounters = new Map<string, TeamCounter>();
   private wormDamageDealt = new Map<string, number>();
@@ -101,6 +119,7 @@ export class MatchStats {
   private drownedThisTurn: number = 0;
   tombstoneKills: number = 0;
   focusSashSaves: number = 0;
+  hpTimeline: { turn: number; teamHps: Record<string, number> }[] = [];
 
   initTeams(teams: readonly TeamState[]): void {
     this.teamCounters.clear();
@@ -117,6 +136,7 @@ export class MatchStats {
     this.drownedThisTurn = 0;
     this.tombstoneKills = 0;
     this.focusSashSaves = 0;
+    this.hpTimeline = [];
 
     for (let i = 0; i < teams.length; i++) {
       this.teamCounters.set(teams[i].id, {
@@ -126,6 +146,98 @@ export class MatchStats {
         drownings: 0,
         terrainDestroyed: 0,
       });
+    }
+  }
+
+  exportState(): SerializedMatchStats {
+    const teamCounters: Record<string, TeamCounter> = {};
+    for (const [k, v] of this.teamCounters.entries()) teamCounters[k] = { ...v };
+    const wormDamageDealt: Record<string, number> = {};
+    for (const [k, v] of this.wormDamageDealt.entries()) wormDamageDealt[k] = v;
+    const wormKos: Record<string, number> = {};
+    for (const [k, v] of this.wormKos.entries()) wormKos[k] = v;
+    const wormBestShot: Record<string, number> = {};
+    for (const [k, v] of this.wormBestShot.entries()) wormBestShot[k] = v;
+    const playerDamageDealt: Record<string, number> = {};
+    for (const [k, v] of this.playerDamageDealt.entries()) playerDamageDealt[k] = v;
+    const playerKos: Record<string, number> = {};
+    for (const [k, v] of this.playerKos.entries()) playerKos[k] = v;
+    const weaponTelemetry: Record<string, WeaponTelemetryEntry> = {};
+    for (const [k, v] of this.weaponTelemetry.entries()) weaponTelemetry[k] = { ...v };
+    return {
+      teamCounters,
+      wormDamageDealt,
+      wormKos,
+      wormBestShot,
+      playerDamageDealt,
+      playerKos,
+      weaponTelemetry,
+      bestShot: this.bestShot ? { ...this.bestShot } : null,
+      finalKillShot: this.finalKillShot ? { ...this.finalKillShot } : null,
+      humanMovedThisMatch: this.humanMovedThisMatch,
+      maxDrownedInOneTurn: this.maxDrownedInOneTurn,
+      drownedThisTurn: this.drownedThisTurn,
+      tombstoneKills: this.tombstoneKills,
+      focusSashSaves: this.focusSashSaves,
+      hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
+    };
+  }
+
+  restoreState(saved: SerializedMatchStats | undefined): void {
+    if (!saved) return;
+    this.teamCounters.clear();
+    for (const [k, v] of Object.entries(saved.teamCounters ?? {})) {
+      this.teamCounters.set(k, { ...v });
+    }
+    this.wormDamageDealt.clear();
+    for (const [k, v] of Object.entries(saved.wormDamageDealt ?? {})) {
+      this.wormDamageDealt.set(k, v);
+    }
+    this.wormKos.clear();
+    for (const [k, v] of Object.entries(saved.wormKos ?? {})) {
+      this.wormKos.set(k, v);
+    }
+    this.wormBestShot.clear();
+    for (const [k, v] of Object.entries(saved.wormBestShot ?? {})) {
+      this.wormBestShot.set(k, v);
+    }
+    this.playerDamageDealt.clear();
+    for (const [k, v] of Object.entries(saved.playerDamageDealt ?? {})) {
+      this.playerDamageDealt.set(k, v);
+    }
+    this.playerKos.clear();
+    for (const [k, v] of Object.entries(saved.playerKos ?? {})) {
+      this.playerKos.set(k, v);
+    }
+    this.weaponTelemetry.clear();
+    for (const [k, v] of Object.entries(saved.weaponTelemetry ?? {})) {
+      this.weaponTelemetry.set(k as WeaponId, { ...v });
+    }
+    this.bestShot = saved.bestShot ? { ...saved.bestShot } : null;
+    this.finalKillShot = saved.finalKillShot ? { ...saved.finalKillShot } : null;
+    this.humanMovedThisMatch = Boolean(saved.humanMovedThisMatch);
+    this.maxDrownedInOneTurn = Number(saved.maxDrownedInOneTurn) || 0;
+    this.drownedThisTurn = Number(saved.drownedThisTurn) || 0;
+    this.tombstoneKills = Number(saved.tombstoneKills) || 0;
+    this.focusSashSaves = Number(saved.focusSashSaves) || 0;
+    this.hpTimeline = Array.isArray(saved.hpTimeline)
+      ? saved.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } }))
+      : [];
+  }
+
+  recordTurnHpSnapshot(turn: number, teams: readonly TeamState[], worms: readonly WormEntity[]): void {
+    const teamHps: Record<string, number> = {};
+    for (const t of teams) teamHps[t.id] = 0;
+    for (const w of worms) {
+      if (w.alive && w.hp > 0) {
+        teamHps[w.teamId] = (teamHps[w.teamId] ?? 0) + Math.round(w.hp);
+      }
+    }
+    const last = this.hpTimeline[this.hpTimeline.length - 1];
+    if (last && last.turn === turn) {
+      last.teamHps = teamHps;
+    } else {
+      this.hpTimeline.push({ turn, teamHps });
     }
   }
 
@@ -431,6 +543,7 @@ export class MatchStats {
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
   }
 }

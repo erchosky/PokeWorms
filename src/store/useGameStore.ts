@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from '../data/biomes';
-import { HeldItemId } from '../data/heldItems';
+import { HELD_ITEMS, HeldItemId } from '../data/heldItems';
 import {
   buildDailyChallengeConfig,
   claimMissionReward,
@@ -10,12 +10,17 @@ import {
 import { getSkinById, POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
 import {
   applyMatchProgression,
+  CosmeticPreferences,
+  DEFAULT_COSMETICS,
   loadTrainerProfile,
   MatchProgressionReward,
+  SavedTeamPreset,
   saveTrainerProfile,
   TrainerProfile,
+  unlockLiveAchievement,
 } from '../data/progression';
-import { getSchemeById } from '../data/schemes';
+import { WeaponId } from '../data/weapons';
+import { getSchemeById, MATCH_SCHEMES } from '../data/schemes';
 import { createTutorialConfig } from '../data/tutorial';
 import {
   DEFAULT_KEY_BINDINGS,
@@ -32,29 +37,48 @@ import {
   MatchConfig,
   MatchSchemeId,
   MatchSummary,
+  SuddenDeathVariant,
   TeamConfig,
 } from '../engine/types';
 import { AppLanguage } from '../i18n';
 import { PhotoFilterId } from '../renderer/CanvasRenderer';
 import { loadWithMigration, saveVersioned } from './storageMigration';
 import { musicSequencer } from '../audio/MusicSequencer';
+import { narratorEngine } from '../audio/NarratorEngine';
 import { soundEngine } from '../audio/SoundEngine';
 
 const SETTINGS_STORAGE_KEY = 'pokeworms_settings_v2';
+const LAST_SETUP_STORAGE_KEY = 'pokeworms_last_setup_v1';
 const LEGACY_SETTINGS_KEYS = ['pokeworms_settings_v1'] as const;
 
 export type TextScaleOption = 'normal' | 'large' | 'xlarge';
+export type ChargeModeOption = 'hold' | 'toggle';
+export type OverheadModeOption = 'always' | 'aiming';
+
+export interface LiveToastNotice {
+  id: number;
+  title: string;
+  subtitle?: string;
+  color?: string;
+}
 
 interface PersistedSettings {
   sfxVolume: number;
   musicVolume: number;
   musicEnabled: boolean;
+  narratorEnabled: boolean;
   particleQuality: 'high' | 'low';
   showFps: boolean;
   screenShake: number; // 0..1
   colorblindMode: boolean;
   textScale: TextScaleOption;
-  familyFilter: boolean;
+  uiScale: number; // 0.85..1.3
+  chargeMode: ChargeModeOption;
+  overheadMode: OverheadModeOption;
+  touchScale: number; // 0.8..1.35
+  touchOpacity: number; // 0.45..1.0
+  touchOffsetY: number; // 0..48
+  favoriteWeapons: WeaponId[];
   adaptiveAi: boolean;
   language: AppLanguage;
   keyBindings: KeyBindings;
@@ -65,17 +89,39 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+const DEFAULT_FAVORITE_WEAPONS: WeaponId[] = [
+  'flamethrower',
+  'seed_bomb',
+  'hydro_pump',
+  'vine_whip',
+  'protect',
+  'heal_pulse',
+];
+
+function applyUiScaleToDocument(scale: number): void {
+  if (typeof document === 'undefined') return;
+  const clamped = Math.max(0.85, Math.min(1.3, scale));
+  document.documentElement.style.fontSize = `${Math.round(clamped * 100)}%`;
+}
+
 function defaultSettings(): PersistedSettings {
   return {
     sfxVolume: 0.72,
     musicVolume: 0.28,
     musicEnabled: true,
+    narratorEnabled: true,
     particleQuality: 'high',
     showFps: false,
     screenShake: prefersReducedMotion() ? 0 : 1,
     colorblindMode: false,
     textScale: 'normal',
-    familyFilter: false,
+    uiScale: 1.0,
+    chargeMode: 'hold',
+    overheadMode: 'always',
+    touchScale: 1.0,
+    touchOpacity: 0.88,
+    touchOffsetY: 0,
+    favoriteWeapons: [...DEFAULT_FAVORITE_WEAPONS],
     adaptiveAi: true,
     language: 'es',
     keyBindings: { ...DEFAULT_KEY_BINDINGS },
@@ -108,6 +154,10 @@ function loadSettings(): PersistedSettings {
             : typeof parsed.musicEnabled === 'boolean'
               ? parsed.musicEnabled
               : defaults.musicEnabled,
+        narratorEnabled:
+          typeof parsed.narratorEnabled === 'boolean'
+            ? parsed.narratorEnabled
+            : defaults.narratorEnabled,
         particleQuality: parsed.particleQuality === 'low' ? 'low' : 'high',
         showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
         screenShake:
@@ -119,7 +169,28 @@ function loadSettings(): PersistedSettings {
           parsed.textScale === 'large' || parsed.textScale === 'xlarge'
             ? parsed.textScale
             : 'normal',
-        familyFilter: Boolean(parsed.familyFilter),
+        uiScale:
+          typeof parsed.uiScale === 'number'
+            ? Math.max(0.85, Math.min(1.3, parsed.uiScale))
+            : defaults.uiScale,
+        chargeMode: parsed.chargeMode === 'toggle' ? 'toggle' : 'hold',
+        overheadMode: parsed.overheadMode === 'aiming' ? 'aiming' : 'always',
+        touchScale:
+          typeof parsed.touchScale === 'number'
+            ? Math.max(0.8, Math.min(1.35, parsed.touchScale))
+            : defaults.touchScale,
+        touchOpacity:
+          typeof parsed.touchOpacity === 'number'
+            ? Math.max(0.45, Math.min(1, parsed.touchOpacity))
+            : defaults.touchOpacity,
+        touchOffsetY:
+          typeof parsed.touchOffsetY === 'number'
+            ? Math.max(0, Math.min(48, parsed.touchOffsetY))
+            : defaults.touchOffsetY,
+        favoriteWeapons:
+          Array.isArray(parsed.favoriteWeapons) && parsed.favoriteWeapons.length > 0
+            ? (parsed.favoriteWeapons.slice(0, 6) as WeaponId[])
+            : [...DEFAULT_FAVORITE_WEAPONS],
         adaptiveAi: typeof parsed.adaptiveAi === 'boolean' ? parsed.adaptiveAi : true,
         language: parsed.language === 'en' ? 'en' : 'es',
         keyBindings: sanitizeKeyBindings(parsed.keyBindings),
@@ -128,8 +199,11 @@ function loadSettings(): PersistedSettings {
   });
 
   soundEngine.setVolume(merged.sfxVolume);
+  narratorEngine.setVolume(merged.sfxVolume);
+  narratorEngine.setEnabled(merged.narratorEnabled);
   musicSequencer.setVolume(merged.musicVolume);
   musicSequencer.setEnabled(merged.musicEnabled);
+  applyUiScaleToDocument(merged.uiScale);
   return merged;
 }
 
@@ -164,16 +238,50 @@ function extractSettings(s: GameStoreState): PersistedSettings {
     sfxVolume: s.sfxVolume,
     musicVolume: s.musicVolume,
     musicEnabled: s.musicEnabled,
+    narratorEnabled: s.narratorEnabled,
     particleQuality: s.particleQuality,
     showFps: s.showFps,
     screenShake: s.screenShake,
     colorblindMode: s.colorblindMode,
     textScale: s.textScale,
-    familyFilter: s.familyFilter,
+    uiScale: s.uiScale,
+    chargeMode: s.chargeMode,
+    overheadMode: s.overheadMode,
+    touchScale: s.touchScale,
+    touchOpacity: s.touchOpacity,
+    touchOffsetY: s.touchOffsetY,
+    favoriteWeapons: s.favoriteWeapons,
     adaptiveAi: s.adaptiveAi,
     language: s.language,
     keyBindings: s.keyBindings,
   };
+}
+
+function loadLastCustomSetup(): MatchConfig {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(LAST_SETUP_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MatchConfig;
+        if (parsed && Array.isArray(parsed.teams) && parsed.teams.length >= 2) {
+          return sanitizeMatchConfig({ ...parsed, seed: randomSeed() });
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt local setup cache
+  }
+  return createDefaultSetup();
+}
+
+function persistLastCustomSetup(cfg: MatchConfig): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage && !cfg.tutorial && !cfg.demoMode) {
+      window.localStorage.setItem(LAST_SETUP_STORAGE_KEY, JSON.stringify(cfg));
+    }
+  } catch {
+    // Ignore quota errors
+  }
 }
 
 function cloneMatchConfig(cfg: MatchConfig): MatchConfig {
@@ -213,8 +321,41 @@ export function buildRandomMembers(count: number, offset: number = 0): TeamConfi
   return shuffled.map((s) => ({ name: s.name, skinId: s.id }));
 }
 
+const VALID_CONTROLLERS: ReadonlySet<string> = new Set([
+  'human',
+  'ai_novice',
+  'ai_trainer',
+  'ai_champion',
+  'ai_lv1',
+  'ai_lv2',
+  'ai_lv3',
+  'ai_lv4',
+  'ai_lv5',
+]);
+const VALID_SD_VARIANTS: ReadonlySet<string> = new Set(['water_rise', 'terrain_crumble', 'storm_fury']);
+const VALID_TIMES_OF_DAY: ReadonlySet<string> = new Set(['day', 'dawn', 'night']);
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+}
+
 export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
-  const cfg = cloneMatchConfig(raw);
+  // Saved setups come from localStorage (older versions, manual edits): validate every id
+  // so a removed biome/item/scheme can never crash match start.
+  const defaults = createDefaultSetup();
+  const base = raw && Array.isArray(raw.teams) && raw.teams.length >= 2 ? raw : defaults;
+  const cfg = cloneMatchConfig(base);
+  cfg.biome = BIOMES.some((b) => b.id === cfg.biome) ? cfg.biome : defaults.biome;
+  cfg.topography = TOPOGRAPHIES.some((t) => t.id === cfg.topography) ? cfg.topography : defaults.topography;
+  if (cfg.scheme !== undefined && !MATCH_SCHEMES.some((sc) => sc.id === cfg.scheme)) cfg.scheme = undefined;
+  cfg.turnTime = clampInt(cfg.turnTime, 10, 120, defaults.turnTime);
+  cfg.suddenDeathTurn = clampInt(cfg.suddenDeathTurn, 0, 60, defaults.suddenDeathTurn);
+  cfg.crateFrequency = clampInt(cfg.crateFrequency, 0, 10, defaults.crateFrequency);
+  if (cfg.suddenDeathVariant !== undefined && !VALID_SD_VARIANTS.has(cfg.suddenDeathVariant)) {
+    cfg.suddenDeathVariant = undefined;
+  }
+  if (cfg.timeOfDay !== undefined && !VALID_TIMES_OF_DAY.has(cfg.timeOfDay)) cfg.timeOfDay = undefined;
   const usedColors = new Set<string>();
   cfg.teams = cfg.teams.slice(0, 4).map((t, idx) => {
     let color = t.color;
@@ -224,16 +365,19 @@ export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
         TEAM_PALETTE[idx % TEAM_PALETTE.length];
     }
     usedColors.add(color);
-    const name = t.name.trim() || `Equipo ${idx + 1}`;
-    const members = t.members.slice(0, 5).map((m) => {
-      const skin = POKEMON_SKINS.find((s) => s.id === m.skinId) ?? POKEMON_SKINS[0];
+    const name = (typeof t.name === 'string' ? t.name.trim() : '') || `Equipo ${idx + 1}`;
+    const controller = VALID_CONTROLLERS.has(t.controller) ? t.controller : idx === 0 ? 'human' : 'ai_lv3';
+    const rawMembers = Array.isArray(t.members) && t.members.length > 0 ? t.members : defaults.teams[0].members;
+    const members = rawMembers.slice(0, 5).map((m) => {
+      const skin = POKEMON_SKINS.find((s) => s.id === m?.skinId) ?? POKEMON_SKINS[0];
+      const heldItem: HeldItemId = HELD_ITEMS.some((h) => h.id === m?.heldItem) ? m.heldItem! : 'none';
       return {
         skinId: skin.id,
-        name: m.name.trim() || skin.name,
-        heldItem: m.heldItem ?? 'none',
+        name: (typeof m?.name === 'string' ? m.name.trim() : '') || skin.name,
+        heldItem,
       };
     });
-    return { ...t, name, color, members };
+    return { ...t, id: typeof t.id === 'string' && t.id ? t.id : `team_${idx + 1}`, name, color, controller, members };
   });
   cfg.seed = Math.max(0, Math.floor(Math.abs(Number(cfg.seed) || 0)));
   return cfg;
@@ -340,12 +484,20 @@ interface GameStoreState {
   sfxVolume: number;
   musicVolume: number;
   musicEnabled: boolean;
+  narratorEnabled: boolean;
   particleQuality: 'high' | 'low';
   showFps: boolean;
   screenShake: number;
   colorblindMode: boolean;
   textScale: TextScaleOption;
-  familyFilter: boolean;
+  uiScale: number;
+  chargeMode: ChargeModeOption;
+  overheadMode: OverheadModeOption;
+  touchScale: number;
+  touchOpacity: number;
+  touchOffsetY: number;
+  favoriteWeapons: WeaponId[];
+  liveToast: LiveToastNotice | null;
   adaptiveAi: boolean;
   language: AppLanguage;
   keyBindings: KeyBindings;
@@ -367,6 +519,13 @@ interface GameStoreState {
   refreshTrainerProfile: () => void;
   claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; leveledUp: boolean };
   setUnlockAllOfflineOverride: (enabled: boolean) => void;
+  setCosmetics: (patch: Partial<CosmeticPreferences>) => void;
+  saveTeamPreset: (name: string, teamIdx: number) => void;
+  loadTeamPreset: (presetId: string, teamIdx: number) => void;
+  deleteTeamPreset: (presetId: string) => void;
+  pushLiveToast: (title: string, subtitle?: string, color?: string) => void;
+  dismissLiveToast: () => void;
+  triggerLiveAchievement: (achievementId: string) => void;
 
   // Setup mutations
   setTeamCount: (count: number) => void;
@@ -386,6 +545,7 @@ interface GameStoreState {
   setSeed: (seed: number) => void;
   setTurnTime: (seconds: number) => void;
   setSuddenDeathTurn: (turn: number) => void;
+  setSuddenDeathVariant: (variant: SuddenDeathVariant | undefined) => void;
   setCrateFrequency: (freq: number) => void;
   applyScheme: (scheme: MatchSchemeId) => void;
   setLegendaryEventEnabled: (enabled: boolean) => void;
@@ -406,12 +566,20 @@ interface GameStoreState {
   setSfxVolume: (v: number) => void;
   setMusicVolume: (v: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
+  setNarratorEnabled: (enabled: boolean) => void;
   setParticleQuality: (q: 'high' | 'low') => void;
   setShowFps: (show: boolean) => void;
   setScreenShake: (scale: number) => void;
   setColorblindMode: (enabled: boolean) => void;
   setTextScale: (scale: TextScaleOption) => void;
-  setFamilyFilter: (enabled: boolean) => void;
+  setUiScale: (scale: number) => void;
+  setChargeMode: (mode: ChargeModeOption) => void;
+  setOverheadMode: (mode: OverheadModeOption) => void;
+  setTouchScale: (scale: number) => void;
+  setTouchOpacity: (opacity: number) => void;
+  setTouchOffsetY: (offset: number) => void;
+  toggleFavoriteWeapon: (weaponId: WeaponId) => void;
+  resetSettingsToDefaults: () => void;
   setAdaptiveAi: (enabled: boolean) => void;
   setLanguage: (lang: AppLanguage) => void;
   setKeyBinding: (action: KeyAction, code: string) => void;
@@ -420,7 +588,7 @@ interface GameStoreState {
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   screen: 'menu',
-  setupConfig: createDefaultSetup(),
+  setupConfig: loadLastCustomSetup(),
   activeMatchConfig: null,
   pendingResumeSave: null,
   matchRunId: 0,
@@ -441,12 +609,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   sfxVolume: initialSettings.sfxVolume,
   musicVolume: initialSettings.musicVolume,
   musicEnabled: initialSettings.musicEnabled,
+  narratorEnabled: initialSettings.narratorEnabled,
   particleQuality: initialSettings.particleQuality,
   showFps: initialSettings.showFps,
   screenShake: initialSettings.screenShake,
   colorblindMode: initialSettings.colorblindMode,
   textScale: initialSettings.textScale,
-  familyFilter: initialSettings.familyFilter,
+  uiScale: initialSettings.uiScale,
+  chargeMode: initialSettings.chargeMode,
+  overheadMode: initialSettings.overheadMode,
+  touchScale: initialSettings.touchScale,
+  touchOpacity: initialSettings.touchOpacity,
+  touchOffsetY: initialSettings.touchOffsetY,
+  favoriteWeapons: initialSettings.favoriteWeapons,
+  liveToast: null,
   adaptiveAi: initialSettings.adaptiveAi,
   language: initialSettings.language,
   keyBindings: initialSettings.keyBindings,
@@ -556,6 +732,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     musicSequencer.notifyUserGesture();
     clearLocalMatch();
     const cfg = sanitizeMatchConfig(get().setupConfig);
+    persistLastCustomSetup(cfg);
     set((s) => ({
       setupConfig: cfg,
       activeMatchConfig: cfg,
@@ -662,6 +839,93 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ trainerProfile: next });
   },
 
+  setCosmetics: (patch) => {
+    const cur = get().trainerProfile;
+    const next: TrainerProfile = {
+      ...cur,
+      cosmetics: { ...DEFAULT_COSMETICS, ...(cur.cosmetics ?? {}), ...patch },
+    };
+    saveTrainerProfile(next);
+    set({ trainerProfile: next });
+  },
+
+  saveTeamPreset: (name, teamIdx) => {
+    const team = get().setupConfig.teams[teamIdx];
+    if (!team) return;
+    const trimmed = name.trim() || team.name;
+    const cur = get().trainerProfile;
+    const presets: SavedTeamPreset[] = [
+      ...(cur.savedTeamPresets ?? []).filter((p) => p.name !== trimmed),
+      {
+        id: `preset_${Date.now()}`,
+        name: trimmed,
+        members: team.members.map((m) => ({
+          name: m.name,
+          skinId: m.skinId,
+          heldItem: m.heldItem,
+        })),
+      },
+    ].slice(-8);
+    const next: TrainerProfile = { ...cur, savedTeamPresets: presets };
+    saveTrainerProfile(next);
+    set({ trainerProfile: next });
+  },
+
+  loadTeamPreset: (presetId, teamIdx) => {
+    const preset = (get().trainerProfile.savedTeamPresets ?? []).find((p) => p.id === presetId);
+    if (!preset) return;
+    set((s) => {
+      const teams = s.setupConfig.teams.map((t, idx) => {
+        if (idx !== teamIdx) return t;
+        const count = t.members.length;
+        const members = Array.from({ length: count }, (_, i) => {
+          const pm = preset.members[i % preset.members.length];
+          return {
+            name: pm.name,
+            skinId: pm.skinId,
+            heldItem: (pm.heldItem as HeldItemId) ?? 'none',
+          };
+        });
+        return { ...t, name: preset.name, members };
+      });
+      return { setupConfig: { ...s.setupConfig, teams } };
+    });
+  },
+
+  deleteTeamPreset: (presetId) => {
+    const cur = get().trainerProfile;
+    const presets = (cur.savedTeamPresets ?? []).filter((p) => p.id !== presetId);
+    const next: TrainerProfile = { ...cur, savedTeamPresets: presets };
+    saveTrainerProfile(next);
+    set({ trainerProfile: next });
+  },
+
+  pushLiveToast: (title, subtitle, color = '#FACC15') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    set({ liveToast: { id, title, subtitle, color } });
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        if (get().liveToast?.id === id) {
+          set({ liveToast: null });
+        }
+      }, 3600);
+    }
+  },
+
+  dismissLiveToast: () => set({ liveToast: null }),
+
+  triggerLiveAchievement: (achievementId) => {
+    const res = unlockLiveAchievement(achievementId);
+    if (!res) return;
+    set({ trainerProfile: res.profile });
+    soundEngine.playAchievement();
+    get().pushLiveToast(
+      `🏆 ${res.unlocked.title}`,
+      `${res.unlocked.description} (+${res.unlocked.xpReward} XP)`,
+      '#FACC15',
+    );
+  },
+
   setTeamCount: (count) =>
     set((s) => {
       const clamped = Math.max(2, Math.min(4, count));
@@ -757,6 +1021,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => ({ setupConfig: { ...s.setupConfig, turnTime } })),
   setSuddenDeathTurn: (suddenDeathTurn) =>
     set((s) => ({ setupConfig: { ...s.setupConfig, suddenDeathTurn } })),
+  setSuddenDeathVariant: (suddenDeathVariant) =>
+    set((s) => ({ setupConfig: { ...s.setupConfig, suddenDeathVariant } })),
   setCrateFrequency: (crateFrequency) =>
     set((s) => ({ setupConfig: { ...s.setupConfig, crateFrequency } })),
   applyScheme: (schemeId) =>
@@ -787,57 +1053,75 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   finishMatch: (summary, localPlayerId) => {
     clearLocalMatch();
     const cfg = get().activeMatchConfig;
-    // In online matches both teams are 'human': match localPlayerId to their actual team (Red OR Blue!)
-    const humanTeam =
-      (localPlayerId
-        ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
-        : undefined) ??
-      cfg?.teams.find((t) => t.controller === 'human') ??
-      cfg?.teams[0];
-    const won = Boolean(humanTeam && summary.winnerTeamId === humanTeam.id);
-    const playerTypes = (humanTeam?.members ?? []).map((m) => getSkinById(m.skinId).type);
-    const enemyDrownings = summary.teamStats
-      .filter((ts) => ts.teamId !== humanTeam?.id)
-      .reduce((acc, ts) => acc + ts.drownings, 0);
-    const humanDmg =
-      summary.teamStats.find((ts) => ts.teamId === humanTeam?.id)?.totalDamageDealt ?? 0;
+    // In online matches (localPlayerId provided), ONLY match teams containing localPlayerId.
+    // Spectators & non-duelist tournament observers have NO team and MUST NOT earn Red Team XP/wins!
+    const isOnlineSession = typeof localPlayerId === 'string' && localPlayerId.length > 0;
+    const humanTeam = isOnlineSession
+      ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
+      : (cfg?.teams.find((t) => t.controller === 'human') ?? cfg?.teams[0]);
 
     saveBalanceTelemetry(summary);
 
-    const missionOutcome = recordMissionMatchResult({
-      won,
-      playerTypes,
-      combosTriggered: summary.combosTriggered ?? 0,
-      enemiesDrowned: enemyDrownings,
-      wormsEvolved: summary.wormsEvolved ?? 0,
-      isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
-      dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
-      turnsPlayed: summary.totalTurns,
-      totalDamage: humanDmg,
-      biome: cfg?.biome,
-      topography: cfg?.topography,
-      seed: cfg?.seed,
-    });
+    let enrichedSummary: MatchSummary = summary;
+    let newlyCompleted: ReturnType<typeof recordMissionMatchResult>['newlyCompleted'] = [];
+    let progressionReward: ReturnType<typeof applyMatchProgression> | null = null;
 
-    const enrichedSummary: MatchSummary =
-      missionOutcome.dailyScore !== undefined
-        ? { ...summary, dailyScore: missionOutcome.dailyScore }
-        : summary;
+    if (humanTeam && !cfg?.tutorial && !cfg?.demoMode) {
+      const won = !summary.isDraw && summary.winnerTeamId === humanTeam.id;
+      const playerTypes = humanTeam.members.map((m) => getSkinById(m.skinId).type);
+      const enemyDrownings = summary.teamStats
+        .filter((ts) => ts.teamId !== humanTeam.id)
+        .reduce((acc, ts) => acc + ts.drownings, 0);
+      const humanDmg =
+        summary.teamStats.find((ts) => ts.teamId === humanTeam.id)?.totalDamageDealt ?? 0;
 
-    const progressionReward =
-      !cfg?.tutorial && !cfg?.demoMode && humanTeam
-        ? applyMatchProgression({
-            summary: enrichedSummary,
-            humanTeamId: humanTeam.id,
-            humanInitialWormCount: humanTeam.members.length,
-          })
-        : null;
+      const missionOutcome = recordMissionMatchResult({
+        won,
+        playerTypes,
+        combosTriggered: summary.combosTriggered ?? 0,
+        enemiesDrowned: enemyDrownings,
+        wormsEvolved: summary.wormsEvolved ?? 0,
+        isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
+        dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
+        turnsPlayed: summary.totalTurns,
+        totalDamage: humanDmg,
+        biome: cfg?.biome,
+        topography: cfg?.topography,
+        seed: cfg?.seed,
+      });
+
+      if (missionOutcome.dailyScore !== undefined) {
+        enrichedSummary = { ...summary, dailyScore: missionOutcome.dailyScore };
+      }
+      newlyCompleted = missionOutcome.newlyCompleted;
+
+      progressionReward = applyMatchProgression({
+        summary: enrichedSummary,
+        humanTeamId: humanTeam.id,
+        humanInitialWormCount: humanTeam.members.length,
+      });
+
+      // Play tailored outcome sting + Spanish narrator + progression chimes!
+      const outcome = enrichedSummary.isDraw
+        ? 'draw'
+        : enrichedSummary.winnerTeamId === humanTeam.id
+          ? 'victory'
+          : 'defeat';
+      soundEngine.playMatchOutcome(outcome);
+      if (progressionReward.leveledUp) {
+        window.setTimeout(() => soundEngine.playLevelUp(), 1600);
+      } else if (progressionReward.newlyUnlockedSkins.length > 0) {
+        window.setTimeout(() => soundEngine.playCreatureUnlock(), 1600);
+      } else if (enrichedSummary.isDailyChallenge && outcome === 'victory') {
+        window.setTimeout(() => soundEngine.playDailyDone(), 1600);
+      }
+    }
 
     set({
       lastSummary: enrichedSummary,
       lastProgressionReward: progressionReward,
       trainerProfile: progressionReward?.profile ?? loadTrainerProfile(),
-      recentlyCompletedMissions: missionOutcome.newlyCompleted,
+      recentlyCompletedMissions: newlyCompleted,
       screen: 'victory',
       arsenalOpen: false,
       pauseOpen: false,
@@ -877,6 +1161,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return { musicEnabled: enabled };
     });
   },
+  setNarratorEnabled: (enabled) => {
+    narratorEngine.setEnabled(enabled);
+    set((s) => {
+      const next = { ...s, narratorEnabled: enabled };
+      saveSettings(extractSettings(next));
+      return { narratorEnabled: enabled };
+    });
+  },
   setParticleQuality: (particleQuality) =>
     set((s) => {
       const next = { ...s, particleQuality };
@@ -908,12 +1200,88 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       saveSettings(extractSettings(next));
       return { textScale };
     }),
-  setFamilyFilter: (familyFilter) =>
+  setUiScale: (uiScale) =>
     set((s) => {
-      const next = { ...s, familyFilter };
+      const clamped = Math.max(0.85, Math.min(1.3, uiScale));
+      applyUiScaleToDocument(clamped);
+      const next = { ...s, uiScale: clamped };
       saveSettings(extractSettings(next));
-      return { familyFilter };
+      return { uiScale: clamped };
     }),
+  setChargeMode: (chargeMode) =>
+    set((s) => {
+      const next = { ...s, chargeMode };
+      saveSettings(extractSettings(next));
+      return { chargeMode };
+    }),
+  setOverheadMode: (overheadMode) =>
+    set((s) => {
+      const next = { ...s, overheadMode };
+      saveSettings(extractSettings(next));
+      return { overheadMode };
+    }),
+  setTouchScale: (touchScale) =>
+    set((s) => {
+      const clamped = Math.max(0.8, Math.min(1.35, touchScale));
+      const next = { ...s, touchScale: clamped };
+      saveSettings(extractSettings(next));
+      return { touchScale: clamped };
+    }),
+  setTouchOpacity: (touchOpacity) =>
+    set((s) => {
+      const clamped = Math.max(0.45, Math.min(1, touchOpacity));
+      const next = { ...s, touchOpacity: clamped };
+      saveSettings(extractSettings(next));
+      return { touchOpacity: clamped };
+    }),
+  setTouchOffsetY: (touchOffsetY) =>
+    set((s) => {
+      const clamped = Math.max(0, Math.min(48, touchOffsetY));
+      const next = { ...s, touchOffsetY: clamped };
+      saveSettings(extractSettings(next));
+      return { touchOffsetY: clamped };
+    }),
+  toggleFavoriteWeapon: (weaponId) =>
+    set((s) => {
+      const exists = s.favoriteWeapons.includes(weaponId);
+      const favoriteWeapons = exists
+        ? s.favoriteWeapons.filter((w) => w !== weaponId)
+        : [...s.favoriteWeapons, weaponId].slice(-6);
+      const next = { ...s, favoriteWeapons };
+      saveSettings(extractSettings(next));
+      return { favoriteWeapons };
+    }),
+  resetSettingsToDefaults: () => {
+    const def = defaultSettings();
+    soundEngine.setVolume(def.sfxVolume);
+    narratorEngine.setVolume(def.sfxVolume);
+    narratorEngine.setEnabled(def.narratorEnabled);
+    musicSequencer.setVolume(def.musicVolume);
+    musicSequencer.setEnabled(def.musicEnabled);
+    applyUiScaleToDocument(def.uiScale);
+    saveSettings(def);
+    set({
+      sfxVolume: def.sfxVolume,
+      musicVolume: def.musicVolume,
+      musicEnabled: def.musicEnabled,
+      narratorEnabled: def.narratorEnabled,
+      particleQuality: def.particleQuality,
+      showFps: def.showFps,
+      screenShake: def.screenShake,
+      colorblindMode: def.colorblindMode,
+      textScale: def.textScale,
+      uiScale: def.uiScale,
+      chargeMode: def.chargeMode,
+      overheadMode: def.overheadMode,
+      touchScale: def.touchScale,
+      touchOpacity: def.touchOpacity,
+      touchOffsetY: def.touchOffsetY,
+      favoriteWeapons: def.favoriteWeapons,
+      adaptiveAi: def.adaptiveAi,
+      language: def.language,
+      keyBindings: def.keyBindings,
+    });
+  },
   setAdaptiveAi: (adaptiveAi) =>
     set((s) => {
       const next = { ...s, adaptiveAi };

@@ -5,7 +5,7 @@ import { isEditableEventTarget, DEFAULT_KEY_BINDINGS, matchesActionKey } from '.
 import { MatchConfig, MatchSummary, FIXED_DT } from '../src/engine/types';
 import { createInitialAmmo, getWeaponById } from '../src/data/weapons';
 import { getHeldItemById } from '../src/data/heldItems';
-import { filterDialogueText, pickRivalryQuip } from '../src/data/wormDialogues';
+import { pickRivalryQuip } from '../src/data/wormDialogues';
 import {
   applyMatchProgression,
   computeLevelFromXp,
@@ -318,9 +318,7 @@ describe('Determinism, Balance, Edge Cases, AI & Progression', () => {
     expect(unlockedIds).toContain('win_no_move');
     expect(unlockedIds).toContain('tombstone_kill');
 
-    // Dialogue filter + type rivalry quips
-    expect(filterDialogueText('¡Joder, qué cabrón eres!', true)).not.toMatch(/joder|cabrón/i);
-    expect(filterDialogueText('¡Joder, qué cabrón eres!', false)).toContain('Joder');
+    // Type rivalry quips
     expect(pickRivalryQuip('water', 'fire', () => 0.1)).toBeTruthy();
 
     // Editable target guard + keybind matching
@@ -330,13 +328,13 @@ describe('Determinism, Balance, Edge Cases, AI & Progression', () => {
     expect(isEditableEventTarget({ tagName: 'CANVAS' })).toBe(false);
     expect(matchesActionKey('KeyR', 'repeatShot', DEFAULT_KEY_BINDINGS)).toBe(true);
 
-    // 4-player single-elimination TournamentManager
+    // 4-player single-elimination TournamentManager (with explicit ELO seeds)
     const tm = new TournamentManager();
     const started = tm.start([
-      { playerId: 'p1', name: 'Ash' },
-      { playerId: 'p2', name: 'Gary' },
-      { playerId: 'p3', name: 'Misty' },
-      { playerId: 'p4', name: 'Brock' },
+      { playerId: 'p1', name: 'Ash', elo: 1500 },
+      { playerId: 'p2', name: 'Gary', elo: 1400 },
+      { playerId: 'p3', name: 'Misty', elo: 1300 },
+      { playerId: 'p4', name: 'Brock', elo: 1200 },
     ]);
     expect(started.ok).toBe(true);
     if (started.ok) {

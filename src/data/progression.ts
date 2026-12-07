@@ -65,6 +65,57 @@ const UNLOCK_ORDER: readonly PokemonSkinId[] = [
   ),
 ];
 
+export interface CreatureMasteryEntry {
+  matches: number;
+  kos: number;
+  damage: number;
+}
+
+export type MasteryTier = 'none' | 'bronze' | 'silver' | 'gold';
+
+export function getMasteryTier(entry?: CreatureMasteryEntry): {
+  tier: MasteryTier;
+  labelEs: string;
+  labelEn: string;
+  score: number;
+  nextScore: number;
+} {
+  const score = entry ? entry.matches * 20 + entry.kos * 35 + Math.floor(entry.damage / 25) : 0;
+  if (score >= 450) return { tier: 'gold', labelEs: 'Oro · Maestro', labelEn: 'Gold · Master', score, nextScore: 450 };
+  if (score >= 180) return { tier: 'silver', labelEs: 'Plata · Veterano', labelEn: 'Silver · Veteran', score, nextScore: 450 };
+  if (score >= 50) return { tier: 'bronze', labelEs: 'Bronce · Aprendiz', labelEn: 'Bronze · Adept', score, nextScore: 180 };
+  return { tier: 'none', labelEs: 'Novato', labelEn: 'Rookie', score, nextScore: 50 };
+}
+
+export interface CosmeticPreferences {
+  tombstoneStyle: 'pokeball' | 'crystal' | 'crown' | 'skull';
+  shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma';
+  trainerBanner: 'kanto' | 'volcano' | 'glacier' | 'ghost';
+}
+
+export interface SavedTeamPreset {
+  id: string;
+  name: string;
+  members: { name: string; skinId: PokemonSkinId; heldItem?: string }[];
+}
+
+export interface TieredAchievementDef {
+  id: string;
+  titleEs: string;
+  titleEn: string;
+  metric: 'matchesWon' | 'totalKos' | 'totalSuperEffective' | 'totalDrownings';
+  bronze: number;
+  silver: number;
+  gold: number;
+}
+
+export const TIERED_ACHIEVEMENTS: readonly TieredAchievementDef[] = [
+  { id: 'tier_wins', titleEs: 'Campeón de Combates', titleEn: 'Battle Champion', metric: 'matchesWon', bronze: 3, silver: 15, gold: 40 },
+  { id: 'tier_kos', titleEs: 'Cazador de KOs', titleEn: 'KO Hunter', metric: 'totalKos', bronze: 10, silver: 50, gold: 150 },
+  { id: 'tier_supereff', titleEs: 'Estratega Elemental', titleEn: 'Elemental Strategist', metric: 'totalSuperEffective', bronze: 10, silver: 40, gold: 120 },
+  { id: 'tier_drowns', titleEs: 'Señor de las Mareas', titleEn: 'Tide Master', metric: 'totalDrownings', bronze: 5, silver: 20, gold: 60 },
+];
+
 export interface TrainerProfile {
   xp: number;
   level: number;
@@ -78,7 +129,17 @@ export interface TrainerProfile {
   offlineStreak: number;
   adaptiveAiDelta: number; // -2 .. +2
   unlockAllOfflineOverride: boolean;
+  creatureMastery?: Record<string, CreatureMasteryEntry>;
+  cosmetics?: CosmeticPreferences;
+  savedTeamPresets?: SavedTeamPreset[];
+  claimedSeasonReward?: string;
 }
+
+export const DEFAULT_COSMETICS: CosmeticPreferences = {
+  tombstoneStyle: 'pokeball',
+  shotTrailStyle: 'classic',
+  trainerBanner: 'kanto',
+};
 
 const DEFAULT_PROFILE: TrainerProfile = {
   xp: 0,
@@ -92,6 +153,9 @@ const DEFAULT_PROFILE: TrainerProfile = {
   offlineStreak: 0,
   adaptiveAiDelta: 0,
   unlockAllOfflineOverride: false,
+  creatureMastery: {},
+  cosmetics: { ...DEFAULT_COSMETICS },
+  savedTeamPresets: [],
 };
 
 const PROFILE_STORAGE_KEY = 'pokeworms_trainer_profile_v2';
@@ -144,6 +208,15 @@ export function loadTrainerProfile(): TrainerProfile {
         unlockedAchievements: Array.isArray(obj.unlockedAchievements)
           ? obj.unlockedAchievements.filter((x): x is string => typeof x === 'string')
           : [],
+        creatureMastery:
+          obj.creatureMastery && typeof obj.creatureMastery === 'object'
+            ? obj.creatureMastery
+            : {},
+        cosmetics: {
+          ...DEFAULT_COSMETICS,
+          ...(obj.cosmetics && typeof obj.cosmetics === 'object' ? obj.cosmetics : {}),
+        },
+        savedTeamPresets: Array.isArray(obj.savedTeamPresets) ? obj.savedTeamPresets : [],
       };
     },
   });
@@ -189,6 +262,21 @@ export function grantTrainerXp(
   return { profile: cur, leveledUp: cur.level > prevLevel, newlyUnlockedSkins };
 }
 
+/**
+ * Unlocks an achievement live mid-match (returns def + updated profile if newly unlocked).
+ */
+export function unlockLiveAchievement(
+  id: string,
+): { unlocked: AchievementDef; profile: TrainerProfile } | null {
+  const def = ACHIEVEMENTS.find((a) => a.id === id);
+  if (!def) return null;
+  const profile = loadTrainerProfile();
+  if (profile.unlockedAchievements.includes(id)) return null;
+  profile.unlockedAchievements = [...profile.unlockedAchievements, id];
+  const res = grantTrainerXp(def.xpReward, profile);
+  return { unlocked: def, profile: res.profile };
+}
+
 export interface MatchProgressionReward {
   xpEarned: number;
   leveledUp: boolean;
@@ -231,10 +319,25 @@ export function applyMatchProgression(params: {
   profile.totalDrownings += enemyDrownings;
   profile.totalSuperEffective += teamStat?.superEffectiveHits ?? 0;
 
+  // Update per-creature mastery progress
+  if (summary.skinTelemetry) {
+    const mastery = { ...(profile.creatureMastery ?? {}) };
+    for (const [skinId, st] of Object.entries(summary.skinTelemetry)) {
+      const prev = mastery[skinId] ?? { matches: 0, kos: 0, damage: 0 };
+      mastery[skinId] = {
+        matches: prev.matches + 1,
+        kos: prev.kos + (st.kos ?? 0),
+        damage: prev.damage + Math.round(st.damage ?? 0),
+      };
+    }
+    profile.creatureMastery = mastery;
+  }
+
   let xpEarned = won ? 110 : 45;
   xpEarned += Math.min(80, Math.round((teamStat?.totalDamageDealt ?? 0) * 0.2));
   xpEarned += (teamStat?.kos ?? 0) * 20;
   xpEarned += (summary.combosTriggered ?? 0) * 15;
+  xpEarned += Math.min(250, summary.skillshotBonusXp ?? 0);
   if (summary.isDailyChallenge && won) xpEarned += 85;
 
   const unlockedSet = new Set(profile.unlockedAchievements);
@@ -283,22 +386,29 @@ export function applyMatchProgression(params: {
   check('quick_win', won && summary.totalTurns <= 6);
   check('flawless_team', won && (teamStat?.aliveWorms ?? 0) >= Math.max(1, humanInitialWormCount));
 
-  const res = grantTrainerXp(xpEarned, profile);
+  const prevLevel = profile.level;
+  let res = grantTrainerXp(xpEarned, profile);
+  const newlyUnlockedSkins = [...res.newlyUnlockedSkins];
+
+  // Collector depends on the post-XP unlock count, so it is granted in a second pass.
+  // Keep the returned profile/xp/skins in sync with what was actually saved.
   if (getUnlockedOfflineSkins(res.profile).size >= 20 && !unlockedSet.has('collector_20')) {
     const def = ACHIEVEMENTS.find((a) => a.id === 'collector_20');
     if (def) {
       res.profile.unlockedAchievements.push(def.id);
       newlyUnlockedAchievements.push(def);
-      grantTrainerXp(def.xpReward, res.profile);
+      xpEarned += def.xpReward;
+      res = grantTrainerXp(def.xpReward, res.profile);
+      newlyUnlockedSkins.push(...res.newlyUnlockedSkins);
     }
   }
 
   return {
     xpEarned,
-    leveledUp: res.leveledUp,
+    leveledUp: res.profile.level > prevLevel,
     newLevel: res.profile.level,
     newlyUnlockedAchievements,
-    newlyUnlockedSkins: res.newlyUnlockedSkins,
+    newlyUnlockedSkins,
     profile: res.profile,
   };
 }

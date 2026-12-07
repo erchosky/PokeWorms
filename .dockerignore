@@ -4,6 +4,8 @@ dist-server
 .git
 .github
 .claude
+tests
+deploy
 server/data
 *.sqlite
 *.sqlite-wal

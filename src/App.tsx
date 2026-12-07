@@ -11,8 +11,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { DEFAULT_COSMETICS } from './data/progression';
 import { getSchemeById } from './data/schemes';
-import { getWeaponById, WeaponId } from './data/weapons';
+import { getWeaponById, WEAPONS, WeaponId } from './data/weapons';
 import { GameEngine } from './engine/GameEngine';
 import {
   GamepadPoller,
@@ -20,18 +21,20 @@ import {
   matchesActionKey,
 } from './engine/InputManager';
 import { saveLocalMatch } from './engine/MatchPersistence';
-import { InputState } from './engine/types';
+import { InputState, TimeOfDay } from './engine/types';
+import { reportClientError } from './net/errorReporter';
 import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
 import { MapPingPayload } from './net/protocol';
 import { CanvasRenderer } from './renderer/CanvasRenderer';
 import { assetLoader } from './renderer/AssetLoader';
 import { spriteLoader } from './renderer/SpriteLoader';
-import { musicSequencer } from './audio/MusicSequencer';
+import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
 import { useOnlineStore } from './store/useOnlineStore';
 import { GameHUD } from './ui/GameHUD';
 import { MainMenu } from './ui/MainMenu';
+import { MatchIntroOverlay } from './ui/MatchIntroOverlay';
 import { isPhonePortrait } from './ui/orientation';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
@@ -80,6 +83,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('PokéWorms UI error:', error, info);
+    reportClientError('react.errorBoundary', error, true);
   }
 
   render(): ReactNode {
@@ -124,6 +128,7 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onToggleAirstrikeDir,
   onRepeatLastShot,
   onCapturePhoto,
+  onRotateGirder,
   onTouchInput,
   onResetInputs,
   onSelectWeapon,
@@ -140,6 +145,7 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onToggleAirstrikeDir: () => void;
   onRepeatLastShot?: () => void;
   onCapturePhoto?: () => void;
+  onRotateGirder: (deltaRad: number) => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
   onSelectWeapon: (id: WeaponId) => void;
@@ -212,8 +218,10 @@ const MatchHudLayer = memo(function MatchHudLayer({
         onCenterCamera={onCenterCamera}
         onSetFuse={onSetFuse}
         onToggleAirstrikeDir={onToggleAirstrikeDir}
+        onSelectWeapon={onSelectWeapon}
         onRepeatLastShot={onRepeatLastShot}
         onCapturePhoto={onCapturePhoto}
+        onRotateGirder={onRotateGirder}
         onTouchInput={onTouchInput}
         onResetInputs={onResetInputs}
       />
@@ -260,6 +268,8 @@ function MatchView() {
   const victoryTimeoutRef = useRef<number | null>(null);
   const pingsRef = useRef<MapPingPayload[]>([]);
   const [loopError, setLoopError] = useState<string | null>(null);
+  const [showIntro, setShowIntro] = useState(false);
+  const [introTimeOfDay, setIntroTimeOfDay] = useState<TimeOfDay>('day');
 
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const matchRunId = useGameStore((s) => s.matchRunId);
@@ -269,7 +279,8 @@ function MatchView() {
   const screenShake = useGameStore((s) => s.screenShake);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
   const textScale = useGameStore((s) => s.textScale);
-  const familyFilter = useGameStore((s) => s.familyFilter);
+  const overheadMode = useGameStore((s) => s.overheadMode);
+  const trainerProfile = useGameStore((s) => s.trainerProfile);
   const photoMode = useGameStore((s) => s.photoMode);
   const photoFilter = useGameStore((s) => s.photoFilter);
   const setHud = useGameStore((s) => s.setHud);
@@ -280,6 +291,7 @@ function MatchView() {
 
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const mutedPlayerIds = useOnlineStore((s) => s.mutedPlayerIds);
+  const cosmetics = trainerProfile.cosmetics ?? DEFAULT_COSMETICS;
 
   useEffect(() => {
     rendererRef.current?.setMutedPlayerIds(mutedPlayerIds);
@@ -288,15 +300,27 @@ function MatchView() {
   useEffect(() => {
     if (engineRef.current) {
       engineRef.current.camera.shakeScale = screenShake;
-      engineRef.current.familyFilter = familyFilter;
     }
     if (rendererRef.current) {
       rendererRef.current.colorblindMode = colorblindMode;
+      rendererRef.current.overheadMode = overheadMode;
+      rendererRef.current.tombstoneStyle = cosmetics.tombstoneStyle;
+      rendererRef.current.shotTrailStyle = cosmetics.shotTrailStyle;
       rendererRef.current.speechBubbleScale =
         textScale === 'xlarge' ? 1.32 : textScale === 'large' ? 1.16 : 1.0;
       rendererRef.current.photoFilter = photoMode ? photoFilter : 'none';
     }
-  }, [screenShake, familyFilter, colorblindMode, textScale, photoMode, photoFilter, matchRunId]);
+  }, [
+    screenShake,
+    colorblindMode,
+    overheadMode,
+    cosmetics.tombstoneStyle,
+    cosmetics.shotTrailStyle,
+    textScale,
+    photoMode,
+    photoFilter,
+    matchRunId,
+  ]);
 
   // Pause arcade music & suspend AudioContext cleanly when paused/modals open
   useEffect(() => {
@@ -319,6 +343,7 @@ function MatchView() {
       new Set(activeMatchConfig.teams.flatMap((t) => t.members.map((m) => m.skinId))),
     );
     spriteLoader.preloadAll(matchSkins);
+    soundEngine.preloadCries(matchSkins);
     assetLoader.preloadMatchAssets(activeMatchConfig.biome);
 
     const canvas = canvasRef.current;
@@ -354,7 +379,10 @@ function MatchView() {
           lastSavedTurn = snapshot.turnCount;
           window.setTimeout(() => {
             if (engineRef.current === engine) {
-              saveLocalMatch(engine.exportLocalSaveState());
+              const savedOk = saveLocalMatch(engine.exportLocalSaveState());
+              if (!savedOk) {
+                reportClientError('saveLocalMatch', 'No se pudo guardar la partida local (cuota/almacenamiento)', false);
+              }
             }
           }, 0);
         }
@@ -373,16 +401,26 @@ function MatchView() {
               summary.finalKillShot ?? null,
             );
           }, 0);
-          // Forward anonymized weapon/skin balance telemetry in online matches
-          const liveOnline = useOnlineStore.getState();
-          if (liveOnline.inOnlineMatch && summary.weaponTelemetry) {
+          // Online balance telemetry is recorded authoritatively ONCE on the server. Offline matches
+          // (vs CPU, most of the play time) are reported by the client — only with a registered account.
+          if (
+            !useOnlineStore.getState().inOnlineMatch &&
+            useOnlineStore.getState().account &&
+            !activeMatchConfig.tutorial &&
+            !activeMatchConfig.demoMode
+          ) {
             const client = getLoadedOnlineClient();
             if (client) {
-              const weaponsPayload: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
-              for (const [wid, st] of Object.entries(summary.weaponTelemetry)) {
-                if (st) weaponsPayload[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
+              const weapons: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
+              for (const [wid, st] of Object.entries(summary.weaponTelemetry ?? {})) {
+                if (st) weapons[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
               }
-              void client.reportBalanceTelemetry({ weapons: weaponsPayload });
+              const skins: Record<string, { picks: number; wins: number; kos: number }> = {};
+              for (const [sid, st] of Object.entries(summary.skinTelemetry ?? {})) {
+                const prev = skins[sid] ?? { picks: 0, wins: 0, kos: 0 };
+                skins[sid] = { picks: prev.picks + 1, wins: prev.wins + (st.won ? 1 : 0), kos: prev.kos + st.kos };
+              }
+              void client.reportBalanceTelemetry({ weapons, skins });
             }
           }
           victoryTimeoutRef.current = window.setTimeout(() => {
@@ -398,6 +436,17 @@ function MatchView() {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
         tutorialDirector?.onEvent(ev);
+        if (ev.type === 'weather_change') {
+          soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
+        }
+        // Live mid-match achievement toasts (offline / human matches)
+        if (!activeMatchConfig.tutorial && !activeMatchConfig.demoMode && !useOnlineStore.getState().inOnlineMatch) {
+          const st = useGameStore.getState();
+          if (ev.type === 'evolution') st.triggerLiveAchievement('mega_evolve');
+          else if (ev.type === 'girder_place') st.triggerLiveAchievement('girder_builder');
+          else if (ev.type === 'holy_choir') st.triggerLiveAchievement('holy_pokeball');
+          else if (ev.type === 'hyper_beam_fire') st.triggerLiveAchievement('hyper_beam_blast');
+        }
       },
       onTerrainRegionDirty: (rect, applyScorch) => {
         if (document.hidden) {
@@ -419,8 +468,22 @@ function MatchView() {
     });
 
     engine.camera.shakeScale = initStore.screenShake;
-    engine.familyFilter = initStore.familyFilter;
+    const initCos = initStore.trainerProfile.cosmetics ?? DEFAULT_COSMETICS;
+    renderer.overheadMode = initStore.overheadMode;
+    renderer.tombstoneStyle = initCos.tombstoneStyle;
+    renderer.shotTrailStyle = initCos.shotTrailStyle;
     engineRef.current = engine;
+    const isFreshLocalMatch =
+      !useOnlineStore.getState().inOnlineMatch &&
+      !initStore.pendingResumeSave &&
+      !activeMatchConfig.tutorial &&
+      !activeMatchConfig.demoMode;
+    setShowIntro(isFreshLocalMatch);
+    setIntroTimeOfDay(engine.timeOfDay);
+    soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
+    if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave) {
+      soundEngine.playMatchStart();
+    }
     if (initStore.pendingResumeSave && !useOnlineStore.getState().inOnlineMatch) {
       engine.restoreLocalSaveState(initStore.pendingResumeSave);
       renderer.syncTerrain(engine);
@@ -591,7 +654,9 @@ function MatchView() {
     const initial = measureCanvas();
     let logicalW = initial.w;
     let logicalH = initial.h;
-    let dynamicDprCap = useGameStore.getState().particleQuality === 'low' ? 1.0 : 1.5;
+    // Native Retina/HiDPI crispness (up to 2.0x DPR matching HTML menus; backs off only if sustained FPS < 40)
+    const targetHighDpr = Math.min(2, window.devicePixelRatio || 1);
+    let dynamicDprCap = useGameStore.getState().particleQuality === 'low' ? 1.0 : targetHighDpr;
     let dpr = Math.min(dynamicDprCap, window.devicePixelRatio || 1);
     let canvasRect = initial.rect;
     const computeMinimapVisible = (w: number, h: number) => w >= 640 && h > 520;
@@ -618,6 +683,8 @@ function MatchView() {
       minimapVisible = computeMinimapVisible(logicalW, logicalH);
       engine.camera.setViewport(logicalW, logicalH);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       if (renderNow) {
         renderer.render(ctx, engine, 0, logicalW, logicalH);
       }
@@ -747,7 +814,11 @@ function MatchView() {
       } else if (matchesActionKey(code, 'fire', bindings)) {
         e.preventDefault();
         if (!e.repeat) {
-          sendOrSetInput({ fireJustPressed: true, fireHeld: true });
+          if (store.chargeMode === 'toggle' && engine.turnMachine.phase === 'CHARGING') {
+            sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+          } else {
+            sendOrSetInput({ fireJustPressed: true, fireHeld: true });
+          }
         }
       } else if (matchesActionKey(code, 'jumpForward', bindings)) {
         e.preventDefault();
@@ -759,24 +830,37 @@ function MatchView() {
         engine.centerCameraOnActiveWorm();
       } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
         if (!e.repeat) engine.repeatLastShot();
-      } else if (
-        code === 'Digit1' ||
-        code === 'Digit2' ||
-        code === 'Digit3' ||
-        code === 'Digit4' ||
-        code === 'Digit5'
-      ) {
+      } else if (code === 'KeyQ' && canControlNow()) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('pokeworms:toggle-favorites'));
+      } else if (/^Digit[1-9]$/.test(code)) {
         if (canControlNow()) {
-          const fuseSec = Number(code.slice(5));
-          if (isOnline && onlineClient) onlineClient.sendSetFuse(fuseSec);
-          else engine.setGrenadeFuse(fuseSec, false);
+          const num = Number(code.slice(5));
+          const selDef = activeTeamNow ? getWeaponById(activeTeamNow.selectedWeapon) : null;
+          if (selDef?.configurableFuse && num <= 5) {
+            if (isOnline && onlineClient) onlineClient.sendSetFuse(num);
+            else engine.setGrenadeFuse(num, false);
+          } else {
+            // Keys 1-9 quick-select weapons (favorites first, then standard arsenal)
+            const favs = store.favoriteWeapons;
+            const orderedIds = [
+              ...favs,
+              ...WEAPONS.map((w) => w.id).filter((id) => !favs.includes(id)),
+            ];
+            const pickedId = orderedIds[num - 1];
+            if (pickedId) {
+              if (isOnline && onlineClient) onlineClient.sendSelectWeapon(pickedId);
+              else engine.selectWeapon(pickedId, false);
+            }
+          }
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (isEditableEventTarget(e.target)) return;
-      const bindings = useGameStore.getState().keyBindings;
+      const storeUp = useGameStore.getState();
+      const bindings = storeUp.keyBindings;
       const code = e.code;
       if (matchesActionKey(code, 'moveLeft', bindings)) {
         sendOrSetInput({ left: false });
@@ -787,7 +871,9 @@ function MatchView() {
       } else if (matchesActionKey(code, 'aimDown', bindings)) {
         sendOrSetInput({ down: false });
       } else if (matchesActionKey(code, 'fire', bindings)) {
-        sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+        if (storeUp.chargeMode !== 'toggle') {
+          sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+        }
       }
     };
 
@@ -975,6 +1061,10 @@ function MatchView() {
       }
     };
 
+    const onDblClick = () => {
+      engine.centerCameraOnActiveWorm();
+    };
+
     const detachAllListeners = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
@@ -986,6 +1076,7 @@ function MatchView() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       canvas.removeEventListener('mousedown', onMouseDown);
+      canvas.removeEventListener('dblclick', onDblClick);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       canvas.removeEventListener('wheel', onWheel);
@@ -999,6 +1090,7 @@ function MatchView() {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     canvas.addEventListener('mousedown', onMouseDown);
+    canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -1017,9 +1109,12 @@ function MatchView() {
     let dprDownscaleCount = 0;
     let dprUpscaleAllowedAt = 0;
     const gamepadPoller = new GamepadPoller();
+    let gamepadWasInModal = false;
     let gamepadWasActive = false;
+    let consecutiveLoopErrors = 0;
 
     let wasRotateBlocked = false;
+    let lastHeartbeatAt = 0;
     const frame = (now: number) => {
       try {
         const rawDt = Math.max(0, (now - lastTime) / 1000);
@@ -1038,6 +1133,10 @@ function MatchView() {
 
         // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
         if (store.photoMode && !document.hidden) {
+          const gpPhoto = gamepadPoller.poll();
+          if (gpPhoto?.pausePressed || gpPhoto?.cancelPressed) {
+            store.setPhotoMode(false);
+          }
           engine.camera.update(dt);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderer.render(ctx, engine, 0, logicalW, logicalH);
@@ -1045,22 +1144,49 @@ function MatchView() {
           return;
         }
 
-        // Poll Gamepad controller (handles disconnect cleanly + Start button for Pause + resets on modal open)
+        // Poll Gamepad controller (preserves toggle-button edge state so Start/Y never flicker!)
         if (pausedNow || store.arsenalOpen) {
+          gamepadWasInModal = true;
           if (gamepadWasActive) {
             gamepadWasActive = false;
-            gamepadPoller.reset();
+            gamepadPoller.reset(false);
             sendOrResetInputs(true);
           }
-          const gpPause = gamepadPoller.poll();
-          if (gpPause?.pausePressed && !store.arsenalOpen) {
-            store.setPauseOpen(!store.pauseOpen);
+          const gpModal = gamepadPoller.poll();
+          if (gpModal) {
+            if (store.arsenalOpen) {
+              if (gpModal.toggleArsenal || gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setArsenalOpen(false);
+              } else if (gpModal.navLeft) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'left' }));
+              } else if (gpModal.navRight) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'right' }));
+              } else if (gpModal.navUp) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'up' }));
+              } else if (gpModal.navDown) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'down' }));
+              } else if (gpModal.confirmPressed) {
+                window.dispatchEvent(new CustomEvent('pokeworms:gp-arsenal-nav', { detail: 'confirm' }));
+              }
+            } else if (store.typeChartOpen) {
+              if (gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setTypeChartOpen(false);
+              }
+            } else if (store.pauseOpen) {
+              if (gpModal.pausePressed || gpModal.cancelPressed) {
+                store.setPauseOpen(false);
+              }
+            }
           }
         } else {
           const gp = gamepadPoller.poll();
-          if (gp) {
+          if (gamepadWasInModal) {
+            // First frame after a menu/modal closed: the button that closed it (B = jump,
+            // A = fire, Start…) is still held. This poll only primes edge detection so it
+            // can never leak into the match as a jump or a shot.
+            gamepadWasInModal = false;
+          } else if (gp) {
             if (gp.pausePressed) {
-              gamepadPoller.reset();
               sendOrResetInputs(true);
               store.setPauseOpen(true);
             } else {
@@ -1081,9 +1207,8 @@ function MatchView() {
                 });
               }
               if (gp.toggleArsenal && canControlNow()) {
-                gamepadPoller.reset();
                 sendOrResetInputs(true);
-                store.setArsenalOpen(!store.arsenalOpen);
+                store.setArsenalOpen(true);
               }
               if (gp.centerCamera) engine.centerCameraOnActiveWorm();
               if (gp.repeatShot && !isOnline) engine.repeatLastShot();
@@ -1102,6 +1227,26 @@ function MatchView() {
           }
           engine.tick(dt);
           tutorialDirector?.onFrame();
+          // Positional stereo listener + final-5s tension music + low-HP heartbeat!
+          soundEngine.setListenerContext(engine.camera.x, logicalW / Math.max(0.4, engine.camera.zoom));
+          const isUrgent =
+            (engine.turnMachine.phase === 'PLAYER_CONTROL' || engine.turnMachine.phase === 'CHARGING') &&
+            engine.turnMachine.turnTimer <= 5 &&
+            engine.turnMachine.turnTimer > 0;
+          musicSequencer.setUrgency(isUrgent);
+          const actW = engine.getActiveWorm();
+          if (
+            actW &&
+            actW.alive &&
+            actW.hp > 0 &&
+            actW.hp <= 28 &&
+            engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+            !engine.isActiveWormAI() &&
+            now - lastHeartbeatAt > 1100
+          ) {
+            lastHeartbeatAt = now;
+            soundEngine.playLowHealthHeartbeat();
+          }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderer.render(ctx, engine, dt, logicalW, logicalH);
 
@@ -1178,12 +1323,12 @@ function MatchView() {
               fpsRef.current.textContent = `${fps} FPS`;
             }
             const qual = useGameStore.getState().particleQuality;
-            // Monotonic backoff adaptive DPR (never oscillates forever and never renders a duplicate frame!)
+            // Monotonic backoff adaptive DPR (2.0 -> 1.5 -> 1.0 only if sustained FPS < 40)
             if (fps < 40 && dynamicDprCap > 1.0) {
               lowFpsStreak++;
               highFpsStreak = 0;
               if (lowFpsStreak >= 4) {
-                dynamicDprCap = 1.0;
+                dynamicDprCap = dynamicDprCap > 1.5 ? 1.5 : 1.0;
                 dprDownscaleCount++;
                 const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
                 dprUpscaleAllowedAt = performance.now() + backoffMs;
@@ -1193,14 +1338,14 @@ function MatchView() {
             } else if (
               fps >= 58 &&
               qual !== 'low' &&
-              dynamicDprCap < 1.5 &&
+              dynamicDprCap < targetHighDpr &&
               dprDownscaleCount < 3 &&
               performance.now() >= dprUpscaleAllowedAt
             ) {
               highFpsStreak++;
               lowFpsStreak = 0;
               if (highFpsStreak >= 12) {
-                dynamicDprCap = 1.5;
+                dynamicDprCap = targetHighDpr;
                 highFpsStreak = 0;
                 resize(false);
               }
@@ -1213,10 +1358,22 @@ function MatchView() {
           }
         }
 
+        consecutiveLoopErrors = 0;
         rafId = requestAnimationFrame(frame);
       } catch (err) {
+        consecutiveLoopErrors += 1;
         console.error('Game loop exception:', err);
+        reportClientError('game.loop', err, true, engine.turnMachine.getTransitionLog());
+        if (consecutiveLoopErrors <= 2) {
+          // Recover gracefully from a single transient frame exception before aborting the match!
+          rafId = requestAnimationFrame(frame);
+          return;
+        }
         detachAllListeners();
+        if (isOnline) {
+          // Leave online room cleanly so server immediately hands over to CPU instead of leaving player AFK!
+          void useOnlineStore.getState().leaveOnlineSession();
+        }
         setLoopError(err instanceof Error ? err.message : 'Error en el bucle del juego');
       }
     };
@@ -1225,6 +1382,8 @@ function MatchView() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      soundEngine.stopBiomeAmbient();
+      musicSequencer.setUrgency(false);
       renderer.dispose();
       if (isOnline && onlineClient) {
         onlineClient.setMatchHandlers({});
@@ -1244,6 +1403,7 @@ function MatchView() {
 
   const handleSelectWeapon = useCallback(
     (id: WeaponId) => {
+      soundEngine.playWeaponSelect();
       if (inOnlineMatch) getLoadedOnlineClient()?.sendSelectWeapon(id);
       else engineRef.current?.selectWeapon(id, false);
     },
@@ -1280,6 +1440,7 @@ function MatchView() {
   const handleCapturePhoto = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    soundEngine.playUi('photo_shutter');
     const link = document.createElement('a');
     link.href = canvas.toDataURL('image/png');
     link.download = `pokeworms-foto-${Date.now()}.png`;
@@ -1338,6 +1499,10 @@ function MatchView() {
     return undefined;
   }, []);
 
+  const handleRotateGirder = useCallback((deltaRad: number) => {
+    engineRef.current?.rotateGirder(deltaRad);
+  }, []);
+
   const handleCloseArsenal = useCallback(() => {
     setArsenalOpen(false);
   }, [setArsenalOpen]);
@@ -1389,12 +1554,21 @@ function MatchView() {
         onToggleAirstrikeDir={handleToggleAirstrikeDir}
         onRepeatLastShot={!inOnlineMatch ? handleRepeatLastShot : undefined}
         onCapturePhoto={!inOnlineMatch ? handleCapturePhoto : undefined}
+        onRotateGirder={handleRotateGirder}
         onTouchInput={handleTouchInput}
         onResetInputs={handleResetInputs}
         onSelectWeapon={handleSelectWeapon}
         onGetEmoteTarget={handleGetEmoteTarget}
         onCloseArsenal={handleCloseArsenal}
       />
+
+      {showIntro && activeMatchConfig && (
+        <MatchIntroOverlay
+          config={activeMatchConfig}
+          timeOfDay={introTimeOfDay}
+          onComplete={() => setShowIntro(false)}
+        />
+      )}
 
       <Suspense fallback={null}>
         {activeMatchConfig?.tutorial && <TutorialOverlay />}
@@ -1413,6 +1587,7 @@ function MatchView() {
 
 export default function App() {
   const screen = useGameStore((s) => s.screen);
+  const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const lastSummary = useGameStore((s) => s.lastSummary);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
   const achievementsOpen = useGameStore((s) => s.achievementsOpen);
@@ -1421,14 +1596,18 @@ export default function App() {
   const setAchievementsOpen = useGameStore((s) => s.setAchievementsOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
 
-  // Switch mastered soundtrack tracks smoothly by screen & unlock on first gesture
+  // Switch mastered soundtrack tracks smoothly by screen, biome, Victory & Pokédex!
   useEffect(() => {
-    if (screen === 'playing') {
-      musicSequencer.setTrack('battle_default');
+    if (typeChartOpen && screen !== 'playing') {
+      musicSequencer.setTrack('pokedex_theme');
+    } else if (screen === 'playing') {
+      musicSequencer.setTrack(getBattleTrackForBiome(activeMatchConfig?.biome));
+    } else if (screen === 'victory') {
+      musicSequencer.setTrack('victory_screen');
     } else if (screen === 'menu' || screen === 'setup' || screen === 'online') {
       musicSequencer.setTrack('main_menu');
     }
-  }, [screen]);
+  }, [screen, activeMatchConfig?.biome, typeChartOpen]);
 
   useEffect(() => {
     const unlock = () => {

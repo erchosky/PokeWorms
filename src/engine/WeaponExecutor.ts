@@ -144,7 +144,9 @@ export class WeaponExecutor {
     const { dirX, dirY, worldAngle } = WeaponExecutor.getAimVector(worm);
     const minSpeed = weapon.minSpeed ?? 220;
     const maxSpeed = weapon.maxSpeed ?? 860;
-    const speed = minSpeed + (maxSpeed - minSpeed) * safePower;
+    // Perfect Shot window: 0.72..0.82 gives +15% damage & +6% crisp velocity
+    const isPerfectShot = safePower >= 0.72 && safePower <= 0.82;
+    const speed = (minSpeed + (maxSpeed - minSpeed) * safePower) * (isPerfectShot ? 1.06 : 1);
     const muzzleX = worm.x + dirX * 18;
     const muzzleY = worm.y - 4 + dirY * 18;
 
@@ -184,7 +186,7 @@ export class WeaponExecutor {
       restitution: weapon.restitution ?? 0,
       affectedByWind: weapon.affectedByWind,
       gravityScale: weapon.gravityScale ?? 1.0,
-      baseDamage: weapon.baseDamage,
+      baseDamage: isPerfectShot ? Math.round(weapon.baseDamage * 1.15) : weapon.baseDamage,
       blastRadius: effRadius,
       knockback: weapon.knockback,
       destroysTerrain: weapon.destroysTerrain,
@@ -196,7 +198,16 @@ export class WeaponExecutor {
       rotation: worldAngle,
       trailTimer: 0,
       alive: true,
+      originX: muzzleX,
+      originY: muzzleY,
+      bounces: 0,
+      perfectShot: isPerfectShot,
     };
+
+    if (isPerfectShot) {
+      host.emitEvent({ type: 'perfect_shot', x: worm.x, y: worm.y - 18, weaponId: weapon.id });
+      host.emitFloatingText(worm.x, worm.y - 46, '✨ ¡DISPARO PERFECTO! +15%', '#FACC15', 1.12);
+    }
 
     host.projectiles.push(proj);
 
@@ -299,6 +310,50 @@ export class WeaponExecutor {
         x: worm.x,
         y: worm.y,
       });
+      host.beginAction();
+      host.emitHudSnapshot();
+      return true;
+    }
+
+    // 2b) Defensive Abilities: Protección (blocks next hit) & Pulso Cura (area ally heal)
+    if (weapon.id === 'protect') {
+      worm.shieldActive = true;
+      host.emitEvent({ type: 'shield_activate', x: worm.x, y: worm.y, weaponId: weapon.id });
+      host.emitFloatingText(worm.x, worm.y - 34, '🛡️ ¡PROTECCIÓN!', '#38BDF8', 1.15);
+      host.pushLog(`${worm.name} activó Protección (bloquea el próximo impacto).`);
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
+      host.beginAction();
+      host.emitHudSnapshot();
+      return true;
+    }
+
+    if (weapon.id === 'heal_pulse') {
+      const healRadius = weapon.blastRadius > 0 ? weapon.blastRadius : 170;
+      let healedCount = 0;
+      for (const ally of host.worms) {
+        if (!ally.alive || ally.hp <= 0 || ally.teamId !== team.id) continue;
+        if (Math.hypot(ally.x - worm.x, ally.y - worm.y) <= healRadius) {
+          const before = ally.hp;
+          ally.hp = Math.min(ally.maxHp, ally.hp + 25);
+          ally.displayHp = Math.max(ally.displayHp ?? ally.hp, ally.hp);
+          if (ally.status.burnTurns > 0 || ally.status.poisonTurns > 0) {
+            ally.status.burnTurns = 0;
+            ally.status.poisonTurns = 0;
+          }
+          const gained = Math.round(ally.hp - before);
+          host.emitFloatingText(
+            ally.x,
+            ally.y - 34,
+            gained > 0 ? `💚 +${gained} HP` : '💚 ¡Purificado!',
+            '#4ADE80',
+            1.1,
+          );
+          healedCount++;
+        }
+      }
+      host.emitEvent({ type: 'heal_pulse', x: worm.x, y: worm.y, radius: healRadius, weaponId: weapon.id });
+      host.pushLog(`${worm.name} lanzó Pulso Cura (${healedCount} aliado${healedCount === 1 ? '' : 's'}).`);
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       host.beginAction();
       host.emitHudSnapshot();
       return true;
@@ -589,12 +644,18 @@ export class WeaponExecutor {
     WeaponExecutor.consumeAmmo(team, 'rock_girder');
     host.setLastShotNoRetreat(false);
     host.onTerrainGirderStamped?.(wx, wy, angleRad);
-    // Safety net: lift any worm whose feet grazed the stamped girder edge
+    // Safety net: ONLY check worms near the stamped girder bbox (never distant/digging worms)
+    const girderBound = Math.ceil(Math.hypot(46, 8)) + WORM_HALF_W + 8;
     for (const other of host.worms) {
-      if (!other.alive || other.hp <= 0) continue;
+      if (!other.alive || other.hp <= 0 || other.dig.active) continue;
+      if (Math.abs(other.x - wx) > girderBound || Math.abs(other.y - wy) > girderBound) continue;
       let lift = 0;
-      while (lift < 20 && host.terrain.isSolid(other.x, other.y)) {
+      while (
+        lift < 44 &&
+        host.terrain.hasBodyCollision(other.x, other.y, WORM_HALF_W - 2, WORM_HALF_H - 2)
+      ) {
         other.y -= 2;
+        other.prevY = other.y;
         lift += 2;
       }
     }
@@ -772,7 +833,8 @@ export class WeaponExecutor {
       host.onTerrainBeamCarved(ox, oy, ex, ey, beamR, false);
       host.recordTerrainDestroyed(beam.teamId, beamRes.pixelsRemoved);
       if (beamRes.pixelsRemoved >= 24) {
-        host.onTerrainSupportCheck?.((ox + ex) * 0.5, (oy + ey) * 0.5, beamR + 24);
+        const beamHalfLen = Math.hypot(ex - ox, ey - oy) * 0.5;
+        host.onTerrainSupportCheck?.((ox + ex) * 0.5, (oy + ey) * 0.5, beamHalfLen + beamR + 24);
       }
 
       // Track worms already hit by beam shaft so they don't get double-hit by end explosion;

@@ -140,7 +140,8 @@ class AssetLoaderImpl {
       return null;
     }
     this.loading.add(key);
-    this.loadImageWithRetry(key, relPath, onLoaded, fallbackRelPath);
+    void fallbackRelPath; // PNG twins were removed: retries re-request the same WebP (cache-busted)
+    this.loadImageWithRetry(key, relPath, onLoaded);
     return null;
   }
 
@@ -148,7 +149,6 @@ class AssetLoaderImpl {
     key: string,
     relPath: string,
     onLoaded?: (img: HTMLImageElement) => void,
-    fallbackRelPath?: string,
   ): void {
     const img = new Image();
     img.decoding = 'async';
@@ -162,11 +162,10 @@ class AssetLoaderImpl {
     img.onerror = () => {
       const count = (this.retries.get(key) ?? 0) + 1;
       this.retries.set(key, count);
-      if (count === 1 && fallbackRelPath) {
-        this.loadImageWithRetry(key, fallbackRelPath, onLoaded);
-      } else if (count <= 2 && typeof window !== 'undefined') {
+      if (count <= 2 && typeof window !== 'undefined') {
+        const basePath = relPath.split('?')[0];
         window.setTimeout(
-          () => this.loadImageWithRetry(key, fallbackRelPath ?? relPath, onLoaded),
+          () => this.loadImageWithRetry(key, `${basePath}?r=${count}`, onLoaded),
           700 * count,
         );
       } else {
@@ -268,6 +267,23 @@ class AssetLoaderImpl {
     );
   }
 
+  getFluidFrame(kind: 'water' | 'acid', frame: 0 | 1): HTMLImageElement | null {
+    const idx = frame === 0 ? 1 : 2;
+    return this.requestImage(
+      `fluid:${kind}:${idx}`,
+      `sprites/terrain/fluid_${kind}_${idx}.webp`,
+      undefined,
+      `sprites/terrain/fluid_${kind}_${idx}.png`,
+    );
+  }
+
+  getLoadProgress(): { loaded: number; total: number; ratio: number } {
+    const loaded = this.images.size;
+    const pending = this.loading.size;
+    const total = Math.max(1, loaded + pending);
+    return { loaded, total, ratio: Math.min(1, loaded / total) };
+  }
+
   getBiomeTextures(biomeId: BiomeId): BiomeTexturePack {
     // Share decoded texture packs by canonical prefix (viridian_ruins shares kanto, cerulean_caverns shares seafoam!)
     const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
@@ -320,6 +336,9 @@ class AssetLoaderImpl {
     if (typeof Image === 'undefined') return;
     // Prioritize active biome terrain textures FIRST so they never compete with 40+ weapon/crate fetches!
     this.getBiomeTextures(biomeId);
+    const fluidKind = biomeId === 'lavender_tower' ? 'acid' : 'water';
+    this.getFluidFrame(fluidKind, 0);
+    this.getFluidFrame(fluidKind, 1);
     if (this.preloadedCoreMatchAssets) return;
     this.preloadedCoreMatchAssets = true;
 

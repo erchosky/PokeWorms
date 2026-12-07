@@ -44,6 +44,8 @@ export interface DailyChallengeRecord {
 const MISSIONS_STORAGE_KEY = 'pokeworms_missions_v1';
 const DAILY_STORAGE_KEY = 'pokeworms_daily_v1';
 
+const DAILY_RECORDS_KEPT = 30;
+
 interface SimpleStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -52,6 +54,28 @@ interface SimpleStorage {
 function getBrowserStorage(): SimpleStorage | null {
   const g = globalThis as unknown as { localStorage?: SimpleStorage };
   return g.localStorage ?? null;
+}
+
+/** Reads a JSON object map from storage; corrupt/non-object payloads yield `{}`. */
+function readJsonRecord<T>(key: string): Record<string, T> {
+  try {
+    const raw = getBrowserStorage()?.getItem(key);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, T>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    getBrowserStorage()?.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota / privacy-mode errors
+  }
 }
 
 export function getTodayDateKey(date: Date = new Date()): string {
@@ -68,14 +92,14 @@ export function hashDateToSeed(dateKey: string): number {
   return (Math.abs(h) % 899999) + 100000;
 }
 
+/** ISO-8601 week key in UTC, consistent with the UTC daily key so all players roll over together. */
 export function getWeekKey(date: Date = new Date()): string {
-  const copy = new Date(date.getTime());
-  copy.setHours(0, 0, 0, 0);
-  const day = copy.getDay() || 7;
-  copy.setDate(copy.getDate() + 4 - day);
-  const yearStart = new Date(copy.getFullYear(), 0, 1);
-  const weekNo = Math.ceil(((copy.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return `${copy.getFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+  const copy = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = copy.getUTCDay() || 7;
+  copy.setUTCDate(copy.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(copy.getUTCFullYear(), 0, 1);
+  const weekNo = Math.ceil(((copy.getTime() - yearStart) / 86400000 + 1) / 7);
+  return `${copy.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
 export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
@@ -208,31 +232,25 @@ export function buildDailyChallengeConfig(date: Date = new Date()): {
 }
 
 export function loadMissionProgress(): Record<string, MissionProgress> {
-  try {
-    const ls = getBrowserStorage();
-    if (!ls) return {};
-    const raw = ls.getItem(MISSIONS_STORAGE_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as Record<string, MissionProgress>;
-  } catch {
-    return {};
-  }
+  return readJsonRecord<MissionProgress>(MISSIONS_STORAGE_KEY);
 }
 
+/**
+ * Persists progress, keeping only the currently active missions. Expired daily/weekly
+ * entries can never be claimed again, so they are dropped instead of growing forever.
+ */
 export function saveMissionProgress(map: Record<string, MissionProgress>): void {
-  try {
-    const ls = getBrowserStorage();
-    if (ls) {
-      ls.setItem(MISSIONS_STORAGE_KEY, JSON.stringify(map));
-    }
-  } catch {
-    // ignore storage errors
+  const activeIds = new Set(buildDailyMissions().map((m) => m.id));
+  const pruned: Record<string, MissionProgress> = {};
+  for (const [id, entry] of Object.entries(map)) {
+    if (activeIds.has(id)) pruned[id] = entry;
   }
+  writeJson(MISSIONS_STORAGE_KEY, pruned);
 }
 
 export function recordMissionMatchResult(params: {
   won: boolean;
-  playerTypes: ElementType[];
+  playerTypes: readonly ElementType[];
   combosTriggered: number;
   enemiesDrowned: number;
   wormsEvolved: number;
@@ -287,29 +305,30 @@ export function recordMissionMatchResult(params: {
       : Math.round(dmg + params.combosTriggered * 60);
     dailyScore = Math.max(50, dailyScore);
 
-    try {
-      const ls = getBrowserStorage();
-      if (ls) {
-        const raw = ls.getItem(DAILY_STORAGE_KEY);
-        const existing = raw ? (JSON.parse(raw) as Record<string, DailyChallengeRecord>) : {};
-        const prevRec = existing[params.dailyDateKey];
-        if (!prevRec || dailyScore > prevRec.bestScore || (params.won && !prevRec.completed)) {
-          existing[params.dailyDateKey] = {
-            dateKey: params.dailyDateKey,
-            seed: params.seed ?? hashDateToSeed(`daily-challenge-${params.dailyDateKey}`),
-            biome: params.biome ?? 'kanto_meadow',
-            topography: params.topography ?? 'islands',
-            bestScore: Math.max(dailyScore, prevRec?.bestScore ?? 0),
-            bestTurns: prevRec?.completed
-              ? Math.min(prevRec.bestTurns, turns)
-              : turns,
-            completed: Boolean(params.won || prevRec?.completed),
-          };
-          ls.setItem(DAILY_STORAGE_KEY, JSON.stringify(existing));
-        }
-      }
-    } catch {
-      // ignore storage errors
+    const existing = readJsonRecord<DailyChallengeRecord>(DAILY_STORAGE_KEY);
+    const prevRec = existing[params.dailyDateKey];
+    if (!prevRec || dailyScore > prevRec.bestScore || (params.won && !prevRec.completed)) {
+      // Best turns only counts winning runs; a loss must never "improve" it.
+      const bestTurns = params.won
+        ? prevRec?.completed
+          ? Math.min(prevRec.bestTurns, turns)
+          : turns
+        : (prevRec?.bestTurns ?? turns);
+      existing[params.dailyDateKey] = {
+        dateKey: params.dailyDateKey,
+        seed: params.seed ?? hashDateToSeed(`daily-challenge-${params.dailyDateKey}`),
+        biome: params.biome ?? 'kanto_meadow',
+        topography: params.topography ?? 'islands',
+        bestScore: Math.max(dailyScore, prevRec?.bestScore ?? 0),
+        bestTurns,
+        completed: Boolean(params.won || prevRec?.completed),
+      };
+      // Keep only the most recent records (date keys sort lexicographically).
+      const keep = Object.keys(existing).sort().slice(-DAILY_RECORDS_KEPT);
+      writeJson(
+        DAILY_STORAGE_KEY,
+        Object.fromEntries(keep.map((k) => [k, existing[k]])),
+      );
     }
   }
 
@@ -317,16 +336,7 @@ export function recordMissionMatchResult(params: {
 }
 
 export function getTodayDailyRecord(): DailyChallengeRecord | null {
-  try {
-    const ls = getBrowserStorage();
-    if (!ls) return null;
-    const raw = ls.getItem(DAILY_STORAGE_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, DailyChallengeRecord>;
-    return map[getTodayDateKey()] ?? null;
-  } catch {
-    return null;
-  }
+  return readJsonRecord<DailyChallengeRecord>(DAILY_STORAGE_KEY)[getTodayDateKey()] ?? null;
 }
 
 export function claimMissionReward(missionId: string): {

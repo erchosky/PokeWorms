@@ -2,15 +2,15 @@ import { getDefaultServerUrl } from './onlineStorage';
 
 /**
  * Lightweight client error reporter & structured diagnostic logger.
- * Captures uncaught window errors, unhandled promise rejections, and explicit
- * recoverable failures using a bounded ring buffer and deduplicated warnings.
- * Only forwards remote telemetry when explicitly enabled (never silently offline).
+ * Captures uncaught window errors, unhandled promise rejections, React ErrorBoundary
+ * faults, and game loop crashes with bounded ring buffer + batched remote delivery.
  */
 export interface ClientErrorRecord {
   ts: number;
   context: string;
   message: string;
   stack?: string;
+  transitionLog?: string[];
 }
 
 const MAX_RECENT_ERRORS = 40;
@@ -19,7 +19,13 @@ let ringHead = 0;
 let ringCount = 0;
 let installed = false;
 let lastPostAt = 0;
-let remoteTelemetryEnabled = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+const pendingRemoteBatch: ClientErrorRecord[] = [];
+// Enabled automatically ONLY in production browser builds: `npm run dev` and tests never post
+// developer errors to the server (they show in the console instead). Override with setRemoteErrorTelemetryEnabled.
+const buildEnv = (import.meta as { env?: { DEV?: boolean; PROD?: boolean; MODE?: string } }).env;
+let remoteTelemetryEnabled =
+  typeof window !== 'undefined' && Boolean(buildEnv?.PROD) && buildEnv?.MODE !== 'test';
 let lastWarnKey = '';
 let lastWarnAt = 0;
 
@@ -27,10 +33,59 @@ export function setRemoteErrorTelemetryEnabled(enabled: boolean): void {
   remoteTelemetryEnabled = enabled;
 }
 
+export function isRemoteErrorTelemetryEnabled(): boolean {
+  return remoteTelemetryEnabled;
+}
+
+function flushRemoteBatch(): void {
+  flushTimer = null;
+  if (
+    !remoteTelemetryEnabled ||
+    pendingRemoteBatch.length === 0 ||
+    typeof window === 'undefined' ||
+    typeof fetch !== 'function'
+  ) {
+    pendingRemoteBatch.length = 0;
+    return;
+  }
+  const batch = pendingRemoteBatch.splice(0, 8);
+  lastPostAt = Date.now();
+  try {
+    const serverBase = getDefaultServerUrl().replace(/\/+$/, '');
+    if (serverBase && serverBase.startsWith('http')) {
+      const lead = batch[0];
+      const combinedMessage =
+        batch.length === 1
+          ? lead.message
+          : `${lead.message} (+${batch.length - 1} more: ${batch.slice(1).map((b) => b.context).join(', ')})`.slice(0, 300);
+      const stackParts: string[] = [];
+      if (lead.stack) stackParts.push(lead.stack);
+      if (lead.transitionLog && lead.transitionLog.length > 0) {
+        stackParts.push(`transitions: ${lead.transitionLog.slice(-10).join(' -> ')}`);
+      }
+      void fetch(`${serverBase}/api/telemetry/client-error`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: lead.context,
+          context: lead.context,
+          message: combinedMessage,
+          source: lead.context,
+          stack: stackParts.join('\n').slice(0, 800) || undefined,
+        }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Never recurse from error reporting
+  }
+}
+
 export function reportClientError(
   context: string,
   err: unknown,
   sendRemote: boolean = false,
+  transitionLog?: readonly string[],
 ): void {
   const message =
     err instanceof Error ? err.message : typeof err === 'string' ? err : String(err ?? 'Unknown error');
@@ -41,6 +96,7 @@ export function reportClientError(
     context: context.slice(0, 60),
     message: message.slice(0, 300),
     stack,
+    transitionLog: transitionLog ? transitionLog.slice(-12) : undefined,
   };
   recentRing[ringHead] = entry;
   ringHead = (ringHead + 1) % MAX_RECENT_ERRORS;
@@ -57,32 +113,15 @@ export function reportClientError(
     console.warn(`[PokéWorms:${entry.context}]`, entry.message);
   }
 
-  if (
-    sendRemote &&
-    remoteTelemetryEnabled &&
-    typeof window !== 'undefined' &&
-    typeof fetch === 'function'
-  ) {
-    if (now - lastPostAt < 4000) return;
-    lastPostAt = now;
-    try {
-      const serverBase = getDefaultServerUrl().replace(/\/+$/, '');
-      if (serverBase && serverBase.startsWith('http')) {
-        void fetch(`${serverBase}/api/telemetry/client-error`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            kind: entry.context,
-            context: entry.context,
-            message: entry.message,
-            source: entry.context,
-            stack: entry.stack,
-          }),
-          keepalive: true,
-        }).catch(() => undefined);
-      }
-    } catch {
-      // Never recurse from error reporting
+  if (sendRemote && remoteTelemetryEnabled && typeof window !== 'undefined' && typeof fetch === 'function') {
+    if (pendingRemoteBatch.length < 16) {
+      pendingRemoteBatch.push(entry);
+    }
+    const elapsed = now - lastPostAt;
+    if (elapsed >= 4000) {
+      flushRemoteBatch();
+    } else if (flushTimer === null) {
+      flushTimer = setTimeout(flushRemoteBatch, Math.max(250, 4000 - elapsed));
     }
   }
 }

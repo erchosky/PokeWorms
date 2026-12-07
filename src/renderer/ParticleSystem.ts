@@ -19,6 +19,12 @@ interface Particle {
   bouncesLeft: number;
 }
 
+interface CachedFloatingSprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
 interface FloatingText {
   x: number;
   y: number;
@@ -28,7 +34,7 @@ interface FloatingText {
   scale: number;
   life: number;
   maxLife: number;
-  sprite: HTMLCanvasElement | null;
+  sprite: CachedFloatingSprite | null;
 }
 
 interface AmbientParticle {
@@ -73,14 +79,19 @@ function getStarSprite(): HTMLCanvasElement | null {
   return c;
 }
 
-const floatingTextSpriteCache = new Map<string, HTMLCanvasElement>();
+const floatingTextSpriteCache = new Map<string, CachedFloatingSprite>();
 const FLOATING_CACHE_MAX = 64;
+const FLOATING_BAKE_SCALE = 2;
 
-function getOrBakeFloatingText(text: string, color: string): HTMLCanvasElement | null {
+function getOrBakeFloatingText(text: string, color: string): CachedFloatingSprite | null {
   if (typeof document === 'undefined') return null;
   const key = `${text}|${color}`;
   const hit = floatingTextSpriteCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    floatingTextSpriteCache.delete(key);
+    floatingTextSpriteCache.set(key, hit);
+    return hit;
+  }
 
   if (floatingTextSpriteCache.size >= FLOATING_CACHE_MAX) {
     const first = floatingTextSpriteCache.keys().next().value;
@@ -91,12 +102,13 @@ function getOrBakeFloatingText(text: string, color: string): HTMLCanvasElement |
   const g = c.getContext('2d');
   if (!g) return null;
   g.font = '900 16px ui-rounded, system-ui, sans-serif';
-  const w = Math.ceil(g.measureText(text).width) + 16;
-  const h = 28;
-  c.width = w;
-  c.height = h;
+  const w = Math.ceil(g.measureText(text).width) + 18;
+  const h = 30;
+  c.width = w * FLOATING_BAKE_SCALE;
+  c.height = h * FLOATING_BAKE_SCALE;
   const g2 = c.getContext('2d');
   if (!g2) return null;
+  g2.scale(FLOATING_BAKE_SCALE, FLOATING_BAKE_SCALE);
   g2.font = '900 16px ui-rounded, system-ui, sans-serif';
   g2.textAlign = 'center';
   g2.textBaseline = 'middle';
@@ -105,8 +117,9 @@ function getOrBakeFloatingText(text: string, color: string): HTMLCanvasElement |
   g2.strokeText(text, w * 0.5, h * 0.5);
   g2.fillStyle = color;
   g2.fillText(text, w * 0.5, h * 0.5);
-  floatingTextSpriteCache.set(key, c);
-  return c;
+  const entry: CachedFloatingSprite = { canvas: c, w, h };
+  floatingTextSpriteCache.set(key, entry);
+  return entry;
 }
 
 export class ParticleSystem {
@@ -684,9 +697,9 @@ export class ParticleSystem {
       const sc = ft.scale * pop;
       ctx.globalAlpha = alpha;
       if (ft.sprite) {
-        const dw = ft.sprite.width * sc;
-        const dh = ft.sprite.height * sc;
-        ctx.drawImage(ft.sprite, ft.x - dw * 0.5, ft.y - dh * 0.5, dw, dh);
+        const dw = ft.sprite.w * sc;
+        const dh = ft.sprite.h * sc;
+        ctx.drawImage(ft.sprite.canvas, ft.x - dw * 0.5, ft.y - dh * 0.5, dw, dh);
       } else {
         ctx.font = '900 16px ui-rounded, system-ui, sans-serif';
         ctx.textAlign = 'center';

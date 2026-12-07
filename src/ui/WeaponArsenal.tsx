@@ -1,11 +1,13 @@
-import { memo, useState } from 'react';
-import { Lock, Wind, X } from 'lucide-react';
+import { memo, useEffect, useState } from 'react';
+import { Lock, Star, Timer, Wind, X } from 'lucide-react';
 import {
   ElementType,
   getTypeEffectiveness,
   TYPE_META,
 } from '../data/typeChart';
 import { WEAPONS, WeaponCategory, WeaponDef, WeaponId } from '../data/weapons';
+import { tr } from '../i18n';
+import { useGameStore } from '../store/useGameStore';
 import { renderWeaponFallbackGlyph, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 
 interface WeaponArsenalProps {
@@ -22,13 +24,13 @@ interface WeaponArsenalProps {
   onSelectWeapon: (id: WeaponId) => void;
 }
 
-const CATEGORY_ROWS: { key: WeaponCategory; short: string }[] = [
-  { key: 'projectile', short: 'PROY' },
-  { key: 'grenade', short: 'GRAN' },
-  { key: 'special', short: 'ESP' },
-  { key: 'melee', short: 'CAC' },
-  { key: 'utility', short: 'UTIL' },
-  { key: 'super', short: 'SÚPER' },
+const CATEGORY_SECTIONS: { key: WeaponCategory; label: string }[] = [
+  { key: 'projectile', label: 'Proyectiles' },
+  { key: 'grenade', label: 'Granadas' },
+  { key: 'special', label: 'Especiales' },
+  { key: 'melee', label: 'Cuerpo a cuerpo' },
+  { key: 'utility', label: 'Utilidades' },
+  { key: 'super', label: 'Súper Armas' },
 ];
 
 export function renderWeaponIcon(glyph: string, className = 'w-5 h-5') {
@@ -36,7 +38,8 @@ export function renderWeaponIcon(glyph: string, className = 'w-5 h-5') {
 }
 
 /**
- * Compact right-click Weapon Grid floating cleanly on the right side without obscuring the battlefield.
+ * Intuitive floating Weapon Arsenal with full category names, labeled weapon tiles,
+ * clear turn-unlock badges, and contextual grenade timer only for fuse weapons.
  */
 export const WeaponArsenal = memo(function WeaponArsenal({
   open,
@@ -52,16 +55,56 @@ export const WeaponArsenal = memo(function WeaponArsenal({
   onSelectWeapon,
 }: WeaponArsenalProps) {
   const [hoveredId, setHoveredId] = useState<WeaponId | null>(null);
+  const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
+  const toggleFavoriteWeapon = useGameStore((s) => s.toggleFavoriteWeapon);
+  const language = useGameStore((s) => s.language);
+
+  // Allow Gamepad D-pad/stick + A/B navigation inside the Arsenal dialog
+  useEffect(() => {
+    if (!open) return;
+    const onGpNav = (ev: Event) => {
+      const dir = (ev as CustomEvent<'left' | 'right' | 'up' | 'down' | 'confirm' | 'cancel'>).detail;
+      if (dir === 'cancel') {
+        onClose();
+        return;
+      }
+      const usable = WEAPONS.filter(
+        (w) => (unlockAllTurn1 || w.unlockTurn <= turnCount) && (ammo[w.id] ?? 0) !== 0,
+      );
+      if (usable.length === 0) return;
+      const curId = hoveredId ?? selectedWeapon;
+      const idx = Math.max(0, usable.findIndex((w) => w.id === curId));
+      if (dir === 'confirm') {
+        const chosen = usable[idx];
+        if (chosen) {
+          onSelectWeapon(chosen.id);
+          onClose();
+        }
+        return;
+      }
+      const step = dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -3 : 3;
+      const next = usable[(idx + step + usable.length) % usable.length];
+      if (next) setHoveredId(next.id);
+    };
+    window.addEventListener('pokeworms:gp-arsenal-nav', onGpNav);
+    return () => window.removeEventListener('pokeworms:gp-arsenal-nav', onGpNav);
+  }, [open, hoveredId, selectedWeapon, ammo, turnCount, unlockAllTurn1, onSelectWeapon, onClose]);
 
   if (!open) return null;
 
   const inspectedWeapon =
     WEAPONS.find((w) => w.id === (hoveredId ?? selectedWeapon)) ?? WEAPONS[0];
   const inspectedType = TYPE_META[inspectedWeapon.type];
+  const inspectedLocked = !unlockAllTurn1 && inspectedWeapon.unlockTurn > turnCount;
   const inspectedEff =
     nearestEnemyType && inspectedWeapon.baseDamage > 0
       ? getTypeEffectiveness(inspectedWeapon.type, nearestEnemyType)
       : null;
+
+  const selectedWeaponDef = WEAPONS.find((w) => w.id === selectedWeapon);
+  const showFuseTimer = Boolean(
+    inspectedWeapon.configurableFuse || selectedWeaponDef?.configurableFuse,
+  );
 
   return (
     <div
@@ -77,56 +120,46 @@ export const WeaponArsenal = memo(function WeaponArsenal({
       <div
         role="dialog"
         aria-label="Arsenal de Armas"
-        className="w-full max-w-[22.5rem] short:max-w-[28.75rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
+        className="w-full max-w-[29rem] short:max-w-[34rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
       >
-        {/* Classic WA Header + Quick Fuse Buttons */}
-        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 short:py-1.5 bg-slate-900 border-b-2 border-black">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider text-amber-300">
-              Arsenal
+        {/* Clean Header */}
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 short:py-1.5 bg-slate-900 border-b-2 border-black">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm font-black uppercase tracking-wider text-amber-300">
+              Arsenal de Armas
             </span>
-            <div className="flex items-center gap-0.5 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-700">
-              <span className="text-[0.5625rem] font-black text-slate-400 mr-1">
-                MECHA
+            {nearestEnemyName && (
+              <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 truncate">
+                Objetivo cercano: {nearestEnemyName}
               </span>
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => onSetFuse(s)}
-                  className={`w-4 h-4 pointer-coarse:w-7 pointer-coarse:h-7 pointer-coarse:text-xs rounded text-[0.625rem] font-black cursor-pointer ${
-                    grenadeFuse === s
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+            )}
           </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar arsenal"
-            className="p-1 pointer-coarse:p-2 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+            className="p-1.5 pointer-coarse:p-2 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Classic Row-by-Category Square Tile Grid */}
-        <div className="p-2.5 space-y-1.5 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
-          {CATEGORY_ROWS.map((row) => {
-            const items = WEAPONS.filter((w) => w.category === row.key);
+        {/* Categorized Weapon Grid with Full Category Names & Labeled Tiles */}
+        <div className="p-3 space-y-3 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
+          {CATEGORY_SECTIONS.map((section) => {
+            const items = WEAPONS.filter((w) => w.category === section.key);
             if (items.length === 0) return null;
             return (
-              <div key={row.key} className="flex items-center gap-1.5">
-                <span className="w-11 shrink-0 text-[0.5625rem] font-black uppercase text-slate-400 text-right pr-1">
-                  {row.short}
-                </span>
-                <div className="flex flex-wrap gap-1.5 flex-1">
+              <div key={section.key} className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+                    {section.label}
+                  </h3>
+                  <div className="h-px flex-1 bg-slate-800" />
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                   {items.map((w: WeaponDef) => {
                     const count = ammo[w.id] ?? 0;
                     const locked = !unlockAllTurn1 && w.unlockTurn > turnCount;
@@ -143,43 +176,53 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                       <button
                         key={w.id}
                         type="button"
-                        disabled={disabled}
+                        aria-disabled={disabled}
                         onMouseEnter={() => setHoveredId(w.id)}
                         onFocus={() => setHoveredId(w.id)}
                         onClick={() => {
+                          setHoveredId(w.id);
+                          if (disabled) return;
                           onSelectWeapon(w.id);
                           onClose();
                         }}
-                        title={w.name}
-                        className={`relative w-12 h-12 rounded-lg border-2 flex items-center justify-center transition-transform overflow-visible ${
+                        title={
+                          locked
+                            ? `${w.name} — Disponible en el turno ${w.unlockTurn}`
+                            : empty
+                              ? `${w.name} — ${tr('hud.outOfAmmo', language)}`
+                              : `${w.name}: ${w.description}`
+                        }
+                        className={`relative px-1.5 pt-2 pb-1.5 rounded-xl border-2 flex flex-col items-center justify-between gap-1 transition-transform ${
                           disabled
-                            ? 'bg-slate-900 border-slate-800 opacity-40 cursor-not-allowed'
+                            ? 'bg-slate-900/90 border-slate-800 opacity-55 cursor-not-allowed'
                             : isSelected
-                              ? 'bg-amber-400/25 border-amber-400 scale-105 cursor-pointer'
-                              : 'bg-slate-800/95 border-black hover:border-sky-400 hover:scale-105 cursor-pointer'
+                              ? 'bg-amber-400/20 border-amber-400 scale-[1.03] cursor-pointer'
+                              : 'bg-slate-800/95 border-black hover:border-sky-400 hover:scale-[1.03] cursor-pointer'
                         }`}
                       >
-                        <span
-                          className="w-10 h-10 rounded-md flex items-center justify-center p-0.5"
-                          style={{
-                            background: `radial-gradient(circle at 50% 50%, ${tMeta.color}44 0%, rgba(15, 23, 42, 0.45) 78%)`,
-                            color: tMeta.textColor,
-                          }}
-                        >
-                          <WeaponSpriteIcon
-                            weaponId={w.id}
-                            fallbackGlyph={w.iconGlyph}
-                            size={36}
-                            className="w-9 h-9"
-                            lowPriority
-                          />
-                        </span>
+                        {/* Top-left effectiveness pill */}
+                        {!disabled && eff && eff.category === 'super' && (
+                          <span
+                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[0.6875rem] font-black border border-black leading-none"
+                            title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                          >
+                            ↑×{eff.multiplier}
+                          </span>
+                        )}
+                        {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
+                          <span
+                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-rose-900 text-rose-100 text-[0.6875rem] font-black border border-black leading-none"
+                            title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                          >
+                            ↓×{eff.multiplier}
+                          </span>
+                        )}
 
-                        {/* Corner ammo or lock badge */}
+                        {/* Top-right ammo or Turn unlock badge */}
                         <span
-                          className={`absolute -bottom-1 -right-1 px-1 rounded text-[0.5625rem] font-black border border-black leading-tight ${
+                          className={`absolute -top-2 -right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[0.6875rem] font-black border border-black leading-none ${
                             locked
-                              ? 'bg-slate-900 text-amber-300'
+                              ? 'bg-slate-950 text-amber-300'
                               : count === Infinity
                                 ? 'bg-emerald-500 text-slate-950'
                                 : empty
@@ -188,31 +231,61 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                           }`}
                         >
                           {locked ? (
-                            <Lock className="w-2.5 h-2.5 inline" />
+                            <>
+                              <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                              <span>Turno {w.unlockTurn}</span>
+                            </>
                           ) : count === Infinity ? (
                             '∞'
+                          ) : empty ? (
+                            tr('hud.outOfAmmo', language)
                           ) : (
-                            count
+                            `×${count}`
                           )}
                         </span>
 
-                        {/* Effectiveness indicator against nearest targeted enemy (Discoverability + Colorblind arrows!) */}
-                        {!disabled && eff && eff.category === 'super' && (
-                          <span
-                            className="absolute -top-1.5 -left-1.5 px-1 rounded bg-emerald-400 text-slate-950 text-[0.55rem] font-black border border-black leading-tight"
-                            title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
-                          >
-                            ↑×{eff.multiplier}
-                          </span>
-                        )}
-                        {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
-                          <span
-                            className="absolute -top-1.5 -left-1.5 px-1 rounded bg-rose-900 text-rose-200 text-[0.55rem] font-black border border-black leading-tight"
-                            title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
-                          >
-                            ↓×{eff.multiplier}
-                          </span>
-                        )}
+                        {/* Favorite pin star (bottom-right corner) */}
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          aria-label={`Favorito ${w.name}`}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            toggleFavoriteWeapon(w.id);
+                          }}
+                          className={`absolute bottom-1 right-1 p-0.5 rounded transition-colors ${
+                            favoriteWeapons.includes(w.id)
+                              ? 'text-amber-400'
+                              : 'text-slate-600 hover:text-amber-300'
+                          }`}
+                        >
+                          <Star
+                            className={`w-3 h-3 ${favoriteWeapons.includes(w.id) ? 'fill-amber-400' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </span>
+
+                        {/* Weapon Icon */}
+                        <span
+                          className="w-11 h-11 rounded-lg flex items-center justify-center p-1 shrink-0"
+                          style={{
+                            background: `radial-gradient(circle at 50% 50%, ${tMeta.color}44 0%, rgba(15, 23, 42, 0.45) 78%)`,
+                            color: tMeta.textColor,
+                          }}
+                        >
+                          <WeaponSpriteIcon
+                            weaponId={w.id}
+                            fallbackGlyph={w.iconGlyph}
+                            size={38}
+                            className="w-9 h-9"
+                            lowPriority
+                          />
+                        </span>
+
+                        {/* Always-visible Weapon Name (works cleanly on mobile without hover!) */}
+                        <span className="w-full text-center text-[0.75rem] font-extrabold text-slate-100 leading-tight line-clamp-2">
+                          {w.name}
+                        </span>
                       </button>
                     );
                   })}
@@ -222,10 +295,39 @@ export const WeaponArsenal = memo(function WeaponArsenal({
           })}
         </div>
 
-        {/* Classic Info Footer for Hovered Weapon with Illustrated Armory Preview */}
-        <div className="shrink-0 px-3 py-2 short:py-1.5 bg-slate-900 border-t-2 border-black flex items-center gap-2.5">
+        {/* Contextual Grenade Timer — shown ONLY when Bomba Germen (configurableFuse) is selected or inspected */}
+        {showFuseTimer && (
+          <div className="shrink-0 px-3.5 py-2 bg-amber-950/45 border-t border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+              <Timer className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Temporizador ⏱ {grenadeFuse}s</span>
+              <span className="text-[0.7rem] font-semibold text-amber-100/80 hidden sm:inline">
+                (explota a los {grenadeFuse}s tras lanzarla)
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => onSetFuse(s)}
+                  className={`px-2 py-1 pointer-coarse:px-2.5 pointer-coarse:py-1.5 rounded-lg text-xs font-black border cursor-pointer transition-colors ${
+                    grenadeFuse === s
+                      ? 'bg-amber-400 text-slate-950 border-black'
+                      : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  {s}s
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Info Footer for Inspected / Selected Weapon */}
+        <div className="shrink-0 px-3.5 py-2.5 short:py-2 bg-slate-900 border-t-2 border-black flex items-center gap-3">
           <div
-            className="w-11 h-11 shrink-0 rounded-xl border-2 border-black flex items-center justify-center p-1"
+            className="w-12 h-12 shrink-0 rounded-xl border-2 border-black flex items-center justify-center p-1"
             style={{
               background: `radial-gradient(circle at 50% 50%, ${inspectedType.color}55 0%, rgba(15, 23, 42, 0.9) 85%)`,
             }}
@@ -233,51 +335,64 @@ export const WeaponArsenal = memo(function WeaponArsenal({
             <WeaponSpriteIcon
               weaponId={inspectedWeapon.id}
               fallbackGlyph={inspectedWeapon.iconGlyph}
-              size={38}
-              className="w-9 h-9"
+              size={40}
+              className="w-10 h-10"
               lowPriority
             />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.5625rem] font-black uppercase border border-black/40 shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-black uppercase border border-black/40 shrink-0"
                   style={{
                     backgroundColor: inspectedType.color,
                     color: inspectedType.textColor,
                   }}
                 >
-                  <TypeSpriteIcon type={inspectedWeapon.type} size={12} className="w-3 h-3" />
+                  <TypeSpriteIcon type={inspectedWeapon.type} size={13} className="w-3.5 h-3.5" />
                   {inspectedType.label}
                 </span>
-                <span className="font-black text-xs text-white truncate">
+                <span className="font-black text-sm text-white truncate">
                   {inspectedWeapon.name}
                 </span>
                 {inspectedWeapon.affectedByWind > 0 && (
-                  <Wind className="w-3 h-3 text-sky-300 shrink-0" />
+                  <span
+                    className="inline-flex items-center gap-0.5 text-xs font-bold text-sky-300 shrink-0"
+                    title="Le afecta el viento"
+                  >
+                    <Wind className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 text-[0.625rem] font-black">
+              <div className="flex items-center gap-2 shrink-0 text-xs font-black">
                 {inspectedWeapon.baseDamage > 0 && (
                   <span className="text-amber-300">
-                    DMG {inspectedWeapon.baseDamage}
+                    Daño {inspectedWeapon.baseDamage}
                   </span>
                 )}
-                {inspectedEff && inspectedEff.category !== 'neutral' && nearestEnemyName && (
-                  <span
-                    className={
-                      inspectedEff.category === 'super'
-                        ? 'text-emerald-400'
-                        : 'text-slate-400'
-                    }
-                  >
-                    vs {nearestEnemyName}: ×{inspectedEff.multiplier}
+                {inspectedLocked && (
+                  <span className="text-amber-200">
+                    Desbloquea en Turno {inspectedWeapon.unlockTurn}
                   </span>
                 )}
+                {!inspectedLocked &&
+                  inspectedEff &&
+                  inspectedEff.category !== 'neutral' &&
+                  nearestEnemyName && (
+                    <span
+                      className={
+                        inspectedEff.category === 'super'
+                          ? 'text-emerald-400'
+                          : 'text-rose-300'
+                      }
+                    >
+                      vs {nearestEnemyName}: ×{inspectedEff.multiplier}
+                    </span>
+                  )}
               </div>
             </div>
-            <p className="text-[0.6875rem] text-slate-300 leading-snug short:line-clamp-2">
+            <p className="text-xs text-slate-200 leading-snug short:line-clamp-2">
               {inspectedWeapon.description}
             </p>
           </div>

@@ -1,9 +1,11 @@
 import { memo } from 'react';
 import { Award, CheckCircle2, Lock, Sparkles } from 'lucide-react';
+import { POKEMON_SKINS } from '../data/pokemonSkins';
 import {
   ACHIEVEMENTS,
   computeLevelFromXp,
   getUnlockedOfflineSkins,
+  TIERED_ACHIEVEMENTS,
 } from '../data/progression';
 import { useGameStore } from '../store/useGameStore';
 import { ModalDialog } from './ModalDialog';
@@ -18,6 +20,7 @@ export const AchievementsModal = memo(function AchievementsModal({
   onClose,
 }: AchievementsModalProps) {
   const profile = useGameStore((s) => s.trainerProfile);
+  const language = useGameStore((s) => s.language);
   const setUnlockAllOfflineOverride = useGameStore((s) => s.setUnlockAllOfflineOverride);
 
   if (!open) return null;
@@ -31,7 +34,7 @@ export const AchievementsModal = memo(function AchievementsModal({
       open={open}
       onClose={onClose}
       title="Logros y Progresión de Entrenador"
-      subtitle={`Nivel ${lvInfo.level} · ${unlocked.size}/${ACHIEVEMENTS.length} logros completados · ${unlockedSkinsCount}/40 Poké-Worms offline`}
+      subtitle={`Nivel ${lvInfo.level} · ${unlocked.size}/${ACHIEVEMENTS.length} logros completados · ${unlockedSkinsCount}/${POKEMON_SKINS.length} Poké-Worms offline`}
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-4">
@@ -54,7 +57,7 @@ export const AchievementsModal = memo(function AchievementsModal({
               />
             </div>
             <p className="text-[0.6875rem] text-slate-400">
-              Cada nivel desbloquea 2 nuevos Poké-Worms en offline. En Online siempre están todos los 40 disponibles.
+              Cada nivel desbloquea 2 nuevos Poké-Worms en offline. En Online siempre están todos los {POKEMON_SKINS.length} disponibles.
             </p>
           </div>
 
@@ -68,9 +71,38 @@ export const AchievementsModal = memo(function AchievementsModal({
             }`}
           >
             {profile.unlockAllOfflineOverride
-              ? 'Modo Sandbox: Todos 40 desbloqueados'
-              : 'Activar Sandbox (40 offline)'}
+              ? `Modo Sandbox: Todos ${POKEMON_SKINS.length} desbloqueados`
+              : `Activar Sandbox (${POKEMON_SKINS.length} offline)`}
           </button>
+        </div>
+
+        {/* Tiered Career Achievements (Bronze / Silver / Gold) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {TIERED_ACHIEVEMENTS.map((tier) => {
+            const val = profile[tier.metric] ?? 0;
+            const rank =
+              val >= tier.gold
+                ? { label: 'ORO', cls: 'text-amber-300 border-amber-400/70 bg-amber-500/15', target: tier.gold }
+                : val >= tier.silver
+                  ? { label: 'PLATA', cls: 'text-slate-200 border-slate-300/60 bg-slate-400/15', target: tier.gold }
+                  : val >= tier.bronze
+                    ? { label: 'BRONCE', cls: 'text-orange-300 border-orange-400/60 bg-orange-500/15', target: tier.silver }
+                    : { label: '—', cls: 'text-slate-400 border-slate-700 bg-slate-900/70', target: tier.bronze };
+            const pct = Math.min(100, Math.round((val / Math.max(1, rank.target)) * 100));
+            return (
+              <div key={tier.id} className={`p-3 rounded-2xl border space-y-1.5 ${rank.cls}`}>
+                <div className="flex items-center justify-between text-xs font-black">
+                  <span>{language === 'en' ? tier.titleEn : tier.titleEs}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-950/70 text-[0.625rem]">
+                    {rank.label} · {val}/{rank.target}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-950/80 overflow-hidden">
+                  <div className="h-full bg-amber-400 transition-all" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* 30 Achievements Grid */}

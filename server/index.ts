@@ -6,6 +6,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { mountApiRoutes } from './apiRoutes';
 import { PartyRoom } from './rooms/PartyRoom';
 import { PokeMatchRoom } from './rooms/PokeMatchRoom';
+import { roomRegistry } from './roomRegistry';
 
 const PORT = Number(process.env.PORT || 2567);
 // When running behind a reverse proxy (TRUST_PROXY=true), bind loopback only by default
@@ -20,6 +21,8 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const gameServer = new Server({
+  // We drain matches ourselves on SIGTERM/SIGINT (see below) instead of disconnecting everyone at once
+  gracefullyShutdown: false,
   transport: new WebSocketTransport({
     maxPayload: 8192, // Strict 8 KB WebSocket client message limit
     perMessageDeflate: false, // Disabled: saves per-connection zlib memory; quantized deltas are < 512 B anyway
@@ -36,10 +39,27 @@ const gameServer = new Server({
         express.static(path.join(distDir, 'assets'), {
           maxAge: '365d',
           immutable: true,
+          fallthrough: false,
         }),
       );
-      app.use(express.static(distDir, { maxAge: '1h' }));
-      app.get(/^\/(?!api\/|matchmake\/).*/, (_req, res) => {
+      app.use(
+        express.static(distDir, {
+          maxAge: '1h',
+          index: false,
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            }
+          },
+        }),
+      );
+      // Never return index.html for /api, /matchmake, or missing static files (prevents SW cache poisoning!)
+      app.get(/^\/(?!api(?:\/|$)|matchmake(?:\/|$)).*/, (req, res) => {
+        if (/\.[a-z0-9]{1,8}$/i.test(req.path)) {
+          res.status(404).type('text/plain').send('Not Found');
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(indexHtml);
       });
     }
@@ -48,6 +68,49 @@ const gameServer = new Server({
 
 gameServer.define('poke_match', PokeMatchRoom);
 gameServer.define('party_lobby', PartyRoom);
+
+/** Longest we wait for running matches before restarting anyway (keep below PM2/Docker/systemd stop timeouts). */
+const DRAIN_MAX_MS = Math.max(0, Number(process.env.SHUTDOWN_DRAIN_MAX_MS ?? 20 * 60_000));
+let shuttingDown = false;
+
+async function finalShutdown(reason: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Server] Cerrando (${reason})…`);
+  try {
+    await gameServer.gracefullyShutdown(false);
+  } catch (err) {
+    console.error('[Server] Error en el apagado:', err);
+  }
+  process.exit(0);
+}
+
+/**
+ * Deploys and PM2/Docker/systemd restarts send SIGTERM/SIGINT: instead of killing every live
+ * match, stop accepting new ones, warn players, and exit once the running matches have ended.
+ * A second signal forces an immediate shutdown.
+ */
+function beginGracefulDrain(signal: string): void {
+  if (roomRegistry.isDraining()) {
+    void finalShutdown(`segunda señal ${signal}`);
+    return;
+  }
+  roomRegistry.beginDraining();
+  const startedAt = Date.now();
+  console.log(
+    `[Server] ${signal}: esperando a ${roomRegistry.countMatchesInProgress()} partida(s) en curso antes de reiniciar (máx. ${Math.round(DRAIN_MAX_MS / 60000)} min).`,
+  );
+  const timer = setInterval(() => {
+    const running = roomRegistry.countMatchesInProgress();
+    if (running === 0 || Date.now() - startedAt >= DRAIN_MAX_MS) {
+      clearInterval(timer);
+      void finalShutdown(running === 0 ? 'sin partidas en curso' : 'tiempo máximo de espera agotado');
+    }
+  }, 2000);
+}
+
+process.on('SIGTERM', () => beginGracefulDrain('SIGTERM'));
+process.on('SIGINT', () => beginGracefulDrain('SIGINT'));
 
 async function main() {
   await gameServer.listen(PORT, BIND_HOST);
