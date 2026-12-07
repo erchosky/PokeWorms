@@ -2,6 +2,10 @@
 
 Básicamente se me ocurrió hacer un Worms pero con Pokémon y dije, ¿por qué no? Me mola la idea de coger la forma de jugar de Worms y llevarla a otro estilo, sin tener que hacer otro juego de combates Pokémon al uso.
 
+## Por dónde empezaría
+
+Yo empezaría por una partida local. La gracia se ve cuando calculas el primer tiro, cambias de arma y tienes que replantear el siguiente turno con el terreno como haya quedado. La parte online tiene su propio arranque y todavía sigue en desarrollo.
+
 ## ¿Qué quiero hacer con el juego?
 
 La idea es hacer una webapp de artillería 2D por turnos, rollo Worms pero con skins de Pokémon. Quiero que cada turno tenga esa gracia de calcular el tiro, la fuerza, el ángulo y ver si aciertas o acabas liándola tú solo. Todo desde el navegador.
@@ -9,6 +13,10 @@ La idea es hacer una webapp de artillería 2D por turnos, rollo Worms pero con s
 ## ¿En qué punto está?
 
 El código ya está subido aquí. Hay un motor de juego propio con física, turnos, terreno destructible, IA, armas, equipos, HUD, controles táctiles y una parte online con salas y servidor. Lo estoy desarrollando y todavía hay cosas que revisar; no he comprobado aquí una partida completa ni el funcionamiento del online.
+
+## Comprobaciones de la versión local
+
+He compilado el cliente y comprobado los tipos del servidor de la versión local 1.0.0. Pasaron 43 pruebas que no necesitan abrir un puerto. Las 14 de integración quedaron pendientes porque el entorno de pruebas no permite escuchar conexiones locales.
 
 ## Cómo arrancarlo
 
