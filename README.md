@@ -1,15 +1,13 @@
-# PokéWorms 🎮
+# PokéWorms
 
-Siempre me ha gustado la idea de juntar juegos que me molan, así que me he puesto a hacer un Worms pero con Pokémon. La idea es tener un juego de artillería 2D por turnos que se pueda jugar desde el navegador.
+Básicamente se me ocurrió hacer un Worms pero con Pokémon y dije, ¿por qué no?
 
-## ¿De qué va?
+La idea es hacer una webapp en la que puedas jugar a un juego de artillería 2D por turnos, rollo Worms pero con skins de Pokémon. Apuntar, calcular la fuerza del disparo y liarla un poco.
 
-La idea es montar combates por turnos al estilo Worms, pero utilizando personajes y una estética inspirados en Pokémon. Apuntar, calcular el tiro y ver quién la lía más en cada turno.
+## ¿En qué punto está?
 
-## Estado del proyecto
+Estoy con el desarrollo del juego. De momento no he subido el código a este repositorio, así que todavía no se puede descargar ni arrancar desde aquí.
 
-Estoy trabajando en el juego mediante vibecoding. De momento este repositorio solo contiene la presentación; el código del juego todavía no está subido aquí. Cuando esté disponible, añadiré las instrucciones para arrancarlo y las mecánicas que estén realmente implementadas.
+Como el resto de mis proyectos, está hecho con vibecoding.
 
-## Aviso
-
-Proyecto personal y no oficial, sin afiliación con Nintendo, The Pokémon Company ni Team17.
+Proyecto personal, no oficial ni afiliado a Nintendo, The Pokémon Company o Team17.
