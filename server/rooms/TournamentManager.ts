@@ -76,8 +76,15 @@ export class TournamentManager {
       return { ok: false, error: 'El torneo admite un máximo de 8 jugadores.' };
     }
 
-    // Seed descending by ELO so top seeds earn BYEs cleanly
-    const seeded = [...unique].sort((a, b) => (b.elo ?? 1000) - (a.elo ?? 1000));
+    // Shuffle first so tied-ELO guests are seeded fairly rather than by arrival order, then sort by ELO descending
+    const shuffled = [...unique];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = shuffled[i];
+      shuffled[i] = shuffled[j];
+      shuffled[j] = tmp;
+    }
+    const seeded = shuffled.sort((a, b) => (b.elo ?? 1000) - (a.elo ?? 1000));
     const size: 4 | 8 = seeded.length <= 4 ? 4 : 8;
     const totalRounds = size === 4 ? 2 : 3;
     const seedOrder = size === 4 ? BRACKET_SEED_ORDER_4 : BRACKET_SEED_ORDER_8;

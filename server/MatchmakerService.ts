@@ -525,6 +525,9 @@ class MatchmakerService {
       }
     } finally {
       this.matchingLock = false;
+      while (this.lockWaiters.length > 0) {
+        this.lockWaiters.shift()?.();
+      }
       if (this.pendingKeys.size > 0) {
         const nextKey = this.pendingKeys.values().next().value as QueueKey;
         this.pendingKeys.delete(nextKey);
