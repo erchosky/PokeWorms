@@ -1,5 +1,5 @@
 import { ReplayInputFrame } from './ReplayRecorder';
-import { LastShotRecord, MatchConfig } from './types';
+import { CombatLogEntry, LastShotRecord, MatchConfig, SuddenDeathVariant, TimeOfDay } from './types';
 import { EngineNetworkSnapshot } from '../net/protocol';
 import { SerializedMatchStats } from './MatchStats';
 import { SerializedAIState } from './AIController';
@@ -18,6 +18,9 @@ export interface SavedLocalMatch {
   wind: number;
   waterLevel: number;
   suddenDeathActive?: boolean;
+  suddenDeathVariant?: SuddenDeathVariant;
+  timeOfDay?: TimeOfDay;
+  combatLog?: CombatLogEntry[];
   suddenDeathAnnounced?: boolean;
   lastSuddenDeathRound?: number;
   lastCrateRound?: number;

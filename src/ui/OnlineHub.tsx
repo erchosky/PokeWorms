@@ -36,6 +36,7 @@ import { HeldItemSpriteIcon } from './AssetIcons';
 import { POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
 import { MATCH_SCHEMES } from '../data/schemes';
 import { TYPE_META } from '../data/typeChart';
+import { soundEngine } from '../audio/SoundEngine';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import {
   CURRENT_SEASON_NAME,
@@ -45,6 +46,7 @@ import {
   OnlineQueueType,
 } from '../net/protocol';
 import { ConfirmDialog } from './ModalDialog';
+import { OnlineErrorBanner } from './online/OnlineErrorBanner';
 import { TournamentBracketPanel } from './online/TournamentBracketPanel';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
@@ -149,6 +151,8 @@ const MatchLobbyView = memo(function MatchLobbyView() {
   };
 
   const handleSkinPick = (skinId: PokemonSkinId) => {
+    soundEngine.playUi('pick_worm');
+    soundEngine.playCry(skinId);
     void updateProfile(nameInput.trim() || playerName, skinId);
   };
 
@@ -1368,7 +1372,11 @@ const PartyQueueView = memo(function PartyQueueView() {
                   key={sk.id}
                   type="button"
                   disabled={isSearching}
-                  onClick={() => void updateProfile(playerName, sk.id)}
+                  onClick={() => {
+                    soundEngine.playUi('pick_worm');
+                    soundEngine.playCry(sk.id);
+                    void updateProfile(playerName, sk.id);
+                  }}
                   aria-label={`Elegir ${sk.name}`}
                   className={`p-1 rounded-xl border flex flex-col items-center cursor-pointer disabled:opacity-40 ${
                     playerSkinId === sk.id
@@ -1493,6 +1501,8 @@ const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   };
 
   const handleSkinPick = (skinId: PokemonSkinId) => {
+    soundEngine.playUi('pick_worm');
+    soundEngine.playCry(skinId);
     void updateProfile(nameInput.trim() || playerName, skinId);
   };
 
@@ -1701,6 +1711,19 @@ const OnlineHubHomeView = memo(function OnlineHubHomeView() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Explicit Online Error Banner (Offline / Server Down / Room Full) + Retry */}
+        {!serverOnline && (
+          <OnlineErrorBanner
+            error={
+              typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'offline'
+                : 'server unreachable'
+            }
+            language={useGameStore.getState().language}
+            onRetry={() => void setServerUrl(serverInput)}
+          />
         )}
 
         {/* Server URL Config or Offline Hint */}

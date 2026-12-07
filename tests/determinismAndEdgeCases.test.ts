@@ -5,7 +5,7 @@ import { isEditableEventTarget, DEFAULT_KEY_BINDINGS, matchesActionKey } from '.
 import { MatchConfig, MatchSummary, FIXED_DT } from '../src/engine/types';
 import { createInitialAmmo, getWeaponById } from '../src/data/weapons';
 import { getHeldItemById } from '../src/data/heldItems';
-import { filterDialogueText, pickRivalryQuip } from '../src/data/wormDialogues';
+import { pickRivalryQuip } from '../src/data/wormDialogues';
 import {
   applyMatchProgression,
   computeLevelFromXp,
@@ -318,9 +318,7 @@ describe('Determinism, Balance, Edge Cases, AI & Progression', () => {
     expect(unlockedIds).toContain('win_no_move');
     expect(unlockedIds).toContain('tombstone_kill');
 
-    // Dialogue filter + type rivalry quips
-    expect(filterDialogueText('¡Joder, qué cabrón eres!', true)).not.toMatch(/joder|cabrón/i);
-    expect(filterDialogueText('¡Joder, qué cabrón eres!', false)).toContain('Joder');
+    // Type rivalry quips
     expect(pickRivalryQuip('water', 'fire', () => 0.1)).toBeTruthy();
 
     // Editable target guard + keybind matching

@@ -408,6 +408,32 @@ export function RankingTabPanel() {
         </div>
       </div>
 
+      {/* Ranked Season Rewards Tier Ladder */}
+      <div className="bg-slate-950/75 p-3.5 rounded-2xl border border-amber-500/35 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-black uppercase text-amber-300">
+            🏆 Recompensas de Temporada Ranked
+          </span>
+          <span className="text-[0.6875rem] text-slate-400">
+            Basadas en tu liga máxima al cerrar la temporada
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[0.7rem]">
+          {[
+            { tier: 'Bronce / Plata', elo: '1000+', reward: '🎨 Estela Ascuas', color: 'border-orange-500/40 text-orange-200' },
+            { tier: 'Oro', elo: '1250+', reward: '💎 Lápida Cristal', color: 'border-amber-400/50 text-amber-200' },
+            { tier: 'Platino / Maestro', elo: '1500+', reward: '⚡ Estela Plasma', color: 'border-cyan-400/50 text-cyan-200' },
+            { tier: 'Campeón', elo: '1800+', reward: '👑 Lápida Corona + Título', color: 'border-fuchsia-400/60 text-fuchsia-200' },
+          ].map((r) => (
+            <div key={r.tier} className={`p-2 rounded-xl bg-slate-900/90 border ${r.color}`}>
+              <div className="font-black">{r.tier}</div>
+              <div className="text-[0.625rem] opacity-80">{r.elo} ELO</div>
+              <div className="mt-1 font-bold text-white">{r.reward}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {leaderboard.length === 0 ? (
         <div className="p-8 text-center text-sm font-bold text-slate-400 border border-dashed border-slate-800 rounded-xl">
           Aún no hay entrenadores registrados en el ranking. ¡Crea tu cuenta y juega tu primer combate!

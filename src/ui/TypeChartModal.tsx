@@ -1,7 +1,9 @@
 import { memo, useMemo, useState } from 'react';
-import { Lock } from 'lucide-react';
-import { POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
-import { getUnlockedOfflineSkins } from '../data/progression';
+import { Lock, Volume2 } from 'lucide-react';
+import { soundEngine } from '../audio/SoundEngine';
+import { getSkinLore, POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
+import { getMasteryTier, getUnlockedOfflineSkins } from '../data/progression';
+import { tr } from '../i18n';
 import {
   ALL_TYPES,
   ElementType,
@@ -26,6 +28,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
   const [tab, setTab] = useState<'pokedex' | 'matrix' | 'telemetry'>('pokedex');
   const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
+  const language = useGameStore((s) => s.language);
   const telemetry = useMemo(() => (open ? loadBalanceTelemetry() : null), [open]);
   const unlockedOffline = useMemo(
     () => getUnlockedOfflineSkins(trainerProfile),
@@ -87,6 +90,16 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
             const st = telemetry?.skins[skin.id];
             const winRate = st && st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : null;
             const isUnlocked = unlockedOffline.has(skin.id);
+            const lore = getSkinLore(skin.id);
+            const mastery = getMasteryTier(trainerProfile.creatureMastery?.[skin.id]);
+            const masteryCls =
+              mastery.tier === 'gold'
+                ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
+                : mastery.tier === 'silver'
+                  ? 'bg-slate-300/20 text-slate-200 border-slate-300/50'
+                  : mastery.tier === 'bronze'
+                    ? 'bg-orange-500/20 text-orange-300 border-orange-400/50'
+                    : 'bg-slate-900 text-slate-400 border-slate-700';
             return (
               <div
                 key={skin.id}
@@ -96,8 +109,17 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                     : 'border-slate-800/90 opacity-75'
                 }`}
               >
-                <div className="relative shrink-0 flex flex-col items-center justify-center rounded-xl bg-slate-900/80 p-1.5 border border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => soundEngine.playCry(skin.id, undefined, 0.65)}
+                  title={language === 'en' ? `Play ${skin.name}'s cry` : `Escuchar grito de ${skin.name}`}
+                  aria-label={`Escuchar grito de ${skin.name}`}
+                  className="relative shrink-0 flex flex-col items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 p-1.5 border border-slate-700 hover:border-amber-400 cursor-pointer transition-colors group"
+                >
                   <WormPreviewCanvas skinId={skin.id} size={72} />
+                  <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-950/85 text-sky-300 group-hover:text-amber-300">
+                    <Volume2 className="w-3 h-3" aria-hidden="true" />
+                  </span>
                   {!isUnlocked && (
                     <span
                       className="absolute top-1 right-1 p-1 rounded-md bg-slate-950/90 text-amber-300"
@@ -106,7 +128,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                       <Lock className="w-3 h-3" aria-hidden="true" />
                     </span>
                   )}
-                </div>
+                </button>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
@@ -149,6 +171,25 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-slate-300">
                     <span className="italic text-amber-200/80 truncate">“{skin.tagline}”</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[0.625rem] font-black shrink-0 ${masteryCls}`}>
+                      ★ {language === 'en' ? mastery.labelEn : mastery.labelEs}
+                    </span>
+                  </div>
+                  {isUnlocked ? (
+                    <div className="mt-1.5 text-[0.6875rem] bg-slate-950/70 rounded-lg px-2.5 py-1.5 border border-slate-700/60 space-y-0.5 text-slate-300">
+                      <div>
+                        <span className="font-black text-emerald-300">{tr('pokedex.loreHabitat', language)}:</span>{' '}
+                        {lore.habitat[language]}
+                        {' · '}
+                        <span className="font-black text-amber-300">{tr('pokedex.loreTrait', language)}:</span>{' '}
+                        {lore.character[language]}
+                      </div>
+                      <div className="italic text-slate-400">
+                        {lore.motto[language]}
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="mt-1 flex items-center justify-end text-[0.65rem]">
                     {st && st.matches > 0 ? (
                       <span className="font-black text-sky-300 shrink-0 tabular-nums">
                         {st.matches}P · {winRate}% WR · {st.kos} KO · Mejor tiro {st.bestShot}
