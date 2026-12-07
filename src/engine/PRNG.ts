@@ -53,6 +53,6 @@ export class PRNG {
 
   setState(state: number): void {
     const clean = (Number.isFinite(state) ? state : 1) >>> 0;
-    this.state = clean === 0 ? 0x9e3779b9 : clean;
+    this.state = clean;
   }
 }

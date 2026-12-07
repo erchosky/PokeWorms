@@ -64,6 +64,7 @@ import {
   HyperBeamState,
   INITIAL_WATER_LEVEL,
   InputState,
+  LastShotRecord,
   MatchConfig,
   MatchSummary,
   ProjectileEntity,
@@ -635,7 +636,8 @@ export class GameEngine {
         const baseHp = normalizeStats ? 100 : skin.baseHp;
         const itemHpBonus = scheme.startingHpOverride !== undefined ? 0 : (item.maxHpBonus ?? 0);
         const startHp = Math.max(1, (scheme.startingHpOverride ?? baseHp) + itemHpBonus);
-        const maxStam = Math.round(skin.maxStamina * (item.staminaMod ?? 1.0));
+        const baseStam = normalizeStats ? 100 : skin.maxStamina;
+        const maxStam = Math.round(baseStam * (item.staminaMod ?? 1.0));
         const worm: WormEntity = {
           id: wormId,
           teamId: tCfg.id,
@@ -970,6 +972,20 @@ export class GameEngine {
   }
 
   exportLocalSaveState(): SavedLocalMatch {
+    const wormLastShots: Record<string, LastShotRecord> = {};
+    for (const w of this.worms) {
+      if (w.lastShot) {
+        wormLastShots[w.id] = {
+          weaponId: w.lastShot.weaponId,
+          points: w.lastShot.points.map((pt) => ({ x: pt.x, y: pt.y })),
+          impactX: w.lastShot.impactX,
+          impactY: w.lastShot.impactY,
+          facing: w.lastShot.facing,
+          aimAngle: w.lastShot.aimAngle,
+          power: w.lastShot.power,
+        };
+      }
+    }
     return {
       version: SAVE_SCHEMA_VERSION,
       appVersion: SAVE_APP_VERSION,
@@ -981,9 +997,17 @@ export class GameEngine {
       wind: this.wind,
       waterLevel: this.waterLevel,
       suddenDeathActive: this.turnMachine.suddenDeathActive,
+      suddenDeathAnnounced: this.suddenDeathAnnounced,
+      lastSuddenDeathRound: this.lastSuddenDeathRound,
       lastCrateRound: this.lastCrateDropRound,
       lastBiomeEventRound: this.lastBiomeEventRound,
+      entityIdCounter: this.entityIdCounter,
+      surfaceZoneNextId: this.surfaceZones.getNextId(),
       rngState: this.rng.getState(),
+      stats: this.stats.exportState(),
+      aiState: this.ai.exportState(),
+      wormLastShots,
+      replayState: this.replayRecorder.exportState(),
       terrainRle: encodeMaskRle(this.terrain.data),
       snapshot: this.getNetworkSnapshot(0),
     };
@@ -992,6 +1016,7 @@ export class GameEngine {
   restoreLocalSaveState(saved: SavedLocalMatch): void {
     if (saved.terrainRle && saved.terrainRle.length > 0) {
       decodeMaskRle(saved.terrainRle, this.terrain.data);
+      this.terrain.markCoarseDirty();
       this.terrainVersion += 1;
     }
     if (typeof saved.rngState === 'number' && Number.isFinite(saved.rngState)) {
@@ -1003,7 +1028,35 @@ export class GameEngine {
     if (typeof saved.lastBiomeEventRound === 'number') {
       this.lastBiomeEventRound = saved.lastBiomeEventRound;
     }
+    if (typeof saved.lastSuddenDeathRound === 'number') {
+      this.lastSuddenDeathRound = saved.lastSuddenDeathRound;
+    }
+    if (typeof saved.suddenDeathAnnounced === 'boolean') {
+      this.suddenDeathAnnounced = saved.suddenDeathAnnounced;
+    }
+    if (typeof saved.entityIdCounter === 'number' && saved.entityIdCounter >= 1) {
+      this.entityIdCounter = Math.floor(saved.entityIdCounter);
+    }
+    if (typeof saved.surfaceZoneNextId === 'number' && saved.surfaceZoneNextId >= 1) {
+      this.surfaceZones.setNextId(saved.surfaceZoneNextId);
+    }
+    this.stats.restoreState(saved.stats);
+    this.ai.restoreState(saved.aiState);
+    this.replayRecorder.restoreState(saved.replayState);
     this.applyNetworkSnapshot(saved.snapshot);
+    // Snap prevX/prevY to exact restored positions so frame 1 has zero interpolation jump,
+    // and restore per-worm lastShot so "Repetir tiro" works immediately after resume!
+    for (const w of this.worms) {
+      w.prevX = w.x;
+      w.prevY = w.y;
+      const savedShot = saved.wormLastShots?.[w.id];
+      if (savedShot) {
+        w.lastShot = {
+          ...savedShot,
+          points: savedShot.points.map((pt) => ({ x: pt.x, y: pt.y })),
+        };
+      }
+    }
     if (typeof saved.suddenDeathActive === 'boolean') {
       this.turnMachine.suddenDeathActive = saved.suddenDeathActive;
     }
@@ -1346,9 +1399,12 @@ export class GameEngine {
     const activeTeam = this.getActiveTeam();
     const activeWorm = this.getActiveWorm();
 
-    if (phase === 'TURN_INTRO') {
+    if (phase === 'VICTORY_CHECK') {
+      this.flushPendingZeroHpKOs();
+    } else if (phase === 'TURN_INTRO') {
       // Critical: always clear any held input on turn transition so the next worm never walks stuck!
       this.resetInputs(true);
+      this.flushPendingZeroHpKOs();
       if (prevPhase === 'VICTORY_CHECK') {
         this.rotateToNextAliveTeamAndWorm();
       }
@@ -1416,17 +1472,17 @@ export class GameEngine {
       }
 
       const worm = this.getActiveWorm();
-      // Guard against 0-HP worm starting a turn (reap any zero-HP ghost cleanly before turn intro)
-      if (worm && worm.alive && worm.hp <= 0) {
-        worm.alive = false;
+      // Guard against 0-HP worm starting a turn (properly finalize KO/tombstone & switch to living teammate!)
+      if (!worm || !worm.alive || worm.hp <= 0) {
+        this.flushPendingZeroHpKOs();
         this.selectNextWormForActiveTeam();
       }
       const verifiedWorm = this.getActiveWorm();
       if (team && verifiedWorm && verifiedWorm.alive && verifiedWorm.hp > 0) {
         const worm = verifiedWorm;
         const activeSkin = getSkinById(worm.skinId);
-        // Refill movement stamina every turn based on species agility/weight
-        worm.stamina = worm.maxStamina || activeSkin.maxStamina;
+        // Refill movement stamina every turn (normalized in Ranked so species don't differ)
+        worm.stamina = worm.maxStamina || (worm.normalized ? 100 : activeSkin.maxStamina);
         this.ensureValidSelectedWeapon(team);
         const ownerSuffix =
           worm.ownerName && worm.ownerName !== worm.name
@@ -1513,9 +1569,32 @@ export class GameEngine {
       this.bannerText = null;
       const curW = this.getActiveWorm();
       if (!curW || !curW.alive || curW.hp <= 0) {
-        if (curW && curW.hp <= 0) curW.alive = false;
-        this.turnMachine.phase = 'SETTLING';
-        this.turnMachine.phaseTimer = 0.2;
+        // Select a living teammate BEFORE finalizing the 0-HP KO so its tombstone detonation
+        // never triggers onActiveWormDamaged() and cancels the team's turn!
+        this.selectNextWormForActiveTeam();
+        if (this.activeWormId === curW?.id) {
+          this.activeWormId = '';
+          this.activeWormCache = undefined;
+        }
+        this.flushPendingZeroHpKOs();
+        let replacement = this.getActiveWorm();
+        if (!replacement || !replacement.alive || replacement.hp <= 0) {
+          this.selectNextWormForActiveTeam();
+          replacement = this.getActiveWorm();
+        }
+        const team = this.getActiveTeam();
+        if (team && replacement && replacement.alive && replacement.hp > 0) {
+          replacement.stamina =
+            replacement.maxStamina ||
+            (replacement.normalized ? 100 : getSkinById(replacement.skinId).maxStamina);
+          this.ensureValidSelectedWeapon(team);
+          this.camera.follow(replacement.x, replacement.y, true);
+          this.targetCursorX = replacement.x + replacement.facing * 90;
+          this.targetCursorY = Math.max(120, replacement.y - 40);
+        } else {
+          this.turnMachine.transitionTo('SETTLING', 0.2);
+          return;
+        }
       }
     } else if (phase === 'RETREAT') {
       this.bannerText = '¡RETIRADA!';
@@ -1789,6 +1868,32 @@ export class GameEngine {
     for (const w of this.worms) {
       w.dig.active = false;
       w.rope.active = false;
+    }
+  }
+
+  private flushPendingZeroHpKOs(): void {
+    this.enforceTutorialHpFloor();
+    if (this.activeDyingWormId !== null) {
+      const dying = this.worms.find((w) => w.id === this.activeDyingWormId);
+      this.activeDyingWormId = null;
+      if (dying && dying.alive && dying.hp <= 0) {
+        const killer =
+          dying.dyingKillerTeamId ??
+          (dying.lastDamagedByTeamId && dying.lastDamagedByTeamId !== dying.teamId
+            ? dying.lastDamagedByTeamId
+            : undefined);
+        this.killWormOnLand(dying, killer);
+      }
+    }
+    for (const w of this.worms) {
+      if (w.alive && w.hp <= 0) {
+        const killer =
+          w.dyingKillerTeamId ??
+          (w.lastDamagedByTeamId && w.lastDamagedByTeamId !== w.teamId
+            ? w.lastDamagedByTeamId
+            : undefined);
+        this.killWormOnLand(w, killer);
+      }
     }
   }
 
@@ -5279,10 +5384,11 @@ export class GameEngine {
       }
       if (beam.pixelsRemoved >= 24) {
         const maxCells = this.config.topography === 'floating' ? 220 : 360;
+        const beamHalfLen = Math.hypot(op.x1 - op.x0, op.y1 - op.y0) * 0.5;
         const detached = this.terrain.extractDetachedChunks(
           (op.x0 + op.x1) * 0.5,
           (op.y0 + op.y1) * 0.5,
-          op.radius + 20,
+          beamHalfLen + op.radius + 20,
           maxCells,
           8,
         );
@@ -5331,6 +5437,7 @@ export class GameEngine {
 
   applyFullTerrainRle(rle: readonly number[], targetVersion: number): void {
     decodeMaskRle(rle, this.terrain.data);
+    this.terrain.markCoarseDirty();
     this.terrainVersion = targetVersion;
     this.fallingChunks = [];
   }

@@ -693,8 +693,8 @@ export class Physics {
               worm.skidding = Math.abs(worm.vx) > 36;
               if (worm.skidding) outcome.skidding = true;
             } else {
-              // Normal jump landing: crisp stop with zero downhill micro-bounce!
-              worm.vx = 0;
+              // Normal jump / medium fall landing: damp cleanly without micro-bounce or abrupt dead-stop
+              worm.vx = impactVy > 110 && horizSpd > 35 ? worm.vx * 0.42 : 0;
               worm.skidding = false;
             }
             worm.grounded = true;
