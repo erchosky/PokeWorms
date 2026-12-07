@@ -70,7 +70,11 @@ export function applyWormWalkStep(params: {
     syncPrev = false,
   } = params;
 
-  worm.facing = moveDir;
+  if (worm.facing !== moveDir) {
+    // Classic Worms crisp turn-in-place on the first frame so turning toward a cliff never walks off!
+    worm.facing = moveDir;
+    return { moved: false, climbed: 0, staminaCost: 0 };
+  }
   if (consumeStamina && worm.stamina <= 0.5) {
     return { moved: false, climbed: 0, staminaCost: 0 };
   }

@@ -47,6 +47,21 @@ export class ReplayRecorder {
     this.frames.push({ ...frame, tick: this.tickCount });
   }
 
+  exportState(): { tickCount: number; frames: ReplayInputFrame[] } {
+    return {
+      tickCount: this.tickCount,
+      frames: this.frames.map((f) => ({ ...f })),
+    };
+  }
+
+  restoreState(saved: { tickCount: number; frames: ReplayInputFrame[] } | undefined): void {
+    if (!saved) return;
+    this.tickCount = Math.max(0, Math.floor(Number(saved.tickCount) || 0));
+    this.frames = Array.isArray(saved.frames)
+      ? saved.frames.slice(0, 2500).map((f) => ({ ...f }))
+      : [];
+  }
+
   exportReplay(
     bestShot: BestShotRecord | null,
     finalKillShot: BestShotRecord | null,

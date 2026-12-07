@@ -589,12 +589,18 @@ export class WeaponExecutor {
     WeaponExecutor.consumeAmmo(team, 'rock_girder');
     host.setLastShotNoRetreat(false);
     host.onTerrainGirderStamped?.(wx, wy, angleRad);
-    // Safety net: lift any worm whose feet grazed the stamped girder edge
+    // Safety net: ONLY check worms near the stamped girder bbox (never distant/digging worms)
+    const girderBound = Math.ceil(Math.hypot(46, 8)) + WORM_HALF_W + 8;
     for (const other of host.worms) {
-      if (!other.alive || other.hp <= 0) continue;
+      if (!other.alive || other.hp <= 0 || other.dig.active) continue;
+      if (Math.abs(other.x - wx) > girderBound || Math.abs(other.y - wy) > girderBound) continue;
       let lift = 0;
-      while (lift < 20 && host.terrain.isSolid(other.x, other.y)) {
+      while (
+        lift < 44 &&
+        host.terrain.hasBodyCollision(other.x, other.y, WORM_HALF_W - 2, WORM_HALF_H - 2)
+      ) {
         other.y -= 2;
+        other.prevY = other.y;
         lift += 2;
       }
     }
@@ -772,7 +778,8 @@ export class WeaponExecutor {
       host.onTerrainBeamCarved(ox, oy, ex, ey, beamR, false);
       host.recordTerrainDestroyed(beam.teamId, beamRes.pixelsRemoved);
       if (beamRes.pixelsRemoved >= 24) {
-        host.onTerrainSupportCheck?.((ox + ex) * 0.5, (oy + ey) * 0.5, beamR + 24);
+        const beamHalfLen = Math.hypot(ex - ox, ey - oy) * 0.5;
+        host.onTerrainSupportCheck?.((ox + ex) * 0.5, (oy + ey) * 0.5, beamHalfLen + beamR + 24);
       }
 
       // Track worms already hit by beam shaft so they don't get double-hit by end explosion;

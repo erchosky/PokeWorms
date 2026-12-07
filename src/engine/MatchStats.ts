@@ -85,6 +85,23 @@ export function saveBalanceTelemetry(summary: MatchSummary): PersistedBalanceTel
   return data;
 }
 
+export interface SerializedMatchStats {
+  teamCounters: Record<string, TeamCounter>;
+  wormDamageDealt: Record<string, number>;
+  wormKos: Record<string, number>;
+  wormBestShot: Record<string, number>;
+  playerDamageDealt: Record<string, number>;
+  playerKos: Record<string, number>;
+  weaponTelemetry: Record<string, WeaponTelemetryEntry>;
+  bestShot: BestShotRecord | null;
+  finalKillShot: BestShotRecord | null;
+  humanMovedThisMatch: boolean;
+  maxDrownedInOneTurn: number;
+  drownedThisTurn: number;
+  tombstoneKills: number;
+  focusSashSaves: number;
+}
+
 export class MatchStats {
   private teamCounters = new Map<string, TeamCounter>();
   private wormDamageDealt = new Map<string, number>();
@@ -127,6 +144,78 @@ export class MatchStats {
         terrainDestroyed: 0,
       });
     }
+  }
+
+  exportState(): SerializedMatchStats {
+    const teamCounters: Record<string, TeamCounter> = {};
+    for (const [k, v] of this.teamCounters.entries()) teamCounters[k] = { ...v };
+    const wormDamageDealt: Record<string, number> = {};
+    for (const [k, v] of this.wormDamageDealt.entries()) wormDamageDealt[k] = v;
+    const wormKos: Record<string, number> = {};
+    for (const [k, v] of this.wormKos.entries()) wormKos[k] = v;
+    const wormBestShot: Record<string, number> = {};
+    for (const [k, v] of this.wormBestShot.entries()) wormBestShot[k] = v;
+    const playerDamageDealt: Record<string, number> = {};
+    for (const [k, v] of this.playerDamageDealt.entries()) playerDamageDealt[k] = v;
+    const playerKos: Record<string, number> = {};
+    for (const [k, v] of this.playerKos.entries()) playerKos[k] = v;
+    const weaponTelemetry: Record<string, WeaponTelemetryEntry> = {};
+    for (const [k, v] of this.weaponTelemetry.entries()) weaponTelemetry[k] = { ...v };
+    return {
+      teamCounters,
+      wormDamageDealt,
+      wormKos,
+      wormBestShot,
+      playerDamageDealt,
+      playerKos,
+      weaponTelemetry,
+      bestShot: this.bestShot ? { ...this.bestShot } : null,
+      finalKillShot: this.finalKillShot ? { ...this.finalKillShot } : null,
+      humanMovedThisMatch: this.humanMovedThisMatch,
+      maxDrownedInOneTurn: this.maxDrownedInOneTurn,
+      drownedThisTurn: this.drownedThisTurn,
+      tombstoneKills: this.tombstoneKills,
+      focusSashSaves: this.focusSashSaves,
+    };
+  }
+
+  restoreState(saved: SerializedMatchStats | undefined): void {
+    if (!saved) return;
+    this.teamCounters.clear();
+    for (const [k, v] of Object.entries(saved.teamCounters ?? {})) {
+      this.teamCounters.set(k, { ...v });
+    }
+    this.wormDamageDealt.clear();
+    for (const [k, v] of Object.entries(saved.wormDamageDealt ?? {})) {
+      this.wormDamageDealt.set(k, v);
+    }
+    this.wormKos.clear();
+    for (const [k, v] of Object.entries(saved.wormKos ?? {})) {
+      this.wormKos.set(k, v);
+    }
+    this.wormBestShot.clear();
+    for (const [k, v] of Object.entries(saved.wormBestShot ?? {})) {
+      this.wormBestShot.set(k, v);
+    }
+    this.playerDamageDealt.clear();
+    for (const [k, v] of Object.entries(saved.playerDamageDealt ?? {})) {
+      this.playerDamageDealt.set(k, v);
+    }
+    this.playerKos.clear();
+    for (const [k, v] of Object.entries(saved.playerKos ?? {})) {
+      this.playerKos.set(k, v);
+    }
+    this.weaponTelemetry.clear();
+    for (const [k, v] of Object.entries(saved.weaponTelemetry ?? {})) {
+      this.weaponTelemetry.set(k as WeaponId, { ...v });
+    }
+    this.bestShot = saved.bestShot ? { ...saved.bestShot } : null;
+    this.finalKillShot = saved.finalKillShot ? { ...saved.finalKillShot } : null;
+    this.humanMovedThisMatch = Boolean(saved.humanMovedThisMatch);
+    this.maxDrownedInOneTurn = Number(saved.maxDrownedInOneTurn) || 0;
+    this.drownedThisTurn = Number(saved.drownedThisTurn) || 0;
+    this.tombstoneKills = Number(saved.tombstoneKills) || 0;
+    this.focusSashSaves = Number(saved.focusSashSaves) || 0;
   }
 
   onNewTurn(): void {

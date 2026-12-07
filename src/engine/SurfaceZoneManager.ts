@@ -39,6 +39,16 @@ export class SurfaceZoneManager {
     this.nextId = 1;
   }
 
+  getNextId(): number {
+    return this.nextId;
+  }
+
+  setNextId(id: number): void {
+    if (Number.isFinite(id) && id >= 1) {
+      this.nextId = Math.floor(id);
+    }
+  }
+
   /**
    * Drops ground-bound zones (fire, ice, water, toxic, bush, cursed) onto new terrain
    * when an explosion destroys the floor beneath them, or removes them if over water/void!

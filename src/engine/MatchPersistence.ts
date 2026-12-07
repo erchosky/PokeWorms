@@ -1,12 +1,15 @@
-import { MatchConfig } from './types';
+import { ReplayInputFrame } from './ReplayRecorder';
+import { LastShotRecord, MatchConfig } from './types';
 import { EngineNetworkSnapshot } from '../net/protocol';
+import { SerializedMatchStats } from './MatchStats';
+import { SerializedAIState } from './AIController';
 
 export const SAVE_SCHEMA_VERSION = 2;
-export const SAVE_APP_VERSION = '2.0';
+export const SAVE_APP_VERSION = '2.1';
 
 export interface SavedLocalMatch {
   version: number;
-  appVersion?: string;
+  appVersion: string;
   savedAt: number;
   config: MatchConfig;
   turnCount: number;
@@ -15,11 +18,19 @@ export interface SavedLocalMatch {
   wind: number;
   waterLevel: number;
   suddenDeathActive?: boolean;
+  suddenDeathAnnounced?: boolean;
+  lastSuddenDeathRound?: number;
   lastCrateRound?: number;
   lastBiomeEventRound?: number;
+  entityIdCounter?: number;
+  surfaceZoneNextId?: number;
   rngState?: number;
+  stats?: SerializedMatchStats;
+  aiState?: SerializedAIState;
+  wormLastShots?: Record<string, LastShotRecord>;
+  replayState?: { tickCount: number; frames: ReplayInputFrame[] };
   /** Lossless RLE-encoded terrain bitmask so craters and girders survive reload 100% identically */
-  terrainRle?: number[];
+  terrainRle: number[];
   snapshot: EngineNetworkSnapshot;
 }
 
@@ -46,10 +57,14 @@ export function loadLocalMatch(): SavedLocalMatch | null {
     const parsed = JSON.parse(raw) as SavedLocalMatch;
     if (
       !parsed ||
-      (parsed.version !== 1 && parsed.version !== SAVE_SCHEMA_VERSION) ||
+      parsed.version !== SAVE_SCHEMA_VERSION ||
+      parsed.appVersion !== SAVE_APP_VERSION ||
+      !Array.isArray(parsed.terrainRle) ||
+      parsed.terrainRle.length === 0 ||
       !parsed.config ||
       !parsed.snapshot
     ) {
+      clearLocalMatch();
       return null;
     }
     // Discard stale saves older than 7 days

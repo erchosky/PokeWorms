@@ -57,6 +57,13 @@ function emptyInput(): InputState {
   };
 }
 
+export interface SerializedAIState {
+  plan: AIPlan | null;
+  plannedForWormId: string | null;
+  plannedTurn: number;
+  clickFailedCount: number;
+}
+
 export class AIController {
   private plan: AIPlan | null = null;
   private plannedForWormId: string | null = null;
@@ -68,6 +75,40 @@ export class AIController {
     this.plannedForWormId = null;
     this.plannedTurn = -1;
     this.clickFailedCount = 0;
+  }
+
+  exportState(): SerializedAIState {
+    return {
+      plan: this.plan
+        ? {
+            ...this.plan,
+            targetClickPoint: this.plan.targetClickPoint
+              ? { ...this.plan.targetClickPoint }
+              : undefined,
+          }
+        : null,
+      plannedForWormId: this.plannedForWormId,
+      plannedTurn: this.plannedTurn,
+      clickFailedCount: this.clickFailedCount,
+    };
+  }
+
+  restoreState(saved: SerializedAIState | undefined): void {
+    if (!saved) {
+      this.reset();
+      return;
+    }
+    this.plan = saved.plan
+      ? {
+          ...saved.plan,
+          targetClickPoint: saved.plan.targetClickPoint
+            ? { ...saved.plan.targetClickPoint }
+            : undefined,
+        }
+      : null;
+    this.plannedForWormId = saved.plannedForWormId ?? null;
+    this.plannedTurn = typeof saved.plannedTurn === 'number' ? saved.plannedTurn : -1;
+    this.clickFailedCount = Number(saved.clickFailedCount) || 0;
   }
 
   /**
@@ -91,15 +132,19 @@ export class AIController {
     dir: -1 | 1,
     waterLevel: number,
   ): boolean {
-    const checkDists = [14, 28, 44];
+    if (worm.y + WORM_HALF_H >= waterLevel - 26) return false;
+    const checkDists = [6, 14, 24, 38];
+    let prevSurf = worm.y + WORM_HALF_H;
     for (const d of checkDists) {
       const tx = worm.x + dir * d;
-      if (tx < 36 || tx > WORLD_WIDTH - 36) return false;
-      const surface = terrain.findSurfaceY(tx, Math.max(20, worm.y - 14), waterLevel + 8);
+      if (tx < 40 || tx > WORLD_WIDTH - 40) return false;
+      const surface = terrain.findSurfaceY(tx, Math.max(20, prevSurf - 20), waterLevel + 8);
       if (surface === null) return false;
-      // Avoid walking into water or off a steep > 58px drop
-      if (surface >= waterLevel - 16) return false;
-      if (surface - (worm.y + WORM_HALF_H) > 58) return false;
+      // Avoid walking into water or off a steep > 48px drop
+      if (surface >= waterLevel - 26) return false;
+      if (surface - prevSurf > 34) return false;
+      if (surface - (worm.y + WORM_HALF_H) > 48) return false;
+      prevSurf = surface;
     }
     return true;
   }
@@ -811,42 +856,66 @@ export class AIController {
         }
       }
 
-      if (hasWeapon('vine_whip') && level >= 3 && worm.y > waterLevel - 280 && rng.chance(0.45)) {
+      if (hasWeapon('vine_whip') && level >= 3 && worm.y > waterLevel - 260 && rng.chance(0.45)) {
         const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
-        return {
-          weaponId: 'vine_whip',
-          targetWormId: target.id,
-          desiredFacing: dir,
-          desiredAimAngle: 1.05,
-          desiredPower: 1,
-          retreatDir: dir,
-          stage: 'aiming',
-          stageTimer: 0.75,
-        };
+        // Only grapple if there is solid overhead anchor AND solid landing ground below (never swing into water!)
+        const ropeWorldAngle = dir === 1 ? -1.05 : Math.PI + 1.05;
+        const rdx = Math.cos(ropeWorldAngle);
+        const rdy = Math.sin(ropeWorldAngle);
+        const anchorHit = terrain.raycast(worm.x, worm.y - 8, rdx, rdy, 210, 4);
+        const landingSafe =
+          anchorHit !== null &&
+          anchorHit.y < worm.y - 36 &&
+          this.isDirectionSafeToWalk(terrain, worm, dir, waterLevel);
+        if (landingSafe) {
+          return {
+            weaponId: 'vine_whip',
+            targetWormId: target.id,
+            desiredFacing: dir,
+            desiredAimAngle: 1.05,
+            desiredPower: 1,
+            retreatDir: dir,
+            stage: 'aiming',
+            stageTimer: 0.75,
+          };
+        }
       }
 
-      if (hasWeapon('dig')) {
+      if (hasWeapon('dig') && worm.y < waterLevel - 75) {
         const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
-        return {
-          weaponId: 'dig',
-          targetWormId: target.id,
-          desiredFacing: dir,
-          desiredAimAngle: 0.35,
-          desiredPower: 1,
-          retreatDir: dir,
-          stage: 'aiming',
-          stageTimer: 1.0,
-        };
+        // Only dig if digging gently upward into solid terrain (never dig out into open air over water!)
+        const probeX = worm.x + dir * 24;
+        const probeY = worm.y - 6;
+        const exitX = worm.x + dir * 95;
+        const exitSurf = terrain.findSurfaceY(exitX, Math.max(20, worm.y - 60), waterLevel + 8);
+        if (
+          terrain.isSolid(probeX, probeY) &&
+          exitSurf !== null &&
+          exitSurf < waterLevel - 34
+        ) {
+          return {
+            weaponId: 'dig',
+            targetWormId: target.id,
+            desiredFacing: dir,
+            desiredAimAngle: 0.35,
+            desiredPower: 1,
+            retreatDir: dir,
+            stage: 'aiming',
+            stageTimer: 1.0,
+          };
+        }
       }
 
       const facing: 1 | -1 = target.x >= worm.x ? 1 : -1;
+      // Avoid lobbing a grenade straight into a low ceiling above the worm
+      const hasOverheadCeiling = terrain.raycast(worm.x, worm.y - 10, facing * 0.4, -0.92, 68, 4) !== null;
       return {
-        weaponId: 'seed_bomb',
+        weaponId: hasOverheadCeiling ? 'flamethrower' : 'seed_bomb',
         targetWormId: target.id,
         desiredFacing: facing,
-        desiredAimAngle: 1.15,
-        desiredPower: 0.65,
-        grenadeFuse: 3,
+        desiredAimAngle: hasOverheadCeiling ? 0.35 : 1.15,
+        desiredPower: hasOverheadCeiling ? 0.8 : 0.65,
+        grenadeFuse: hasOverheadCeiling ? undefined : 3,
         retreatDir: (-facing) as -1 | 1,
         stage: 'aiming',
         stageTimer: 1.0,
@@ -1029,6 +1098,12 @@ export class AIController {
         }
 
         if (hitTooClose || hitAlly) continue;
+
+        // Reject any shot (including bouncing grenades!) that detonates within self-blast radius
+        const selfSafeDist = Math.max(76, wDef.blastRadius + 24);
+        const sdx = impactX - originX;
+        const sdy = impactY - originY;
+        if (sdx * sdx + sdy * sdy < selfSafeDist * selfSafeDist) continue;
 
         for (let a = 0; a < allies.length; a++) {
           const adx = impactX - allies[a].x;

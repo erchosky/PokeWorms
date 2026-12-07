@@ -180,6 +180,38 @@ export class TerrainMask {
     this.data.fill(TERRAIN_AIR);
     this.anchorCells.fill(0);
     this.hasCustomAnchors = false;
+    this.markCoarseDirty();
+  }
+
+  /**
+   * Marks the entire coarse connectivity cache as stale (call after full RLE decode or terrain regen).
+   */
+  markCoarseDirty(): void {
+    this.coarseSolidInitialized = false;
+    this.dirtyMinC = 0;
+    this.dirtyMaxC = -1;
+    this.dirtyMinR = 0;
+    this.dirtyMaxR = -1;
+  }
+
+  private markCoarseDirtyRect(minX: number, minY: number, maxX: number, maxY: number): void {
+    if (!this.coarseSolidInitialized) return;
+    const cMin = Math.max(0, Math.floor(minX / COARSE_CELL));
+    const cMax = Math.min(this.coarseCols - 1, Math.floor(maxX / COARSE_CELL));
+    const rMin = Math.max(0, Math.floor(minY / COARSE_CELL));
+    const rMax = Math.min(this.coarseRows - 1, Math.floor(maxY / COARSE_CELL));
+    if (cMin > cMax || rMin > rMax) return;
+    if (this.dirtyMaxC < 0) {
+      this.dirtyMinC = cMin;
+      this.dirtyMaxC = cMax;
+      this.dirtyMinR = rMin;
+      this.dirtyMaxR = rMax;
+    } else {
+      if (cMin < this.dirtyMinC) this.dirtyMinC = cMin;
+      if (cMax > this.dirtyMaxC) this.dirtyMaxC = cMax;
+      if (rMin < this.dirtyMinR) this.dirtyMinR = rMin;
+      if (rMax > this.dirtyMaxR) this.dirtyMaxR = rMax;
+    }
   }
 
   /**
@@ -215,7 +247,10 @@ export class TerrainMask {
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
       return;
     }
-    this.data[(y | 0) * this.width + (x | 0)] = value;
+    const ix = x | 0;
+    const iy = y | 0;
+    this.data[iy * this.width + ix] = value;
+    this.markCoarseDirtyRect(ix, iy, ix, iy);
   }
 
   isSolid(x: number, y: number): boolean {
@@ -284,6 +319,10 @@ export class TerrainMask {
         bestCount = counts[m];
         dominantMaterial = m;
       }
+    }
+
+    if (pixelsRemoved > 0) {
+      this.markCoarseDirtyRect(minX, minY, maxX, maxY);
     }
 
     return { cx, cy, radius, pixelsRemoved, dominantMaterial, minX, minY, maxX, maxY };
@@ -388,24 +427,26 @@ export class TerrainMask {
       }
     }
 
+    if (pixelsRemoved > 0) {
+      this.markCoarseDirtyRect(minX, minY, maxX, maxY);
+    }
+
     return { pixelsRemoved, dominantMaterial, minX, minY, maxX, maxY };
   }
 
   /**
-   * Full-map coarse connectivity check (8x8 cells, zero per-call heap allocations, <0.35ms!).
+   * Full-map coarse connectivity check (8x8 cells, zero per-call heap allocations):
+   * - Tracks exact dirty cell bounds across ALL mutations (crater, beam, dig, girder, weld, RLE)
+   *   so incremental cell refresh is 100% mathematically identical to a full-map rescan!
    * - Never falsely anchors overhangs on a small ROI perimeter (large overhangs & bridges collapse!).
-   * - Indestructible rock only holds fragments if grounded/anchored itself.
-   * - Floating maps anchor each island's central core so severed pieces & bridges fall cleanly!
    */
   private coarseSolidInitialized: boolean = false;
   private coarseBedrock: Uint8Array | null = null;
+  private dirtyMinC: number = 0;
+  private dirtyMaxC: number = -1;
+  private dirtyMinR: number = 0;
+  private dirtyMaxR: number = -1;
 
-  /**
-   * Incremental coarse connectivity check (8x8 cells, zero per-call heap allocations):
-   * - Maintains coarseSolid across blasts and refreshes ONLY cells inside the blast ROI
-   *   instead of re-scanning all 662,400 pixels on every explosion!
-   * - Preserves exact full-map anchor BFS so overhangs & severed bridges still collapse cleanly.
-   */
   extractDetachedChunks(
     cx: number,
     cy: number,
@@ -434,54 +475,85 @@ export class TerrainMask {
     let qHead = 0;
     let qTail = 0;
 
-    // 1) Classify coarse 8x8 cells: full pass once, then incremental blast-ROI refresh only!
-    const useIncremental =
-      this.coarseSolidInitialized &&
-      Number.isFinite(cx) &&
-      Number.isFinite(cy) &&
-      Number.isFinite(blastRadius) &&
-      blastRadius > 0 &&
-      blastRadius < 420;
-    const pad = Math.ceil(blastRadius) + COARSE_CELL * 3;
-    const rMin = useIncremental ? Math.max(0, Math.floor((cy - pad) / COARSE_CELL)) : 0;
-    const rMax = useIncremental ? Math.min(rows - 1, Math.floor((cy + pad) / COARSE_CELL)) : rows - 1;
-    const cMin = useIncremental ? Math.max(0, Math.floor((cx - pad) / COARSE_CELL)) : 0;
-    const cMax = useIncremental ? Math.min(cols - 1, Math.floor((cx + pad) / COARSE_CELL)) : cols - 1;
+    // 1) Classify coarse 8x8 cells: full pass once, then refresh the EXACT union of all dirty rects
+    //    since the last check PLUS the caller's blast ROI (100% equivalent to full rescan!).
+    let rMin = 0;
+    let rMax = rows - 1;
+    let cMin = 0;
+    let cMax = cols - 1;
+    let hasCellsToRefresh = true;
 
-    if (!useIncremental) {
+    if (!this.coarseSolidInitialized) {
       solid.fill(0);
       bedrock.fill(0);
       this.coarseSolidInitialized = true;
+    } else {
+      let minC = this.dirtyMaxC >= 0 ? this.dirtyMinC : cols;
+      let maxC = this.dirtyMaxC >= 0 ? this.dirtyMaxC : -1;
+      let minR = this.dirtyMaxR >= 0 ? this.dirtyMinR : rows;
+      let maxR = this.dirtyMaxR >= 0 ? this.dirtyMaxR : -1;
+
+      if (
+        Number.isFinite(cx) &&
+        Number.isFinite(cy) &&
+        Number.isFinite(blastRadius) &&
+        blastRadius > 0
+      ) {
+        const pad = Math.ceil(blastRadius) + COARSE_CELL * 3;
+        const bcMin = Math.max(0, Math.floor((cx - pad) / COARSE_CELL));
+        const bcMax = Math.min(cols - 1, Math.floor((cx + pad) / COARSE_CELL));
+        const brMin = Math.max(0, Math.floor((cy - pad) / COARSE_CELL));
+        const brMax = Math.min(rows - 1, Math.floor((cy + pad) / COARSE_CELL));
+        if (bcMin < minC) minC = bcMin;
+        if (bcMax > maxC) maxC = bcMax;
+        if (brMin < minR) minR = brMin;
+        if (brMax > maxR) maxR = brMax;
+      }
+
+      if (minC <= maxC && minR <= maxR) {
+        cMin = minC;
+        cMax = maxC;
+        rMin = minR;
+        rMax = maxR;
+      } else {
+        hasCellsToRefresh = false;
+      }
     }
+    this.dirtyMinC = 0;
+    this.dirtyMaxC = -1;
+    this.dirtyMinR = 0;
+    this.dirtyMaxR = -1;
 
-    for (let r = rMin; r <= rMax; r++) {
-      const py0 = r * COARSE_CELL;
-      const pyEnd = Math.min(h, py0 + COARSE_CELL);
-      const isCavernBedrockRow = py0 < 24;
-      const rOff = r * cols;
+    if (hasCellsToRefresh) {
+      for (let r = rMin; r <= rMax; r++) {
+        const py0 = r * COARSE_CELL;
+        const pyEnd = Math.min(h, py0 + COARSE_CELL);
+        const isCavernBedrockRow = py0 < 24;
+        const rOff = r * cols;
 
-      for (let c = cMin; c <= cMax; c++) {
-        const px0 = c * COARSE_CELL;
-        const pxEnd = Math.min(w, px0 + COARSE_CELL);
-        let hasSolid = false;
-        let hasBedrock = false;
+        for (let c = cMin; c <= cMax; c++) {
+          const px0 = c * COARSE_CELL;
+          const pxEnd = Math.min(w, px0 + COARSE_CELL);
+          let hasSolid = false;
+          let hasBedrock = false;
 
-        for (let py = py0; py < pyEnd; py += 2) {
-          const rowOff = py * w;
-          for (let px = px0; px < pxEnd; px += 2) {
-            const m = data[rowOff + px];
-            if (m !== TERRAIN_AIR) {
-              hasSolid = true;
-              if (m === TERRAIN_ROCK && isCavernBedrockRow) {
-                hasBedrock = true;
+          for (let py = py0; py < pyEnd; py += 2) {
+            const rowOff = py * w;
+            for (let px = px0; px < pxEnd; px += 2) {
+              const m = data[rowOff + px];
+              if (m !== TERRAIN_AIR) {
+                hasSolid = true;
+                if (m === TERRAIN_ROCK && isCavernBedrockRow) {
+                  hasBedrock = true;
+                }
               }
             }
           }
-        }
 
-        const cIdx = rOff + c;
-        solid[cIdx] = hasSolid ? 1 : 0;
-        bedrock[cIdx] = hasBedrock ? 1 : 0;
+          const cIdx = rOff + c;
+          solid[cIdx] = hasSolid ? 1 : 0;
+          bedrock[cIdx] = hasBedrock ? 1 : 0;
+        }
       }
     }
 
@@ -605,6 +677,7 @@ export class TerrainMask {
           const cr = (cell / cols) | 0;
           const cc = cell - cr * cols;
           solid[cell] = 0;
+          bedrock[cell] = 0;
           const py0 = cr * COARSE_CELL;
           const px0 = cc * COARSE_CELL;
           for (let dy = 0; dy < COARSE_CELL && py0 + dy < h; dy++) {
@@ -628,6 +701,7 @@ export class TerrainMask {
       for (let k = 0; k < compLen; k++) {
         const cell = compCells[k];
         solid[cell] = 0;
+        bedrock[cell] = 0;
         const cr = (cell / cols) | 0;
         const cc = cell - cr * cols;
         const py0 = cr * COARSE_CELL;
@@ -711,7 +785,12 @@ export class TerrainMask {
       }
     }
 
-    this.coarseSolidInitialized = false;
+    this.markCoarseDirtyRect(
+      Math.max(0, ix - 4),
+      Math.max(0, iy - 4),
+      Math.min(w - 1, ix + width + 4),
+      Math.min(h - 1, iy + height + 4),
+    );
     return {
       minX: Math.max(0, ix - 4),
       minY: Math.max(0, iy - 4),
@@ -755,7 +834,7 @@ export class TerrainMask {
       }
     }
     this.addAnchorPoint(cx, cy, Math.max(10, Math.round(halfThick * 1.6)));
-    this.coarseSolidInitialized = false;
+    this.markCoarseDirtyRect(minX, minY, maxX, maxY);
     return {
       minX: Math.max(0, minX - 2),
       minY: Math.max(0, minY - 2),
