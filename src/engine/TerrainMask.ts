@@ -676,6 +676,49 @@ export class TerrainMask {
     };
   }
 
+  /**
+   * Stamps a solid, destructible rock girder barrier (Viga Roca) into open air pixels.
+   */
+  stampGirder(
+    cx: number,
+    cy: number,
+    halfLen: number = 46,
+    halfThick: number = 8,
+    angleRad: number = 0,
+  ): DirtyRect {
+    const cos = Math.cos(angleRad);
+    const sin = Math.sin(angleRad);
+    const bound = Math.ceil(Math.hypot(halfLen, halfThick)) + 2;
+    const minX = Math.max(0, Math.floor(cx - bound));
+    const maxX = Math.min(this.width - 1, Math.ceil(cx + bound));
+    const minY = Math.max(0, Math.floor(cy - bound));
+    const maxY = Math.min(this.height - 1, Math.ceil(cy + bound));
+    const w = this.width;
+    const data = this.data;
+
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - cy;
+      const row = y * w;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx;
+        const lx = dx * cos + dy * sin;
+        const ly = -dx * sin + dy * cos;
+        if (Math.abs(lx) <= halfLen && Math.abs(ly) <= halfThick) {
+          if (data[row + x] === TERRAIN_AIR) {
+            data[row + x] = TERRAIN_HARD;
+          }
+        }
+      }
+    }
+    this.addAnchorPoint(cx, cy, Math.max(10, Math.round(halfThick * 1.6)));
+    return {
+      minX: Math.max(0, minX - 2),
+      minY: Math.max(0, minY - 2),
+      maxX: Math.min(this.width - 1, maxX + 2),
+      maxY: Math.min(this.height - 1, maxY + 2),
+    };
+  }
+
   hasGroundSupport(x: number, footY: number, halfFootWidth: number = 7): boolean {
     const iy = Math.floor(footY);
     for (let dx = -halfFootWidth; dx <= halfFootWidth; dx += 2) {

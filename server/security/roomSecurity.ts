@@ -222,6 +222,27 @@ export function sanitizeInputPatch(
 }
 
 /**
+ * Lag-compensated shot power reconciliation:
+ * Accepts the client's locally-released firePower ONLY within a bounded window around
+ * the server's observed charge duration, preventing both lag-induced power drift in ranked
+ * AND instant-max-power spoofing cheats.
+ */
+export function reconcileLagCompensatedPower(
+  clientPower: unknown,
+  serverChargeRatio: number,
+  maxJitterDelta: number = 0.24,
+): number | undefined {
+  if (typeof clientPower !== 'number' || !Number.isFinite(clientPower)) {
+    return undefined;
+  }
+  const clampedClient = Math.max(0.08, Math.min(1, clientPower));
+  const clampedServer = Math.max(0.08, Math.min(1, serverChargeRatio));
+  const lo = Math.max(0.08, clampedServer - maxJitterDelta);
+  const hi = Math.min(1, clampedServer + maxJitterDelta);
+  return Math.max(lo, Math.min(hi, clampedClient));
+}
+
+/**
  * Returns true only if the input patch contains at least one active gameplay action
  * (prevents AFK-bypass bots from sending empty `{ left: false }` keepalive packets).
  */

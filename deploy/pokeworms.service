@@ -1,0 +1,21 @@
+[Unit]
+Description=PokéWorms Online Server (Colyseus + API)
+After=network.target
+
+[Service]
+Type=simple
+User=pokeworms
+WorkingDirectory=/opt/pokeworms
+Environment=NODE_ENV=production
+Environment=PORT=2567
+Environment=POKEWORMS_DATA_DIR=/var/lib/pokeworms
+EnvironmentFile=-/etc/pokeworms/server.env
+ExecStart=/usr/bin/node /opt/pokeworms/dist-server/index.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pokeworms
+
+[Install]
+WantedBy=multi-user.target

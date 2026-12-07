@@ -5,8 +5,10 @@ import express, { Application, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { PokemonSkinId } from '../src/data/pokemonSkins';
 import {
+  CURRENT_SEASON_ID,
   HubSummaryResponse,
   OnlineGameMode,
+  PROTOCOL_VERSION,
   ServerHealthInfo,
 } from '../src/net/protocol';
 import { matchmakerService } from './MatchmakerService';
@@ -222,6 +224,20 @@ export function mountApiRoutes(app: Application): void {
     next();
   });
 
+  // In-memory bounded telemetry stores (balance stats + client errors)
+  const balanceTelemetry = {
+    matchesReported: 0,
+    weapons: {} as Record<string, { shots: number; totalDamage: number; kos: number }>,
+    skins: {} as Record<string, { picks: number; wins: number; kos: number }>,
+  };
+  const recentClientErrors: Array<{
+    ts: number;
+    kind: string;
+    message: string;
+    source?: string;
+    ip: string;
+  }> = [];
+
   // ==================== HEALTH & ROOM DISCOVERY ====================
 
   app.get('/api/health', (req, res) => {
@@ -230,14 +246,20 @@ export function mountApiRoutes(app: Application): void {
     const showTelemetry =
       process.env.NODE_ENV !== 'production' || Boolean(process.env.VITEST) || isAuthorizedAdmin(req);
     const tel = showTelemetry ? roomRegistry.getTickTelemetry() : undefined;
+    const mem = showTelemetry ? Math.round(process.memoryUsage().rss / (1024 * 1024)) : undefined;
     const payload: ServerHealthInfo = {
       ok: true,
+      protocolVersion: PROTOCOL_VERSION,
+      seasonId: CURRENT_SEASON_ID,
       activeRooms: stats.activeRooms,
       onlinePlayers: stats.onlinePlayers,
       queue1v1: queues.queue1v1,
       queue4v4: queues.queue4v4,
+      uptimeSeconds: showTelemetry ? Math.round(process.uptime()) : undefined,
+      memoryMb: mem,
       avgTickMs: tel?.avgTickMs,
       p95TickMs: tel?.p95TickMs,
+      p99TickMs: tel?.p99TickMs,
       maxTickMs: tel?.maxTickMs,
     };
     sendCompressedJson(req, res, payload, false);
@@ -493,6 +515,26 @@ export function mountApiRoutes(app: Application): void {
       accountStore.logout(token);
     }
     res.json({ ok: true });
+  });
+
+  app.post('/api/auth/refresh', (req, res) => {
+    const ip = getClientIp(req);
+    const rl = rateLimiter.consume(`auth-refresh:${ip}`, 12, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiadas rotaciones de sesión.' });
+      return;
+    }
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Sesión requerida.' });
+      return;
+    }
+    const rotated = accountStore.refreshSessionToken(token);
+    if (!rotated) {
+      res.status(401).json({ error: 'Sesión caducada o inválida.' });
+      return;
+    }
+    res.json(rotated);
   });
 
   app.post('/api/auth/logout-all', (req, res) => {
@@ -831,6 +873,12 @@ export function mountApiRoutes(app: Application): void {
     } else {
       accountStore.banIp(connectionGuard.normalizeIp(targetValue), cleanReason, durationMs);
     }
+    securityLogger.log(
+      'ADMIN_ACTION',
+      'high',
+      { action: 'ban', targetType, targetValue: targetValue.trim(), reason: cleanReason, durationMinutes },
+      { ip: getClientIp(req) },
+    );
     res.status(201).json({ ok: true });
   });
 
@@ -849,7 +897,78 @@ export function mountApiRoutes(app: Application): void {
       return;
     }
     accountStore.unban(targetType, targetValue.trim());
+    securityLogger.log(
+      'ADMIN_ACTION',
+      'info',
+      { action: 'unban', targetType, targetValue: targetValue.trim() },
+      { ip: getClientIp(req) },
+    );
     res.json({ ok: true });
+  });
+
+  app.post('/api/telemetry/balance', (req, res) => {
+    const ip = getClientIp(req);
+    const rl = rateLimiter.consume(`tel-bal:${ip}`, 20, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiados reportes de telemetría.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      weapons?: Record<string, { shots?: number; totalDamage?: number; kos?: number }>;
+      skins?: Record<string, { picks?: number; wins?: number; kos?: number }>;
+    };
+    balanceTelemetry.matchesReported++;
+    if (body.weapons && typeof body.weapons === 'object') {
+      for (const [wid, s] of Object.entries(body.weapons).slice(0, 30)) {
+        if (!/^[a-z0-9_]{2,32}$/.test(wid) || !s || typeof s !== 'object') continue;
+        const cur = (balanceTelemetry.weapons[wid] ??= { shots: 0, totalDamage: 0, kos: 0 });
+        cur.shots += Math.max(0, Math.min(200, Math.round(Number(s.shots) || 0)));
+        cur.totalDamage += Math.max(0, Math.min(10000, Math.round(Number(s.totalDamage) || 0)));
+        cur.kos += Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+      }
+    }
+    if (body.skins && typeof body.skins === 'object') {
+      for (const [sid, s] of Object.entries(body.skins).slice(0, 20)) {
+        if (!/^[a-z0-9_]{2,32}$/.test(sid) || !s || typeof s !== 'object') continue;
+        const cur = (balanceTelemetry.skins[sid] ??= { picks: 0, wins: 0, kos: 0 });
+        cur.picks += Math.max(0, Math.min(10, Math.round(Number(s.picks) || 0)));
+        cur.wins += Math.max(0, Math.min(10, Math.round(Number(s.wins) || 0)));
+        cur.kos += Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
+      }
+    }
+    res.status(202).json({ ok: true });
+  });
+
+  app.post('/api/telemetry/client-error', (req, res) => {
+    const ip = getClientIp(req);
+    const rl = rateLimiter.consume(`tel-err:${ip}`, 15, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Rate limit de telemetría.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { kind?: string; message?: string; source?: string };
+    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 320) : '';
+    if (!message) {
+      res.status(400).json({ error: 'Mensaje requerido.' });
+      return;
+    }
+    recentClientErrors.push({
+      ts: Date.now(),
+      kind: typeof body.kind === 'string' ? body.kind.slice(0, 40) : 'error',
+      message,
+      source: typeof body.source === 'string' ? body.source.slice(0, 120) : undefined,
+      ip,
+    });
+    if (recentClientErrors.length > 200) recentClientErrors.shift();
+    res.status(202).json({ ok: true });
+  });
+
+  app.get('/api/admin/telemetry', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    res.json({
+      balance: balanceTelemetry,
+      clientErrors: recentClientErrors.slice(-50),
+    });
   });
 
   app.get('/api/admin/security-logs', (req, res) => {

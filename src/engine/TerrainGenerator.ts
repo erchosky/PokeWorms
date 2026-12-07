@@ -122,6 +122,10 @@ export class TerrainGenerator {
       TerrainGenerator.generateIslands(mask, rng, noise, sx, sy);
     } else if (topography === 'cavern') {
       TerrainGenerator.generateCavern(mask, rng, noise, sx, sy);
+    } else if (topography === 'fortress') {
+      TerrainGenerator.generateFortress(mask, rng, noise, sx, sy);
+    } else if (topography === 'twin_towers') {
+      TerrainGenerator.generateTwinTowers(mask, rng, noise, sx, sy);
     } else {
       TerrainGenerator.generateFloating(mask, rng, noise, sx, sy);
     }
@@ -501,6 +505,117 @@ export class TerrainGenerator {
     }
   }
 
+  private static generateFortress(
+    mask: TerrainMask,
+    rng: PRNG,
+    noise: ValueNoise,
+    sx: number,
+    sy: number,
+  ): void {
+    const w = mask.width;
+    const h = mask.height;
+    const waterY = INITIAL_WATER_LEVEL * sy;
+    const bottomY = Math.min(h - 1, Math.floor(waterY + 90 * sy));
+    const off = rng.range(0, 100);
+
+    // Two opposing fortified bastions separated by a central moat
+    for (let px = 0; px < w; px++) {
+      const wx = px / sx;
+      const distCenter = Math.abs(wx - WORLD_WIDTH * 0.5);
+      if (wx < 110 || wx > WORLD_WIDTH - 110) continue;
+      if (distCenter < 200) continue; // Central moat
+
+      let surfaceWY = 560 + noise.fbm1D(wx * 0.005 + off, 3) * 42;
+      // Outer castle battlements & inner rampart wall
+      if (distCenter >= 200 && distCenter <= 310) {
+        surfaceWY = 405 + Math.sin(wx * 0.05) * 18;
+      } else if (distCenter >= 560 && distCenter <= 740) {
+        surfaceWY = 450 + noise.fbm1D(wx * 0.01 + off, 2) * 24;
+      }
+      const startY = Math.max(Math.floor(210 * sy), Math.floor(surfaceWY * sy));
+      for (let y = startY; y <= bottomY; y++) {
+        const isWall = distCenter >= 200 && distCenter <= 285 && y < startY + 95 * sy;
+        mask.data[y * w + px] = isWall ? TERRAIN_HARD : TERRAIN_EARTH;
+      }
+    }
+
+    // Two destructible wood assault bridges across the central moat
+    for (const bridgeWY of [455, 620]) {
+      TerrainGenerator.buildAnchoredWoodBridge(
+        mask,
+        (WORLD_WIDTH * 0.5 - 220) * sx,
+        (WORLD_WIDTH * 0.5 + 220) * sx,
+        bridgeWY * sy,
+        bridgeWY * sy,
+        Math.max(2, Math.round(14 * sy)),
+        Math.round(90 * sx),
+      );
+    }
+
+    // Carve interior bunker rooms inside both fortresses
+    for (const side of [-1, 1]) {
+      const bx = WORLD_WIDTH * 0.5 + side * 440;
+      TerrainGenerator.fillNoisyEllipse(mask, bx * sx, 680 * sy, 105 * sx, 46 * sy, TERRAIN_AIR, noise);
+      TerrainGenerator.carveTunnel(mask, bx * sx, 680 * sy, (bx + side * 145) * sx, 520 * sy, Math.max(2, 24 * sx));
+    }
+  }
+
+  private static generateTwinTowers(
+    mask: TerrainMask,
+    rng: PRNG,
+    noise: ValueNoise,
+    sx: number,
+    sy: number,
+  ): void {
+    const w = mask.width;
+    const h = mask.height;
+    const waterY = INITIAL_WATER_LEVEL * sy;
+    const bottomY = Math.min(h - 1, Math.floor(waterY + 90 * sy));
+    const off = rng.range(0, 100);
+
+    const towers = [
+      { cx: 520, halfW: 190, topY: 310 },
+      { cx: 1200, halfW: 210, topY: 420 },
+      { cx: 1880, halfW: 190, topY: 310 },
+    ];
+
+    for (let px = 0; px < w; px++) {
+      const wx = px / sx;
+      let surfaceWY = 9999;
+      for (const tw of towers) {
+        const d = Math.abs(wx - tw.cx);
+        if (d < tw.halfW) {
+          const edgeDrop = d > tw.halfW - 45 ? ((d - (tw.halfW - 45)) / 45) ** 2 * 240 : 0;
+          const y = tw.topY + noise.fbm1D(wx * 0.008 + off, 3) * 32 + edgeDrop;
+          if (y < surfaceWY) surfaceWY = y;
+        }
+      }
+      if (surfaceWY > 960) continue;
+      const startY = Math.max(Math.floor(200 * sy), Math.floor(surfaceWY * sy));
+      for (let y = startY; y <= bottomY; y++) {
+        mask.data[y * w + px] = TERRAIN_EARTH;
+      }
+    }
+
+    // High and mid sky-bridges connecting the three spires
+    for (const pair of [
+      [520 + 165, 1200 - 175, 430],
+      [1200 + 175, 1880 - 165, 430],
+      [520 + 165, 1200 - 175, 650],
+      [1200 + 175, 1880 - 165, 650],
+    ]) {
+      TerrainGenerator.buildAnchoredWoodBridge(
+        mask,
+        pair[0] * sx,
+        pair[1] * sx,
+        pair[2] * sy,
+        pair[2] * sy,
+        Math.max(2, Math.round(13 * sy)),
+        Math.round(80 * sx),
+      );
+    }
+  }
+
   /**
    * Paints biome-characteristic destructible materials & tactical landmarks onto existing terrain:
    * - Kanto Meadow: fertile soil + stone outcrops + wooden bridges
@@ -563,6 +678,18 @@ export class TerrainGenerator {
             data[idx] = TERRAIN_SOFT; // loose crypt earth
           } else if (n < -0.38) {
             data[idx] = TERRAIN_HARD; // ancient stone crypt slabs
+          }
+        } else if (biome === 'viridian_ruins') {
+          if (d <= snowThickness && n > 0.25) {
+            data[idx] = TERRAIN_SOFT; // mossy jungle loam
+          } else if (n < -0.32) {
+            data[idx] = TERRAIN_HARD; // weathered temple stone
+          }
+        } else if (biome === 'cerulean_caverns') {
+          if (d <= iceThickness && n > 0.22) {
+            data[idx] = TERRAIN_ICE; // slick crystal veins
+          } else if (n < -0.3) {
+            data[idx] = TERRAIN_HARD; // dense cavern bedrock
           }
         } else {
           // kanto_meadow: mostly lush destructible earth, sandy banks, and rare stone boulders (~4-6%)

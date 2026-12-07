@@ -51,6 +51,8 @@ export interface WeaponHostContext {
     isFire?: boolean,
   ) => void;
   onTerrainSupportCheck?: (cx: number, cy: number, radius: number) => void;
+  onTerrainGirderStamped?: (cx: number, cy: number, angleRad: number) => void;
+  onWeaponFired?: (weaponId: WeaponId, worm: WormEntity, team: TeamState, power: number) => void;
   recordTerrainDestroyed: (teamId: string | undefined, px: number) => void;
   applyHitToWorm: (hit: BlastHitResult, attacker: WormEntity | undefined, attackerTeamId: string | undefined) => void;
   triggerExplosion: (params: {
@@ -82,6 +84,9 @@ export interface WeaponHostContext {
     points: { x: number; y: number }[],
     impactX: number,
     impactY: number,
+    aimAngle?: number,
+    facing?: 1 | -1,
+    power?: number,
   ) => void;
 }
 
@@ -227,9 +232,20 @@ export class WeaponExecutor {
         }
       }
       const lastPt = pts[pts.length - 1] ?? { x: muzzleX, y: muzzleY };
-      host.recordLastShot(worm, team, weapon.id, pts, lastPt.x, lastPt.y);
+      host.recordLastShot(
+        worm,
+        team,
+        weapon.id,
+        pts,
+        lastPt.x,
+        lastPt.y,
+        worm.aimAngle,
+        worm.facing,
+        safePower,
+      );
     }
 
+    host.onWeaponFired?.(weapon.id, worm, team, safePower);
     host.emitEvent({
       type: 'fire_weapon',
       weaponId: weapon.id,
@@ -530,7 +546,47 @@ export class WeaponExecutor {
       endY: wy,
     });
     host.followCamera(wx, wy, true);
+    host.onWeaponFired?.('teleport', worm, team, 1);
     host.pushLog(`${worm.name} usó Teletransporte.`);
+    host.beginAction();
+    host.emitHudSnapshot();
+    return true;
+  }
+
+  executeRockGirder(
+    host: WeaponHostContext,
+    worm: WormEntity,
+    team: TeamState,
+    wx: number,
+    wy: number,
+    angleRad: number = 0,
+  ): boolean {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return false;
+    if (!WeaponExecutor.hasAmmo(team, 'rock_girder')) return false;
+
+    if (wy > host.waterLevel - 16 || wy < 40) {
+      host.emitFloatingText(wx, wy - 20, '¡Zona inválida para viga!', '#F87171', 0.95);
+      return false;
+    }
+    const overlapsWorm = host.worms.some(
+      (other) =>
+        other.alive &&
+        other.hp > 0 &&
+        Math.hypot(other.x - wx, other.y - wy) < 34,
+    );
+    if (overlapsWorm) {
+      host.emitFloatingText(wx, wy - 20, '¡Demasiado cerca de un gusano!', '#F87171', 0.95);
+      return false;
+    }
+
+    WeaponExecutor.consumeAmmo(team, 'rock_girder');
+    host.setLastShotNoRetreat(false);
+    host.onTerrainGirderStamped?.(wx, wy, angleRad);
+    host.onWeaponFired?.('rock_girder', worm, team, 1);
+    host.emitEvent({ type: 'girder_place', x: wx, y: wy, weaponId: 'rock_girder' });
+    host.emitFloatingText(wx, wy - 22, 'VIGA ROCA', '#94A3B8', 1.0);
+    host.followCamera(wx, wy, true);
+    host.pushLog(`${worm.name} construyó una Viga Roca defensiva.`);
     host.beginAction();
     host.emitHudSnapshot();
     return true;

@@ -27,6 +27,7 @@ import {
   OnlineTeamSide,
   PartyQueueStatus,
   PartySnapshot,
+  PROTOCOL_VERSION,
   PublicRoomListing,
   QuickEmoteId,
   ServerEngineEventPayload,
@@ -34,13 +35,20 @@ import {
   TerrainCarveOp,
   WireStateSync,
 } from './protocol';
+import {
+  getDefaultServerUrl,
+  isTrustedAuthOrigin,
+  loadSavedOnlineProfile,
+  saveOnlineProfile,
+  saveServerUrlOverride,
+} from './onlineStorage';
 
-const PROFILE_STORAGE_KEY = 'pokeworms_online_profile_v1';
+export { getDefaultServerUrl, isTrustedAuthOrigin, loadSavedOnlineProfile, saveOnlineProfile };
+
 const TAB_GUEST_ID_KEY = 'pokeworms_tab_guest_id';
 const TAB_GUEST_TOKEN_KEY = 'pokeworms_tab_guest_token';
 const TAB_AUTH_TOKEN_KEY = 'pokeworms_tab_auth_token';
 const GLOBAL_AUTH_TOKEN_KEY = 'pokeworms_global_auth_token';
-const SERVER_URL_STORAGE_KEY = 'pokeworms_online_server_url';
 
 export class HttpStatusError extends Error {
   readonly status: number;
@@ -80,38 +88,6 @@ export interface OnlineLifecycleHandlers {
   onNotice?: (message: string) => void;
   onMatchStarted?: (payload: MatchInitPayload) => void;
   onDisconnected?: (reason?: string) => void;
-}
-
-function isLocalDevHost(hostname: string): boolean {
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.startsWith('10.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
-  );
-}
-
-export function getDefaultServerUrl(): string {
-  try {
-    const saved = window.localStorage.getItem(SERVER_URL_STORAGE_KEY);
-    if (saved && saved.trim()) return saved.trim();
-  } catch {
-    // ignore
-  }
-  const envUrl = (import.meta as unknown as { env?: Record<string, string> }).env
-    ?.VITE_ONLINE_SERVER_URL;
-  if (envUrl) return envUrl;
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    if (isLocalDevHost(window.location.hostname)) {
-      const protocol = window.location.protocol === 'https:' ? 'https' : 'http';
-      return `${protocol}://${window.location.hostname}:2567`;
-    }
-    // Production default: same-origin reverse proxy (no broken :2567!)
-    return window.location.origin;
-  }
-  return 'http://localhost:2567';
 }
 
 export function toWsEndpoint(httpUrl: string): string {
@@ -184,36 +160,6 @@ function persistAuthToken(token: string | null): void {
       window.sessionStorage.removeItem(TAB_AUTH_TOKEN_KEY);
       window.localStorage.removeItem(GLOBAL_AUTH_TOKEN_KEY);
     }
-  } catch {
-    // ignore
-  }
-}
-
-export function loadSavedOnlineProfile(): { name: string; skinId: PokemonSkinId } {
-  const fallbackNames = ['Entrenador', 'Ash', 'Misty', 'Brock', 'Cartman', 'Kenny', 'Randy'];
-  const fallback = {
-    name: `${fallbackNames[Math.floor(Math.random() * fallbackNames.length)]}${Math.floor(10 + Math.random() * 89)}`,
-    skinId: 'charizorm' as PokemonSkinId,
-  };
-  try {
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<{ name: string; skinId: PokemonSkinId }>;
-    return {
-      name:
-        typeof parsed.name === 'string' && parsed.name.trim()
-          ? parsed.name.trim().slice(0, 18)
-          : fallback.name,
-      skinId: parsed.skinId ?? fallback.skinId,
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-export function saveOnlineProfile(name: string, skinId: PokemonSkinId): void {
-  try {
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ name, skinId }));
   } catch {
     // ignore
   }
@@ -318,11 +264,7 @@ export class OnlineClientManager {
     }
     this.serverUrl = clean;
     this.sdkClient = null;
-    try {
-      window.localStorage.setItem(SERVER_URL_STORAGE_KEY, clean);
-    } catch {
-      // ignore
-    }
+    saveServerUrlOverride(clean);
   }
 
   getProfile(): { name: string; skinId: PokemonSkinId } {
@@ -380,9 +322,13 @@ export class OnlineClientManager {
   }
 
   private authHeaders(): Record<string, string> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Protocol-Version': String(PROTOCOL_VERSION),
+    };
     const bearer = this.authToken || this.guestSession?.guestToken;
-    if (bearer) {
+    // Only attach session tokens to trusted origins (canonical server / same-origin / local dev)
+    if (bearer && isTrustedAuthOrigin(this.serverUrl)) {
       headers.Authorization = `Bearer ${bearer}`;
     }
     return headers;
@@ -625,11 +571,13 @@ export class OnlineClientManager {
   }
 
   private buildJoinAuthOptions() {
+    const trusted = isTrustedAuthOrigin(this.serverUrl);
     return {
-      authToken: this.authToken ?? undefined,
-      guestToken: !this.authToken ? this.guestSession?.guestToken : undefined,
+      authToken: trusted ? (this.authToken ?? undefined) : undefined,
+      guestToken: trusted && !this.authToken ? this.guestSession?.guestToken : undefined,
       name: this.profile.name,
       skinId: this.profile.skinId,
+      protocolVersion: PROTOCOL_VERSION,
     };
   }
 
@@ -861,7 +809,7 @@ export class OnlineClientManager {
 
   async joinMatchRoomById(
     roomId: string,
-    extra?: { teamIndex?: OnlineTeamSide; partyCode?: string },
+    extra?: { teamIndex?: OnlineTeamSide; partyCode?: string; spectate?: boolean },
     preservePartyOnFailure: boolean = false,
   ): Promise<void> {
     await this.ensureGuestSessionIfNeeded();
@@ -876,8 +824,26 @@ export class OnlineClientManager {
       ...this.buildJoinAuthOptions(),
       teamIndex: extra?.teamIndex,
       partyCode: extra?.partyCode,
+      spectate: extra?.spectate,
     });
     this.bindMatchRoom(room);
+  }
+
+  async spectateMatchRoomById(roomId: string): Promise<void> {
+    await this.joinMatchRoomById(roomId, { spectate: true });
+  }
+
+  async spectateMatchRoomByCode(code: string): Promise<void> {
+    const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) throw new Error('Introduce un código de sala.');
+    await this.ensureGuestSessionIfNeeded();
+    const data = await this.apiJson<{ roomId?: string }>(
+      `/api/rooms/by-code/${encodeURIComponent(clean)}`,
+    );
+    if (!data.roomId) {
+      throw new Error(`No existe ninguna sala con código ${clean}.`);
+    }
+    await this.spectateMatchRoomById(data.roomId);
   }
 
   private scheduleSilentReconnect(roomId: string): void {
@@ -925,6 +891,14 @@ export class OnlineClientManager {
 
   startMatch(): void {
     this.matchRoom?.send('start_match');
+  }
+
+  startTournament(): void {
+    this.matchRoom?.send('start_tournament');
+  }
+
+  cancelTournament(): void {
+    this.matchRoom?.send('cancel_tournament');
   }
 
   returnToLobby(): void {

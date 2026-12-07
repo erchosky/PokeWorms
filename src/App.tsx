@@ -14,9 +14,15 @@ import {
 import { getSchemeById } from './data/schemes';
 import { getWeaponById, WeaponId } from './data/weapons';
 import { GameEngine } from './engine/GameEngine';
+import {
+  GamepadPoller,
+  isEditableEventTarget,
+  matchesActionKey,
+} from './engine/InputManager';
+import { saveLocalMatch } from './engine/MatchPersistence';
 import { InputState } from './engine/types';
 import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
-import { MapPingPayload } from './net/protocol';
+import { EngineNetworkSnapshot, MapPingPayload } from './net/protocol';
 import { CanvasRenderer } from './renderer/CanvasRenderer';
 import { assetLoader } from './renderer/AssetLoader';
 import { spriteLoader } from './renderer/SpriteLoader';
@@ -24,6 +30,7 @@ import { musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
 import { useOnlineStore } from './store/useOnlineStore';
+import { AchievementsModal } from './ui/AchievementsModal';
 import { GameHUD } from './ui/GameHUD';
 import { MainMenu } from './ui/MainMenu';
 import { OnlineMatchOverlay } from './ui/OnlineMatchOverlay';
@@ -104,6 +111,8 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onCenterCamera,
   onSetFuse,
   onToggleAirstrikeDir,
+  onRepeatLastShot,
+  onCapturePhoto,
   onTouchInput,
   onResetInputs,
   onSelectWeapon,
@@ -118,6 +127,8 @@ const MatchHudLayer = memo(function MatchHudLayer({
   onCenterCamera: () => void;
   onSetFuse: (s: number) => void;
   onToggleAirstrikeDir: () => void;
+  onRepeatLastShot?: () => void;
+  onCapturePhoto?: () => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
   onSelectWeapon: (id: WeaponId) => void;
@@ -190,6 +201,8 @@ const MatchHudLayer = memo(function MatchHudLayer({
         onCenterCamera={onCenterCamera}
         onSetFuse={onSetFuse}
         onToggleAirstrikeDir={onToggleAirstrikeDir}
+        onRepeatLastShot={onRepeatLastShot}
+        onCapturePhoto={onCapturePhoto}
         onTouchInput={onTouchInput}
         onResetInputs={onResetInputs}
       />
@@ -238,6 +251,12 @@ function MatchView() {
   const pauseOpen = useGameStore((s) => s.pauseOpen);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
   const particleQuality = useGameStore((s) => s.particleQuality);
+  const screenShake = useGameStore((s) => s.screenShake);
+  const colorblindMode = useGameStore((s) => s.colorblindMode);
+  const textScale = useGameStore((s) => s.textScale);
+  const familyFilter = useGameStore((s) => s.familyFilter);
+  const photoMode = useGameStore((s) => s.photoMode);
+  const photoFilter = useGameStore((s) => s.photoFilter);
   const setHud = useGameStore((s) => s.setHud);
   const finishMatch = useGameStore((s) => s.finishMatch);
   const setArsenalOpen = useGameStore((s) => s.setArsenalOpen);
@@ -250,6 +269,19 @@ function MatchView() {
   useEffect(() => {
     rendererRef.current?.setMutedPlayerIds(mutedPlayerIds);
   }, [mutedPlayerIds, matchRunId]);
+
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.camera.shakeScale = screenShake;
+      engineRef.current.familyFilter = familyFilter;
+    }
+    if (rendererRef.current) {
+      rendererRef.current.colorblindMode = colorblindMode;
+      rendererRef.current.speechBubbleScale =
+        textScale === 'xlarge' ? 1.32 : textScale === 'large' ? 1.16 : 1.0;
+      rendererRef.current.photoFilter = photoMode ? photoFilter : 'none';
+    }
+  }, [screenShake, familyFilter, colorblindMode, textScale, photoMode, photoFilter, matchRunId]);
 
   // Pause arcade music & suspend AudioContext cleanly when paused/modals open
   useEffect(() => {
@@ -280,16 +312,43 @@ function MatchView() {
     if (!ctx) return;
 
     let victoryScheduled = false;
-    // Tutorial matches end on the tutorial's own card, never on the regular victory screen
+    let lastSavedTurn = -1;
     const isTutorial = Boolean(activeMatchConfig.tutorial);
     let tutorialDirector: TutorialDirector | null = null;
     const renderer = new CanvasRenderer();
-    renderer.particles.setQuality(useGameStore.getState().particleQuality);
+    const initStore = useGameStore.getState();
+    renderer.particles.setQuality(initStore.particleQuality);
+    renderer.colorblindMode = initStore.colorblindMode;
+    renderer.speechBubbleScale =
+      initStore.textScale === 'xlarge' ? 1.32 : initStore.textScale === 'large' ? 1.16 : 1.0;
     rendererRef.current = renderer;
 
     const engine = new GameEngine(activeMatchConfig, {
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
+        if (snapshot.suddenDeathActive && musicSequencer.getTrack() !== 'sudden_death') {
+          musicSequencer.setTrack('sudden_death');
+        }
+        // Auto-save local offline match at the start of every turn so reloads never lose progress
+        if (
+          !isTutorial &&
+          !useOnlineStore.getState().inOnlineMatch &&
+          snapshot.phase === 'PLAYER_CONTROL' &&
+          snapshot.turnCount !== lastSavedTurn
+        ) {
+          lastSavedTurn = snapshot.turnCount;
+          saveLocalMatch({
+            version: 1,
+            savedAt: Date.now(),
+            config: activeMatchConfig,
+            turnCount: snapshot.turnCount,
+            roundCount: snapshot.roundCount,
+            activeTeamIndex: engine.activeTeamIndex,
+            wind: snapshot.wind,
+            waterLevel: snapshot.waterLevel,
+            snapshot: engine.getNetworkSnapshot(0),
+          });
+        }
         if (
           snapshot.phase === 'MATCH_OVER' &&
           snapshot.matchSummary &&
@@ -298,6 +357,10 @@ function MatchView() {
         ) {
           victoryScheduled = true;
           const summary = snapshot.matchSummary;
+          engine.replayRecorder.persistLastReplay(
+            summary.bestShot ?? null,
+            summary.finalKillShot ?? null,
+          );
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
             finishMatch(summary);
@@ -328,7 +391,17 @@ function MatchView() {
       },
     });
 
+    engine.camera.shakeScale = initStore.screenShake;
+    engine.familyFilter = initStore.familyFilter;
     engineRef.current = engine;
+    if (initStore.pendingResumeSave && !useOnlineStore.getState().inOnlineMatch) {
+      const savedSnap = initStore.pendingResumeSave.snapshot as EngineNetworkSnapshot;
+      if (savedSnap) {
+        engine.applyNetworkSnapshot(savedSnap);
+        renderer.syncTerrain(engine);
+      }
+      initStore.clearPendingResumeSave();
+    }
     if (isTutorial) tutorialDirector = createTutorialDirector(engine);
     const onlineState = useOnlineStore.getState();
     const isOnline = onlineState.inOnlineMatch;
@@ -572,12 +645,12 @@ function MatchView() {
       if (!audioUnlockedOnce) {
         audioUnlockedOnce = true;
         soundEngine.unlock();
+        musicSequencer.notifyUserGesture();
       }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (isEditableEventTarget(e.target)) {
         if (e.key === 'Escape') {
           (e.target as HTMLElement).blur();
         }
@@ -586,10 +659,13 @@ function MatchView() {
 
       ensureAudioUnlocked();
       const store = useGameStore.getState();
+      const bindings = store.keyBindings;
       const modalOpen = store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
 
       if (e.key === 'Escape') {
-        if (store.arsenalOpen) {
+        if (store.photoMode) {
+          store.setPhotoMode(false);
+        } else if (store.arsenalOpen) {
           store.setArsenalOpen(false);
         } else if (store.typeChartOpen) {
           store.setTypeChartOpen(false);
@@ -599,47 +675,66 @@ function MatchView() {
         return;
       }
 
-      if (e.key === 'Tab') {
-        if (store.pauseOpen || store.typeChartOpen) {
-          return;
-        }
+      if (matchesActionKey(e.code, 'photoMode', bindings) && !isOnline && !modalOpen) {
         e.preventDefault();
-        if (store.arsenalOpen) {
-          store.setArsenalOpen(false);
-        } else if (canControlNow()) {
-          store.setArsenalOpen(true);
-        }
+        if (!e.repeat) store.setPhotoMode(!store.photoMode);
+        return;
+      }
+
+      if (store.photoMode) return;
+
+      if (matchesActionKey(e.code, 'arsenal', bindings)) {
+        if (store.pauseOpen || store.typeChartOpen) return;
+        e.preventDefault();
+        if (store.arsenalOpen) store.setArsenalOpen(false);
+        else if (canControlNow()) store.setArsenalOpen(true);
         return;
       }
 
       if (modalOpen) return;
 
       const code = e.code;
-      if (code === 'KeyA' || code === 'ArrowLeft') {
+      const activeTeamNow = engine.getActiveTeam();
+      if (activeTeamNow?.selectedWeapon === 'rock_girder') {
+        if (code === 'KeyQ') {
+          e.preventDefault();
+          engine.rotateGirder(-Math.PI / 12);
+          return;
+        }
+        if (code === 'KeyE') {
+          e.preventDefault();
+          engine.rotateGirder(Math.PI / 12);
+          return;
+        }
+      }
+
+      if (matchesActionKey(code, 'moveLeft', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ left: true });
-      } else if (code === 'KeyD' || code === 'ArrowRight') {
+      } else if (matchesActionKey(code, 'moveRight', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ right: true });
-      } else if (code === 'KeyW' || code === 'ArrowUp') {
+      } else if (matchesActionKey(code, 'aimUp', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ up: true });
-      } else if (code === 'KeyS' || code === 'ArrowDown') {
+      } else if (matchesActionKey(code, 'aimDown', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ down: true });
-      } else if (code === 'Space') {
+      } else if (matchesActionKey(code, 'fire', bindings)) {
         e.preventDefault();
         if (!e.repeat) {
           sendOrSetInput({ fireJustPressed: true, fireHeld: true });
         }
-      } else if (code === 'Enter' || code === 'KeyQ') {
+      } else if (matchesActionKey(code, 'jumpForward', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ jumpForward: true });
-      } else if (code === 'Backspace' || code === 'KeyE') {
+      } else if (matchesActionKey(code, 'jumpBack', bindings)) {
         e.preventDefault();
         if (!e.repeat) sendOrSetInput({ jumpBack: true });
-      } else if (code === 'KeyC') {
+      } else if (matchesActionKey(code, 'centerCamera', bindings)) {
         engine.centerCameraOnActiveWorm();
+      } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
+        if (!e.repeat) engine.repeatLastShot(false);
       } else if (e.key >= '1' && e.key <= '5') {
         if (canControlNow()) {
           if (isOnline && onlineClient) onlineClient.sendSetFuse(Number(e.key));
@@ -649,19 +744,18 @@ function MatchView() {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-
+      if (isEditableEventTarget(e.target)) return;
+      const bindings = useGameStore.getState().keyBindings;
       const code = e.code;
-      if (code === 'KeyA' || code === 'ArrowLeft') {
+      if (matchesActionKey(code, 'moveLeft', bindings)) {
         sendOrSetInput({ left: false });
-      } else if (code === 'KeyD' || code === 'ArrowRight') {
+      } else if (matchesActionKey(code, 'moveRight', bindings)) {
         sendOrSetInput({ right: false });
-      } else if (code === 'KeyW' || code === 'ArrowUp') {
+      } else if (matchesActionKey(code, 'aimUp', bindings)) {
         sendOrSetInput({ up: false });
-      } else if (code === 'KeyS' || code === 'ArrowDown') {
+      } else if (matchesActionKey(code, 'aimDown', bindings)) {
         sendOrSetInput({ down: false });
-      } else if (code === 'Space') {
+      } else if (matchesActionKey(code, 'fire', bindings)) {
         sendOrSetInput({ fireHeld: false, fireJustReleased: true });
       }
     };
@@ -891,6 +985,8 @@ function MatchView() {
     let highFpsStreak = 0;
     let dprDownscaleCount = 0;
     let dprUpscaleAllowedAt = 0;
+    const gamepadPoller = new GamepadPoller();
+    let gamepadWasActive = false;
 
     let wasRotateBlocked = false;
     const frame = (now: number) => {
@@ -906,8 +1002,43 @@ function MatchView() {
         wasRotateBlocked = rotateBlocked;
         const pausedNow = isOnline
           ? document.hidden
-          : store.pauseOpen || store.typeChartOpen || document.hidden || rotateBlocked;
+          : store.pauseOpen || store.typeChartOpen || store.photoMode || document.hidden || rotateBlocked;
         engine.paused = pausedNow;
+
+        // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
+        if (store.photoMode && !document.hidden) {
+          engine.camera.update(dt);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderer.render(ctx, engine, 0, logicalW, logicalH);
+          rafId = requestAnimationFrame(frame);
+          return;
+        }
+
+        // Poll standard Gamepad controller when connected
+        if (!pausedNow && !store.arsenalOpen) {
+          const gp = gamepadPoller.poll();
+          if (gp) {
+            const anyGp =
+              gp.left || gp.right || gp.up || gp.down || gp.fireHeld || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
+            if (anyGp || gamepadWasActive) {
+              gamepadWasActive = anyGp;
+              sendOrSetInput({
+                left: gp.left,
+                right: gp.right,
+                up: gp.up,
+                down: gp.down,
+                fireHeld: gp.fireHeld,
+                fireJustPressed: gp.fireJustPressed,
+                fireJustReleased: gp.fireJustReleased,
+                jumpForward: gp.jumpForward,
+                jumpBack: gp.jumpBack,
+              });
+            }
+            if (gp.toggleArsenal && canControlNow()) store.setArsenalOpen(!store.arsenalOpen);
+            if (gp.centerCamera) engine.centerCameraOnActiveWorm();
+            if (gp.repeatShot && !isOnline) engine.repeatLastShot(false);
+          }
+        }
 
         if (!pausedNow) {
           // Drain queued hidden-tab dirty rects smoothly (max 16/frame instead of 120 in one spike!)
@@ -1088,6 +1219,21 @@ function MatchView() {
     else engineRef.current?.toggleAirstrikeDirection(false);
   }, [inOnlineMatch]);
 
+  const handleRepeatLastShot = useCallback(() => {
+    if (!inOnlineMatch) {
+      engineRef.current?.repeatLastShot(false);
+    }
+  }, [inOnlineMatch]);
+
+  const handleCapturePhoto = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = `pokeworms-foto-${Date.now()}.png`;
+    link.click();
+  }, []);
+
   const handleTouchInput = useCallback(
     (patch: Partial<InputState>) => {
       if (inOnlineMatch) {
@@ -1189,6 +1335,8 @@ function MatchView() {
         onCenterCamera={handleCenterCamera}
         onSetFuse={handleSetFuse}
         onToggleAirstrikeDir={handleToggleAirstrikeDir}
+        onRepeatLastShot={!inOnlineMatch ? handleRepeatLastShot : undefined}
+        onCapturePhoto={!inOnlineMatch ? handleCapturePhoto : undefined}
         onTouchInput={handleTouchInput}
         onResetInputs={handleResetInputs}
         onSelectWeapon={handleSelectWeapon}
@@ -1211,9 +1359,33 @@ export default function App() {
   const screen = useGameStore((s) => s.screen);
   const lastSummary = useGameStore((s) => s.lastSummary);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
+  const achievementsOpen = useGameStore((s) => s.achievementsOpen);
   const settingsOpen = useGameStore((s) => s.settingsOpen);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
+  const setAchievementsOpen = useGameStore((s) => s.setAchievementsOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
+
+  // Switch mastered soundtrack tracks smoothly by screen & unlock on first gesture
+  useEffect(() => {
+    if (screen === 'playing') {
+      musicSequencer.setTrack('battle_default');
+    } else if (screen === 'menu' || screen === 'setup' || screen === 'online') {
+      musicSequencer.setTrack('main_menu');
+    }
+  }, [screen]);
+
+  useEffect(() => {
+    const unlock = () => {
+      soundEngine.unlock();
+      musicSequencer.notifyUserGesture();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const [pendingInviteLink, setPendingInviteLink] = useState<{
     kind: 'room' | 'party';
@@ -1267,6 +1439,10 @@ export default function App() {
     () => setTypeChartOpen(false),
     [setTypeChartOpen],
   );
+  const handleCloseAchievements = useCallback(
+    () => setAchievementsOpen(false),
+    [setAchievementsOpen],
+  );
   const handleCloseSettings = useCallback(
     () => setSettingsOpen(false),
     [setSettingsOpen],
@@ -1297,6 +1473,11 @@ export default function App() {
             <TypeChartModal open={typeChartOpen} onClose={handleCloseTypeChart} />
           </Suspense>
         )}
+
+        <AchievementsModal
+          open={achievementsOpen}
+          onClose={handleCloseAchievements}
+        />
 
         <PauseModal
           open={settingsOpen}

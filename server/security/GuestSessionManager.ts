@@ -20,7 +20,11 @@ function loadOrCreateGuestSecret(): string {
     const generated = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(secretFile, `${generated}\n`, { mode: 0o600 });
     return generated;
-  } catch {
+  } catch (err) {
+    console.warn(
+      '[GuestSessionManager] No se pudo persistir .guest_secret; usando secreto efímero (los tokens guest expirarán al reiniciar):',
+      err instanceof Error ? err.message : String(err),
+    );
     return crypto.randomBytes(32).toString('hex');
   }
 }

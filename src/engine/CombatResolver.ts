@@ -21,6 +21,7 @@ export interface BlastHitResult {
   grudgeTriggered?: boolean;
   tombstoneCover?: boolean;
   bushCover?: boolean;
+  reflectedDamage?: number;
 }
 
 export type MeleeHitResult = BlastHitResult;
@@ -155,6 +156,13 @@ export class CombatResolver {
       }
     }
 
+    // Held item offensive modifier (Life Orb: +25% outgoing damage)
+    const atkItem = getHeldItemById(attacker.heldItem);
+    if (!attacker.heldItemUsed && atkItem.damageDealtMod && atkItem.damageDealtMod !== 1.0) {
+      damageMod *= atkItem.damageDealtMod;
+      passiveName = passiveName ?? atkItem.name;
+    }
+
     // Weather type damage modifier
     if (weather) {
       const wDef = getWeatherById(weather);
@@ -212,6 +220,7 @@ export class CombatResolver {
     isExplosion?: boolean;
     weather?: WeatherId;
     surfaceZones?: SurfaceZoneManager;
+    disableRng?: boolean;
   }): BlastHitResult[] {
     const {
       cx,
@@ -228,6 +237,7 @@ export class CombatResolver {
       isExplosion = true,
       weather,
       surfaceZones,
+      disableRng = false,
     } = params;
 
     const results: BlastHitResult[] = [];
@@ -271,6 +281,12 @@ export class CombatResolver {
       if (isExplosion && defenderSkin.explosionDamageTakenMod < 1.0) {
         defenderDamageMod *= defenderSkin.explosionDamageTakenMod;
         passiveTriggered = defenderSkin.passiveName;
+      }
+
+      // Defensive held item (Assault Vest: -18% damage taken)
+      const defItem = getHeldItemById(worm.heldItem);
+      if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
+        defenderDamageMod *= defItem.damageTakenMod;
       }
 
       // First-hit damage reduction (Dragoworm Compensación, Mimiworm Disfraz)
@@ -329,10 +345,26 @@ export class CombatResolver {
         defenderKbMod;
 
       let appliedStatus: StatusEffectType | null = null;
-      if (statusEffect && rng.chance(statusEffect.chance)) {
+      const statusPasses =
+        statusEffect &&
+        (disableRng ? statusEffect.chance >= 1.0 : rng.chance(statusEffect.chance));
+      if (statusEffect && statusPasses) {
         if (CombatResolver.canApplyStatus(worm, statusEffect.type)) {
           appliedStatus = statusEffect.type;
         }
+      }
+
+      // Rocky Helmet reflects 25% of close-range blast damage back to attacker
+      let reflectedDamage = 0;
+      if (
+        attacker &&
+        attacker.id !== worm.id &&
+        !worm.heldItemUsed &&
+        defItem.reflectRatio &&
+        defItem.reflectRatio > 0 &&
+        Math.hypot(attacker.x - worm.x, attacker.y - worm.y) <= 130
+      ) {
+        reflectedDamage = Math.max(1, Math.round(damage * defItem.reflectRatio));
       }
 
       results.push({
@@ -348,6 +380,7 @@ export class CombatResolver {
         grudgeTriggered,
         tombstoneCover,
         bushCover,
+        reflectedDamage,
       });
     }
 
@@ -426,6 +459,11 @@ export class CombatResolver {
         grudgeTriggered = true;
       }
 
+      const defItem = getHeldItemById(worm.heldItem);
+      if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
+        defenderDamageMod *= defItem.damageTakenMod;
+      }
+
       const damage = Math.max(
         1,
         Math.round(
@@ -435,6 +473,11 @@ export class CombatResolver {
             defenderDamageMod,
         ),
       );
+
+      const reflectedDamage =
+        !worm.heldItemUsed && defItem.reflectRatio && defItem.reflectRatio > 0
+          ? Math.max(1, Math.round(damage * defItem.reflectRatio))
+          : 0;
 
       let kx = dirX;
       let ky = Math.min(dirY, -0.22);
@@ -460,6 +503,7 @@ export class CombatResolver {
         appliedStatus: null,
         passiveTriggered,
         grudgeTriggered,
+        reflectedDamage,
       });
     }
 

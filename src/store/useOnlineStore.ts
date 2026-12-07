@@ -28,6 +28,12 @@ import {
   ServerHealthInfo,
 } from '../net/protocol';
 import { useGameStore } from './useGameStore';
+import {
+  getDefaultServerUrl,
+  loadMutedPlayers,
+  loadSavedOnlineProfile,
+  saveMutedPlayers,
+} from '../net/onlineStorage';
 
 export interface ToastItem {
   id: string;
@@ -35,71 +41,7 @@ export interface ToastItem {
   message: string;
 }
 
-const PROFILE_STORAGE_KEY = 'pokeworms_online_profile_v1';
-const SERVER_URL_STORAGE_KEY = 'pokeworms_online_server_url';
-const MUTED_PLAYERS_STORAGE_KEY = 'pokeworms_muted_players_v1';
-
-function readInitialMutedPlayers(): string[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(MUTED_PLAYERS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((id): id is string => typeof id === 'string').slice(-100);
-    }
-  } catch {
-    // ignore
-  }
-  return [];
-}
-
-function saveMutedPlayers(ids: string[]): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(MUTED_PLAYERS_STORAGE_KEY, JSON.stringify(ids.slice(-100)));
-    }
-  } catch {
-    // ignore
-  }
-}
-
-function readInitialProfile(): { name: string; skinId: PokemonSkinId } {
-  try {
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<{ name: string; skinId: PokemonSkinId }>;
-      if (parsed.name && parsed.skinId) {
-        return { name: parsed.name.slice(0, 18), skinId: parsed.skinId };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { name: 'Entrenador', skinId: 'charizorm' };
-}
-
-function readInitialServerUrl(): string {
-  try {
-    const saved = window.localStorage.getItem(SERVER_URL_STORAGE_KEY);
-    if (saved && saved.trim()) return saved.trim();
-  } catch {
-    // ignore
-  }
-  const envUrl = (import.meta as unknown as { env?: Record<string, string> }).env
-    ?.VITE_ONLINE_SERVER_URL;
-  if (envUrl) return envUrl;
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    const h = window.location.hostname;
-    if (h === 'localhost' || h === '127.0.0.1' || h.startsWith('192.168.') || h.startsWith('10.')) {
-      return `${window.location.protocol === 'https:' ? 'https' : 'http'}://${h}:2567`;
-    }
-    return window.location.origin;
-  }
-  return 'http://localhost:2567';
-}
-
-const initialProfile = readInitialProfile();
+const initialProfile = loadSavedOnlineProfile();
 const EMPTY_FRIENDS: FriendsOverviewResponse = {
   friends: [],
   incomingRequests: [],
@@ -142,6 +84,7 @@ interface OnlineStoreState {
   party: PartySnapshot | null;
   lobby: LobbySnapshot | null;
   inOnlineMatch: boolean;
+  isSpectating: boolean;
   matchInit: MatchInitPayload | null;
   chatMessages: OnlineChatMessage[];
   partyChatMessages: OnlineChatMessage[];
@@ -205,10 +148,14 @@ interface OnlineStoreState {
   createRoom: (mode: OnlineGameMode, privacy: OnlineRoomPrivacy) => Promise<void>;
   joinRoomByCode: (code: string) => Promise<void>;
   joinRoomById: (roomId: string) => Promise<void>;
+  spectateRoomByCode: (code: string) => Promise<void>;
+  spectateRoomById: (roomId: string) => Promise<void>;
   switchTeam: (teamIndex: OnlineTeamSide) => void;
   toggleReady: () => void;
   updateSettings: (patch: ClientUpdateSettingsMessage) => void;
   startMatch: () => void;
+  startTournament: () => void;
+  cancelTournament: () => void;
   returnToLobby: () => void;
   voteRematch: () => void;
   voteStayAsTeam: () => void;
@@ -360,7 +307,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
   };
 
   return {
-    serverUrl: readInitialServerUrl(),
+    serverUrl: getDefaultServerUrl(),
     playerId: '',
     playerName: initialProfile.name,
     playerSkinId: initialProfile.skinId,
@@ -384,11 +331,12 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
     publicRooms: [],
     playerPings: {},
     myPingMs: 0,
-    mutedPlayerIds: readInitialMutedPlayers(),
+    mutedPlayerIds: loadMutedPlayers(),
 
     party: null,
     lobby: null,
     inOnlineMatch: false,
+    isSpectating: false,
     matchInit: null,
     chatMessages: [],
     partyChatMessages: [],
@@ -867,7 +815,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
     },
 
     joinRoomById: async (roomId) => {
-      set({ busy: true, error: null, chatMessages: [] });
+      set({ busy: true, error: null, chatMessages: [], isSpectating: false });
       try {
         const client = await ensureClient();
         await client.joinMatchRoomById(roomId);
@@ -879,10 +827,40 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
       }
     },
 
+    spectateRoomByCode: async (code) => {
+      set({ busy: true, error: null, chatMessages: [], isSpectating: true });
+      try {
+        const client = await ensureClient();
+        await client.spectateMatchRoomByCode(code);
+        set({ busy: false, playerId: client.playerId, isSpectating: true });
+        get().pushToast('info', '👁️ Entraste en modo espectador.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo espectar la sala.';
+        set({ busy: false, isSpectating: false, error: msg });
+        get().pushToast('error', msg);
+      }
+    },
+
+    spectateRoomById: async (roomId) => {
+      set({ busy: true, error: null, chatMessages: [], isSpectating: true });
+      try {
+        const client = await ensureClient();
+        await client.spectateMatchRoomById(roomId);
+        set({ busy: false, playerId: client.playerId, isSpectating: true });
+        get().pushToast('info', '👁️ Entraste en modo espectador.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo espectar la sala.';
+        set({ busy: false, isSpectating: false, error: msg });
+        get().pushToast('error', msg);
+      }
+    },
+
     switchTeam: (teamIndex) => getLoadedOnlineClient()?.switchTeam(teamIndex),
     toggleReady: () => getLoadedOnlineClient()?.toggleReady(),
     updateSettings: (patch) => getLoadedOnlineClient()?.updateLobbySettings(patch),
     startMatch: () => getLoadedOnlineClient()?.startMatch(),
+    startTournament: () => getLoadedOnlineClient()?.startTournament(),
+    cancelTournament: () => getLoadedOnlineClient()?.cancelTournament(),
     returnToLobby: () => getLoadedOnlineClient()?.returnToLobby(),
     voteRematch: () => getLoadedOnlineClient()?.voteRematch(),
     voteStayAsTeam: () => getLoadedOnlineClient()?.voteStayAsTeam(),
@@ -919,6 +897,7 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         party: null,
         lobby: null,
         inOnlineMatch: false,
+        isSpectating: false,
         matchInit: null,
         reconnecting: false,
         lastRankingDeltas: [],

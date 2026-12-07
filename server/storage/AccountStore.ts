@@ -86,8 +86,33 @@ const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const MAX_SESSIONS_PER_ACCOUNT = 5;
 const MAX_DAILY_PAIR_RANKED = 3;
 const INITIAL_ELO = 1000;
+const ELO_K_FACTOR_PROVISIONAL = 48; // First 10 matches in a mode
 const ELO_K_FACTOR = 32;
+const ELO_K_FACTOR_MASTER = 24; // Master tier (>= 1800)
 const ABANDON_ELO_PENALTY = 24;
+
+export function getDynamicEloKFactor(elo: number, modeMatchesPlayed: number): number {
+  if (modeMatchesPlayed < 10) return ELO_K_FACTOR_PROVISIONAL;
+  if (elo >= 1800) return ELO_K_FACTOR_MASTER;
+  return ELO_K_FACTOR;
+}
+
+/**
+ * Seasonal soft-reset: pulls ELO 50% back toward 1000 between ranked seasons.
+ */
+export function applySeasonSoftReset(elo: number): number {
+  return Math.max(100, Math.round(INITIAL_ELO + (elo - INITIAL_ELO) * 0.5));
+}
+
+/**
+ * Gentle inactivity decay for high-elo players (>1500) inactive for more than 21 days.
+ */
+export function applyInactivityDecay(elo: number, inactiveDays: number): number {
+  if (elo <= 1500 || inactiveDays <= 21) return elo;
+  const weeksOver = Math.floor((inactiveDays - 21) / 7);
+  if (weeksOver <= 0) return elo;
+  return Math.max(1500, elo - weeksOver * 10);
+}
 const MAX_BACKUPS_RETAINED = 7;
 const DUMMY_LOGIN_SALT = 'a9f3e7b1c5d2048613579bdf02468ace';
 const MAX_BACKUP_DEFER_MS = 24 * 60 * 60_000;
@@ -855,6 +880,18 @@ export class AccountStore {
     roomRegistry.kickPlayerEverywhere(userId, 'Se han cerrado todas tus sesiones.');
   }
 
+  /**
+   * Rotates a valid session token: revokes the old token and issues a fresh 30-day token.
+   */
+  refreshSessionToken(rawToken: string): AuthSessionResponse | null {
+    const account = this.authenticateToken(rawToken);
+    if (!account) return null;
+    this.logout(rawToken);
+    const nextToken = this.createSession(account.id);
+    securityLogger.log('TOKEN_ROTATED', 'info', {}, { userId: account.id });
+    return { token: nextToken, account };
+  }
+
   authenticateToken(rawToken: string | undefined): AccountPublicProfile | null {
     if (!rawToken || typeof rawToken !== 'string') return null;
     const tokenHash = sha256Hex(rawToken);
@@ -1310,7 +1347,11 @@ export class AccountStore {
 
         const actual = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
         const expected = expectedScore(myTeamAvg, oppTeamAvg);
-        const rawDelta = Math.round(ELO_K_FACTOR * (actual - expected));
+        const modeMatches = is1v1
+          ? acc.wins_1v1 + acc.losses_1v1 + acc.draws_1v1
+          : acc.wins_4v4 + acc.losses_4v4 + acc.draws_4v4;
+        const kFactor = getDynamicEloKFactor(eloBefore, modeMatches);
+        const rawDelta = Math.round(kFactor * (actual - expected));
         const eloDelta =
           outcome === 'win'
             ? Math.max(4, rawDelta)

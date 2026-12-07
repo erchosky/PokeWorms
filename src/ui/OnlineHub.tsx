@@ -38,11 +38,14 @@ import { MATCH_SCHEMES } from '../data/schemes';
 import { TYPE_META } from '../data/typeChart';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import {
+  CURRENT_SEASON_NAME,
   getRankTierForElo,
   LobbyPlayerInfo,
   OnlineGameMode,
   OnlineQueueType,
 } from '../net/protocol';
+import { ConfirmDialog } from './ModalDialog';
+import { TournamentBracketPanel } from './online/TournamentBracketPanel';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { MapPreviewCanvas } from './MapPreviewCanvas';
@@ -87,6 +90,8 @@ const MatchLobbyView = memo(function MatchLobbyView() {
   const toggleReady = useOnlineStore((s) => s.toggleReady);
   const updateSettings = useOnlineStore((s) => s.updateSettings);
   const startMatch = useOnlineStore((s) => s.startMatch);
+  const startTournament = useOnlineStore((s) => s.startTournament);
+  const cancelTournament = useOnlineStore((s) => s.cancelTournament);
   const kickPlayer = useOnlineStore((s) => s.kickPlayer);
   const setRoomLocked = useOnlineStore((s) => s.setRoomLocked);
   const sendChat = useOnlineStore((s) => s.sendChat);
@@ -98,6 +103,7 @@ const MatchLobbyView = memo(function MatchLobbyView() {
   const [chatInput, setChatInput] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [pendingKick, setPendingKick] = useState<{ playerId: string; name: string } | null>(null);
 
   if (!lobby) return null;
 
@@ -270,11 +276,7 @@ const MatchLobbyView = memo(function MatchLobbyView() {
                   {isHost && !lobby.isMatchedRoom && lobby.phase === 'lobby' && slot.playerId !== playerId && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`¿Expulsar a ${slot.name} de la sala?`)) {
-                          kickPlayer(slot.playerId);
-                        }
-                      }}
+                      onClick={() => setPendingKick({ playerId: slot.playerId, name: slot.name })}
                       title={`Expulsar a ${slot.name}`}
                       aria-label={`Expulsar a ${slot.name}`}
                       className="p-1.5 rounded-lg bg-rose-900/70 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/60 cursor-pointer"
@@ -824,7 +826,38 @@ const MatchLobbyView = memo(function MatchLobbyView() {
             </form>
           </div>
         </div>
+
+        {!lobby.isMatchedRoom && (
+          <div className="mt-4">
+            <TournamentBracketPanel
+              tournament={lobby.tournament}
+              isHost={isHost}
+              connectedPlayersCount={lobby.players.filter((p) => p.connected).length}
+              onStartTournament={startTournament}
+              onCancelTournament={cancelTournament}
+            />
+          </div>
+        )}
+
+        {(lobby.spectatorsCount ?? 0) > 0 && (
+          <div className="mt-3 text-xs font-bold text-sky-300 bg-sky-950/50 border border-sky-400/35 rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5">
+            👁️ {lobby.spectatorsCount} espectador{lobby.spectatorsCount === 1 ? '' : 'es'} viendo esta sala
+          </div>
+        )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingKick)}
+        title="Expulsar jugador"
+        message={pendingKick ? `¿Expulsar a ${pendingKick.name} de la sala?` : ''}
+        confirmLabel="Expulsar"
+        danger
+        onCancel={() => setPendingKick(null)}
+        onConfirm={() => {
+          if (pendingKick) kickPlayer(pendingKick.playerId);
+          setPendingKick(null);
+        }}
+      />
     </div>
   );
 });
@@ -885,6 +918,7 @@ const PartyQueueView = memo(function PartyQueueView() {
   const [chatInput, setChatInput] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [pendingPartyKick, setPendingPartyKick] = useState<{ playerId: string; name: string } | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [waitAnchor, setWaitAnchor] = useState<{ base: number; at: number }>(() => ({
     base: 0,
@@ -1150,11 +1184,7 @@ const PartyQueueView = memo(function PartyQueueView() {
                   {isLeader && !isSearching && !isReadyCheck && m.playerId !== playerId && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`¿Expulsar a ${m.name} del grupo?`)) {
-                          kickPartyMember(m.playerId);
-                        }
-                      }}
+                      onClick={() => setPendingPartyKick({ playerId: m.playerId, name: m.name })}
                       title={`Expulsar a ${m.name} del grupo`}
                       aria-label={`Expulsar a ${m.name} del grupo`}
                       className="p-1 rounded bg-rose-900/70 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/60 cursor-pointer"
@@ -1397,6 +1427,19 @@ const PartyQueueView = memo(function PartyQueueView() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingPartyKick)}
+        title="Expulsar del grupo"
+        message={pendingPartyKick ? `¿Expulsar a ${pendingPartyKick.name} del grupo?` : ''}
+        confirmLabel="Expulsar"
+        danger
+        onCancel={() => setPendingPartyKick(null)}
+        onConfirm={() => {
+          if (pendingPartyKick) kickPartyMember(pendingPartyKick.playerId);
+          setPendingPartyKick(null);
+        }}
+      />
     </div>
   );
 });
@@ -1430,6 +1473,7 @@ const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   const createRoom = useOnlineStore((s) => s.createRoom);
   const joinRoomByCode = useOnlineStore((s) => s.joinRoomByCode);
   const joinRoomById = useOnlineStore((s) => s.joinRoomById);
+  const spectateRoomById = useOnlineStore((s) => s.spectateRoomById);
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
 
   const [nameDraft, setNameDraft] = useState<string | null>(null);
@@ -1999,17 +2043,30 @@ const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                         </div>
                         <p className="text-[0.6875rem] font-bold text-slate-300 mt-1">
                           Código <span className="font-mono">{formatRoomCode(r.roomCode)}</span> ·{' '}
-                          {r.playersCount}/{r.maxPlayers} jugadores
+                          {r.playersCount}/{r.maxPlayers} jugadores · {CURRENT_SEASON_NAME.split('·')[0].trim()}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void joinRoomById(r.roomId)}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer"
-                      >
-                        Entrar
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {r.phase === 'lobby' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void joinRoomById(r.roomId)}
+                            className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+                          >
+                            Entrar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void spectateRoomById(r.roomId)}
+                          title="Entrar en modo espectador"
+                          className="px-2.5 py-2 rounded-xl bg-sky-900/80 hover:bg-sky-700 border border-sky-400/40 text-sky-100 font-black text-xs cursor-pointer"
+                        >
+                          👁️ Ver
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

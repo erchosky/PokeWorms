@@ -14,6 +14,7 @@ import {
   AIM_PANIC_QUIPS,
   COMBO_QUIPS,
   EVOLUTION_QUIPS,
+  filterDialogueText,
   FIRE_REACTION_QUIPS,
   FLYING_PANIC_QUIPS,
   formatTemplate,
@@ -22,6 +23,7 @@ import {
   HURT_QUIPS,
   LAST_WORDS_QUIPS,
   MISSED_SHOT_QUIPS,
+  pickRivalryQuip,
   SPECIES_TURN_QUIPS,
   TEAMMATE_KO_QUIPS,
   TICKER_DROWN_TEMPLATES,
@@ -33,8 +35,10 @@ import { AIController } from './AIController';
 import { Camera } from './Camera';
 import { BlastHitResult, CombatResolver } from './CombatResolver';
 import { MatchStats } from './MatchStats';
-import { Physics, WORM_WALK_SPEED } from './Physics';
+import { applyWormWalkStep, computeWormJumpMult, computeWormWalkSpeedMult } from './MovementPhysics';
+import { Physics } from './Physics';
 import { PRNG } from './PRNG';
+import { ReplayRecorder } from './ReplayRecorder';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
 import { TerrainGenerator } from './TerrainGenerator';
 import {
@@ -113,8 +117,15 @@ export class GameEngine {
   readonly ai: AIController;
   readonly rng: PRNG;
   readonly surfaceZones = new SurfaceZoneManager();
+  readonly replayRecorder = new ReplayRecorder();
   private readonly aiRng: PRNG;
   private readonly weaponExecutor: WeaponExecutor;
+  familyFilter: boolean = false;
+  girderAngle: number = 0;
+  private tickerTimer: number = 3.2;
+  private lastFiredWeaponId: WeaponId = 'flamethrower';
+  private lastFiredPower: number = 0.6;
+  private lastFiredWormId: string = '';
 
   teams: TeamState[] = [];
   worms: WormEntity[] = [];
@@ -471,6 +482,37 @@ export class GameEngine {
           this.spawnDetachedChunksFromBlast(cx, cy, r);
         }
       },
+      onTerrainGirderStamped: (cx, cy, angleRad) => {
+        const rect = this.terrain.stampGirder(Math.round(cx), Math.round(cy), 46, 8, angleRad);
+        this.terrainVersion++;
+        this.listeners.onTerrainRegionDirty?.(rect, false);
+      },
+      onWeaponFired: (weaponId, worm, team, power) => {
+        this.lastFiredWeaponId = weaponId;
+        this.lastFiredPower = power;
+        this.lastFiredWormId = worm.id;
+        this.stats.recordWeaponUse(weaponId);
+        this.replayRecorder.record({
+          type: 'fire',
+          wormId: worm.id,
+          weaponId,
+          aimAngle: worm.aimAngle,
+          facing: worm.facing,
+          power,
+          x: worm.x,
+          y: worm.y,
+        });
+        // Held item Life Orb: +25% damage in CombatResolver, 8 HP recoil on attack (cannot self-KO below 1 HP)
+        const atkItem = getHeldItemById(worm.heldItem);
+        if (!worm.heldItemUsed && atkItem.recoilDamage && atkItem.recoilDamage > 0 && worm.hp > 1) {
+          const recoil = Math.min(worm.hp - 1, atkItem.recoilDamage);
+          if (recoil > 0) {
+            worm.hp -= recoil;
+            this.emitFloatingText(worm.x, worm.y - 42, `-${recoil} Vidasfera`, '#F43F5E', 0.92);
+          }
+        }
+        void team;
+      },
       recordTerrainDestroyed: (tid, px) =>
         this.stats.recordTerrainDestroyed(tid, px),
       applyHitToWorm: (h, atk, tid) => this.applyHitToWorm(h, atk, tid),
@@ -485,8 +527,8 @@ export class GameEngine {
       onWeatherCast: (targetWeather, caster) => {
         this.applyWeatherChange(targetWeather, 4, `${caster.name} invocó ${getWeatherById(targetWeather).name}!`);
       },
-      recordLastShot: (worm, team, weaponId, points, impactX, impactY) => {
-        const rec = { weaponId, points, impactX, impactY };
+      recordLastShot: (worm, team, weaponId, points, impactX, impactY, aimAngle, facing, power) => {
+        const rec = { weaponId, points, impactX, impactY, aimAngle, facing, power };
         worm.lastShot = rec;
         team.lastShot = rec;
       },
@@ -576,13 +618,18 @@ export class GameEngine {
     this.lastDeltaBaseline = null;
 
     let spawnIdx = 0;
+    const normalizeStats = Boolean(this.config.normalizeStats || scheme.normalizeStats);
     for (const tCfg of this.config.teams) {
       const teamWormIds: string[] = [];
       for (const member of tCfg.members) {
         const skin = getSkinById(member.skinId);
+        const item = getHeldItemById(member.heldItem);
         const pt = spawnPoints[spawnIdx++];
         const wormId = this.nextId('worm');
-        const startHp = scheme.startingHpOverride ?? skin.baseHp;
+        const baseHp = normalizeStats ? 100 : skin.baseHp;
+        const itemHpBonus = scheme.startingHpOverride !== undefined ? 0 : (item.maxHpBonus ?? 0);
+        const startHp = Math.max(1, (scheme.startingHpOverride ?? baseHp) + itemHpBonus);
+        const maxStam = Math.round(skin.maxStamina * (item.staminaMod ?? 1.0));
         const worm: WormEntity = {
           id: wormId,
           teamId: tCfg.id,
@@ -616,8 +663,8 @@ export class GameEngine {
           compensatedReady: Boolean(skin.firstHitDamageMod && skin.firstHitDamageMod < 1),
           heldItem: member.heldItem ?? 'none',
           heldItemUsed: false,
-          stamina: skin.maxStamina,
-          maxStamina: skin.maxStamina,
+          stamina: maxStam,
+          maxStamina: maxStam,
           evolutionCharge: 0,
           evolved: false,
           hitByWormCounts: {},
@@ -682,9 +729,14 @@ export class GameEngine {
     }
 
     this.stats.initTeams(this.teams);
-    // Randomize starting team deterministically so Team 1 doesn't always go first
+    this.replayRecorder.start(this.config);
+    // Randomize starting team deterministically, EXCEPT Quick Match (humanFirst) or Tutorial where player acts immediately!
     this.activeTeamIndex =
       this.teams.length > 0 ? spawnRng.int(0, this.teams.length - 1) : 0;
+    if (this.config.humanFirst) {
+      const humanIdx = this.teams.findIndex((t) => t.controller === 'human');
+      if (humanIdx >= 0) this.activeTeamIndex = humanIdx;
+    }
     if (isTutorial) {
       this.activeTeamIndex = this.getTutorialHumanTeamIndex();
       this.wind = 0;
@@ -848,7 +900,55 @@ export class GameEngine {
         wy,
       );
     }
+    if (weapon.id === 'rock_girder') {
+      return this.weaponExecutor.executeRockGirder(
+        this.getWeaponHost(),
+        worm,
+        team,
+        wx,
+        wy,
+        this.girderAngle,
+      );
+    }
     return false;
+  }
+
+  rotateGirder(deltaRad: number): void {
+    this.girderAngle = ((this.girderAngle + deltaRad) % Math.PI + Math.PI) % Math.PI;
+  }
+
+  /**
+   * Aligns active worm to its previous shot's facing & aim angle (and returns the recorded power)
+   * so players can repeat or fine-tune their last shot!
+   */
+  repeatLastShot(autoFire: boolean = false): boolean {
+    if (this.turnMachine.phase !== 'PLAYER_CONTROL' || this.isActiveWormAI()) return false;
+    const worm = this.getActiveWorm();
+    const team = this.getActiveTeam();
+    if (!worm || !team) return false;
+    const rec = worm.lastShot ?? team.lastShot;
+    if (!rec || rec.aimAngle === undefined || rec.facing === undefined) return false;
+    worm.facing = rec.facing;
+    worm.aimAngle = rec.aimAngle;
+    if (WeaponExecutor.hasAmmo(team, rec.weaponId)) {
+      team.selectedWeapon = rec.weaponId;
+    }
+    if (autoFire && typeof rec.power === 'number') {
+      const weapon = getWeaponById(team.selectedWeapon);
+      if (weapon.chargeable && WeaponExecutor.hasAmmo(team, weapon.id)) {
+        this.weaponExecutor.fireChargedWeapon(this.getWeaponHost(), worm, team, rec.power);
+        return true;
+      }
+    }
+    this.emitFloatingText(
+      worm.x,
+      worm.y - 36,
+      `Ángulo anterior (${Math.round((rec.power ?? 0.5) * 100)}%)`,
+      '#FACC15',
+      0.92,
+    );
+    this.emitHudSnapshot(true);
+    return true;
   }
 
   centerCameraOnActiveWorm(): void {
@@ -942,7 +1042,7 @@ export class GameEngine {
       this.accumulator = FIXED_DT * 2.5;
     }
 
-    // Update smooth camera interpolation at display refresh rate (120/144Hz buttery smooth!)
+    // Update smooth camera interpolation at display refresh rate
     this.updateCameraFocus(clampedRealDt);
   }
 
@@ -968,28 +1068,19 @@ export class GameEngine {
     }
 
     if (worm.grounded && Math.abs(worm.vx) < 25) {
-      const skin = getSkinById(worm.skinId);
-      const speedMult = skin.moveSpeedMod * (worm.status.paralyzeTurns > 0 ? 0.6 : 1.0);
       const moveDir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
       if (moveDir !== 0) {
-        worm.facing = moveDir as 1 | -1;
-        const stepDx = moveDir * WORM_WALK_SPEED * speedMult * dt;
-        const res = this.terrain.tryWalkStep(
-          worm.x,
-          worm.y,
-          stepDx,
-          WORM_HALF_W - 2,
-          WORM_HALF_H,
-          8,
-          8,
-        );
+        const res = applyWormWalkStep({
+          worm,
+          moveDir: moveDir as -1 | 1,
+          dt,
+          terrain: this.terrain,
+          surfaceZones: this.surfaceZones,
+          normalizeStats: Boolean(this.config.normalizeStats),
+          consumeStamina: false,
+          syncPrev: true,
+        });
         if (res.moved) {
-          worm.x = res.x;
-          worm.y = res.y;
-          worm.prevX = res.x;
-          worm.prevY = res.y;
-          worm.grounded = res.grounded;
-          worm.walkCycle += dt * 11;
           worm.animState = 'walk';
         }
       }
@@ -1025,6 +1116,14 @@ export class GameEngine {
     }
 
     this.elapsedTime += dt;
+    this.replayRecorder.stepTick();
+    if (this.tickerTimer > 0 && this.tickerText) {
+      this.tickerTimer -= dt;
+      if (this.tickerTimer <= 0) {
+        this.tickerText = '';
+        this.hudDirty = true;
+      }
+    }
     this.enforceTutorialHpFloor();
 
     // Capture previous worm coordinates BEFORE walking, digging, or physics so 120/144Hz interpolation is silky smooth!
@@ -1044,20 +1143,25 @@ export class GameEngine {
 
     this.turnMachine.update(dt);
 
-    // Update speech bubbles (O(1) worm lookup via Map!)
-    for (let i = this.speechBubbles.length - 1; i >= 0; i--) {
+    // Update speech bubbles (O(1) swap-remove, zero splice!)
+    let sbWrite = 0;
+    for (let i = 0; i < this.speechBubbles.length; i++) {
       const b = this.speechBubbles[i];
       b.life -= dt;
-      if (b.life <= 0) {
-        this.speechBubbles.splice(i, 1);
-      } else {
-        const host = this.wormById.get(b.wormId);
-        if (host && host.alive) {
-          b.x = host.x;
-          b.y = host.y;
-        }
+      if (b.life <= 0) continue;
+      const host = this.wormById.get(b.wormId);
+      if (host && host.alive) {
+        b.prevX = b.x;
+        b.prevY = b.y;
+        b.x = host.x;
+        b.y = host.y;
       }
+      if (sbWrite !== i) {
+        this.speechBubbles[sbWrite] = b;
+      }
+      sbWrite++;
     }
+    this.speechBubbles.length = sbWrite;
 
     // Drive sequential dramatic KO countdowns (one worm at a time -> last words -> self-detonation!)
     if (this.aimPanicCooldown > 0) this.aimPanicCooldown = Math.max(0, this.aimPanicCooldown - dt);
@@ -1100,6 +1204,8 @@ export class GameEngine {
           waterLevel: this.waterLevel,
           rng: this.aiRng,
           isCharging: activeWorm.isCharging,
+          crates: this.crates,
+          surfaceZones: this.surfaceZones,
         });
         if (aiCmd.selectWeapon) this.selectWeapon(aiCmd.selectWeapon, true);
         if (aiCmd.setGrenadeFuse) this.setGrenadeFuse(aiCmd.setGrenadeFuse, true);
@@ -1206,10 +1312,11 @@ export class GameEngine {
         }
       }
 
+      const disableRng = Boolean(this.config.disableRng || getSchemeById(this.config.scheme).disableRng);
       this.wind = this.config.tutorial ? 0 : Math.round(this.rng.range(-100, 100));
 
       // Advance weather forecast & surface zones (fire spread, bush sprout, hail freeze)
-      if (this.config.weatherEnabled !== false && this.turnMachine.turnCount > 1) {
+      if (!disableRng && this.config.weatherEnabled !== false && this.turnMachine.turnCount > 1) {
         this.weatherTurnsLeft -= 1;
         if (this.weatherTurnsLeft <= 0) {
           const pool = BIOME_WEATHER_POOL[this.config.biome] ?? ['clear'];
@@ -1242,9 +1349,9 @@ export class GameEngine {
         }
       }
 
-      // Periodic Biome Events (every 3 rounds starting at round 3)
+      // Periodic Biome Events (every 3 rounds starting at round 3; disabled in No-RNG competitive mode)
       const curRound = this.turnMachine.roundCount;
-      if (!this.config.tutorial && curRound >= 3 && curRound - this.lastBiomeEventRound >= 3) {
+      if (!disableRng && !this.config.tutorial && curRound >= 3 && curRound - this.lastBiomeEventRound >= 3) {
         this.lastBiomeEventRound = curRound;
         this.triggerBiomeEvent();
       }
@@ -1272,10 +1379,18 @@ export class GameEngine {
           teamId: team.id,
         });
 
-        // Worms-style turn-start quip!
-        if (!this.config.demoMode && this.rng.chance(0.7)) {
+        // Turn-start quip: occasional Type Rivalry roast against nearest enemy, otherwise species South Park quip!
+        this.stats.onNewTurn();
+        if (!this.config.demoMode && this.rng.chance(0.75)) {
+          const nearestEnemy = this.worms
+            .filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId)
+            .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
+          const rivalLine =
+            nearestEnemy && this.rng.chance(0.35)
+              ? pickRivalryQuip(worm.type, nearestEnemy.type, () => this.rng.next())
+              : null;
           const quips = SPECIES_TURN_QUIPS[worm.skinId] ?? SPECIES_TURN_QUIPS.charizorm;
-          this.spawnSpeechBubble(worm, this.rng.pick(quips), 1.9);
+          this.spawnSpeechBubble(worm, rivalLine ?? this.rng.pick(quips), 2.4);
         }
 
         // Generalized Species Sustain Passives (Venuworm, Celeworm, Gardeworm, Sylveworm, Togeworm, Torterworm, Jigglyworm)
@@ -1502,11 +1617,13 @@ export class GameEngine {
   private spawnSpeechBubble(
     worm: WormEntity,
     text: string,
-    duration: number = 2.0,
+    duration: number = 2.4,
     color?: string,
   ): void {
     const team = this.teamById.get(worm.teamId);
-    // Replace any existing bubble on the same worm so bubbles never stack messily
+    const displayText = filterDialogueText(text, this.familyFilter);
+    // Keep speech bubbles readable a bit longer so players enjoy every line
+    const finalDur = duration + 1.65;
     this.speechBubbles = this.speechBubbles.filter((b) => b.wormId !== worm.id);
     this.speechBubbles.push({
       id: this.nextId('bubble'),
@@ -1516,16 +1633,16 @@ export class GameEngine {
       y: worm.y,
       prevX: worm.x,
       prevY: worm.y,
-      text,
+      text: displayText,
       color: color ?? team?.color ?? '#FACC15',
-      life: duration,
-      maxLife: duration,
+      life: finalDur,
+      maxLife: finalDur,
     });
     this.emitEvent({
       type: 'speech_bubble',
       x: worm.x,
       y: worm.y,
-      text,
+      text: displayText,
       wormId: worm.id,
     });
   }
@@ -1667,7 +1784,6 @@ export class GameEngine {
     dt: number,
   ): void {
     const phase = this.turnMachine.phase;
-    const skin = getSkinById(worm.skinId);
 
     if (phase === 'ACTION_ACTIVE') {
       if (input.fireJustPressed) {
@@ -1757,41 +1873,29 @@ export class GameEngine {
       }
     }
 
-    const paralyzed = worm.status.paralyzeTurns > 0;
-    const heldItem = getHeldItemById(worm.heldItem);
-    const zoneWalkMod = this.surfaceZones.getWalkSpeedModifier(worm.x, worm.y);
-    const evoSpeedMod = worm.evolved ? 0.9 : 1.0;
-    const speedMult = skin.moveSpeedMod * evoSpeedMod * zoneWalkMod * (paralyzed ? 0.6 : 1.0);
-    const itemJumpMod = worm.heldItemUsed ? 1.0 : heldItem.jumpMod;
-    const jumpMult = skin.jumpMod * itemJumpMod * (paralyzed ? 0.8 : 1.0);
+    const normalizeStats = Boolean(this.config.normalizeStats);
+    const speedMult = computeWormWalkSpeedMult(worm, this.surfaceZones, normalizeStats);
+    const jumpMult = computeWormJumpMult(worm, normalizeStats);
 
     let moved = false;
     if (worm.grounded && Math.abs(worm.vx) < 25) {
       const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
       if (moveDir !== 0) {
-        worm.facing = moveDir as 1 | -1;
-        if (worm.stamina > 0.5) {
-          const stepDx = moveDir * WORM_WALK_SPEED * speedMult * dt;
-          const res = this.terrain.tryWalkStep(
-            worm.x,
-            worm.y,
-            stepDx,
-            WORM_HALF_W - 2,
-            WORM_HALF_H,
-            8,
-            8,
-          );
-          if (res.moved) {
-            const climbed = Math.max(0, worm.y - res.y);
-            worm.x = res.x;
-            worm.y = res.y;
-            worm.grounded = res.grounded;
-            worm.walkCycle += dt * 11;
-            worm.slopeAngle = this.terrain.getSlopeAngle(worm.x, worm.y + WORM_HALF_H);
-            worm.stamina = Math.max(0, worm.stamina - dt * 25 - climbed * 0.45);
-            moved = true;
-            this.camera.follow(worm.x, worm.y, true);
+        const res = applyWormWalkStep({
+          worm,
+          moveDir: moveDir as -1 | 1,
+          dt,
+          terrain: this.terrain,
+          surfaceZones: this.surfaceZones,
+          normalizeStats,
+          consumeStamina: true,
+        });
+        if (res.moved) {
+          moved = true;
+          if (!this.isActiveWormAI()) {
+            this.stats.humanMovedThisMatch = true;
           }
+          this.camera.follow(worm.x, worm.y, true);
         }
       }
 
@@ -1800,6 +1904,7 @@ export class GameEngine {
         worm.grounded = false;
         worm.vx = worm.facing * 155 * speedMult;
         worm.vy = -275 * jumpMult;
+        if (!this.isActiveWormAI()) this.stats.humanMovedThisMatch = true;
         this.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
         this.camera.follow(worm.x, worm.y, true);
       } else if (input.jumpBack && worm.stamina >= 10) {
@@ -1807,6 +1912,7 @@ export class GameEngine {
         worm.grounded = false;
         worm.vx = -worm.facing * 75 * speedMult;
         worm.vy = -370 * jumpMult;
+        if (!this.isActiveWormAI()) this.stats.humanMovedThisMatch = true;
         this.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
         this.camera.follow(worm.x, worm.y, true);
       }
@@ -2016,6 +2122,8 @@ export class GameEngine {
       ? this.worms.filter((w) => !excludeWormIds.has(w.id))
       : this.worms;
 
+    const schemeDef = getSchemeById(this.config.scheme);
+    const disableRng = Boolean(this.config.disableRng || schemeDef.disableRng);
     const hits = CombatResolver.resolveExplosion({
       cx,
       cy,
@@ -2031,10 +2139,11 @@ export class GameEngine {
       isExplosion: true,
       weather: this.weather,
       surfaceZones: this.surfaceZones,
+      disableRng,
     });
 
     for (const hit of hits) {
-      this.applyHitToWorm(hit, attacker, attackerTeamId, attackType);
+      this.applyHitToWorm(hit, attacker, attackerTeamId, attackType, weaponId === 'mine' ? undefined : weaponId);
     }
 
     // Hydro Pump water flow pushes nearby worms slightly downhill!
@@ -2051,10 +2160,11 @@ export class GameEngine {
 
     // Attack footprints & Elemental Combos!
     if (attackType !== 'neutral_mine' && weaponId !== 'mine') {
+      const zoneRadius = weaponId === 'sludge_bomb' ? Math.round(blastRadius * 1.35) : blastRadius;
       const combos = this.surfaceZones.handleAttackImpact({
         cx,
         cy,
-        radius: blastRadius,
+        radius: zoneRadius,
         attackType,
         weaponId,
         ownerTeamId: attackerTeamId,
@@ -2077,8 +2187,8 @@ export class GameEngine {
         if (attacker && !this.config.demoMode && this.rng.chance(0.75)) {
           this.spawnSpeechBubble(attacker, this.rng.pick(COMBO_QUIPS), 1.9);
         }
-        // Charge attacker team's Legendary Surge bar on elemental combos!
-        if (attackerTeamId && this.config.legendaryEventEnabled !== false) {
+        // Charge attacker team's Legendary Surge bar on elemental combos (disabled in No-RNG mode)
+        if (attackerTeamId && !disableRng && this.config.legendaryEventEnabled !== false) {
           const aTeam = this.teams.find((t) => t.id === attackerTeamId);
           if (aTeam) this.chargeLegendaryBar(aTeam, 22);
         }
@@ -2194,6 +2304,7 @@ export class GameEngine {
     attacker: WormEntity | undefined,
     attackerTeamId: string | undefined,
     attackType?: ProjectileEntity['type'] | 'neutral_mine',
+    weaponId?: WeaponId,
   ): void {
     const target = this.worms.find((w) => w.id === hit.wormId);
     if (!target || !target.alive || target.hp <= 0) return;
@@ -2209,6 +2320,7 @@ export class GameEngine {
       target.hp = 1;
       target.heldItemUsed = true;
       focusSashSaved = true;
+      this.stats.focusSashSaves++;
     } else {
       target.hp = Math.max(this.isTutorialProtected(target) ? 1 : 0, target.hp - hit.damage);
     }
@@ -2224,13 +2336,26 @@ export class GameEngine {
     target.animState = 'flying';
     this.turnDamageDealt += hit.damage;
 
-    // Hitstop micro-freeze on weighty/super-effective/lethal hits!
+    // Rocky Helmet reflection damage back to close attacker
+    if (
+      hit.reflectedDamage &&
+      hit.reflectedDamage > 0 &&
+      attacker &&
+      attacker.alive &&
+      attacker.hp > 0 &&
+      attacker.id !== target.id
+    ) {
+      attacker.hp = Math.max(this.isTutorialProtected(attacker) ? 1 : 0, attacker.hp - hit.reflectedDamage);
+      this.emitFloatingText(attacker.x, attacker.y - 44, `-${hit.reflectedDamage} Casco`, '#F59E0B', 0.95);
+    }
+
+    // Hitstop micro-freeze (65-75ms on heavy/super-effective/lethal hits for tactile impact!)
     if (!this.config.demoMode) {
       const stopDur =
-        target.hp <= 0 || hit.effectivenessCategory === 'super' || hit.damage >= 35
-          ? 0.06
+        target.hp <= 0 || hit.effectivenessCategory === 'super' || hit.damage >= 34
+          ? 0.072
           : hit.damage >= 18
-            ? 0.028
+            ? 0.032
             : 0;
       if (stopDur > this.hitstopTimer) this.hitstopTimer = stopDur;
     }
@@ -2267,7 +2392,8 @@ export class GameEngine {
         const evoGain = Math.round(hit.damage * 1.15) + (target.hp <= 0 ? 25 : 0);
         this.grantEvolutionCharge(attacker, evoGain);
       }
-      if (this.config.legendaryEventEnabled !== false) {
+      const isNoRng = Boolean(this.config.disableRng || getSchemeById(this.config.scheme).disableRng);
+      if (!isNoRng && this.config.legendaryEventEnabled !== false) {
         const aTeam = this.teams.find((t) => t.id === attackerTeamId);
         if (aTeam) {
           this.chargeLegendaryBar(aTeam, Math.round(hit.damage * 0.48) + (target.hp <= 0 ? 18 : 0));
@@ -2305,25 +2431,27 @@ export class GameEngine {
       }
     }
 
-    // Kill-Cam micro Slow-Mo (0.38s) when finishing off the last enemy OR landing a lethal Super-Effective hit!
-    if (!this.config.demoMode && prevHp > 0 && target.hp <= 0) {
-      const remainingEnemies = this.worms.filter(
-        (w) => w.alive && w.hp > 0 && w.teamId !== attackerTeamId,
-      ).length;
+    // Dramatic Kill-Cam Slow-Mo: 1.1s on final match-winning KO, 0.45s on super-effective KO!
+    const isLethalHit = prevHp > 0 && target.hp <= 0;
+    const remainingEnemies = isLethalHit
+      ? this.worms.filter((w) => w.alive && w.hp > 0 && w.teamId !== attackerTeamId).length
+      : -1;
+    if (!this.config.demoMode && isLethalHit) {
       if (remainingEnemies === 0 || hit.effectivenessCategory === 'super') {
         if (this.killCamTimer <= 0) {
           this.killCamPrevZoom = this.camera.targetZoom;
         }
-        this.killCamTimer = 0.38;
+        this.killCamTimer = remainingEnemies === 0 ? 1.1 : 0.45;
         this.camera.targetZoom = Math.min(
           this.camera.maxZoom,
-          this.killCamPrevZoom + 0.16 * this.camera.viewScale,
+          this.killCamPrevZoom + (remainingEnemies === 0 ? 0.24 : 0.16) * this.camera.viewScale,
         );
         this.camera.follow(target.x, target.y, true);
         this.emitEvent({ type: 'kill_cam', x: target.x, y: target.y, wormId: target.id });
       }
     }
 
+    const effectiveWeapon = weaponId ?? this.lastFiredWeaponId;
     this.stats.recordDamage(
       attackerTeamId,
       attacker?.id,
@@ -2331,7 +2459,28 @@ export class GameEngine {
       hit.damage,
       hit.effectivenessCategory === 'super',
       attacker?.ownerPlayerId,
+      effectiveWeapon,
     );
+    if (attacker && attackerTeamId !== target.teamId && hit.damage > 0) {
+      const aTeam = this.teamById.get(attacker.teamId);
+      this.stats.recordShotHighlight(
+        {
+          wormName: attacker.name,
+          skinId: attacker.skinId,
+          teamColor: aTeam?.color ?? '#FACC15',
+          weaponId: effectiveWeapon,
+          damage: hit.damage,
+          kills: isLethalHit ? 1 : 0,
+          turn: this.turnMachine.turnCount,
+          x: attacker.x,
+          y: attacker.y,
+          aimAngle: attacker.aimAngle,
+          facing: attacker.facing,
+          power: this.lastFiredPower,
+        },
+        isLethalHit && remainingEnemies === 0,
+      );
+    }
 
     const typeColor =
       attackType && attackType !== 'neutral_mine'
@@ -2618,25 +2767,32 @@ export class GameEngine {
     const killerWorm = worm.lastDamagedByWormId
       ? this.wormById.get(worm.lastDamagedByWormId)
       : undefined;
-    this.stats.recordKO(killerTeamId, worm.teamId, killerWorm?.ownerPlayerId);
+    this.stats.recordKO(
+      killerTeamId,
+      worm.teamId,
+      killerWorm?.ownerPlayerId,
+      killerWorm?.id,
+      this.lastFiredWormId === killerWorm?.id ? this.lastFiredWeaponId : undefined,
+    );
     this.pushLog(formatTemplate(this.rng.pick(TICKER_KO_TEMPLATES), { name: worm.name }));
     this.emitFloatingText(worm.x, worm.y - 34, '¡BOOM! ¡KO!', '#EF4444', 1.35);
 
     // Spawn a Cursed Zone where the worm fell (boosts Ghost attacks!)
     this.surfaceZones.spawnCursedZone(worm.x, worm.y);
 
-    // Reactive teammate KO dialogue!
+    // Reactive teammate KO dialogue referencing the fallen ally by name!
     if (!this.config.demoMode) {
       const teammate = this.worms.find(
         (w) => w.alive && w.hp > 0 && w.teamId === worm.teamId && w.id !== worm.id,
       );
-      if (teammate && this.rng.chance(0.8)) {
-        this.spawnSpeechBubble(teammate, this.rng.pick(TEAMMATE_KO_QUIPS), 2.1);
+      if (teammate && this.rng.chance(0.85)) {
+        const line = formatTemplate(this.rng.pick(TEAMMATE_KO_QUIPS), { ally: worm.name });
+        this.spawnSpeechBubble(teammate, line, 2.6);
       }
     }
 
-    // Classic Worms Armageddon death self-detonation: mini-crater + REAL blast damage & knockback
-    // that can finish off or launch neighboring worms in a chain reaction!
+    // Tombstone death detonation: mini-crater + blast damage & knockback
+    const aliveBeforeTombstone = this.worms.filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId).length;
     this.triggerExplosion({
       cx: worm.x,
       cy: worm.y,
@@ -2645,9 +2801,13 @@ export class GameEngine {
       weaponKnockback: 1.2,
       attackType: 'neutral_mine',
       weaponId: 'mine',
-      attackerTeamId: killerTeamId,
+      attackerTeamId: worm.teamId,
       destroysTerrain: true,
     });
+    const aliveAfterTombstone = this.worms.filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId).length;
+    if (aliveAfterTombstone < aliveBeforeTombstone) {
+      this.stats.tombstoneKills += aliveBeforeTombstone - aliveAfterTombstone;
+    }
   }
 
   // ==================== CRATES & MINES ====================
@@ -2951,6 +3111,7 @@ export class GameEngine {
 
   private pushLog(msg: string): void {
     this.tickerText = msg;
+    this.tickerTimer = 3.2;
     this.tickerId++;
     this.eventLog.unshift(msg);
     if (this.eventLog.length > 8) this.eventLog.pop();

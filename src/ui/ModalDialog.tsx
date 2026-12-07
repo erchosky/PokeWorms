@@ -111,3 +111,57 @@ export function ModalDialog({
     </dialog>
   );
 }
+
+interface ConfirmDialogProps {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * Accessible native confirmation dialog replacing blocking window.confirm() calls.
+ * Autofocuses the safe Cancel action per Modern Web Guidance dialog best practices.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
+  danger = true,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  if (!open) return null;
+  return (
+    <ModalDialog open={open} onClose={onCancel} title={title} maxWidthClass="max-w-md">
+      <div className="space-y-4">
+        <p className="text-sm text-slate-200 leading-relaxed">{message}</p>
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={onCancel}
+            className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold cursor-pointer"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={`px-4 py-2 rounded-xl text-white text-xs font-black comic-border-sm cursor-pointer ${
+              danger ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}
