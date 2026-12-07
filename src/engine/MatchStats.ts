@@ -1,4 +1,12 @@
-import { AwardEntry, MatchSummary, TeamState, WormEntity } from './types';
+import { WeaponId } from '../data/weapons';
+import {
+  AwardEntry,
+  BestShotRecord,
+  MatchSummary,
+  TeamState,
+  WeaponTelemetryEntry,
+  WormEntity,
+} from './types';
 
 interface TeamCounter {
   damageDealt: number;
@@ -8,17 +16,108 @@ interface TeamCounter {
   terrainDestroyed: number;
 }
 
+export interface PersistedBalanceTelemetry {
+  totalMatches: number;
+  weapons: Record<string, { uses: number; totalDamage: number; kos: number }>;
+  skins: Record<
+    string,
+    { matches: number; wins: number; kos: number; totalDamage: number; bestShot: number }
+  >;
+}
+
+const TELEMETRY_STORAGE_KEY = 'pokeworms_balance_telemetry_v1';
+
+export function loadBalanceTelemetry(): PersistedBalanceTelemetry {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { totalMatches: 0, weapons: {}, skins: {} };
+    }
+    const raw = localStorage.getItem(TELEMETRY_STORAGE_KEY);
+    if (!raw) return { totalMatches: 0, weapons: {}, skins: {} };
+    const parsed = JSON.parse(raw) as PersistedBalanceTelemetry;
+    return {
+      totalMatches: Number(parsed.totalMatches) || 0,
+      weapons: parsed.weapons ?? {},
+      skins: parsed.skins ?? {},
+    };
+  } catch {
+    return { totalMatches: 0, weapons: {}, skins: {} };
+  }
+}
+
+export function saveBalanceTelemetry(summary: MatchSummary): PersistedBalanceTelemetry {
+  const data = loadBalanceTelemetry();
+  data.totalMatches += 1;
+  if (summary.weaponTelemetry) {
+    for (const [wid, entry] of Object.entries(summary.weaponTelemetry)) {
+      if (!entry) continue;
+      const cur = data.weapons[wid] ?? { uses: 0, totalDamage: 0, kos: 0 };
+      cur.uses += entry.uses;
+      cur.totalDamage += entry.totalDamage;
+      cur.kos += entry.kos;
+      data.weapons[wid] = cur;
+    }
+  }
+  if (summary.skinTelemetry) {
+    for (const [skinId, s] of Object.entries(summary.skinTelemetry)) {
+      const cur = data.skins[skinId] ?? {
+        matches: 0,
+        wins: 0,
+        kos: 0,
+        totalDamage: 0,
+        bestShot: 0,
+      };
+      cur.matches += 1;
+      if (s.won) cur.wins += 1;
+      cur.kos += s.kos;
+      cur.totalDamage += s.damage;
+      if (s.bestShot > cur.bestShot) cur.bestShot = s.bestShot;
+      data.skins[skinId] = cur;
+    }
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify(data));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return data;
+}
+
 export class MatchStats {
   private teamCounters = new Map<string, TeamCounter>();
   private wormDamageDealt = new Map<string, number>();
+  private wormKos = new Map<string, number>();
+  private wormBestShot = new Map<string, number>();
   private playerDamageDealt = new Map<string, number>();
   private playerKos = new Map<string, number>();
+  private weaponTelemetry = new Map<WeaponId, WeaponTelemetryEntry>();
+
+  bestShot: BestShotRecord | null = null;
+  finalKillShot: BestShotRecord | null = null;
+  humanMovedThisMatch: boolean = false;
+  maxDrownedInOneTurn: number = 0;
+  private drownedThisTurn: number = 0;
+  tombstoneKills: number = 0;
+  focusSashSaves: number = 0;
 
   initTeams(teams: readonly TeamState[]): void {
     this.teamCounters.clear();
     this.wormDamageDealt.clear();
+    this.wormKos.clear();
+    this.wormBestShot.clear();
     this.playerDamageDealt.clear();
     this.playerKos.clear();
+    this.weaponTelemetry.clear();
+    this.bestShot = null;
+    this.finalKillShot = null;
+    this.humanMovedThisMatch = false;
+    this.maxDrownedInOneTurn = 0;
+    this.drownedThisTurn = 0;
+    this.tombstoneKills = 0;
+    this.focusSashSaves = 0;
+
     for (let i = 0; i < teams.length; i++) {
       this.teamCounters.set(teams[i].id, {
         damageDealt: 0,
@@ -30,6 +129,34 @@ export class MatchStats {
     }
   }
 
+  onNewTurn(): void {
+    this.drownedThisTurn = 0;
+  }
+
+  recordWeaponUse(weaponId: WeaponId): void {
+    const entry = this.weaponTelemetry.get(weaponId) ?? { uses: 0, totalDamage: 0, kos: 0 };
+    entry.uses += 1;
+    this.weaponTelemetry.set(weaponId, entry);
+  }
+
+  recordShotHighlight(record: BestShotRecord, isFinalKill: boolean = false): void {
+    if (record.damage > 0) {
+      const prevBest = this.wormBestShot.get(record.wormName) ?? 0;
+      if (record.damage > prevBest) {
+        this.wormBestShot.set(record.wormName, record.damage);
+      }
+    }
+    if (
+      !this.bestShot ||
+      record.damage + record.kills * 35 > this.bestShot.damage + this.bestShot.kills * 35
+    ) {
+      this.bestShot = { ...record };
+    }
+    if (isFinalKill) {
+      this.finalKillShot = { ...record };
+    }
+  }
+
   recordDamage(
     attackerTeamId: string | undefined,
     attackerWormId: string | undefined,
@@ -37,6 +164,7 @@ export class MatchStats {
     amount: number,
     isSuperEffective: boolean,
     attackerOwnerPlayerId?: string,
+    weaponId?: WeaponId,
   ): void {
     if (!attackerTeamId || !Number.isFinite(amount) || amount <= 0) return;
     if (attackerTeamId === defenderTeamId) return;
@@ -50,6 +178,13 @@ export class MatchStats {
         attackerWormId,
         (this.wormDamageDealt.get(attackerWormId) ?? 0) + amount,
       );
+      const prev = this.wormBestShot.get(attackerWormId) ?? 0;
+      if (amount > prev) this.wormBestShot.set(attackerWormId, amount);
+    }
+    if (weaponId) {
+      const wt = this.weaponTelemetry.get(weaponId) ?? { uses: 0, totalDamage: 0, kos: 0 };
+      wt.totalDamage += amount;
+      this.weaponTelemetry.set(weaponId, wt);
     }
     if (attackerOwnerPlayerId) {
       this.playerDamageDealt.set(
@@ -63,10 +198,20 @@ export class MatchStats {
     killerTeamId: string | undefined,
     victimTeamId: string,
     killerOwnerPlayerId?: string,
+    killerWormId?: string,
+    weaponId?: WeaponId,
   ): void {
     if (!killerTeamId || killerTeamId === victimTeamId) return;
     const c = this.teamCounters.get(killerTeamId);
     if (c) c.kos += 1;
+    if (killerWormId) {
+      this.wormKos.set(killerWormId, (this.wormKos.get(killerWormId) ?? 0) + 1);
+    }
+    if (weaponId) {
+      const wt = this.weaponTelemetry.get(weaponId) ?? { uses: 0, totalDamage: 0, kos: 0 };
+      wt.kos += 1;
+      this.weaponTelemetry.set(weaponId, wt);
+    }
     if (killerOwnerPlayerId) {
       this.playerKos.set(
         killerOwnerPlayerId,
@@ -78,6 +223,10 @@ export class MatchStats {
   recordDrowning(victimTeamId: string): void {
     const c = this.teamCounters.get(victimTeamId);
     if (c) c.drownings += 1;
+    this.drownedThisTurn += 1;
+    if (this.drownedThisTurn > this.maxDrownedInOneTurn) {
+      this.maxDrownedInOneTurn = this.drownedThisTurn;
+    }
   }
 
   recordTerrainDestroyed(teamId: string | undefined, pixels: number): void {
@@ -99,7 +248,6 @@ export class MatchStats {
       aliveByTeam.set(t.id, []);
     }
 
-    // Single pass over worms (fast O(W))
     const playerStats: Record<string, { damageDealt: number; kos: number }> = {};
     for (let i = 0; i < worms.length; i++) {
       const w = worms[i];
@@ -235,6 +383,36 @@ export class MatchStats {
         }))
       : [];
 
+    const weaponTelemetryObj: Partial<Record<WeaponId, WeaponTelemetryEntry>> = {};
+    for (const [wid, entry] of this.weaponTelemetry.entries()) {
+      weaponTelemetryObj[wid] = { ...entry };
+    }
+
+    const skinTelemetry: Record<
+      string,
+      { damage: number; kos: number; survived: boolean; won: boolean; bestShot: number }
+    > = {};
+    for (let i = 0; i < worms.length; i++) {
+      const w = worms[i];
+      const existing = skinTelemetry[w.skinId] ?? {
+        damage: 0,
+        kos: 0,
+        survived: false,
+        won: false,
+        bestShot: 0,
+      };
+      existing.damage += this.wormDamageDealt.get(w.id) ?? 0;
+      existing.kos += this.wormKos.get(w.id) ?? 0;
+      existing.survived = existing.survived || (w.alive && w.hp > 0);
+      existing.won = existing.won || (winner !== null && w.teamId === winner.id);
+      const bShot = Math.max(
+        this.wormBestShot.get(w.id) ?? 0,
+        this.wormBestShot.get(w.name) ?? 0,
+      );
+      if (bShot > existing.bestShot) existing.bestShot = bShot;
+      skinTelemetry[w.skinId] = existing;
+    }
+
     return {
       winnerTeamId: winner?.id ?? null,
       winnerTeamName: winner?.name ?? null,
@@ -245,6 +423,14 @@ export class MatchStats {
       survivorSkins,
       awards,
       playerStats,
+      bestShot: this.bestShot,
+      finalKillShot: this.finalKillShot,
+      weaponTelemetry: weaponTelemetryObj,
+      skinTelemetry,
+      humanMovedThisMatch: this.humanMovedThisMatch,
+      maxDrownedInOneTurn: this.maxDrownedInOneTurn,
+      tombstoneKills: this.tombstoneKills,
+      focusSashSaves: this.focusSashSaves,
     };
   }
 }

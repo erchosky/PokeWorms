@@ -11,10 +11,11 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
+    "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "types": ["vitest/globals", "node"]
   },
-  "include": ["tests", "server", "src/engine", "src/data", "src/net"]
+  "include": ["tests", "server", "src"]
 }

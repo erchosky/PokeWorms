@@ -39,6 +39,7 @@ export interface WormDrawOptions {
   hasGrudge?: boolean;
   aimedAt?: boolean;
   effectivenessHint?: { label: string; color: string; highlight: boolean } | null;
+  teamShape?: '▲' | '●' | '■' | '◆';
 }
 
 const OUTLINE = '#141416';
@@ -173,13 +174,15 @@ function getOrBakeOverhead(
   teamColor: string,
   botControlled: boolean,
   disconnected: boolean,
+  teamShape?: string,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const hpInt = Math.max(0, Math.ceil(hp));
   const low = hp / Math.max(1, maxHp) <= 0.25 ? 1 : 0;
   const badge = disconnected ? 'wifi' : botControlled ? 'bot' : '';
   const showOwner = ownerName && ownerName !== name ? ownerName : '';
-  const key = `${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}`;
+  const shapePrefix = teamShape ? `${teamShape} ` : '';
+  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}`;
 
   const cached = overheadCache.get(key);
   if (cached) {
@@ -219,11 +222,11 @@ function getOrBakeOverhead(
 
   const displayName = !showOwner
     ? badge === 'wifi'
-      ? `📵 ${name}`
+      ? `${shapePrefix}[OFF] ${name}`
       : badge === 'bot' && !name.startsWith('[CPU]')
-        ? `🤖 ${name}`
-        : name
-    : name;
+        ? `${shapePrefix}[CPU] ${name}`
+        : `${shapePrefix}${name}`
+    : `${shapePrefix}${name}`;
 
   g.font = '900 11px ui-rounded, system-ui, sans-serif';
   g.lineWidth = 3.5;
@@ -250,9 +253,33 @@ function getOrBakeOverhead(
   return c;
 }
 
-function getOrBakeSpeechBubble(text: string, color: string): HTMLCanvasElement | null {
+function wrapBubbleLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxLineWidth: number,
+): string[] {
+  if (ctx.measureText(text).width <= maxLineWidth) return [text];
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxLineWidth || !current) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = word;
+      if (lines.length >= 2) break;
+    }
+  }
+  if (current && lines.length < 3) lines.push(current);
+  return lines;
+}
+
+function getOrBakeSpeechBubble(text: string, color: string, textScale: number = 1): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const key = `${text}|${color}`;
+  const scaleBucket = Math.round(textScale * 100);
+  const key = `${text}|${color}|${scaleBucket}`;
   const cached = bubbleCache.get(key);
   if (cached) {
     bubbleCache.delete(key);
@@ -265,16 +292,24 @@ function getOrBakeSpeechBubble(text: string, color: string): HTMLCanvasElement |
     if (firstKey) bubbleCache.delete(firstKey);
   }
 
+  const fontSize = Math.round(14.5 * textScale);
+  const lineH = Math.round(fontSize * 1.32);
+  const fontSpec = `900 ${fontSize}px ui-rounded, system-ui, sans-serif`;
+
   const probe = document.createElement('canvas');
   const pctx = probe.getContext('2d');
   if (!pctx) return null;
-  pctx.font = '900 12px ui-rounded, system-ui, sans-serif';
-  const textW = Math.ceil(pctx.measureText(text).width);
-  const padX = 12;
-  const boxW = Math.max(60, textW + padX * 2);
-  const boxH = 26;
-  const cw = boxW + 10;
-  const ch = boxH + 16;
+  pctx.font = fontSpec;
+  const maxTextW = Math.round(255 * textScale);
+  const lines = wrapBubbleLines(pctx, text, maxTextW);
+  const textW = Math.ceil(Math.max(...lines.map((l) => pctx.measureText(l).width)));
+  const padX = Math.round(16 * textScale);
+  const padY = Math.round(8 * textScale);
+  const boxW = Math.max(Math.round(88 * textScale), textW + padX * 2 + 8);
+  const boxH = lines.length * lineH + padY * 2;
+  const tailH = Math.round(10 * textScale);
+  const cw = boxW + 14;
+  const ch = boxH + tailH + 10;
 
   probe.width = cw;
   probe.height = ch;
@@ -283,40 +318,48 @@ function getOrBakeSpeechBubble(text: string, color: string): HTMLCanvasElement |
 
   const cx = cw * 0.5;
   const cy = boxH * 0.5 + 3;
+  const radius = Math.round(11 * textScale);
 
+  // Comic hard shadow
   g.fillStyle = OUTLINE;
   g.beginPath();
-  g.roundRect(cx - boxW * 0.5 + 2, cy - boxH * 0.5 + 2, boxW, boxH, 8);
+  g.roundRect(cx - boxW * 0.5 + 3, cy - boxH * 0.5 + 3, boxW, boxH, radius);
   g.fill();
 
+  // Bubble body
   g.fillStyle = '#FFFDF5';
   g.strokeStyle = OUTLINE;
-  g.lineWidth = 2.4;
+  g.lineWidth = 2.8;
   g.beginPath();
-  g.roundRect(cx - boxW * 0.5, cy - boxH * 0.5, boxW, boxH, 8);
+  g.roundRect(cx - boxW * 0.5, cy - boxH * 0.5, boxW, boxH, radius);
   g.fill();
   g.stroke();
 
+  // Tail pointer
   g.beginPath();
-  g.moveTo(cx - 5, cy + boxH * 0.5 - 1);
-  g.lineTo(cx, cy + boxH * 0.5 + 8);
-  g.lineTo(cx + 5, cy + boxH * 0.5 - 1);
+  g.moveTo(cx - 7, cy + boxH * 0.5 - 1);
+  g.lineTo(cx, cy + boxH * 0.5 + tailH);
+  g.lineTo(cx + 7, cy + boxH * 0.5 - 1);
   g.closePath();
   g.fill();
   g.stroke();
   g.fillStyle = '#FFFDF5';
-  g.fillRect(cx - 4, cy + boxH * 0.5 - 3, 8, 3);
+  g.fillRect(cx - 6, cy + boxH * 0.5 - 3, 12, 4);
 
+  // Team accent dot
   g.fillStyle = color;
   g.beginPath();
-  g.arc(cx - boxW * 0.5 + 7, cy, 2.8, 0, Math.PI * 2);
+  g.arc(cx - boxW * 0.5 + 10, cy, 3.8 * textScale, 0, Math.PI * 2);
   g.fill();
 
-  g.font = '900 12px ui-rounded, system-ui, sans-serif';
+  g.font = fontSpec;
   g.fillStyle = '#111827';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, cx + 2, cy + 0.5);
+  const startY = cy - ((lines.length - 1) * lineH) * 0.5;
+  for (let i = 0; i < lines.length; i++) {
+    g.fillText(lines[i], cx + 4, startY + i * lineH + 0.5);
+  }
 
   bubbleCache.set(key, probe);
   return probe;
@@ -384,6 +427,7 @@ export class WormRenderer {
         opts.teamColor ?? '#FACC15',
         Boolean(opts.botControlled),
         Boolean(opts.disconnected),
+        opts.teamShape,
       );
       if (tag) {
         ctx.drawImage(tag, -tag.width * 0.5, -tag.height - 17);
@@ -648,13 +692,14 @@ export class WormRenderer {
     bubble: SpeechBubbleEntity,
     drawX?: number,
     drawY?: number,
+    textScale: number = 1,
   ): void {
     const fadeIn = Math.min(1, (bubble.maxLife - bubble.life) * 8);
-    const fadeOut = Math.min(1, bubble.life * 4);
+    const fadeOut = Math.min(1, bubble.life * 3.5);
     const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
     if (alpha <= 0.02) return;
 
-    const cached = getOrBakeSpeechBubble(bubble.text, bubble.color);
+    const cached = getOrBakeSpeechBubble(bubble.text, bubble.color, textScale);
     if (!cached) return;
 
     const pop = 0.85 + Math.min(1, (bubble.maxLife - bubble.life) * 10) * 0.15;
@@ -662,7 +707,7 @@ export class WormRenderer {
     const by = drawY ?? bubble.y;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(bx, by - 76);
+    ctx.translate(bx, by - 78 - cached.height * 0.35);
     ctx.scale(pop, pop);
     ctx.drawImage(cached, -cached.width * 0.5, -cached.height * 0.5);
     ctx.restore();

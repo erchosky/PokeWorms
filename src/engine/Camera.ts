@@ -16,6 +16,7 @@ export class Camera {
   shakePhase: number = 0;
   shakeOffsetX: number = 0;
   shakeOffsetY: number = 0;
+  shakeScale: number = 1.0;
 
   static readonly DEFAULT_ZOOM = 0.92;
   static readonly MIN_ZOOM = 0.55;
@@ -109,8 +110,10 @@ export class Camera {
   }
 
   triggerShake(intensity: number, duration: number = 0.35): void {
-    if (intensity >= this.shakeIntensity) {
-      this.shakeIntensity = intensity;
+    const scaled = intensity * Math.max(0, Math.min(1, this.shakeScale));
+    if (scaled <= 0.1) return;
+    if (scaled >= this.shakeIntensity) {
+      this.shakeIntensity = scaled;
       this.shakeTimer = Math.max(this.shakeTimer, duration);
     }
   }

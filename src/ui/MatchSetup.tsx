@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   Dices,
+  Lock,
   Map as MapIcon,
   Shuffle,
   Swords,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { BIOMES, TOPOGRAPHIES } from '../data/biomes';
@@ -18,7 +21,14 @@ import {
   ROLE_META,
   TEAM_BUDGET_1V1,
 } from '../data/pokemonSkins';
-import { MATCH_SCHEMES } from '../data/schemes';
+import { getUnlockedOfflineSkins } from '../data/progression';
+import {
+  CustomSchemeRecord,
+  deleteCustomScheme,
+  loadCustomSchemes,
+  MATCH_SCHEMES,
+  saveCustomScheme,
+} from '../data/schemes';
 import { TYPE_META } from '../data/typeChart';
 import { ControllerType } from '../engine/types';
 import {
@@ -26,7 +36,7 @@ import {
   TEAM_PALETTE,
   useGameStore,
 } from '../store/useGameStore';
-import { HeldItemSpriteIcon } from './AssetIcons';
+import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
 const CONTROLLER_OPTIONS: { value: ControllerType; label: string }[] = [
@@ -56,6 +66,8 @@ export function MatchSetup() {
   const applyScheme = useGameStore((s) => s.applyScheme);
   const setWeatherEnabled = useGameStore((s) => s.setWeatherEnabled);
   const setLegendaryEventEnabled = useGameStore((s) => s.setLegendaryEventEnabled);
+  const trainerProfile = useGameStore((s) => s.trainerProfile);
+  const unlockedOffline = getUnlockedOfflineSkins(trainerProfile);
 
   const [selectedSlot, setSelectedSlot] = useState<{
     teamIdx: number;
@@ -63,6 +75,10 @@ export function MatchSetup() {
   }>({ teamIdx: 0, memberIdx: 0 });
   const [roleFilter, setRoleFilter] = useState<PokemonRole | 'all'>('all');
   const [seedText, setSeedText] = useState<string>(String(setupConfig.seed));
+  const [customSchemes, setCustomSchemes] = useState<CustomSchemeRecord[]>(() =>
+    loadCustomSchemes(),
+  );
+  const [customSchemeName, setCustomSchemeName] = useState('');
 
   const allCpu = setupConfig.teams.every((t) => t.controller !== 'human');
 
@@ -407,24 +423,32 @@ export function MatchSetup() {
                   (s) => roleFilter === 'all' || s.role === roleFilter,
                 ).map((skin) => {
                   const tMeta = TYPE_META[skin.type];
-                  const rMeta = ROLE_META[skin.role];
                   const isCurrent = activeMember?.skinId === skin.id;
+                  const isUnlocked = unlockedOffline.has(skin.id);
                   return (
                     <button
                       key={skin.id}
                       type="button"
+                      disabled={!isUnlocked}
                       onClick={() => handleAssignSkin(skin.id)}
-                      title={`${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`}
-                      className={`p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all cursor-pointer ${
-                        isCurrent
-                          ? 'bg-amber-400/20 border-amber-400 scale-[1.02]'
-                          : 'bg-slate-800/80 border-slate-700 hover:border-sky-400'
+                      title={
+                        isUnlocked
+                          ? `${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
+                          : 'Bloqueado en offline: sube de nivel de Entrenador para desbloquearlo (o activa Sandbox en Logros)'
+                      }
+                      className={`relative p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
+                        !isUnlocked
+                          ? 'bg-slate-900/70 border-slate-800 opacity-50 cursor-not-allowed'
+                          : isCurrent
+                            ? 'bg-amber-400/20 border-amber-400 scale-[1.02] cursor-pointer'
+                            : 'bg-slate-800/80 border-slate-700 hover:border-sky-400 cursor-pointer'
                       }`}
                     >
                       <div className="w-full flex items-center justify-between text-[0.5625rem] font-black">
-                        <span style={{ color: rMeta.color }}>{rMeta.emoji}</span>
-                        <span className="text-amber-300">
-                          {skin.isLegendary ? '🌟' : ''}{skin.cost}pt
+                        <RoleSpriteIcon role={skin.role} size={14} className="w-3.5 h-3.5" />
+                        <span className="text-amber-300 inline-flex items-center gap-0.5">
+                          {!isUnlocked && <Lock className="w-2.5 h-2.5 text-slate-400" aria-hidden="true" />}
+                          {skin.cost}pt
                         </span>
                       </div>
                       <WormPreviewCanvas skinId={skin.id} size={46} animate={isCurrent} />
@@ -433,19 +457,17 @@ export function MatchSetup() {
                       </span>
                       <div className="flex items-center gap-1 mt-0.5">
                         <span
-                          className="px-1.5 py-0.2 rounded text-[0.5625rem] font-black uppercase"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[0.5625rem] font-black uppercase"
                           style={{
                             backgroundColor: tMeta.color,
                             color: tMeta.textColor,
                           }}
                         >
+                          <TypeSpriteIcon type={skin.type} size={10} className="w-2.5 h-2.5" />
                           {tMeta.shortLabel}
                         </span>
                         <span className="text-[0.625rem] font-bold text-emerald-300">
                           {skin.baseHp}
-                        </span>
-                        <span className="text-[0.5625rem] font-bold text-slate-400">
-                          ⚖{skin.weight}
                         </span>
                       </div>
                       <span
@@ -560,7 +582,7 @@ export function MatchSetup() {
               </div>
             </div>
 
-            {/* Rules Box + Worms Armageddon Scheme Presets */}
+            {/* Rules Box + Scheme Presets & Custom Scheme Saver */}
             <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-black text-white">
@@ -684,6 +706,69 @@ export function MatchSetup() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Save / Load Custom Rule Schemes */}
+              <div className="pt-2.5 border-t border-slate-800 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customSchemeName}
+                    onChange={(e) => setCustomSchemeName(e.target.value.slice(0, 22))}
+                    placeholder="Nombre de esquema personalizado..."
+                    className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const name = customSchemeName.trim() || `Mi Regla ${customSchemes.length + 1}`;
+                      const next = saveCustomScheme({
+                        name,
+                        badge: 'Custom',
+                        description: `${setupConfig.turnTime}s · MS R${setupConfig.suddenDeathTurn || 'Off'} · Cajas ${setupConfig.crateFrequency || 'Off'}`,
+                        turnTime: setupConfig.turnTime,
+                        suddenDeathTurn: setupConfig.suddenDeathTurn,
+                        crateFrequency: setupConfig.crateFrequency,
+                      });
+                      setCustomSchemes(next);
+                      setCustomSchemeName('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer shrink-0"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" /> Guardar
+                  </button>
+                </div>
+                {customSchemes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {customSchemes.map((cs) => (
+                      <div
+                        key={cs.id}
+                        className="inline-flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-xl px-2 py-1 text-[0.6875rem]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTurnTime(cs.turnTime);
+                            setSuddenDeathTurn(cs.suddenDeathTurn);
+                            setCrateFrequency(cs.crateFrequency);
+                          }}
+                          className="font-black text-sky-300 hover:text-white cursor-pointer"
+                          title={cs.description}
+                        >
+                          {cs.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar esquema ${cs.name}`}
+                          onClick={() => setCustomSchemes(deleteCustomScheme(cs.id))}
+                          className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

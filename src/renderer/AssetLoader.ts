@@ -1,5 +1,7 @@
 import { BiomeId } from '../data/biomes';
 import { HeldItemId } from '../data/heldItems';
+import { PokemonRole } from '../data/pokemonSkins';
+import { ElementType } from '../data/typeChart';
 import { WeaponId } from '../data/weapons';
 
 export type CrateSpriteId =
@@ -17,6 +19,14 @@ export type ProjectileSpriteId =
   | 'draco_meteor'
   | 'rolling_voltorb'
   | 'super_pokeball';
+
+export type FxSpriteId =
+  | 'explosion_puff'
+  | 'star_bounce'
+  | 'splash_water'
+  | 'splash_lava'
+  | 'teleport_spark'
+  | 'smoke_puff';
 
 export type ActiveHeldItemId = Exclude<HeldItemId, 'none'>;
 
@@ -42,12 +52,19 @@ const BIOME_PREFIX: Record<BiomeId, string> = {
   cinnabar_volcano: 'volcano',
   seafoam_islands: 'seafoam',
   lavender_tower: 'lavender',
+  viridian_ruins: 'kanto',
+  cerulean_caverns: 'seafoam',
 };
 
-/**
- * World-space scale for terrain tiles (256x256 fits L2 cache & matches 44px worm proportions:
- * stone bricks ~21px tall, earth strata ~36px, magma clusters ~64px, crust overhang ~28px).
- */
+const SVG_HELD_ITEMS = new Set<string>([
+  'life_orb',
+  'assault_vest',
+  'choice_scarf',
+  'rocky_helmet',
+]);
+
+const SVG_WEAPONS = new Set<string>(['rock_girder']);
+
 const TERRAIN_TILE_SIZE = 256;
 const TERRAIN_CRUST_WIDTH = 512;
 const TERRAIN_CRUST_HEIGHT = 34;
@@ -60,11 +77,25 @@ export function getPublicAssetUrl(relativePath: string): string {
 }
 
 export function getWeaponIconUrl(weaponId: WeaponId): string {
-  return getPublicAssetUrl(`sprites/weapons/icons/${weaponId}.png`);
+  const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'png';
+  return getPublicAssetUrl(`sprites/weapons/icons/${weaponId}.${ext}`);
 }
 
 export function getHeldItemIconUrl(itemId: ActiveHeldItemId): string {
-  return getPublicAssetUrl(`sprites/items/${itemId}.png`);
+  const ext = SVG_HELD_ITEMS.has(itemId) ? 'svg' : 'webp';
+  return getPublicAssetUrl(`sprites/items/${itemId}.${ext}`);
+}
+
+export function getTypeIconUrl(type: ElementType): string {
+  return getPublicAssetUrl(`sprites/types/${type}.webp`);
+}
+
+export function getRoleIconUrl(role: PokemonRole): string {
+  return getPublicAssetUrl(`sprites/roles/${role}.webp`);
+}
+
+export function getLogoUrl(): string {
+  return getPublicAssetUrl('sprites/ui/logo.webp');
 }
 
 const PROJECTILE_SPRITE_SET = new Set<string>([
@@ -81,11 +112,7 @@ export function hasProjectileSprite(weaponId: WeaponId): weaponId is ProjectileS
 }
 
 /**
- * Unified lazy asset loader with automatic Canvas fallback:
- * - Downloads sprites & biome terrain textures on demand (never stalls initial boot!)
- * - Decodes terrain textures into compact CPU pixel buffers once per biome for pixel-accurate
- *   destructible TerrainVisuals shading & falling chunks.
- * - Headless/SSR/Vitest safe (no-ops cleanly when Image/document are unavailable).
+ * Unified lazy asset loader with WebP-first delivery and automatic Canvas/PNG fallback.
  */
 class AssetLoaderImpl {
   private images = new Map<string, HTMLImageElement>();
@@ -98,7 +125,12 @@ class AssetLoaderImpl {
   private listeners = new Set<AssetLoadListener>();
   private biomeListeners = new Set<BiomeLoadListener>();
 
-  private requestImage(key: string, relPath: string, onLoaded?: (img: HTMLImageElement) => void): HTMLImageElement | null {
+  private requestImage(
+    key: string,
+    relPath: string,
+    onLoaded?: (img: HTMLImageElement) => void,
+    fallbackRelPath?: string,
+  ): HTMLImageElement | null {
     const existing = this.images.get(key);
     if (existing) {
       return existing.complete && existing.naturalWidth > 0 ? existing : null;
@@ -107,7 +139,7 @@ class AssetLoaderImpl {
       return null;
     }
     this.loading.add(key);
-    this.loadImageWithRetry(key, relPath, onLoaded);
+    this.loadImageWithRetry(key, relPath, onLoaded, fallbackRelPath);
     return null;
   }
 
@@ -115,6 +147,7 @@ class AssetLoaderImpl {
     key: string,
     relPath: string,
     onLoaded?: (img: HTMLImageElement) => void,
+    fallbackRelPath?: string,
   ): void {
     const img = new Image();
     img.decoding = 'async';
@@ -128,8 +161,13 @@ class AssetLoaderImpl {
     img.onerror = () => {
       const count = (this.retries.get(key) ?? 0) + 1;
       this.retries.set(key, count);
-      if (count <= 2 && typeof window !== 'undefined') {
-        window.setTimeout(() => this.loadImageWithRetry(key, relPath, onLoaded), 700 * count);
+      if (count === 1 && fallbackRelPath) {
+        this.loadImageWithRetry(key, fallbackRelPath, onLoaded);
+      } else if (count <= 2 && typeof window !== 'undefined') {
+        window.setTimeout(
+          () => this.loadImageWithRetry(key, fallbackRelPath ?? relPath, onLoaded),
+          700 * count,
+        );
       } else {
         this.loading.delete(key);
         this.failed.add(key);
@@ -161,7 +199,8 @@ class AssetLoaderImpl {
   }
 
   getHeldWeapon(weaponId: WeaponId): HTMLImageElement | null {
-    return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.png`);
+    const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'png';
+    return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.${ext}`);
   }
 
   getProjectile(weaponId: ProjectileSpriteId): HTMLImageElement | null {
@@ -169,18 +208,53 @@ class AssetLoaderImpl {
   }
 
   getCrate(crateId: CrateSpriteId): HTMLImageElement | null {
-    return this.requestImage(`crate:${crateId}`, `sprites/crates/${crateId}.png`);
+    return this.requestImage(
+      `crate:${crateId}`,
+      `sprites/crates/${crateId}.webp`,
+      undefined,
+      `sprites/crates/${crateId}.png`,
+    );
   }
 
   getHeldItem(itemId: ActiveHeldItemId): HTMLImageElement | null {
-    return this.requestImage(`item:${itemId}`, `sprites/items/${itemId}.png`);
+    if (SVG_HELD_ITEMS.has(itemId)) {
+      return this.requestImage(`item:${itemId}`, `sprites/items/${itemId}.svg`);
+    }
+    return this.requestImage(
+      `item:${itemId}`,
+      `sprites/items/${itemId}.webp`,
+      undefined,
+      `sprites/items/${itemId}.png`,
+    );
   }
 
-  /**
-   * Returns currently decoded textures for a biome (triggering lazy load on first request).
-   * Any texture not yet decoded is `null` so TerrainVisuals falls back cleanly per-material
-   * until decoding finishes and triggers a seamless repaint.
-   */
+  getFx(fxId: FxSpriteId): HTMLImageElement | null {
+    return this.requestImage(
+      `fx:${fxId}`,
+      `sprites/fx/${fxId}.webp`,
+      undefined,
+      `sprites/fx/${fxId}.png`,
+    );
+  }
+
+  getTypeIcon(type: ElementType): HTMLImageElement | null {
+    return this.requestImage(
+      `type:${type}`,
+      `sprites/types/${type}.webp`,
+      undefined,
+      `sprites/types/${type}.png`,
+    );
+  }
+
+  getRoleIcon(role: PokemonRole): HTMLImageElement | null {
+    return this.requestImage(
+      `role:${role}`,
+      `sprites/roles/${role}.webp`,
+      undefined,
+      `sprites/roles/${role}.png`,
+    );
+  }
+
   getBiomeTextures(biomeId: BiomeId): BiomeTexturePack {
     let pack = this.biomePacks.get(biomeId);
     if (!pack) {
@@ -189,38 +263,40 @@ class AssetLoaderImpl {
     }
     if (!this.biomeRequested.has(biomeId) && typeof Image !== 'undefined') {
       this.biomeRequested.add(biomeId);
-      const prefix = BIOME_PREFIX[biomeId];
+      const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
       const slots: Array<{
         slot: keyof BiomeTexturePack;
-        path: string;
+        webp: string;
+        fallback: string;
         w: number;
         h: number;
       }> = [
-        { slot: 'soil', path: `sprites/terrain/${prefix}_soil.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'rock', path: `sprites/terrain/${prefix}_rock.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'soft', path: `sprites/terrain/${prefix}_soft.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'hard', path: `sprites/terrain/${prefix}_hard.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'crust', path: `sprites/terrain/${prefix}_crust.png`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
+        { slot: 'soil', webp: `sprites/terrain/${prefix}_soil.webp`, fallback: `sprites/terrain/${prefix}_soil.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'rock', webp: `sprites/terrain/${prefix}_rock.webp`, fallback: `sprites/terrain/${prefix}_rock.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'soft', webp: `sprites/terrain/${prefix}_soft.webp`, fallback: `sprites/terrain/${prefix}_soft.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'hard', webp: `sprites/terrain/${prefix}_hard.webp`, fallback: `sprites/terrain/${prefix}_hard.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'crust', webp: `sprites/terrain/${prefix}_crust.webp`, fallback: `sprites/terrain/${prefix}_crust.png`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
       ];
 
       for (const entry of slots) {
         const key = `terrain:${biomeId}:${entry.slot}`;
-        this.requestImage(key, entry.path, (img) => {
-          const decoded = this.decodeImageToPixels(img, entry.w, entry.h);
-          if (decoded) {
-            pack![entry.slot] = decoded;
-            this.notifyBiomeListeners(biomeId);
-          }
-        });
+        this.requestImage(
+          key,
+          entry.webp,
+          (img) => {
+            const decoded = this.decodeImageToPixels(img, entry.w, entry.h);
+            if (decoded) {
+              pack![entry.slot] = decoded;
+              this.notifyBiomeListeners(biomeId);
+            }
+          },
+          entry.fallback,
+        );
       }
     }
     return pack;
   }
 
-  /**
-   * Preloads all combat essentials for a match: active biome terrain textures,
-   * all 6 crate/mine/parachute sprites, all 4 held items, and starter weapons.
-   */
   preloadMatchAssets(biomeId: BiomeId): void {
     if (typeof Image === 'undefined') return;
     this.getBiomeTextures(biomeId);
@@ -240,8 +316,22 @@ class AssetLoaderImpl {
       'leftovers',
       'heavy_boots',
       'air_balloon',
+      'life_orb',
+      'assault_vest',
+      'choice_scarf',
+      'rocky_helmet',
     ];
     for (const item of items) this.getHeldItem(item);
+
+    const fxList: FxSpriteId[] = [
+      'explosion_puff',
+      'star_bounce',
+      'splash_water',
+      'splash_lava',
+      'teleport_spark',
+      'smoke_puff',
+    ];
+    for (const fx of fxList) this.getFx(fx);
 
     const coreWeapons: WeaponId[] = [
       'flamethrower',
@@ -258,6 +348,7 @@ class AssetLoaderImpl {
       'teleport',
       'rain_dance',
       'sunny_day',
+      'rock_girder',
       'hyper_beam',
       'super_pokeball',
     ];

@@ -3,12 +3,23 @@ import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from '../data/biomes';
 import { HeldItemId } from '../data/heldItems';
 import {
   buildDailyChallengeConfig,
+  claimMissionReward,
   MissionDef,
   recordMissionMatchResult,
 } from '../data/missions';
 import { getSkinById, POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
+import {
+  applyMatchProgression,
+  loadTrainerProfile,
+  MatchProgressionReward,
+  saveTrainerProfile,
+  TrainerProfile,
+} from '../data/progression';
 import { getSchemeById } from '../data/schemes';
 import { createTutorialConfig } from '../data/tutorial';
+import { DEFAULT_KEY_BINDINGS, KeyAction, KeyBindings } from '../engine/InputManager';
+import { clearLocalMatch, loadLocalMatch, SavedLocalMatch } from '../engine/MatchPersistence';
+import { saveBalanceTelemetry } from '../engine/MatchStats';
 import {
   ControllerType,
   HudSnapshot,
@@ -17,10 +28,16 @@ import {
   MatchSummary,
   TeamConfig,
 } from '../engine/types';
+import { AppLanguage } from '../i18n';
+import { PhotoFilterId } from '../renderer/CanvasRenderer';
+import { loadWithMigration, saveVersioned } from './storageMigration';
 import { musicSequencer } from '../audio/MusicSequencer';
 import { soundEngine } from '../audio/SoundEngine';
 
-const SETTINGS_STORAGE_KEY = 'pokeworms_settings_v1';
+const SETTINGS_STORAGE_KEY = 'pokeworms_settings_v2';
+const LEGACY_SETTINGS_KEYS = ['pokeworms_settings_v1'] as const;
+
+export type TextScaleOption = 'normal' | 'large' | 'xlarge';
 
 interface PersistedSettings {
   sfxVolume: number;
@@ -28,34 +45,91 @@ interface PersistedSettings {
   musicEnabled: boolean;
   particleQuality: 'high' | 'low';
   showFps: boolean;
+  screenShake: number; // 0..1
+  colorblindMode: boolean;
+  textScale: TextScaleOption;
+  familyFilter: boolean;
+  adaptiveAi: boolean;
+  language: AppLanguage;
+  keyBindings: KeyBindings;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function defaultSettings(): PersistedSettings {
+  return {
+    sfxVolume: 0.72,
+    musicVolume: 0.28,
+    musicEnabled: true,
+    particleQuality: 'high',
+    showFps: false,
+    screenShake: prefersReducedMotion() ? 0 : 1,
+    colorblindMode: false,
+    textScale: 'normal',
+    familyFilter: false,
+    adaptiveAi: true,
+    language: 'es',
+    keyBindings: { ...DEFAULT_KEY_BINDINGS },
+  };
 }
 
 function loadSettings(): PersistedSettings {
-  const defaults: PersistedSettings = {
-    sfxVolume: 0.72,
-    musicVolume: 0.28,
-    musicEnabled: false,
-    particleQuality: 'high',
-    showFps: false,
-  };
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return defaults;
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
-    const merged: PersistedSettings = {
-      sfxVolume: typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : defaults.sfxVolume,
-      musicVolume: typeof parsed.musicVolume === 'number' ? Math.max(0, Math.min(1, parsed.musicVolume)) : defaults.musicVolume,
-      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : defaults.musicEnabled,
-      particleQuality: parsed.particleQuality === 'low' ? 'low' : 'high',
-      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
-    };
-    soundEngine.setVolume(merged.sfxVolume);
-    musicSequencer.setVolume(merged.musicVolume);
-    return merged;
-  } catch {
-    return defaults;
-  }
+  const defaults = defaultSettings();
+  const merged = loadWithMigration<PersistedSettings>({
+    key: SETTINGS_STORAGE_KEY,
+    legacyKeys: LEGACY_SETTINGS_KEYS,
+    currentVersion: 2,
+    defaultValue: defaults,
+    migrate: (raw, fromVersion) => {
+      const parsed = (raw && typeof raw === 'object' ? raw : {}) as Partial<PersistedSettings>;
+      return {
+        ...defaults,
+        sfxVolume:
+          typeof parsed.sfxVolume === 'number'
+            ? Math.max(0, Math.min(1, parsed.sfxVolume))
+            : defaults.sfxVolume,
+        musicVolume:
+          typeof parsed.musicVolume === 'number'
+            ? Math.max(0, Math.min(1, parsed.musicVolume))
+            : defaults.musicVolume,
+        // Upgrade v1 users who never explicitly turned music on so the new soundtrack plays at gentle volume
+        musicEnabled:
+          fromVersion < 2
+            ? true
+            : typeof parsed.musicEnabled === 'boolean'
+              ? parsed.musicEnabled
+              : defaults.musicEnabled,
+        particleQuality: parsed.particleQuality === 'low' ? 'low' : 'high',
+        showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
+        screenShake:
+          typeof parsed.screenShake === 'number'
+            ? Math.max(0, Math.min(1, parsed.screenShake))
+            : defaults.screenShake,
+        colorblindMode: Boolean(parsed.colorblindMode),
+        textScale:
+          parsed.textScale === 'large' || parsed.textScale === 'xlarge'
+            ? parsed.textScale
+            : 'normal',
+        familyFilter: Boolean(parsed.familyFilter),
+        adaptiveAi: typeof parsed.adaptiveAi === 'boolean' ? parsed.adaptiveAi : true,
+        language: parsed.language === 'en' ? 'en' : 'es',
+        keyBindings: {
+          ...DEFAULT_KEY_BINDINGS,
+          ...(parsed.keyBindings && typeof parsed.keyBindings === 'object'
+            ? parsed.keyBindings
+            : {}),
+        },
+      };
+    },
+  });
+
+  soundEngine.setVolume(merged.sfxVolume);
+  musicSequencer.setVolume(merged.musicVolume);
+  musicSequencer.setEnabled(merged.musicEnabled);
+  return merged;
 }
 
 let settingsSaveTimer: number | null = null;
@@ -68,11 +142,7 @@ function flushPendingSettings(): void {
     window.clearTimeout(settingsSaveTimer);
     settingsSaveTimer = null;
   }
-  try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(patch));
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
+  saveVersioned(SETTINGS_STORAGE_KEY, 2, patch);
 }
 
 if (typeof window !== 'undefined') {
@@ -85,7 +155,24 @@ function saveSettings(patch: PersistedSettings): void {
   if (settingsSaveTimer !== null) window.clearTimeout(settingsSaveTimer);
   settingsSaveTimer = window.setTimeout(() => {
     flushPendingSettings();
-  }, 200);
+  }, 180);
+}
+
+function extractSettings(s: GameStoreState): PersistedSettings {
+  return {
+    sfxVolume: s.sfxVolume,
+    musicVolume: s.musicVolume,
+    musicEnabled: s.musicEnabled,
+    particleQuality: s.particleQuality,
+    showFps: s.showFps,
+    screenShake: s.screenShake,
+    colorblindMode: s.colorblindMode,
+    textScale: s.textScale,
+    familyFilter: s.familyFilter,
+    adaptiveAi: s.adaptiveAi,
+    language: s.language,
+    keyBindings: s.keyBindings,
+  };
 }
 
 function cloneMatchConfig(cfg: MatchConfig): MatchConfig {
@@ -189,10 +276,16 @@ export function createDefaultSetup(): MatchConfig {
   };
 }
 
-export function createQuickMatchConfig(): MatchConfig {
+function aiLevelToController(lv: number): ControllerType {
+  const clamped = Math.max(1, Math.min(5, Math.round(lv)));
+  return `ai_lv${clamped}` as ControllerType;
+}
+
+export function createQuickMatchConfig(adaptiveDelta: number = 0): MatchConfig {
   const biome = BIOMES[Math.floor(Math.random() * BIOMES.length)].id;
   const topography = TOPOGRAPHIES[Math.floor(Math.random() * TOPOGRAPHIES.length)].id;
   const pool = fisherYatesShuffle(POKEMON_SKINS);
+  const aiController = aiLevelToController(3 + adaptiveDelta);
   return {
     teams: [
       {
@@ -206,7 +299,7 @@ export function createQuickMatchConfig(): MatchConfig {
         id: 'team_2',
         name: 'Rivales CPU',
         color: TEAM_PALETTE[1],
-        controller: 'ai_trainer',
+        controller: aiController,
         members: pool.slice(3, 6).map((s) => ({ name: s.name, skinId: s.id })),
       },
     ],
@@ -217,6 +310,7 @@ export function createQuickMatchConfig(): MatchConfig {
     suddenDeathTurn: 12,
     crateFrequency: 2,
     scheme: 'classic',
+    humanFirst: true,
   };
 }
 
@@ -224,25 +318,42 @@ interface GameStoreState {
   screen: AppScreen;
   setupConfig: MatchConfig;
   activeMatchConfig: MatchConfig | null;
+  pendingResumeSave: SavedLocalMatch | null;
   matchRunId: number;
   hud: HudSnapshot | null;
   lastSummary: MatchSummary | null;
+  lastProgressionReward: MatchProgressionReward | null;
   recentlyCompletedMissions: MissionDef[];
+  trainerProfile: TrainerProfile;
 
-  // Modals & settings
+  // Modals & modes
   arsenalOpen: boolean;
   typeChartOpen: boolean;
+  achievementsOpen: boolean;
   pauseOpen: boolean;
   settingsOpen: boolean;
+  photoMode: boolean;
+  photoFilter: PhotoFilterId;
+
+  // Audio, visuals & accessibility settings
   sfxVolume: number;
   musicVolume: number;
   musicEnabled: boolean;
   particleQuality: 'high' | 'low';
   showFps: boolean;
+  screenShake: number;
+  colorblindMode: boolean;
+  textScale: TextScaleOption;
+  familyFilter: boolean;
+  adaptiveAi: boolean;
+  language: AppLanguage;
+  keyBindings: KeyBindings;
 
   // Actions
   setScreen: (screen: AppScreen) => void;
   startQuickMatch: () => void;
+  resumeSavedLocalMatch: () => boolean;
+  clearPendingResumeSave: () => void;
   startDailyChallenge: () => void;
   startTutorial: () => void;
   startConfiguredMatch: () => void;
@@ -250,6 +361,11 @@ interface GameStoreState {
   rematch: () => void;
   restartSameSeed: () => void;
   returnToMenu: () => void;
+
+  // Progression actions
+  refreshTrainerProfile: () => void;
+  claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; leveledUp: boolean };
+  setUnlockAllOfflineOverride: (enabled: boolean) => void;
 
   // Setup mutations
   setTeamCount: (count: number) => void;
@@ -279,127 +395,205 @@ interface GameStoreState {
   finishMatch: (summary: MatchSummary) => void;
   setArsenalOpen: (open: boolean) => void;
   setTypeChartOpen: (open: boolean) => void;
+  setAchievementsOpen: (open: boolean) => void;
   setPauseOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  setPhotoMode: (enabled: boolean) => void;
+  setPhotoFilter: (filter: PhotoFilterId) => void;
 
-  // Audio & visuals settings
+  // Audio, visuals & accessibility settings setters
   setSfxVolume: (v: number) => void;
   setMusicVolume: (v: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
   setParticleQuality: (q: 'high' | 'low') => void;
   setShowFps: (show: boolean) => void;
+  setScreenShake: (scale: number) => void;
+  setColorblindMode: (enabled: boolean) => void;
+  setTextScale: (scale: TextScaleOption) => void;
+  setFamilyFilter: (enabled: boolean) => void;
+  setAdaptiveAi: (enabled: boolean) => void;
+  setLanguage: (lang: AppLanguage) => void;
+  setKeyBinding: (action: KeyAction, code: string) => void;
+  resetKeyBindings: () => void;
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   screen: 'menu',
   setupConfig: createDefaultSetup(),
   activeMatchConfig: null,
+  pendingResumeSave: null,
   matchRunId: 0,
   hud: null,
   lastSummary: null,
+  lastProgressionReward: null,
   recentlyCompletedMissions: [],
+  trainerProfile: loadTrainerProfile(),
 
   arsenalOpen: false,
   typeChartOpen: false,
+  achievementsOpen: false,
   pauseOpen: false,
   settingsOpen: false,
+  photoMode: false,
+  photoFilter: 'none',
+
   sfxVolume: initialSettings.sfxVolume,
   musicVolume: initialSettings.musicVolume,
   musicEnabled: initialSettings.musicEnabled,
   particleQuality: initialSettings.particleQuality,
   showFps: initialSettings.showFps,
+  screenShake: initialSettings.screenShake,
+  colorblindMode: initialSettings.colorblindMode,
+  textScale: initialSettings.textScale,
+  familyFilter: initialSettings.familyFilter,
+  adaptiveAi: initialSettings.adaptiveAi,
+  language: initialSettings.language,
+  keyBindings: initialSettings.keyBindings,
 
   setScreen: (screen) =>
     set({
       screen,
       arsenalOpen: false,
       pauseOpen: false,
+      photoMode: false,
     }),
 
   startQuickMatch: () => {
     soundEngine.unlock();
-    const cfg = createQuickMatchConfig();
+    musicSequencer.notifyUserGesture();
+    clearLocalMatch();
+    const state = get();
+    const delta = state.adaptiveAi ? state.trainerProfile.adaptiveAiDelta : 0;
+    const cfg = createQuickMatchConfig(delta);
     set((s) => ({
       setupConfig: cfg,
       activeMatchConfig: cfg,
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }));
   },
 
-  startDailyChallenge: () => {
+  resumeSavedLocalMatch: () => {
+    const saved = loadLocalMatch();
+    if (!saved) return false;
     soundEngine.unlock();
-    const { config } = buildDailyChallengeConfig();
+    musicSequencer.notifyUserGesture();
     set((s) => ({
-      activeMatchConfig: config,
+      setupConfig: saved.config,
+      activeMatchConfig: saved.config,
+      pendingResumeSave: saved,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
+      arsenalOpen: false,
+      pauseOpen: false,
+      typeChartOpen: false,
+      settingsOpen: false,
+      photoMode: false,
+    }));
+    return true;
+  },
+
+  clearPendingResumeSave: () => set({ pendingResumeSave: null }),
+
+  startDailyChallenge: () => {
+    soundEngine.unlock();
+    musicSequencer.notifyUserGesture();
+    clearLocalMatch();
+    const { config } = buildDailyChallengeConfig();
+    config.humanFirst = true;
+    set((s) => ({
+      activeMatchConfig: config,
+      pendingResumeSave: null,
+      matchRunId: s.matchRunId + 1,
+      screen: 'playing',
+      hud: null,
+      lastSummary: null,
+      lastProgressionReward: null,
       recentlyCompletedMissions: [],
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }));
   },
 
   startTutorial: () => {
     soundEngine.unlock();
+    musicSequencer.notifyUserGesture();
     const cfg = createTutorialConfig();
     set((s) => ({
       activeMatchConfig: cfg,
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }));
   },
 
   startConfiguredMatch: () => {
     soundEngine.unlock();
+    musicSequencer.notifyUserGesture();
+    clearLocalMatch();
     const cfg = sanitizeMatchConfig(get().setupConfig);
     set((s) => ({
       setupConfig: cfg,
       activeMatchConfig: cfg,
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }));
   },
 
   startOnlineMatch: (cfg, initialHud) => {
     soundEngine.unlock();
+    musicSequencer.notifyUserGesture();
     set((s) => ({
       activeMatchConfig: cfg,
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: initialHud,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }));
   },
 
   rematch: () => {
     soundEngine.unlock();
+    clearLocalMatch();
     const prev = get().activeMatchConfig ?? get().setupConfig;
     const nextCfg: MatchConfig = {
       ...cloneMatchConfig(prev),
@@ -408,26 +602,33 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => ({
       setupConfig: nextCfg,
       activeMatchConfig: nextCfg,
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
+      photoMode: false,
     }));
   },
 
   restartSameSeed: () => {
     soundEngine.unlock();
+    clearLocalMatch();
     const prev = get().activeMatchConfig ?? get().setupConfig;
     set((s) => ({
       activeMatchConfig: cloneMatchConfig(prev),
+      pendingResumeSave: null,
       matchRunId: s.matchRunId + 1,
       screen: 'playing',
       hud: null,
       lastSummary: null,
+      lastProgressionReward: null,
       arsenalOpen: false,
       pauseOpen: false,
+      photoMode: false,
     }));
   },
 
@@ -435,12 +636,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({
       screen: 'menu',
       activeMatchConfig: null,
+      pendingResumeSave: null,
       hud: null,
       arsenalOpen: false,
       pauseOpen: false,
       typeChartOpen: false,
       settingsOpen: false,
+      photoMode: false,
     }),
+
+  refreshTrainerProfile: () => set({ trainerProfile: loadTrainerProfile() }),
+
+  claimMission: (missionId) => {
+    const res = claimMissionReward(missionId);
+    if (res.claimed && res.profile) {
+      set({ trainerProfile: res.profile });
+    }
+    return { claimed: res.claimed, xpAwarded: res.xpAwarded, leveledUp: res.leveledUp };
+  },
+
+  setUnlockAllOfflineOverride: (enabled) => {
+    const next = { ...get().trainerProfile, unlockAllOfflineOverride: enabled };
+    saveTrainerProfile(next);
+    set({ trainerProfile: next });
+  },
 
   setTeamCount: (count) =>
     set((s) => {
@@ -485,7 +704,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const current = s.setupConfig.teams[teamIdx];
       const teams = s.setupConfig.teams.map((t, i) => {
         if (i === teamIdx) return { ...t, ...patch };
-        // Swap color cleanly if another team already uses the newly chosen color
         if (patch.color && t.color === patch.color && current) {
           return { ...t, color: current.color };
         }
@@ -507,7 +725,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               : patch.skinId && m.name === POKEMON_SKINS.find((sk) => sk.id === m.skinId)?.name
                 ? POKEMON_SKINS.find((sk) => sk.id === patch.skinId)?.name ?? m.name
                 : m.name;
-          return { name: nextName, skinId: nextSkinId };
+          return {
+            name: nextName,
+            skinId: nextSkinId,
+            heldItem: patch.heldItem !== undefined ? patch.heldItem : m.heldItem,
+          };
         });
         return { ...t, members };
       });
@@ -546,6 +768,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           turnTime: def.turnTime,
           suddenDeathTurn: def.suddenDeathTurn,
           crateFrequency: def.crateFrequency,
+          disableRng: def.disableRng,
+          normalizeStats: def.normalizeStats,
+          weatherEnabled: def.disableRng ? false : s.setupConfig.weatherEnabled,
+          legendaryEventEnabled: def.disableRng ? false : s.setupConfig.legendaryEventEnabled,
         },
       };
     }),
@@ -558,6 +784,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setHud: (snapshot) => set({ hud: snapshot }),
 
   finishMatch: (summary) => {
+    clearLocalMatch();
     const cfg = get().activeMatchConfig;
     const humanTeam = cfg?.teams.find((t) => t.controller === 'human') ?? cfg?.teams[0];
     const won = Boolean(humanTeam && summary.winnerTeamId === humanTeam.id);
@@ -567,6 +794,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       .reduce((acc, ts) => acc + ts.drownings, 0);
     const humanDmg =
       summary.teamStats.find((ts) => ts.teamId === humanTeam?.id)?.totalDamageDealt ?? 0;
+
+    saveBalanceTelemetry(summary);
 
     const missionOutcome = recordMissionMatchResult({
       won,
@@ -588,80 +817,120 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         ? { ...summary, dailyScore: missionOutcome.dailyScore }
         : summary;
 
+    const progressionReward =
+      !cfg?.tutorial && !cfg?.demoMode && humanTeam
+        ? applyMatchProgression({
+            summary: enrichedSummary,
+            humanTeamId: humanTeam.id,
+            humanInitialWormCount: humanTeam.members.length,
+          })
+        : null;
+
     set({
       lastSummary: enrichedSummary,
+      lastProgressionReward: progressionReward,
+      trainerProfile: progressionReward?.profile ?? loadTrainerProfile(),
       recentlyCompletedMissions: missionOutcome.newlyCompleted,
       screen: 'victory',
       arsenalOpen: false,
       pauseOpen: false,
+      photoMode: false,
     });
   },
 
   setArsenalOpen: (arsenalOpen) => set({ arsenalOpen }),
   setTypeChartOpen: (typeChartOpen) => set({ typeChartOpen }),
+  setAchievementsOpen: (achievementsOpen) => set({ achievementsOpen }),
   setPauseOpen: (pauseOpen) => set({ pauseOpen }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setPhotoMode: (photoMode) => set({ photoMode, pauseOpen: false, arsenalOpen: false }),
+  setPhotoFilter: (photoFilter) => set({ photoFilter }),
 
   setSfxVolume: (v) => {
     soundEngine.setVolume(v);
     set((s) => {
-      const next = { sfxVolume: v };
-      saveSettings({
-        sfxVolume: v,
-        musicVolume: s.musicVolume,
-        musicEnabled: s.musicEnabled,
-        particleQuality: s.particleQuality,
-        showFps: s.showFps,
-      });
-      return next;
+      const next = { ...s, sfxVolume: v };
+      saveSettings(extractSettings(next));
+      return { sfxVolume: v };
     });
   },
   setMusicVolume: (v) => {
     musicSequencer.setVolume(v);
     set((s) => {
-      saveSettings({
-        sfxVolume: s.sfxVolume,
-        musicVolume: v,
-        musicEnabled: s.musicEnabled,
-        particleQuality: s.particleQuality,
-        showFps: s.showFps,
-      });
+      const next = { ...s, musicVolume: v };
+      saveSettings(extractSettings(next));
       return { musicVolume: v };
     });
   },
   setMusicEnabled: (enabled) => {
     musicSequencer.setEnabled(enabled);
     set((s) => {
-      saveSettings({
-        sfxVolume: s.sfxVolume,
-        musicVolume: s.musicVolume,
-        musicEnabled: enabled,
-        particleQuality: s.particleQuality,
-        showFps: s.showFps,
-      });
+      const next = { ...s, musicEnabled: enabled };
+      saveSettings(extractSettings(next));
       return { musicEnabled: enabled };
     });
   },
   setParticleQuality: (particleQuality) =>
     set((s) => {
-      saveSettings({
-        sfxVolume: s.sfxVolume,
-        musicVolume: s.musicVolume,
-        musicEnabled: s.musicEnabled,
-        particleQuality,
-        showFps: s.showFps,
-      });
+      const next = { ...s, particleQuality };
+      saveSettings(extractSettings(next));
       return { particleQuality };
     }),
   setShowFps: (showFps) =>
     set((s) => {
-      saveSettings({
-        sfxVolume: s.sfxVolume,
-        musicVolume: s.musicVolume,
-        musicEnabled: s.musicEnabled,
-        particleQuality: s.particleQuality,
-        showFps,
-      });
+      const next = { ...s, showFps };
+      saveSettings(extractSettings(next));
       return { showFps };
+    }),
+  setScreenShake: (screenShake) =>
+    set((s) => {
+      const clamped = Math.max(0, Math.min(1, screenShake));
+      const next = { ...s, screenShake: clamped };
+      saveSettings(extractSettings(next));
+      return { screenShake: clamped };
+    }),
+  setColorblindMode: (colorblindMode) =>
+    set((s) => {
+      const next = { ...s, colorblindMode };
+      saveSettings(extractSettings(next));
+      return { colorblindMode };
+    }),
+  setTextScale: (textScale) =>
+    set((s) => {
+      const next = { ...s, textScale };
+      saveSettings(extractSettings(next));
+      return { textScale };
+    }),
+  setFamilyFilter: (familyFilter) =>
+    set((s) => {
+      const next = { ...s, familyFilter };
+      saveSettings(extractSettings(next));
+      return { familyFilter };
+    }),
+  setAdaptiveAi: (adaptiveAi) =>
+    set((s) => {
+      const next = { ...s, adaptiveAi };
+      saveSettings(extractSettings(next));
+      return { adaptiveAi };
+    }),
+  setLanguage: (language) =>
+    set((s) => {
+      const next = { ...s, language };
+      saveSettings(extractSettings(next));
+      return { language };
+    }),
+  setKeyBinding: (action, code) =>
+    set((s) => {
+      const keyBindings = { ...s.keyBindings, [action]: code };
+      const next = { ...s, keyBindings };
+      saveSettings(extractSettings(next));
+      return { keyBindings };
+    }),
+  resetKeyBindings: () =>
+    set((s) => {
+      const keyBindings = { ...DEFAULT_KEY_BINDINGS };
+      const next = { ...s, keyBindings };
+      saveSettings(extractSettings(next));
+      return { keyBindings };
     }),
 }));

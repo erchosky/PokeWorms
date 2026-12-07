@@ -81,7 +81,7 @@ describe('PokéWorms Expansion Features (40 Pokémon, Items, Stamina, Evolution,
   });
 
   it('triggers Held Items: Focus Sash (1 HP), Heavy Boots (weight/knockback), and Air Balloon (drown save)', () => {
-    expect(HELD_ITEMS.length).toBe(5);
+    expect(HELD_ITEMS.length).toBe(9);
     expect(getHeldItemById('heavy_boots').knockbackMod).toBeLessThan(0.8);
 
     const engine = new GameEngine(createTestConfig());
