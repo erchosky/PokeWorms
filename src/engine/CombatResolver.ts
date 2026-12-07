@@ -1,0 +1,551 @@
+import { getHeldItemById } from '../data/heldItems';
+import { getSkinById } from '../data/pokemonSkins';
+import { ElementType, getTypeEffectiveness } from '../data/typeChart';
+import { getWeaponById, StatusEffectType, WeaponId } from '../data/weapons';
+import { getWeatherById, WeatherId } from '../data/weather';
+import { PRNG } from './PRNG';
+import { SurfaceZoneManager } from './SurfaceZoneManager';
+import { TerrainMask } from './TerrainMask';
+import { WormEntity } from './types';
+
+export interface BlastHitResult {
+  wormId: string;
+  damage: number;
+  knockbackVx: number;
+  knockbackVy: number;
+  effectivenessLabel: string | null;
+  effectivenessCategory: 'super' | 'neutral' | 'weak' | 'immune';
+  typeMultiplier: number;
+  appliedStatus: StatusEffectType | null;
+  passiveTriggered: string | null;
+  grudgeTriggered?: boolean;
+  tombstoneCover?: boolean;
+  bushCover?: boolean;
+}
+
+export type MeleeHitResult = BlastHitResult;
+
+export const FALL_DAMAGE_THRESHOLD = 480; // px/s
+export const FALL_DAMAGE_FACTOR = 0.045;
+
+export class CombatResolver {
+  /**
+   * Computes a worm's effective weight considering species, evolution (+0.22), and held item.
+   */
+  static getEffectiveWeight(worm: WormEntity): number {
+    const skin = getSkinById(worm.skinId);
+    const item = getHeldItemById(worm.heldItem);
+    const evoBonus = worm.evolved ? 0.22 : 0;
+    const itemBonus = worm.heldItemUsed ? 0 : item.weightBonus;
+    return Math.max(0.55, skin.weight + evoBonus + itemBonus);
+  }
+
+  /**
+   * Computes knockback resistance multiplier from species, weight, evolution, and held item.
+   */
+  static getEffectiveKnockbackMod(worm: WormEntity): number {
+    const skin = getSkinById(worm.skinId);
+    const item = getHeldItemById(worm.heldItem);
+    const itemMod = worm.heldItemUsed ? 1.0 : item.knockbackMod;
+    const evoMod = worm.evolved ? 0.85 : 1.0;
+    return Math.max(0.42, skin.knockbackTakenMod * itemMod * evoMod);
+  }
+
+  static getEffectiveBlastRadius(
+    attacker: WormEntity | undefined,
+    weaponId: WeaponId,
+    baseRadius: number,
+  ): number {
+    if (!attacker || baseRadius <= 0) return baseRadius;
+    const weapon = getWeaponById(weaponId);
+    const skin = getSkinById(attacker.skinId);
+    if (weapon.isSpecialOrAir && skin.specialBlastRadiusMod && skin.specialBlastRadiusMod > 1.0) {
+      return Math.round(baseRadius * skin.specialBlastRadiusMod);
+    }
+    return baseRadius;
+  }
+
+  static computeFalloff(distance: number, blastRadius: number): number {
+    if (blastRadius <= 0) return 1.0;
+    if (distance <= 4) return 1.0;
+    const raw = 1 - (distance / blastRadius) * 0.7;
+    return Math.max(0.3, Math.min(1.0, raw));
+  }
+
+  static getAttackerPassiveMod(
+    attacker: WormEntity | undefined,
+    weaponId: WeaponId | 'mine',
+    worms?: readonly WormEntity[],
+    surfaceZones?: SurfaceZoneManager,
+    weather?: WeatherId,
+  ): { damageMod: number; knockbackMod: number; passiveName: string | null } {
+    if (!attacker || weaponId === 'mine') {
+      return { damageMod: 1.0, knockbackMod: 1.0, passiveName: null };
+    }
+    const weapon = getWeaponById(weaponId);
+    const skin = getSkinById(attacker.skinId);
+    let damageMod = 1.0;
+    let knockbackMod = 1.0;
+    let passiveName: string | null = null;
+
+    // Low-HP damage passive (Mar Llamas, Aura Combativa, Jaqueca, Hoja Aguda...)
+    if (
+      skin.lowHpDamageBonus &&
+      attacker.hp / Math.max(1, attacker.maxHp) <= skin.lowHpDamageBonus.thresholdRatio
+    ) {
+      damageMod *= skin.lowHpDamageBonus.damageMod;
+      passiveName = skin.passiveName;
+    }
+
+    // Melee passive (Agallas, Espada Lamento, Experto Acero, Impulso Ígneo...)
+    if (weapon.isMelee && skin.meleeDamageMod && skin.meleeDamageMod > 1.0) {
+      damageMod *= skin.meleeDamageMod;
+      if (skin.meleeKnockbackMod) {
+        knockbackMod *= skin.meleeKnockbackMod;
+      }
+      passiveName = skin.passiveName;
+    }
+
+    // Status-triggered bonus (Machworm Agallas, Psyduworm Jaqueca...)
+    if (skin.statusAttackDamageMod && skin.statusAttackDamageMod > 1.0) {
+      const hasStatus =
+        attacker.status.burnTurns > 0 ||
+        attacker.status.poisonTurns > 0 ||
+        attacker.status.paralyzeTurns > 0;
+      if (hasStatus) {
+        damageMod *= skin.statusAttackDamageMod;
+        passiveName = skin.passiveName;
+      }
+    }
+
+    // Special weapon damage bonus (Alakaworm, Chandelworm, Mewtworm, Rayquaworm, Zapworm...)
+    if (weapon.isSpecialOrAir && skin.specialDamageMod && skin.specialDamageMod > 1.0) {
+      damageMod *= skin.specialDamageMod;
+      passiveName = skin.passiveName;
+    }
+
+    // STAB bonus for species with explicit STAB mastery
+    if (skin.stabBonusMod && skin.stabBonusMod > 1.0 && weapon.type === attacker.type) {
+      damageMod *= skin.stabBonusMod;
+      passiveName = passiveName ?? skin.passiveName;
+    }
+
+    // Evolved worm bonus (+15% outgoing damage)
+    if (attacker.evolved) {
+      damageMod *= 1.15;
+    }
+
+    // Ghost synergy: near tombstone (+15%) or standing in Cursed Zone (+20%)
+    if (attacker.type === 'ghost') {
+      const nearTombstone =
+        worms?.some(
+          (w) =>
+            !w.alive &&
+            w.tombstoneX !== undefined &&
+            w.tombstoneY !== undefined &&
+            Math.hypot(w.tombstoneX - attacker.x, w.tombstoneY - attacker.y) <= 95,
+        ) ?? false;
+      if (nearTombstone) {
+        damageMod *= 1.15;
+        passiveName = passiveName ?? 'Alma Cargada';
+      }
+      if (surfaceZones?.isInCursedZone(attacker.x, attacker.y)) {
+        damageMod *= 1.2;
+        passiveName = 'Zona Maldita';
+      }
+    }
+
+    // Weather type damage modifier
+    if (weather) {
+      const wDef = getWeatherById(weather);
+      const wMod = wDef.typeDamageMods[weapon.type];
+      if (wMod) {
+        damageMod *= wMod;
+      }
+    }
+
+    return { damageMod, knockbackMod, passiveName };
+  }
+
+  /**
+   * Checks if any dead worm's tombstone lies between (cx, cy) and (tx, ty) acting as light cover.
+   */
+  private static hasTombstoneCover(
+    cx: number,
+    cy: number,
+    tx: number,
+    ty: number,
+    worms: readonly WormEntity[],
+  ): boolean {
+    const segDx = tx - cx;
+    const segDy = ty - cy;
+    const segLenSq = segDx * segDx + segDy * segDy;
+    if (segLenSq < 196) return false; // Too close (< 14px)
+    for (const w of worms) {
+      if (w.alive || w.tombstoneX === undefined || w.tombstoneY === undefined) continue;
+      const t = Math.max(
+        0,
+        Math.min(1, ((w.tombstoneX - cx) * segDx + (w.tombstoneY - cy) * segDy) / segLenSq),
+      );
+      if (t <= 0.12 || t >= 0.92) continue;
+      const px = cx + segDx * t;
+      const py = cy + segDy * t;
+      if (Math.hypot(w.tombstoneX - px, w.tombstoneY - py) <= 22) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static resolveExplosion(params: {
+    cx: number;
+    cy: number;
+    blastRadius: number;
+    baseDamage: number;
+    weaponKnockback: number;
+    attackType: ElementType | 'neutral_mine';
+    weaponId: WeaponId | 'mine';
+    attacker?: WormEntity;
+    worms: readonly WormEntity[];
+    statusEffect?: { type: StatusEffectType; chance: number };
+    rng: PRNG;
+    isExplosion?: boolean;
+    weather?: WeatherId;
+    surfaceZones?: SurfaceZoneManager;
+  }): BlastHitResult[] {
+    const {
+      cx,
+      cy,
+      blastRadius,
+      baseDamage,
+      weaponKnockback,
+      attackType,
+      weaponId,
+      attacker,
+      worms,
+      statusEffect,
+      rng,
+      isExplosion = true,
+      weather,
+      surfaceZones,
+    } = params;
+
+    const results: BlastHitResult[] = [];
+    const hitMargin = 14;
+    const atkPassive = CombatResolver.getAttackerPassiveMod(
+      attacker,
+      weaponId,
+      worms,
+      surfaceZones,
+      weather,
+    );
+
+    for (const worm of worms) {
+      if (!worm.alive || worm.hp <= 0) continue;
+      const dx = worm.x - cx;
+      const dy = worm.y - cy;
+      const dist = Math.hypot(dx, dy);
+      const effectiveDist = Math.max(0, dist - hitMargin);
+
+      if (effectiveDist > blastRadius) continue;
+
+      const falloff = CombatResolver.computeFalloff(effectiveDist, blastRadius);
+      const eff =
+        attackType === 'neutral_mine'
+          ? {
+              multiplier: 1.0,
+              knockbackMod: 1.0,
+              category: 'neutral' as const,
+              label: null,
+            }
+          : getTypeEffectiveness(attackType, worm.type);
+      const defenderSkin = getSkinById(worm.skinId);
+
+      let defenderDamageMod = 1.0;
+      let defenderKbMod = CombatResolver.getEffectiveKnockbackMod(worm);
+      let passiveTriggered: string | null = atkPassive.passiveName;
+      let grudgeTriggered = false;
+      let tombstoneCover = false;
+      let bushCover = false;
+
+      if (isExplosion && defenderSkin.explosionDamageTakenMod < 1.0) {
+        defenderDamageMod *= defenderSkin.explosionDamageTakenMod;
+        passiveTriggered = defenderSkin.passiveName;
+      }
+
+      // First-hit damage reduction (Dragoworm Compensación, Mimiworm Disfraz)
+      if (
+        defenderSkin.firstHitDamageMod &&
+        defenderSkin.firstHitDamageMod < 1.0 &&
+        worm.compensatedReady &&
+        worm.hp >= worm.maxHp
+      ) {
+        defenderDamageMod *= defenderSkin.firstHitDamageMod;
+        passiveTriggered = defenderSkin.passiveName;
+      }
+
+      // Grudge / Rencor (+18% damage against your nemesis!)
+      if (attacker && attacker.grudgeTargetWormId && attacker.grudgeTargetWormId === worm.id) {
+        defenderDamageMod *= 1.18;
+        grudgeTriggered = true;
+      }
+
+      // Tombstone cover (-25% damage & knockback)
+      if (isExplosion && CombatResolver.hasTombstoneCover(cx, cy, worm.x, worm.y, worms)) {
+        defenderDamageMod *= 0.75;
+        defenderKbMod *= 0.75;
+        tombstoneCover = true;
+      }
+
+      // Bush cover (-20% explosion damage unless hit by Fire!)
+      if (isExplosion && attackType !== 'fire' && surfaceZones?.hasBushCover(worm.x, worm.y)) {
+        defenderDamageMod *= 0.8;
+        bushCover = true;
+      }
+
+      const rawDamage =
+        baseDamage *
+        falloff *
+        eff.multiplier *
+        atkPassive.damageMod *
+        defenderDamageMod;
+      const damage = Math.max(1, Math.round(rawDamage));
+
+      let dirX = dist > 0.01 ? dx / dist : rng.range(-0.4, 0.4);
+      let dirY = dist > 0.01 ? dy / dist : -1;
+      if (dirY > -0.35) {
+        dirY = -0.35 - (1 - Math.abs(dirX)) * 0.4;
+      }
+      const nLen = Math.hypot(dirX, dirY) || 1;
+      dirX /= nLen;
+      dirY /= nLen;
+
+      const kbSpeed =
+        310 *
+        falloff *
+        weaponKnockback *
+        eff.knockbackMod *
+        atkPassive.knockbackMod *
+        defenderKbMod;
+
+      let appliedStatus: StatusEffectType | null = null;
+      if (statusEffect && rng.chance(statusEffect.chance)) {
+        if (CombatResolver.canApplyStatus(worm, statusEffect.type)) {
+          appliedStatus = statusEffect.type;
+        }
+      }
+
+      results.push({
+        wormId: worm.id,
+        damage,
+        knockbackVx: dirX * kbSpeed,
+        knockbackVy: dirY * kbSpeed,
+        effectivenessLabel: eff.label,
+        effectivenessCategory: eff.category,
+        typeMultiplier: eff.multiplier,
+        appliedStatus,
+        passiveTriggered,
+        grudgeTriggered,
+        tombstoneCover,
+        bushCover,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Resolves a directional melee strike (Cola Férrea), respecting solid terrain walls/rock.
+   */
+  static resolveMelee(params: {
+    attacker: WormEntity;
+    weaponId: WeaponId;
+    dirX: number;
+    dirY: number;
+    worms: readonly WormEntity[];
+    terrain?: TerrainMask;
+    weather?: WeatherId;
+    surfaceZones?: SurfaceZoneManager;
+  }): MeleeHitResult[] {
+    const { attacker, weaponId, dirX, dirY, worms, terrain, weather, surfaceZones } = params;
+    const weapon = getWeaponById(weaponId);
+    const atkPassive = CombatResolver.getAttackerPassiveMod(
+      attacker,
+      weaponId,
+      worms,
+      surfaceZones,
+      weather,
+    );
+    const results: MeleeHitResult[] = [];
+
+    const reach = weapon.blastRadius;
+    const strikeCenterX = attacker.x + dirX * (reach * 0.55);
+    const strikeCenterY = attacker.y + dirY * (reach * 0.55);
+
+    for (const worm of worms) {
+      if (!worm.alive || worm.hp <= 0 || worm.id === attacker.id) continue;
+      const dist = Math.hypot(worm.x - strikeCenterX, worm.y - strikeCenterY);
+      if (dist > reach * 0.85 + 12) continue;
+
+      if (terrain) {
+        const vx = worm.x - attacker.x;
+        const vy = worm.y - attacker.y;
+        const segLen = Math.hypot(vx, vy);
+        if (segLen > 8) {
+          const hit = terrain.raycast(
+            attacker.x,
+            attacker.y - 2,
+            vx / segLen,
+            vy / segLen,
+            segLen - 6,
+            2,
+          );
+          if (hit) continue;
+        }
+      }
+
+      const eff = getTypeEffectiveness(weapon.type, worm.type);
+      const defenderSkin = getSkinById(worm.skinId);
+
+      let defenderDamageMod = 1.0;
+      let passiveTriggered = atkPassive.passiveName;
+      let grudgeTriggered = false;
+
+      if (
+        defenderSkin.firstHitDamageMod &&
+        defenderSkin.firstHitDamageMod < 1.0 &&
+        worm.compensatedReady &&
+        worm.hp >= worm.maxHp
+      ) {
+        defenderDamageMod *= defenderSkin.firstHitDamageMod;
+        passiveTriggered = defenderSkin.passiveName;
+      }
+
+      if (attacker.grudgeTargetWormId && attacker.grudgeTargetWormId === worm.id) {
+        defenderDamageMod *= 1.18;
+        grudgeTriggered = true;
+      }
+
+      const damage = Math.max(
+        1,
+        Math.round(
+          weapon.baseDamage *
+            eff.multiplier *
+            atkPassive.damageMod *
+            defenderDamageMod,
+        ),
+      );
+
+      let kx = dirX;
+      let ky = Math.min(dirY, -0.22);
+      const len = Math.hypot(kx, ky) || 1;
+      kx /= len;
+      ky /= len;
+
+      const speed =
+        305 *
+        weapon.knockback *
+        eff.knockbackMod *
+        atkPassive.knockbackMod *
+        CombatResolver.getEffectiveKnockbackMod(worm);
+
+      results.push({
+        wormId: worm.id,
+        damage,
+        knockbackVx: kx * speed,
+        knockbackVy: ky * speed,
+        effectivenessLabel: eff.label,
+        effectivenessCategory: eff.category,
+        typeMultiplier: eff.multiplier,
+        appliedStatus: null,
+        passiveTriggered,
+        grudgeTriggered,
+      });
+    }
+
+    return results;
+  }
+
+  static computeFallDamage(worm: WormEntity, impactVy: number): number {
+    const skin = getSkinById(worm.skinId);
+    if (skin.immuneToFallDamage) return 0;
+    if (impactVy <= FALL_DAMAGE_THRESHOLD) return 0;
+    return Math.max(
+      1,
+      Math.round((impactVy - FALL_DAMAGE_THRESHOLD) * FALL_DAMAGE_FACTOR),
+    );
+  }
+
+  static canApplyStatus(worm: WormEntity, status: StatusEffectType): boolean {
+    const skin = getSkinById(worm.skinId);
+    if (status === 'burn' && skin.immuneToBurn) return false;
+    if (status === 'paralyze' && skin.immuneToParalyze) return false;
+    if (status === 'poison' && skin.immuneToPoison) return false;
+    return true;
+  }
+
+  static applyStatus(
+    worm: WormEntity,
+    status: StatusEffectType,
+    ownerTeamId?: string,
+    currentTurn?: number,
+  ): boolean {
+    if (!CombatResolver.canApplyStatus(worm, status)) return false;
+    if (status === 'burn') {
+      worm.status.burnTurns = 2;
+      worm.status.burnOwnerTeamId = ownerTeamId;
+    } else if (status === 'poison') {
+      worm.status.poisonTurns = 3;
+      worm.status.poisonOwnerTeamId = ownerTeamId;
+    } else if (status === 'paralyze') {
+      worm.status.paralyzeTurns = 1;
+      worm.status.paralyzeAppliedTurn = currentTurn;
+    }
+    return true;
+  }
+
+  static resolveStatusTicks(
+    worms: readonly WormEntity[],
+    onlyTeamId?: string,
+  ): {
+    wormId: string;
+    damage: number;
+    status: 'burn' | 'poison';
+    ownerTeamId?: string;
+  }[] {
+    const ticks: {
+      wormId: string;
+      damage: number;
+      status: 'burn' | 'poison';
+      ownerTeamId?: string;
+    }[] = [];
+    for (const worm of worms) {
+      if (!worm.alive || worm.hp <= 0) continue;
+      if (onlyTeamId && worm.teamId !== onlyTeamId) continue;
+
+      if (worm.status.burnTurns > 0) {
+        worm.status.burnTurns--;
+        worm.hp = Math.max(0, worm.hp - 6);
+        worm.compensatedReady = false;
+        ticks.push({
+          wormId: worm.id,
+          damage: 6,
+          status: 'burn',
+          ownerTeamId: worm.status.burnOwnerTeamId,
+        });
+      }
+      if (worm.alive && worm.hp > 0 && worm.status.poisonTurns > 0) {
+        worm.status.poisonTurns--;
+        worm.hp = Math.max(0, worm.hp - 5);
+        worm.compensatedReady = false;
+        ticks.push({
+          wormId: worm.id,
+          damage: 5,
+          status: 'poison',
+          ownerTeamId: worm.status.poisonOwnerTeamId,
+        });
+      }
+    }
+    return ticks;
+  }
+}

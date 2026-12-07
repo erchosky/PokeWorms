@@ -1,0 +1,458 @@
+import { useEffect, useRef, useState } from 'react';
+import { Award, Home, RotateCcw, Sliders, Trophy, UserPlus, Users } from 'lucide-react';
+import { MatchSummary } from '../engine/types';
+import { getLoadedOnlineClient } from '../net/onlineRuntime';
+import { getNextRankTierForElo } from '../net/protocol';
+import { WormRenderer } from '../renderer/WormRenderer';
+import { useGameStore } from '../store/useGameStore';
+import { useOnlineStore } from '../store/useOnlineStore';
+
+interface VictoryScreenProps {
+  summary: MatchSummary;
+}
+
+export function VictoryScreen({ summary }: VictoryScreenProps) {
+  const podiumRef = useRef<HTMLCanvasElement | null>(null);
+  const rematch = useGameStore((s) => s.rematch);
+  const setScreen = useGameStore((s) => s.setScreen);
+  const returnToMenu = useGameStore((s) => s.returnToMenu);
+  const recentlyCompletedMissions = useGameStore((s) => s.recentlyCompletedMissions);
+  const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
+  const lobby = useOnlineStore((s) => s.lobby);
+  const playerId = useOnlineStore((s) => s.playerId);
+  const lastRankingDeltas = useOnlineStore((s) => s.lastRankingDeltas);
+  const voteRematch = useOnlineStore((s) => s.voteRematch);
+  const voteStayAsTeam = useOnlineStore((s) => s.voteStayAsTeam);
+  const returnToLobby = useOnlineStore((s) => s.returnToLobby);
+  const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
+
+  const myRankingDelta = lastRankingDeltas.find((d) => d.playerId === playerId);
+  const [eloBarAnimated, setEloBarAnimated] = useState(false);
+
+  useEffect(() => {
+    if (!myRankingDelta) return;
+    const id = window.setTimeout(() => setEloBarAnimated(true), 120);
+    return () => window.clearTimeout(id);
+  }, [myRankingDelta]);
+
+  const isOnlineHost = Boolean(
+    lobby && lobby.hostSessionId === getLoadedOnlineClient()?.getMatchSessionId(),
+  );
+  const hasVotedRematch = Boolean(lobby?.rematchVotes.includes(playerId));
+  const hasVotedStay = Boolean(lobby?.stayAsTeamVotes?.includes(playerId));
+  const stayCount = lobby?.stayAsTeamVotes?.length ?? 0;
+  const connectedCount =
+    lobby?.players.filter((p) => p.connected).length ?? 0;
+
+  // Animated podium Canvas with celebrating winning Poké-Worms & frame-rate-independent confetti!
+  useEffect(() => {
+    const canvas = podiumRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    const w = 680;
+    const h = 210;
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+
+    const confetti = Array.from({ length: 42 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vy: 35 + Math.random() * 55,
+      vx: (Math.random() - 0.5) * 30,
+      size: 4 + Math.random() * 5,
+      color: ['#FACC15', '#EF4444', '#38BDF8', '#4ADE80', '#E879F9'][
+        Math.floor(Math.random() * 5)
+      ],
+      phase: Math.random() * Math.PI * 2,
+    }));
+
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#0F172A');
+    grad.addColorStop(1, '#1E1B4B');
+    const cone = ctx.createRadialGradient(w * 0.5, 20, 10, w * 0.5, 130, 260);
+    cone.addColorStop(0, 'rgba(250, 204, 21, 0.25)');
+    cone.addColorStop(1, 'rgba(250, 204, 21, 0)');
+
+    let rafId = 0;
+    const start = performance.now();
+    let last = start;
+
+    const draw = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const t = (now - start) / 1000;
+
+      if (!document.hidden) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = cone;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < confetti.length; i++) {
+          const c = confetti[i];
+          c.y = (c.y + c.vy * dt) % h;
+          c.x = (c.x + c.vx * dt + w) % w;
+          const flutter = Math.max(1.5, Math.abs(Math.cos(t * 5 + c.phase)) * c.size);
+          ctx.fillStyle = c.color;
+          ctx.fillRect(c.x - c.size * 0.5, c.y - flutter * 0.25, c.size, flutter * 0.5);
+        }
+
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(w * 0.14, 150, w * 0.72, 48, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(w * 0.16, 154, w * 0.68, 10);
+
+        const survivors = summary.survivorSkins;
+        if (survivors.length > 0) {
+          const spacing = Math.min(110, (w * 0.6) / Math.max(1, survivors.length));
+          const startX = w * 0.5 - ((survivors.length - 1) * spacing) / 2;
+          survivors.forEach((s, idx) => {
+            WormRenderer.drawWorm(ctx, {
+              x: startX + idx * spacing,
+              y: 122,
+              facing: idx % 2 === 0 ? 1 : -1,
+              aimAngle: 0.3,
+              skinId: s.skinId,
+              animState: 'victory',
+              walkCycle: 0,
+              slopeAngle: 0,
+              hp: 100,
+              maxHp: 100,
+              isCharging: false,
+              airSpinAngle: 0,
+              time: t + idx * 0.35,
+              scale: 1.45,
+              teamColor: summary.winnerColor ?? '#FACC15',
+              name: s.name,
+              showOverhead: false,
+            });
+          });
+        } else {
+          ctx.font = '900 22px ui-rounded, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillText('¡Nadie sobrevivió al apocalipsis!', w * 0.5, 118);
+        }
+
+        ctx.restore();
+      }
+      if (t < 20) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [summary]);
+
+  // Compute ELO progress bar toward next rank tier
+  const eloProgress = myRankingDelta
+    ? (() => {
+        const nextTier = getNextRankTierForElo(myRankingDelta.eloAfter);
+        const tierFloor = myRankingDelta.tier.minElo;
+        const tierCeil = nextTier ? nextTier.minElo : tierFloor + 400;
+        const span = Math.max(1, tierCeil - tierFloor);
+        const pctBefore = Math.max(
+          4,
+          Math.min(100, ((myRankingDelta.eloBefore - tierFloor) / span) * 100),
+        );
+        const pctAfter = Math.max(
+          4,
+          Math.min(100, ((myRankingDelta.eloAfter - tierFloor) / span) * 100),
+        );
+        return {
+          nextTier,
+          pctBefore,
+          pctAfter,
+          remaining: nextTier ? Math.max(0, nextTier.minElo - myRankingDelta.eloAfter) : 0,
+        };
+      })()
+    : null;
+
+  return (
+    <div className="w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 overflow-y-auto overscroll-contain custom-scroll safe-screen">
+      <div className="animate-fade-in-up max-w-5xl mx-auto space-y-5">
+        {/* Title Banner */}
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase comic-border-sm">
+            <Trophy className="w-4 h-4" aria-hidden="true" /> Fin del Combate · {summary.totalTurns} Turnos
+          </div>
+          <h1
+            className="text-4xl sm:text-5xl font-black comic-outline"
+            style={{ color: summary.winnerColor ?? '#FACC15' }}
+          >
+            {summary.isDraw
+              ? '¡EMPATE EXPLOSIVO!'
+              : `¡VICTORIA DE ${summary.winnerTeamName?.toUpperCase()}!`}
+          </h1>
+
+          {/* Highlights: Daily Score, Elemental Combos, Evolutions & Newly Completed Missions */}
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {summary.isDailyChallenge && summary.dailyScore !== undefined && (
+              <span className="px-3 py-1 rounded-full bg-fuchsia-600 text-white text-xs font-black comic-border-sm">
+                📅 Reto Diario ({summary.dailyDateKey}): {summary.dailyScore} pts
+              </span>
+            )}
+            {(summary.combosTriggered ?? 0) > 0 && (
+              <span className="px-3 py-1 rounded-full bg-sky-600 text-white text-xs font-black comic-border-sm">
+                ⚡ {summary.combosTriggered} Combos Elementales
+              </span>
+            )}
+            {(summary.wormsEvolved ?? 0) > 0 && (
+              <span className="px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-black comic-border-sm">
+                ⭐ {summary.wormsEvolved} Evoluciones
+              </span>
+            )}
+          </div>
+          {recentlyCompletedMissions.length > 0 && (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400 text-emerald-200 text-xs font-black">
+              🎉 Misiones completadas:{' '}
+              {recentlyCompletedMissions.map((m) => `${m.title} (${m.rewardLabel})`).join(' · ')}
+            </div>
+          )}
+        </div>
+
+        {/* Animated Podium Canvas */}
+        <div className="flex justify-center">
+          <canvas
+            ref={podiumRef}
+            className="w-full max-w-[42.5rem] h-auto rounded-2xl comic-border"
+          />
+        </div>
+
+        {/* Animated Ranked ELO Progress Banner */}
+        {inOnlineMatch && myRankingDelta && eloProgress && (
+          <div className="max-w-xl mx-auto bg-slate-900/95 p-4 rounded-2xl comic-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[0.6875rem] font-black uppercase text-slate-300 block">
+                  Ranking Oficial Ranked · {myRankingDelta.mode.toUpperCase()}
+                </span>
+                <div className="flex items-baseline gap-2 mt-0.5">
+                  <span className="text-2xl font-black text-white tabular-nums">
+                    {myRankingDelta.eloBefore} → {myRankingDelta.eloAfter} ELO
+                  </span>
+                  <span
+                    className={`text-sm font-black px-2 py-0.5 rounded-lg ${
+                      myRankingDelta.eloDelta >= 0
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-rose-500/20 text-rose-300'
+                    }`}
+                  >
+                    {myRankingDelta.eloDelta >= 0
+                      ? `+${myRankingDelta.eloDelta}`
+                      : myRankingDelta.eloDelta}{' '}
+                    ELO
+                  </span>
+                </div>
+              </div>
+              <span
+                className="px-3.5 py-1.5 rounded-xl bg-slate-950 border-2 text-sm font-black"
+                style={{
+                  borderColor: myRankingDelta.tier.color,
+                  color: myRankingDelta.tier.color,
+                }}
+              >
+                Liga {myRankingDelta.tier.label}
+              </span>
+            </div>
+
+            {/* Animated progress bar toward next tier */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[0.6875rem] font-bold text-slate-300">
+                <span>Progreso de rango</span>
+                <span>
+                  {eloProgress.nextTier
+                    ? `Faltan ${eloProgress.remaining} ELO para ${eloProgress.nextTier.label}`
+                    : '¡Rango máximo alcanzado!'}
+                </span>
+              </div>
+              <div className="h-3.5 w-full rounded-full bg-slate-800 border-2 border-black overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-[width] duration-1000 ease-out"
+                  style={{
+                    width: `${eloBarAnimated ? eloProgress.pctAfter : eloProgress.pctBefore}%`,
+                    backgroundColor: myRankingDelta.tier.color,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Worms-Style Post-Match Awards */}
+        <div>
+          <h2 className="text-sm font-black uppercase tracking-wider text-amber-300 mb-2.5 flex items-center gap-2">
+            <Award className="w-4 h-4" aria-hidden="true" /> Premios del Combate
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {summary.awards.map((a) => (
+              <div
+                key={a.title}
+                className="bg-slate-900/90 p-3.5 rounded-2xl comic-border flex flex-col justify-between"
+              >
+                <div>
+                  <span className="text-xs font-black uppercase text-amber-300 block">
+                    {a.title}
+                  </span>
+                  <span className="text-[0.6875rem] text-slate-300 block mt-0.5">
+                    {a.subtitle}
+                  </span>
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                  <span
+                    className="font-black text-sm truncate"
+                    style={{ color: a.teamColor }}
+                  >
+                    {a.winnerName}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-xs font-black text-white shrink-0">
+                    {a.valueLabel}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Detailed Team Stats Table */}
+        <div className="bg-slate-900/90 rounded-2xl comic-border overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-800/90 text-xs uppercase text-slate-200 font-black">
+                <tr>
+                  <th className="px-4 py-3">Equipo</th>
+                  <th className="px-3 py-3 text-center">Vivos</th>
+                  <th className="px-3 py-3 text-center">Daño Total</th>
+                  <th className="px-3 py-3 text-center">Súper Eficaces</th>
+                  <th className="px-3 py-3 text-center">KOs</th>
+                  <th className="px-3 py-3 text-center">Chapuzones</th>
+                  <th className="px-4 py-3 text-right">Terreno Volado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {summary.teamStats.map((st) => (
+                  <tr key={st.teamId} className="hover:bg-slate-800/40">
+                    <td
+                      className="px-4 py-3 font-black"
+                      style={{ color: st.color }}
+                    >
+                      {st.teamName}
+                    </td>
+                    <td className="px-3 py-3 text-center font-bold text-emerald-300">
+                      {st.aliveWorms}
+                    </td>
+                    <td className="px-3 py-3 text-center font-black text-white">
+                      {st.totalDamageDealt}
+                    </td>
+                    <td className="px-3 py-3 text-center font-bold text-amber-300">
+                      {st.superEffectiveHits}
+                    </td>
+                    <td className="px-3 py-3 text-center font-bold text-rose-300">
+                      {st.kos}
+                    </td>
+                    <td className="px-3 py-3 text-center font-bold text-sky-300">
+                      {st.drownings}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-200 tabular-nums">
+                      {st.terrainDestroyed.toLocaleString('es-ES')} px
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Navigation Buttons */}
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2 pb-4">
+          {inOnlineMatch && lobby ? (
+            <>
+              <button
+                type="button"
+                disabled={hasVotedRematch}
+                onClick={voteRematch}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-emerald-800 disabled:text-emerald-200 text-slate-950 font-black text-base comic-border cursor-pointer"
+              >
+                <RotateCcw className="w-5 h-5" aria-hidden="true" />
+                {hasVotedRematch
+                  ? `Esperando revancha (${lobby.rematchVotes.length}/${connectedCount})`
+                  : `Votar Revancha (${lobby.rematchVotes.length}/${connectedCount})`}
+              </button>
+
+              {lobby.isMatchedRoom && (
+                <button
+                  type="button"
+                  disabled={hasVotedStay}
+                  onClick={voteStayAsTeam}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-sky-400 hover:bg-sky-300 disabled:bg-sky-900 disabled:text-sky-200 text-slate-950 font-black text-base comic-border cursor-pointer"
+                >
+                  <UserPlus className="w-5 h-5" aria-hidden="true" />
+                  {hasVotedStay
+                    ? `Siguiendo con el grupo (${stayCount})...`
+                    : `Seguir con este grupo${stayCount > 0 ? ` (${stayCount})` : ''}`}
+                </button>
+              )}
+
+              {isOnlineHost && (
+                <button
+                  type="button"
+                  onClick={returnToLobby}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base comic-border cursor-pointer"
+                >
+                  <Users className="w-5 h-5" aria-hidden="true" /> Volver a la Sala
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await leaveOnlineSession();
+                  returnToMenu();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-base comic-border cursor-pointer"
+              >
+                <Home className="w-5 h-5" aria-hidden="true" /> Salir del Online
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={rematch}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base comic-border cursor-pointer"
+              >
+                <RotateCcw className="w-5 h-5" aria-hidden="true" /> Revancha (mismos equipos)
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen('setup')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base comic-border cursor-pointer"
+              >
+                <Sliders className="w-5 h-5" aria-hidden="true" /> Cambiar Mapa / Equipos
+              </button>
+              <button
+                type="button"
+                onClick={returnToMenu}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-base comic-border cursor-pointer"
+              >
+                <Home className="w-5 h-5" aria-hidden="true" /> Menú Principal
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
