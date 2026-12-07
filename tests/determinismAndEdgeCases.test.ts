@@ -341,18 +341,19 @@ describe('Determinism, Balance, Edge Cases, AI & Progression', () => {
     expect(started.ok).toBe(true);
     if (started.ok) {
       expect(started.state.size).toBe(4);
+      // Standard seeding: #1 (p1) vs #4 (p4), #2 (p2) vs #3 (p3)
       const m1 = tm.getCurrentMatch()!;
       expect(m1.playerAId).toBe('p1');
-      expect(m1.playerBId).toBe('p2');
+      expect(m1.playerBId).toBe('p4');
       tm.recordWinner('p1');
       const m2 = tm.getCurrentMatch()!;
-      expect(m2.playerAId).toBe('p3');
-      expect(m2.playerBId).toBe('p4');
-      tm.recordWinner('p3');
+      expect(m2.playerAId).toBe('p2');
+      expect(m2.playerBId).toBe('p3');
+      tm.recordWinner('p2');
       const finalMatch = tm.getCurrentMatch()!;
       expect(finalMatch.roundIndex).toBe(1);
       expect(finalMatch.playerAId).toBe('p1');
-      expect(finalMatch.playerBId).toBe('p3');
+      expect(finalMatch.playerBId).toBe('p2');
       const done = tm.recordWinner('p1')!;
       expect(done.active).toBe(false);
       expect(done.championId).toBe('p1');

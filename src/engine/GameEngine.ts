@@ -35,6 +35,11 @@ import { AIController } from './AIController';
 import { Camera } from './Camera';
 import { BlastHitResult, CombatResolver } from './CombatResolver';
 import { MatchStats } from './MatchStats';
+import {
+  SAVE_APP_VERSION,
+  SAVE_SCHEMA_VERSION,
+  SavedLocalMatch,
+} from './MatchPersistence';
 import { applyWormWalkStep, computeWormJumpMult, computeWormWalkSpeedMult } from './MovementPhysics';
 import { Physics } from './Physics';
 import { PRNG } from './PRNG';
@@ -248,6 +253,7 @@ export class GameEngine {
       {
         turnTime: config.turnTime,
         suddenDeathTurn: config.suddenDeathTurn,
+        disableSafetySuddenDeath: Boolean(config.tutorial),
       },
       {
         onPhaseEnter: (phase, prev) => this.handlePhaseEnter(phase, prev),
@@ -660,7 +666,8 @@ export class GameEngine {
           hurtTimer: 0,
           status: { burnTurns: 0, poisonTurns: 0, paralyzeTurns: 0 },
           pendingDamage: 0,
-          compensatedReady: Boolean(skin.firstHitDamageMod && skin.firstHitDamageMod < 1),
+          compensatedReady: !normalizeStats && Boolean(skin.firstHitDamageMod && skin.firstHitDamageMod < 1),
+          normalized: normalizeStats || undefined,
           heldItem: member.heldItem ?? 'none',
           heldItemUsed: false,
           stamina: maxStam,
@@ -927,27 +934,29 @@ export class GameEngine {
   }
 
   /**
-   * Aligns active worm to its previous shot's facing & aim angle (and returns the recorded power)
-   * so players can repeat or fine-tune their last shot!
+   * Aligns active worm to its OWN previous shot's facing & aim angle
+   * so players can repeat or fine-tune their last shot without borrowing another worm's angle.
    */
-  repeatLastShot(autoFire: boolean = false): boolean {
+  repeatLastShot(): boolean {
     if (this.turnMachine.phase !== 'PLAYER_CONTROL' || this.isActiveWormAI()) return false;
     const worm = this.getActiveWorm();
     const team = this.getActiveTeam();
     if (!worm || !team) return false;
-    const rec = worm.lastShot ?? team.lastShot;
-    if (!rec || rec.aimAngle === undefined || rec.facing === undefined) return false;
+    const rec = worm.lastShot;
+    if (!rec || rec.aimAngle === undefined || rec.facing === undefined) {
+      this.emitFloatingText(
+        worm.x,
+        worm.y - 36,
+        'Sin disparo previo de este gusano',
+        '#94A3B8',
+        0.9,
+      );
+      return false;
+    }
     worm.facing = rec.facing;
     worm.aimAngle = rec.aimAngle;
     if (WeaponExecutor.hasAmmo(team, rec.weaponId)) {
       team.selectedWeapon = rec.weaponId;
-    }
-    if (autoFire && typeof rec.power === 'number') {
-      const weapon = getWeaponById(team.selectedWeapon);
-      if (weapon.chargeable && WeaponExecutor.hasAmmo(team, weapon.id)) {
-        this.weaponExecutor.fireChargedWeapon(this.getWeaponHost(), worm, team, rec.power);
-        return true;
-      }
     }
     this.emitFloatingText(
       worm.x,
@@ -958,6 +967,47 @@ export class GameEngine {
     );
     this.emitHudSnapshot(true);
     return true;
+  }
+
+  exportLocalSaveState(): SavedLocalMatch {
+    return {
+      version: SAVE_SCHEMA_VERSION,
+      appVersion: SAVE_APP_VERSION,
+      savedAt: Date.now(),
+      config: this.config,
+      turnCount: this.turnMachine.turnCount,
+      roundCount: this.turnMachine.roundCount,
+      activeTeamIndex: this.activeTeamIndex,
+      wind: this.wind,
+      waterLevel: this.waterLevel,
+      suddenDeathActive: this.turnMachine.suddenDeathActive,
+      lastCrateRound: this.lastCrateDropRound,
+      lastBiomeEventRound: this.lastBiomeEventRound,
+      rngState: this.rng.getState(),
+      terrainRle: encodeMaskRle(this.terrain.data),
+      snapshot: this.getNetworkSnapshot(0),
+    };
+  }
+
+  restoreLocalSaveState(saved: SavedLocalMatch): void {
+    if (saved.terrainRle && saved.terrainRle.length > 0) {
+      decodeMaskRle(saved.terrainRle, this.terrain.data);
+      this.terrainVersion += 1;
+    }
+    if (typeof saved.rngState === 'number' && Number.isFinite(saved.rngState)) {
+      this.rng.setState(saved.rngState);
+    }
+    if (typeof saved.lastCrateRound === 'number') {
+      this.lastCrateDropRound = saved.lastCrateRound;
+    }
+    if (typeof saved.lastBiomeEventRound === 'number') {
+      this.lastBiomeEventRound = saved.lastBiomeEventRound;
+    }
+    this.applyNetworkSnapshot(saved.snapshot);
+    if (typeof saved.suddenDeathActive === 'boolean') {
+      this.turnMachine.suddenDeathActive = saved.suddenDeathActive;
+    }
+    this.emitHudSnapshot(true);
   }
 
   centerCameraOnActiveWorm(): void {
@@ -1366,7 +1416,14 @@ export class GameEngine {
       }
 
       const worm = this.getActiveWorm();
-      if (team && worm && worm.alive && worm.hp > 0) {
+      // Guard against 0-HP worm starting a turn (reap any zero-HP ghost cleanly before turn intro)
+      if (worm && worm.alive && worm.hp <= 0) {
+        worm.alive = false;
+        this.selectNextWormForActiveTeam();
+      }
+      const verifiedWorm = this.getActiveWorm();
+      if (team && verifiedWorm && verifiedWorm.alive && verifiedWorm.hp > 0) {
+        const worm = verifiedWorm;
         const activeSkin = getSkinById(worm.skinId);
         // Refill movement stamina every turn based on species agility/weight
         worm.stamina = worm.maxStamina || activeSkin.maxStamina;
@@ -1454,6 +1511,12 @@ export class GameEngine {
       }
     } else if (phase === 'PLAYER_CONTROL') {
       this.bannerText = null;
+      const curW = this.getActiveWorm();
+      if (!curW || !curW.alive || curW.hp <= 0) {
+        if (curW && curW.hp <= 0) curW.alive = false;
+        this.turnMachine.phase = 'SETTLING';
+        this.turnMachine.phaseTimer = 0.2;
+      }
     } else if (phase === 'RETREAT') {
       this.bannerText = '¡RETIRADA!';
       this.bannerColor = '#F59E0B';

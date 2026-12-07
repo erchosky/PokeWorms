@@ -3,6 +3,7 @@ import { TurnPhase } from './types';
 export interface TurnMachineConfig {
   turnTime: number;
   suddenDeathTurn: number; // Rounds until Sudden Death (0 = off)
+  disableSafetySuddenDeath?: boolean; // True in Tutorial so round-40 safety net never interferes
 }
 
 export interface TurnCallbacks {
@@ -278,8 +279,11 @@ export class TurnMachine {
   }
 
   private advanceToSuddenDeathOrVictory(): void {
-    // "Off" still has a safety net: without it two careful players (or two CPUs that keep missing)
-    // could play forever (simulated CPU matches reached 300+ turns).
+    if (this.config.suddenDeathTurn === 0 && this.config.disableSafetySuddenDeath) {
+      this.transitionTo('VICTORY_CHECK', 0);
+      return;
+    }
+    // "Off" still has a safety net in real matches so two stalled teams cannot play forever.
     const sdRound =
       this.config.suddenDeathTurn > 0 ? this.config.suddenDeathTurn : SAFETY_SUDDEN_DEATH_ROUND;
     if (this.roundCount >= sdRound) {

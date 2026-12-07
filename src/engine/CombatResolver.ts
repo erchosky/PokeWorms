@@ -34,22 +34,22 @@ export class CombatResolver {
    * Computes a worm's effective weight considering species, evolution (+0.22), and held item.
    */
   static getEffectiveWeight(worm: WormEntity): number {
-    const skin = getSkinById(worm.skinId);
+    const baseWeight = worm.normalized ? 1.0 : getSkinById(worm.skinId).weight;
     const item = getHeldItemById(worm.heldItem);
     const evoBonus = worm.evolved ? 0.22 : 0;
     const itemBonus = worm.heldItemUsed ? 0 : item.weightBonus;
-    return Math.max(0.55, skin.weight + evoBonus + itemBonus);
+    return Math.max(0.55, baseWeight + evoBonus + itemBonus);
   }
 
   /**
    * Computes knockback resistance multiplier from species, weight, evolution, and held item.
    */
   static getEffectiveKnockbackMod(worm: WormEntity): number {
-    const skin = getSkinById(worm.skinId);
+    const baseKb = worm.normalized ? 1.0 : getSkinById(worm.skinId).knockbackTakenMod;
     const item = getHeldItemById(worm.heldItem);
     const itemMod = worm.heldItemUsed ? 1.0 : item.knockbackMod;
     const evoMod = worm.evolved ? 0.85 : 1.0;
-    return Math.max(0.42, skin.knockbackTakenMod * itemMod * evoMod);
+    return Math.max(0.42, baseKb * itemMod * evoMod);
   }
 
   static getEffectiveBlastRadius(
@@ -57,7 +57,7 @@ export class CombatResolver {
     weaponId: WeaponId,
     baseRadius: number,
   ): number {
-    if (!attacker || baseRadius <= 0) return baseRadius;
+    if (!attacker || baseRadius <= 0 || attacker.normalized) return baseRadius;
     const weapon = getWeaponById(weaponId);
     const skin = getSkinById(attacker.skinId);
     if (weapon.isSpecialOrAir && skin.specialBlastRadiusMod && skin.specialBlastRadiusMod > 1.0) {
@@ -80,7 +80,7 @@ export class CombatResolver {
     surfaceZones?: SurfaceZoneManager,
     weather?: WeatherId,
   ): { damageMod: number; knockbackMod: number; passiveName: string | null } {
-    if (!attacker || weaponId === 'mine') {
+    if (!attacker || weaponId === 'mine' || attacker.normalized) {
       return { damageMod: 1.0, knockbackMod: 1.0, passiveName: null };
     }
     const weapon = getWeaponById(weaponId);
@@ -512,7 +512,7 @@ export class CombatResolver {
 
   static computeFallDamage(worm: WormEntity, impactVy: number): number {
     const skin = getSkinById(worm.skinId);
-    if (skin.immuneToFallDamage) return 0;
+    if (!worm.normalized && skin.immuneToFallDamage) return 0;
     if (impactVy <= FALL_DAMAGE_THRESHOLD) return 0;
     return Math.max(
       1,
@@ -521,6 +521,7 @@ export class CombatResolver {
   }
 
   static canApplyStatus(worm: WormEntity, status: StatusEffectType): boolean {
+    if (worm.normalized) return true;
     const skin = getSkinById(worm.skinId);
     if (status === 'burn' && skin.immuneToBurn) return false;
     if (status === 'paralyze' && skin.immuneToParalyze) return false;

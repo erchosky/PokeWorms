@@ -121,8 +121,16 @@ export class AIController {
     const skin = getSkinById(worm.skinId);
     const item = getHeldItemById(worm.heldItem);
     const paralyzed = worm.status.paralyzeTurns > 0;
-    const jumpMult = skin.jumpMod * (worm.heldItemUsed ? 1 : item.jumpMod) * (paralyzed ? 0.8 : 1);
-    const baseSpeed = skin.moveSpeedMod * (worm.evolved ? 0.9 : 1) * (paralyzed ? 0.6 : 1);
+    const jumpMult =
+      (worm.normalized ? 1.0 : skin.jumpMod) *
+      (worm.heldItemUsed ? 1 : item.jumpMod) *
+      (paralyzed ? 0.8 : 1);
+    const itemSpeed = !worm.heldItemUsed && item.speedMod ? item.speedMod : 1.0;
+    const baseSpeed =
+      (worm.normalized ? 1.0 : skin.moveSpeedMod) *
+      itemSpeed *
+      (worm.evolved ? 0.9 : 1) *
+      (paralyzed ? 0.6 : 1);
     // Same airborne wind push as Physics.updateWorm (wind drifts a jumping worm a long way!)
     const weatherDef = getWeatherById(weather);
     const windResist = worm.heldItemUsed ? 1.0 : item.windResistMod;

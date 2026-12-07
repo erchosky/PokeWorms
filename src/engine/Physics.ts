@@ -528,7 +528,7 @@ export class Physics {
         if (controls.up) worm.rope.length = Math.max(36, worm.rope.length - 160 * dt);
         if (controls.down) worm.rope.length = Math.min(340, worm.rope.length + 160 * dt);
 
-        worm.vy += GRAVITY * skin.gravityMod * dt;
+        worm.vy += GRAVITY * (worm.normalized ? 1.0 : skin.gravityMod) * dt;
 
         // Tangent swing impulse from A/D
         const rx = worm.x - worm.rope.anchorX;
@@ -665,8 +665,8 @@ export class Physics {
           const horizSpd = Math.abs(worm.vx);
           outcome.landedImpactVy = Math.max(outcome.landedImpactVy, impactVy);
 
-          // Worms-style energetic multi-bounce & tumbling skim!
-          if ((worm.tumbling && impactVy > 155) || (impactVy > 200 && horizSpd > 75)) {
+          // Worms-style energetic multi-bounce & tumbling skim (only for blast launches or high falls, NEVER normal jumps!)
+          if ((worm.tumbling && impactVy > 155) || (impactVy > 340 && horizSpd > 140)) {
             const { nx, ny } = terrain.getSurfaceNormal(worm.x, testY + WORM_HALF_H, 2);
             const dot = worm.vx * nx + worm.vy * ny;
             if (dot < 0) {
@@ -687,14 +687,14 @@ export class Physics {
             }
           } else {
             worm.vy = 0;
-            if (horizSpd > 65 || worm.tumbling) {
-              // Enter Worms-style ground skid!
+            if (worm.tumbling || horizSpd > 145) {
+              // Enter Worms-style ground skid on high-speed blast landings
               worm.vx *= 0.78;
               worm.skidding = Math.abs(worm.vx) > 36;
               if (worm.skidding) outcome.skidding = true;
             } else {
-              worm.vx *= 0.25;
-              if (Math.abs(worm.vx) < 24) worm.vx = 0;
+              // Normal jump landing: crisp stop with zero downhill micro-bounce!
+              worm.vx = 0;
               worm.skidding = false;
             }
             worm.grounded = true;

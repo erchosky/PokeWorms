@@ -1,7 +1,12 @@
 import { MatchConfig } from './types';
+import { EngineNetworkSnapshot } from '../net/protocol';
+
+export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_APP_VERSION = '2.0';
 
 export interface SavedLocalMatch {
   version: number;
+  appVersion?: string;
   savedAt: number;
   config: MatchConfig;
   turnCount: number;
@@ -9,21 +14,27 @@ export interface SavedLocalMatch {
   activeTeamIndex: number;
   wind: number;
   waterLevel: number;
-  /** Compact engine snapshot produced by engine.exportStateSnapshot() */
-  snapshot: unknown;
+  suddenDeathActive?: boolean;
+  lastCrateRound?: number;
+  lastBiomeEventRound?: number;
+  rngState?: number;
+  /** Lossless RLE-encoded terrain bitmask so craters and girders survive reload 100% identically */
+  terrainRle?: number[];
+  snapshot: EngineNetworkSnapshot;
 }
 
 const SAVED_MATCH_KEY = 'pokeworms_saved_local_match_v1';
 
-export function saveLocalMatch(record: SavedLocalMatch): void {
+export function saveLocalMatch(record: SavedLocalMatch): boolean {
   try {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return false;
     const json = JSON.stringify(record);
     // Avoid bloating localStorage if snapshot is unusually large (> 1.5 MB)
-    if (json.length > 1_500_000) return;
+    if (json.length > 1_500_000) return false;
     localStorage.setItem(SAVED_MATCH_KEY, json);
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 
@@ -33,7 +44,12 @@ export function loadLocalMatch(): SavedLocalMatch | null {
     const raw = localStorage.getItem(SAVED_MATCH_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedLocalMatch;
-    if (!parsed || parsed.version !== 1 || !parsed.config || !parsed.snapshot) {
+    if (
+      !parsed ||
+      (parsed.version !== 1 && parsed.version !== SAVE_SCHEMA_VERSION) ||
+      !parsed.config ||
+      !parsed.snapshot
+    ) {
       return null;
     }
     // Discard stale saves older than 7 days

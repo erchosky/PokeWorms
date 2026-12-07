@@ -46,4 +46,13 @@ export class PRNG {
     copy.state = this.state;
     return copy;
   }
+
+  getState(): number {
+    return this.state >>> 0;
+  }
+
+  setState(state: number): void {
+    const clean = (Number.isFinite(state) ? state : 1) >>> 0;
+    this.state = clean === 0 ? 0x9e3779b9 : clean;
+  }
 }

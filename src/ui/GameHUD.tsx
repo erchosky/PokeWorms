@@ -23,8 +23,8 @@ import { getHeldItemById } from '../data/heldItems';
 import { TYPE_META } from '../data/typeChart';
 import { getWeaponById } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
+import { formatKeyCode } from '../engine/InputManager';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
-import { tr } from '../i18n';
 import { PhotoFilterId } from '../renderer/CanvasRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
@@ -102,6 +102,7 @@ export const GameHUD = memo(function GameHUD({
   const showFps = useGameStore((s) => s.showFps);
   const textScale = useGameStore((s) => s.textScale);
   const language = useGameStore((s) => s.language);
+  const keyBindings = useGameStore((s) => s.keyBindings);
   const photoMode = useGameStore((s) => s.photoMode);
   const photoFilter = useGameStore((s) => s.photoFilter);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
@@ -320,7 +321,9 @@ export const GameHUD = memo(function GameHUD({
           {/* First-Turn Quick Controls Helper so players immediately know how to play */}
           {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && !showTouchControls && (
             <div className="px-3 py-1 rounded-xl bg-amber-400/95 text-slate-950 text-[0.6875rem] font-black border-2 border-black shadow">
-              {tr('hud.firstTurnHint', language)}
+              {language === 'en'
+                ? `Controls: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Move · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Aim · ${formatKeyCode(keyBindings.fire)} Fire · ${formatKeyCode(keyBindings.arsenal)} Arsenal`
+                : `Controles: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Mover · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Apuntar · ${formatKeyCode(keyBindings.fire)} Disparar · ${formatKeyCode(keyBindings.arsenal)} Armas`}
             </div>
           )}
 

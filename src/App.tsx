@@ -22,7 +22,7 @@ import {
 import { saveLocalMatch } from './engine/MatchPersistence';
 import { InputState } from './engine/types';
 import { getLoadedOnlineClient, getOnlineClient } from './net/onlineRuntime';
-import { EngineNetworkSnapshot, MapPingPayload } from './net/protocol';
+import { MapPingPayload } from './net/protocol';
 import { CanvasRenderer } from './renderer/CanvasRenderer';
 import { assetLoader } from './renderer/AssetLoader';
 import { spriteLoader } from './renderer/SpriteLoader';
@@ -329,7 +329,7 @@ function MatchView() {
         if (snapshot.suddenDeathActive && musicSequencer.getTrack() !== 'sudden_death') {
           musicSequencer.setTrack('sudden_death');
         }
-        // Auto-save local offline match at the start of every turn so reloads never lose progress
+        // Auto-save local offline match asynchronously (never blocks onHudUpdate!) with full terrain RLE & PRNG
         if (
           !isTutorial &&
           !useOnlineStore.getState().inOnlineMatch &&
@@ -337,17 +337,11 @@ function MatchView() {
           snapshot.turnCount !== lastSavedTurn
         ) {
           lastSavedTurn = snapshot.turnCount;
-          saveLocalMatch({
-            version: 1,
-            savedAt: Date.now(),
-            config: activeMatchConfig,
-            turnCount: snapshot.turnCount,
-            roundCount: snapshot.roundCount,
-            activeTeamIndex: engine.activeTeamIndex,
-            wind: snapshot.wind,
-            waterLevel: snapshot.waterLevel,
-            snapshot: engine.getNetworkSnapshot(0),
-          });
+          window.setTimeout(() => {
+            if (engineRef.current === engine) {
+              saveLocalMatch(engine.exportLocalSaveState());
+            }
+          }, 0);
         }
         if (
           snapshot.phase === 'MATCH_OVER' &&
@@ -357,13 +351,31 @@ function MatchView() {
         ) {
           victoryScheduled = true;
           const summary = snapshot.matchSummary;
-          engine.replayRecorder.persistLastReplay(
-            summary.bestShot ?? null,
-            summary.finalKillShot ?? null,
-          );
+          // Persist replay asynchronously so MATCH_OVER tick stays fast
+          window.setTimeout(() => {
+            engine.replayRecorder.persistLastReplay(
+              summary.bestShot ?? null,
+              summary.finalKillShot ?? null,
+            );
+          }, 0);
+          // Forward anonymized weapon/skin balance telemetry in online matches
+          const liveOnline = useOnlineStore.getState();
+          if (liveOnline.inOnlineMatch && summary.weaponTelemetry) {
+            const client = getLoadedOnlineClient();
+            if (client) {
+              const weaponsPayload: Record<string, { shots: number; totalDamage: number; kos: number }> = {};
+              for (const [wid, st] of Object.entries(summary.weaponTelemetry)) {
+                if (st) weaponsPayload[wid] = { shots: st.uses, totalDamage: st.totalDamage, kos: st.kos };
+              }
+              void client.reportBalanceTelemetry({ weapons: weaponsPayload });
+            }
+          }
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
-            finishMatch(summary);
+            const pid = useOnlineStore.getState().inOnlineMatch
+              ? useOnlineStore.getState().playerId
+              : null;
+            finishMatch(summary, pid);
           }, 2000);
         }
       },
@@ -395,11 +407,8 @@ function MatchView() {
     engine.familyFilter = initStore.familyFilter;
     engineRef.current = engine;
     if (initStore.pendingResumeSave && !useOnlineStore.getState().inOnlineMatch) {
-      const savedSnap = initStore.pendingResumeSave.snapshot as EngineNetworkSnapshot;
-      if (savedSnap) {
-        engine.applyNetworkSnapshot(savedSnap);
-        renderer.syncTerrain(engine);
-      }
+      engine.restoreLocalSaveState(initStore.pendingResumeSave);
+      renderer.syncTerrain(engine);
       initStore.clearPendingResumeSave();
     }
     if (isTutorial) tutorialDirector = createTutorialDirector(engine);
@@ -696,12 +705,12 @@ function MatchView() {
       const code = e.code;
       const activeTeamNow = engine.getActiveTeam();
       if (activeTeamNow?.selectedWeapon === 'rock_girder') {
-        if (code === 'KeyQ') {
+        if (code === 'BracketLeft' || code === 'Comma') {
           e.preventDefault();
           engine.rotateGirder(-Math.PI / 12);
           return;
         }
-        if (code === 'KeyE') {
+        if (code === 'BracketRight' || code === 'Period') {
           e.preventDefault();
           engine.rotateGirder(Math.PI / 12);
           return;
@@ -734,11 +743,18 @@ function MatchView() {
       } else if (matchesActionKey(code, 'centerCamera', bindings)) {
         engine.centerCameraOnActiveWorm();
       } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
-        if (!e.repeat) engine.repeatLastShot(false);
-      } else if (e.key >= '1' && e.key <= '5') {
+        if (!e.repeat) engine.repeatLastShot();
+      } else if (
+        code === 'Digit1' ||
+        code === 'Digit2' ||
+        code === 'Digit3' ||
+        code === 'Digit4' ||
+        code === 'Digit5'
+      ) {
         if (canControlNow()) {
-          if (isOnline && onlineClient) onlineClient.sendSetFuse(Number(e.key));
-          else engine.setGrenadeFuse(Number(e.key), false);
+          const fuseSec = Number(code.slice(5));
+          if (isOnline && onlineClient) onlineClient.sendSetFuse(fuseSec);
+          else engine.setGrenadeFuse(fuseSec, false);
         }
       }
     };
@@ -799,7 +815,7 @@ function MatchView() {
       ) {
         engine.usingKeyboardTarget = false;
         if (isOnline && onlineClient) {
-          onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
           return;
         }
         if (engine.handleMapClick(worldPt.x, worldPt.y, false)) {
@@ -927,7 +943,7 @@ function MatchView() {
             t.clientY - canvasRect.top,
           );
           engine.usingKeyboardTarget = false;
-          if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y);
+          if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
           else engine.handleMapClick(worldPt.x, worldPt.y, false);
         }
       }
@@ -1014,29 +1030,49 @@ function MatchView() {
           return;
         }
 
-        // Poll standard Gamepad controller when connected
-        if (!pausedNow && !store.arsenalOpen) {
+        // Poll Gamepad controller (handles disconnect cleanly + Start button for Pause + resets on modal open)
+        if (pausedNow || store.arsenalOpen) {
+          if (gamepadWasActive) {
+            gamepadWasActive = false;
+            gamepadPoller.reset();
+            sendOrResetInputs(true);
+          }
+          const gpPause = gamepadPoller.poll();
+          if (gpPause?.pausePressed && !store.arsenalOpen) {
+            store.setPauseOpen(!store.pauseOpen);
+          }
+        } else {
           const gp = gamepadPoller.poll();
           if (gp) {
-            const anyGp =
-              gp.left || gp.right || gp.up || gp.down || gp.fireHeld || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
-            if (anyGp || gamepadWasActive) {
-              gamepadWasActive = anyGp;
-              sendOrSetInput({
-                left: gp.left,
-                right: gp.right,
-                up: gp.up,
-                down: gp.down,
-                fireHeld: gp.fireHeld,
-                fireJustPressed: gp.fireJustPressed,
-                fireJustReleased: gp.fireJustReleased,
-                jumpForward: gp.jumpForward,
-                jumpBack: gp.jumpBack,
-              });
+            if (gp.pausePressed) {
+              gamepadPoller.reset();
+              sendOrResetInputs(true);
+              store.setPauseOpen(true);
+            } else {
+              const anyGp =
+                gp.left || gp.right || gp.up || gp.down || gp.fireHeld || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
+              if (anyGp || gamepadWasActive) {
+                gamepadWasActive = anyGp;
+                sendOrSetInput({
+                  left: gp.left,
+                  right: gp.right,
+                  up: gp.up,
+                  down: gp.down,
+                  fireHeld: gp.fireHeld,
+                  fireJustPressed: gp.fireJustPressed,
+                  fireJustReleased: gp.fireJustReleased,
+                  jumpForward: gp.jumpForward,
+                  jumpBack: gp.jumpBack,
+                });
+              }
+              if (gp.toggleArsenal && canControlNow()) {
+                gamepadPoller.reset();
+                sendOrResetInputs(true);
+                store.setArsenalOpen(!store.arsenalOpen);
+              }
+              if (gp.centerCamera) engine.centerCameraOnActiveWorm();
+              if (gp.repeatShot && !isOnline) engine.repeatLastShot();
             }
-            if (gp.toggleArsenal && canControlNow()) store.setArsenalOpen(!store.arsenalOpen);
-            if (gp.centerCamera) engine.centerCameraOnActiveWorm();
-            if (gp.repeatShot && !isOnline) engine.repeatLastShot(false);
           }
         }
 
@@ -1221,7 +1257,7 @@ function MatchView() {
 
   const handleRepeatLastShot = useCallback(() => {
     if (!inOnlineMatch) {
-      engineRef.current?.repeatLastShot(false);
+      engineRef.current?.repeatLastShot();
     }
   }, [inOnlineMatch]);
 
