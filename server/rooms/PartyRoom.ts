@@ -73,6 +73,7 @@ export class PartyRoom extends Room {
   private serverPingProbe = new Map<string, { token: number; sentAt: number }>();
   private pingProbeSeq = 1;
   private creatorKey?: string;
+  private originalLeaderPlayerId?: string;
   private disposed = false;
 
   override onCreate(options: PartyCreateOptions = {}): void {
@@ -184,15 +185,22 @@ export class PartyRoom extends Room {
     this.onMessage<{ playerId?: string }>('kick_member', (client, msg) => {
       if (!msg || typeof msg !== 'object' || typeof msg.playerId !== 'string') return;
       if (client.sessionId !== this.leaderSessionId) return;
+      if (this.queueState === 'ready_check' || this.queueState === 'matched') {
+        client.send('room_error', {
+          message: 'No puedes expulsar miembros durante la confirmación de partida.',
+        });
+        return;
+      }
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
       const target = Array.from(this.members.values()).find((m) => m.playerId === msg.playerId);
       if (!target || target.sessionId === this.leaderSessionId) return;
-      const targetIp = this.sessionIp.get(target.sessionId);
-      this.messageGuard.markKicked(
-        target.playerId,
-        target.playerId.startsWith('guest_') ? targetIp : undefined,
-      );
+      if (this.originalLeaderPlayerId && target.playerId === this.originalLeaderPlayerId) {
+        client.send('room_error', { message: 'No puedes expulsar al creador original del grupo.' });
+        return;
+      }
+      // Room-scoped kick only: never globally revoke guest identity or block household IP
+      this.messageGuard.markKicked(target.playerId, undefined, false);
       const targetClient = this.clients.find((c) => c.sessionId === target.sessionId);
       targetClient?.send('room_error', { message: 'Has sido expulsado del grupo por el líder.' });
       targetClient?.leave(4009, 'Kicked by party leader');
@@ -229,7 +237,8 @@ export class PartyRoom extends Room {
       if (!this.members.has(client.sessionId)) return;
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
-      if (this.queueState === 'matched') {
+      // Only unlock the whole party if the leader reports failure or no other members remain transitioning
+      if (this.queueState === 'matched' && (client.sessionId === this.leaderSessionId || this.members.size <= 1)) {
         this.resetMatchedToIdle('No se pudo entrar a la sala encontrada. El grupo está listo de nuevo.');
       }
     });
@@ -431,6 +440,7 @@ export class PartyRoom extends Room {
     if (auth?.guestToken) this.sessionGuestToken.set(client.sessionId, auth.guestToken);
     if (!this.creatorKey) {
       this.creatorKey = playerId;
+      this.originalLeaderPlayerId = playerId;
       connectionGuard.registerRoomCreator(this.creatorKey, this.roomId);
       // Guests creating a party default to Casual (avoid instant Ranked error!)
       if (!this.explicitQueueType && !auth?.isAccount) {

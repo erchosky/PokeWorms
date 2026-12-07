@@ -17,7 +17,9 @@ export type SecurityEventType =
   | 'BAN_APPLIED'
   | 'DB_BACKUP'
   | 'PLAYER_REPORT'
-  | 'ADMIN_AUTH_FAILED';
+  | 'ADMIN_AUTH_FAILED'
+  | 'ADMIN_ACTION'
+  | 'TOKEN_ROTATED';
 
 export interface SecurityLogRecord {
   ts: string;

@@ -6,9 +6,11 @@ import { getWeatherById, WeatherId } from '../data/weather';
 import { CombatResolver } from './CombatResolver';
 import { Physics } from './Physics';
 import { PRNG } from './PRNG';
+import { SurfaceZoneManager } from './SurfaceZoneManager';
 import { TERRAIN_ROCK, TerrainMask } from './TerrainMask';
 import {
   ControllerType,
+  CrateEntity,
   getAiDifficultyLevel,
   InputState,
   GRAVITY,
@@ -119,8 +121,16 @@ export class AIController {
     const skin = getSkinById(worm.skinId);
     const item = getHeldItemById(worm.heldItem);
     const paralyzed = worm.status.paralyzeTurns > 0;
-    const jumpMult = skin.jumpMod * (worm.heldItemUsed ? 1 : item.jumpMod) * (paralyzed ? 0.8 : 1);
-    const baseSpeed = skin.moveSpeedMod * (worm.evolved ? 0.9 : 1) * (paralyzed ? 0.6 : 1);
+    const jumpMult =
+      (worm.normalized ? 1.0 : skin.jumpMod) *
+      (worm.heldItemUsed ? 1 : item.jumpMod) *
+      (paralyzed ? 0.8 : 1);
+    const itemSpeed = !worm.heldItemUsed && item.speedMod ? item.speedMod : 1.0;
+    const baseSpeed =
+      (worm.normalized ? 1.0 : skin.moveSpeedMod) *
+      itemSpeed *
+      (worm.evolved ? 0.9 : 1) *
+      (paralyzed ? 0.6 : 1);
     // Same airborne wind push as Physics.updateWorm (wind drifts a jumping worm a long way!)
     const weatherDef = getWeatherById(weather);
     const windResist = worm.heldItemUsed ? 1.0 : item.windResistMod;
@@ -262,6 +272,8 @@ export class AIController {
     waterLevel: number;
     rng: PRNG;
     isCharging: boolean;
+    crates?: readonly CrateEntity[];
+    surfaceZones?: SurfaceZoneManager;
   }): AIActionCommand {
     const {
       dt,
@@ -276,6 +288,8 @@ export class AIController {
       waterLevel,
       rng,
       isCharging,
+      crates = [],
+      surfaceZones,
     } = params;
 
     const cmd: AIActionCommand = { input: emptyInput() };
@@ -299,15 +313,34 @@ export class AIController {
           ((b.x - worm.x) * (b.x - worm.x) + (b.y - worm.y) * (b.y - worm.y)),
       )[0];
       const towardEnemy: -1 | 1 = nearest && nearest.x < worm.x ? -1 : 1;
+      // Check for safe nearby crate pickup (medkit, berry, ammo) before committing to walking toward enemy!
+      let walkDirCandidate: -1 | 1 = towardEnemy;
+      let forceCrateWalk = false;
+      const nearbyCrate = crates.find(
+        (c) =>
+          c.alive &&
+          c.kind !== 'mine' &&
+          c.grounded &&
+          Math.abs(c.x - worm.x) <= 135 &&
+          Math.abs(c.y - worm.y) <= 45,
+      );
+      if (nearbyCrate) {
+        const cDir: -1 | 1 = nearbyCrate.x >= worm.x ? 1 : -1;
+        if (this.isDirectionSafeToWalk(terrain, worm, cDir, waterLevel)) {
+          walkDirCandidate = cDir;
+          forceCrateWalk = true;
+        }
+      }
       const canWalkSafely = this.isDirectionSafeToWalk(
         terrain,
         worm,
-        towardEnemy,
+        walkDirCandidate,
         waterLevel,
       );
       const aiLevel = getAiDifficultyLevel(controller);
       const shouldWalk =
-        aiLevel >= 2 && worm.stamina > 25 && canWalkSafely && rng.chance(0.25 + aiLevel * 0.1);
+        (forceCrateWalk && aiLevel >= 2 && worm.stamina > 15) ||
+        (aiLevel >= 2 && worm.stamina > 25 && canWalkSafely && rng.chance(0.28 + aiLevel * 0.1));
       this.plan = {
         weaponId: 'flamethrower',
         targetWormId: nearest?.id ?? worm.id,
@@ -315,8 +348,12 @@ export class AIController {
         desiredAimAngle: 0.45,
         desiredPower: 0.55,
         stage: shouldWalk ? 'walking' : 'planning',
-        stageTimer: shouldWalk ? rng.range(0.25, 0.5) : 0.25,
-        walkDir: shouldWalk ? towardEnemy : 0,
+        stageTimer: forceCrateWalk
+          ? Math.min(1.2, Math.abs((nearbyCrate?.x ?? worm.x) - worm.x) / 68 + 0.15)
+          : shouldWalk
+            ? rng.range(0.25, 0.55)
+            : 0.28,
+        walkDir: shouldWalk ? walkDirCandidate : 0,
         retreatDir: (-towardEnemy) as -1 | 1,
       };
     }
@@ -355,9 +392,11 @@ export class AIController {
         worms,
         terrain,
         wind: wind * getWeatherById(weather).windAmplifier,
+        weather,
         waterLevel,
         rng,
         disallowTeleport: this.clickFailedCount > 0,
+        surfaceZones,
       });
       Object.assign(plan, solved);
       cmd.selectWeapon = plan.weaponId;
@@ -422,9 +461,11 @@ export class AIController {
     worms: readonly WormEntity[];
     terrain: TerrainMask;
     wind: number;
+    weather?: WeatherId;
     waterLevel: number;
     rng: PRNG;
     disallowTeleport: boolean;
+    surfaceZones?: SurfaceZoneManager;
   }): Partial<AIPlan> {
     const {
       controller,
@@ -433,9 +474,11 @@ export class AIController {
       worms,
       terrain,
       wind,
+      weather,
       waterLevel,
       rng,
       disallowTeleport,
+      surfaceZones,
     } = params;
 
     const enemies = worms.filter(
@@ -450,10 +493,11 @@ export class AIController {
     }
 
     const level = getAiDifficultyLevel(controller);
-    const angleSpreadByLevel = [0, 13.5, 8.5, 5.0, 2.8, 1.3];
-    const powerSpreadByLevel = [0, 0.16, 0.1, 0.06, 0.035, 0.018];
-    const angleSpreadDeg = angleSpreadByLevel[level] ?? 5.0;
-    const powerSpread = powerSpreadByLevel[level] ?? 0.06;
+    // Smooth difficulty progression from novice (Lv1) to champion (Lv5)
+    const angleSpreadByLevel = [0, 9.0, 6.2, 4.0, 2.4, 1.3];
+    const powerSpreadByLevel = [0, 0.12, 0.085, 0.055, 0.032, 0.016];
+    const angleSpreadDeg = angleSpreadByLevel[level] ?? 4.0;
+    const powerSpread = powerSpreadByLevel[level] ?? 0.055;
 
     const availableWeapons = WEAPONS.filter(
       (w) =>
@@ -461,6 +505,44 @@ export class AIController {
         (team.ammo[w.id] === Infinity || (team.ammo[w.id] ?? 0) > 0),
     );
     const hasWeapon = (id: WeaponId) => availableWeapons.some((w) => w.id === id);
+
+    // 0) Weather synergy (Lv3+): cast Rain Dance or Sunny Day when team elements benefit strongly
+    if (level >= 3 && weather !== 'rain' && hasWeapon('rain_dance')) {
+      const waterAllies = worms.filter(
+        (w) => w.alive && w.teamId === worm.teamId && (w.type === 'water' || w.type === 'electric'),
+      ).length;
+      const fireEnemies = enemies.filter((e) => e.type === 'fire').length;
+      if ((waterAllies >= 2 || (waterAllies >= 1 && fireEnemies >= 1)) && rng.chance(0.28)) {
+        return {
+          weaponId: 'rain_dance',
+          targetWormId: enemies[0].id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.5,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.55,
+        };
+      }
+    }
+    if (level >= 3 && weather !== 'sun' && hasWeapon('sunny_day')) {
+      const fireGrassAllies = worms.filter(
+        (w) => w.alive && w.teamId === worm.teamId && (w.type === 'fire' || w.type === 'grass'),
+      ).length;
+      const waterEnemies = enemies.filter((e) => e.type === 'water').length;
+      if ((fireGrassAllies >= 2 || (fireGrassAllies >= 1 && waterEnemies >= 1)) && rng.chance(0.28)) {
+        return {
+          weaponId: 'sunny_day',
+          targetWormId: enemies[0].id,
+          desiredFacing: worm.facing,
+          desiredAimAngle: 0.5,
+          desiredPower: 0.5,
+          retreatDir: (-worm.facing) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 0.55,
+        };
+      }
+    }
 
     // 1) Melee Iron Tail if an enemy is within reach AND clear line of sight
     for (const enemy of enemies) {
@@ -484,6 +566,64 @@ export class AIController {
             retreatDir: (-facing) as -1 | 1,
             stage: 'aiming',
             stageTimer: 1.0,
+          };
+        }
+      }
+    }
+
+    // 1b) Hyper Beam (Lv3+): fire directly when an enemy is in clean horizontal line of sight (< 410px)
+    if (level >= 3 && hasWeapon('hyper_beam')) {
+      for (const enemy of enemies) {
+        const dx = enemy.x - worm.x;
+        const dy = enemy.y - worm.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= 95 && dist <= 415 && Math.abs(dy) < dist * 0.55) {
+          const facing: 1 | -1 = dx >= 0 ? 1 : -1;
+          const localAngle = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, -Math.atan2(dy, Math.abs(dx))));
+          const blockedByRock = terrain.raycast(worm.x, worm.y - 4, dx / dist, dy / dist, dist - 12, 4);
+          const allyInLine = allies.some(
+            (a) => Math.hypot(a.x - worm.x, a.y - worm.y) < dist && Math.abs((a.y - worm.y) * dx - (a.x - worm.x) * dy) / dist < 34,
+          );
+          if (!allyInLine && (!blockedByRock || enemy.hp <= 55) && rng.chance(0.55)) {
+            return {
+              weaponId: 'hyper_beam',
+              targetWormId: enemy.id,
+              desiredFacing: facing,
+              desiredAimAngle: localAngle,
+              desiredPower: 1,
+              retreatDir: (-facing) as -1 | 1,
+              stage: 'aiming',
+              stageTimer: 1.1,
+            };
+          }
+        }
+      }
+    }
+
+    // 1c) Rolling Voltorb (Lv2+): release toward a grounded enemy on flat/downhill slope within 90-260px
+    if (level >= 2 && hasWeapon('rolling_voltorb')) {
+      for (const enemy of enemies) {
+        const dx = enemy.x - worm.x;
+        const dy = enemy.y - worm.y;
+        const dist = Math.hypot(dx, dy);
+        const dir: 1 | -1 = dx >= 0 ? 1 : -1;
+        if (
+          dist >= 90 &&
+          dist <= 260 &&
+          dy >= -25 &&
+          dy <= 140 &&
+          this.isDirectionSafeToWalk(terrain, worm, dir, waterLevel) &&
+          rng.chance(0.32)
+        ) {
+          return {
+            weaponId: 'rolling_voltorb',
+            targetWormId: enemy.id,
+            desiredFacing: dir,
+            desiredAimAngle: 0.15,
+            desiredPower: 0.5,
+            retreatDir: (-dir) as -1 | 1,
+            stage: 'aiming',
+            stageTimer: 0.9,
           };
         }
       }
@@ -517,11 +657,15 @@ export class AIController {
     }
 
     let bestShot: BestShot | null = null;
-    // Sort enemies by proximity + low HP and cap full ballistic evaluation to top 3 targets (< 1.2ms budget!)
+    // Sort enemies by proximity, low HP, and GRUDGE/REVENGE preference (AI remembers who hurt it!)
     const prioritizedEnemies = [...enemies]
       .sort((a, b) => {
-        const da = (a.x - worm.x) ** 2 + (a.y - worm.y) ** 2;
-        const db = (b.x - worm.x) ** 2 + (b.y - worm.y) ** 2;
+        const revengeA =
+          a.id === worm.grudgeTargetWormId || a.id === worm.lastDamagedByWormId ? -180000 : 0;
+        const revengeB =
+          b.id === worm.grudgeTargetWormId || b.id === worm.lastDamagedByWormId ? -180000 : 0;
+        const da = (a.x - worm.x) ** 2 + (a.y - worm.y) ** 2 + revengeA;
+        const db = (b.x - worm.x) ** 2 + (b.y - worm.y) ** 2 + revengeB;
         return da + a.hp * 2200 - (db + b.hp * 2200);
       })
       .slice(0, 3);
@@ -586,14 +730,30 @@ export class AIController {
         });
         if (!solved) continue;
 
+        const weatherMod = getWeatherById(weather).typeDamageMods[wDef.type] ?? 1.0;
         let score =
-          wDef.baseDamage * eff.multiplier * (1 + nearbyEnemies * 0.65) -
+          wDef.baseDamage * eff.multiplier * weatherMod * (1 + nearbyEnemies * 0.65) -
           solved.missDist * 0.9;
-        if (wDef.baseDamage * eff.multiplier >= enemy.hp) score += 45;
-        if (nearEdge && weaponId === 'hydro_pump') score += 38;
+        if (wDef.baseDamage * eff.multiplier * weatherMod >= enemy.hp) score += 48;
+        if (enemy.id === worm.grudgeTargetWormId || enemy.id === worm.lastDamagedByWormId) {
+          score += 18;
+        }
+        // Push-to-water tactical bonus
+        if (nearEdge && (weaponId === 'hydro_pump' || wDef.knockback >= 1.4)) score += 44;
+        // Elemental zone combo synergy bonus
+        if (surfaceZones) {
+          const enemyZones = surfaceZones.zones.filter(
+            (z) => Math.hypot(z.x - enemy.x, z.y - enemy.y) <= z.radius + 44,
+          );
+          for (const z of enemyZones) {
+            if (wDef.type === 'fire' && (z.kind === 'toxic' || z.kind === 'bush')) score += 34;
+            if (wDef.type === 'electric' && z.kind === 'water') score += 32;
+            if (wDef.type === 'water' && z.kind === 'fire') score += 26;
+          }
+        }
         if (dist < 130 && wDef.blastRadius > 55) score -= 60;
         if (wDef.initialAmmo !== Infinity && eff.multiplier <= 1.0 && nearbyEnemies === 0) {
-          score -= 10;
+          score -= 8;
         }
 
         if (!bestShot || score > bestShot.score) {
@@ -649,6 +809,20 @@ export class AIController {
             stageTimer: 1.0,
           };
         }
+      }
+
+      if (hasWeapon('vine_whip') && level >= 3 && worm.y > waterLevel - 280 && rng.chance(0.45)) {
+        const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
+        return {
+          weaponId: 'vine_whip',
+          targetWormId: target.id,
+          desiredFacing: dir,
+          desiredAimAngle: 1.05,
+          desiredPower: 1,
+          retreatDir: dir,
+          stage: 'aiming',
+          stageTimer: 0.75,
+        };
       }
 
       if (hasWeapon('dig')) {

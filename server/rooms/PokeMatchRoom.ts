@@ -35,6 +35,7 @@ import {
   OnlineQueueType,
   OnlineRoomPrivacy,
   OnlineTeamSide,
+  PROTOCOL_VERSION,
   QUICK_EMOTES,
   QuickEmoteId,
   SurrenderVoteState,
@@ -48,11 +49,13 @@ import {
   INTERNAL_MATCHMAKER_TOKEN,
   isMeaningfulInput,
   isReservedDisplayName,
+  reconcileLagCompensatedPower,
   resolveRoomAuth,
   RoomMessageGuard,
   sanitizeInputPatch,
   validateWorldCoords,
 } from '../security/roomSecurity';
+import { TournamentManager } from './TournamentManager';
 import {
   sanitizeChatMessage,
   sanitizeDisplayName,
@@ -88,6 +91,8 @@ interface MatchRoomJoinOptions {
   skinId?: PokemonSkinId;
   teamIndex?: OnlineTeamSide;
   partyCode?: string;
+  protocolVersion?: number;
+  spectate?: boolean;
 }
 
 const VALID_SKIN_IDS = new Set<string>(POKEMON_SKINS.map((s) => s.id));
@@ -98,6 +103,7 @@ const VALID_SCHEME_IDS = new Set<string>(MATCH_SCHEMES.map((s) => s.id));
 const VALID_WEAPON_IDS = new Set<string>(WEAPONS.map((w) => w.id));
 const VALID_EMOTE_IDS = new Set<string>(QUICK_EMOTES.map((e) => e.id));
 const MAX_CARVE_HISTORY = 2000;
+const MAX_SPECTATORS = 12;
 
 function sanitizeHeldItem(raw: unknown): HeldItemId {
   if (typeof raw === 'string' && VALID_ITEM_IDS.has(raw)) {
@@ -135,6 +141,11 @@ export class PokeMatchRoom extends Room {
 
   private players = new Map<string, LobbyPlayerInfo>(); // keyed by playerId
   private sessionToPlayerId = new Map<string, string>();
+  private spectators = new Map<string, { playerId: string; name: string }>(); // sessionId -> read-only spectator
+  private tournament = new TournamentManager();
+  private playerChargeStartMs = new Map<string, number>();
+  private cachedTerrainRleVersion = -1;
+  private cachedTerrainRle: number[] | null = null;
   private expectedAssignments = new Map<string, ExpectedPlayerAssignment>();
   private autoStartRoom: boolean = false;
   private isMatchedRoom: boolean = false;
@@ -211,7 +222,8 @@ export class PokeMatchRoom extends Room {
         : 'private';
     const roomCode = roomRegistry.allocateMatchCode(this.roomId);
 
-    this.maxClients = maxPerTeamFor(mode) * 2;
+    // Reserve separate slots for up to MAX_SPECTATORS so spectators NEVER steal player slots!
+    this.maxClients = maxPerTeamFor(mode) * 2 + MAX_SPECTATORS;
     this.autoStartRoom = isInternalMatchmaker && Boolean(options.autoStart);
     this.isMatchedRoom = isInternalMatchmaker && Boolean(options.isMatchedRoom || options.autoStart);
     this.isRankedMatch = isInternalMatchmaker && Boolean(options.isRankedMatch);
@@ -328,10 +340,19 @@ export class PokeMatchRoom extends Room {
 
   private kickPlayerById(playerId: string, reason: string): void {
     const p = this.players.get(playerId);
-    if (!p) return;
-    const c = this.clients.find((cl) => cl.sessionId === p.sessionId);
-    c?.send('room_error', { message: reason });
-    c?.leave(4009, reason);
+    if (p) {
+      const c = this.clients.find((cl) => cl.sessionId === p.sessionId);
+      c?.send('room_error', { message: reason });
+      c?.leave(4009, reason);
+    }
+    // Also kick if the banned/revoked account is watching as a Spectator!
+    for (const [sid, spec] of this.spectators.entries()) {
+      if (spec.playerId === playerId) {
+        const c = this.clients.find((cl) => cl.sessionId === sid);
+        c?.send('room_error', { message: reason });
+        c?.leave(4009, reason);
+      }
+    }
   }
 
   private kickClientsByIp(ip: string, reason: string): void {
@@ -348,7 +369,10 @@ export class PokeMatchRoom extends Room {
     if (methodName === 'onAuth') return;
     // Log ONLY safe message (never dump raw client objects or tokens!)
     console.error(`[PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}:`, err.message);
-    if (methodName === 'onCreate' || methodName === 'onDispose') {
+    if (methodName === 'onCreate' || methodName === 'onDispose' || this.phase === 'playing') {
+      this.engine = null;
+      this.phase = 'finished';
+      this.autoDispose = true;
       this.broadcast('room_error', {
         message: 'La sala encontró un error interno inesperado y se cerrará.',
       });
@@ -507,11 +531,15 @@ export class PokeMatchRoom extends Room {
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
 
       if (msg.mode && (msg.mode === '1v1' || msg.mode === '4v4') && msg.mode !== this.settings.mode) {
-        const nextMax = maxPerTeamFor(msg.mode) * 2;
-        if (this.players.size <= nextMax) {
-          this.settings.mode = msg.mode;
-          this.maxClients = nextMax;
-          this.rebalanceTeamsForMode();
+        if (this.tournament.isActive()) {
+          client.send('room_error', { message: 'No puedes cambiar el modo mientras haya un torneo en curso.' });
+        } else {
+          const nextMax = maxPerTeamFor(msg.mode) * 2;
+          if (this.players.size <= nextMax) {
+            this.settings.mode = msg.mode;
+            this.maxClients = nextMax + MAX_SPECTATORS;
+            this.rebalanceTeamsForMode();
+          }
         }
       }
       if (msg.biome && VALID_BIOME_IDS.has(msg.biome)) {
@@ -577,24 +605,37 @@ export class PokeMatchRoom extends Room {
       this.beginCountdown(this.defaultCountdownSeconds);
     });
 
-    // Host protection controls for private/custom lobbies: kick & lock
+    // Host protection controls for private/custom lobbies: kick (players OR spectators) & lock
     this.onMessage<{ playerId?: string }>('kick_player', (client, msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (client.sessionId !== this.hostSessionId || this.isMatchedRoom || this.phase !== 'lobby') return;
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
-      const target = typeof msg.playerId === 'string' ? this.players.get(msg.playerId) : undefined;
-      if (!target || target.sessionId === this.hostSessionId) return;
-      // Protect original room creator from being permanently kicked after a brief disconnect!
-      if (this.originalHostPlayerId && target.playerId === this.originalHostPlayerId) {
-        client.send('room_error', { message: 'No puedes expulsar al creador original de la sala.' });
+      if (typeof msg.playerId !== 'string') return;
+      const target = this.players.get(msg.playerId);
+      if (target) {
+        if (target.sessionId === this.hostSessionId) return;
+        if (this.originalHostPlayerId && target.playerId === this.originalHostPlayerId) {
+          client.send('room_error', { message: 'No puedes expulsar al creador original de la sala.' });
+          return;
+        }
+        // Room-scoped kick ONLY: never revoke global guest identity or block household IP!
+        this.messageGuard.markKicked(target.playerId, undefined, false);
+        const targetClient = this.clients.find((c) => c.sessionId === target.sessionId);
+        targetClient?.send('room_error', { message: 'Has sido expulsado de la sala por el anfitrión.' });
+        targetClient?.leave(4009, 'Kicked by host');
         return;
       }
-      const targetIp = this.sessionIp.get(target.sessionId);
-      this.messageGuard.markKicked(target.playerId, target.isAccount ? undefined : targetIp);
-      const targetClient = this.clients.find((c) => c.sessionId === target.sessionId);
-      targetClient?.send('room_error', { message: 'Has sido expulsado de la sala por el anfitrión.' });
-      targetClient?.leave(4009, 'Kicked by host');
+      // Allow host to kick spectators by playerId as well
+      for (const [sid, spec] of this.spectators.entries()) {
+        if (spec.playerId === msg.playerId) {
+          this.messageGuard.markKicked(spec.playerId, undefined, false);
+          const targetClient = this.clients.find((c) => c.sessionId === sid);
+          targetClient?.send('room_error', { message: 'Has sido expulsado de la sala por el anfitrión.' });
+          targetClient?.leave(4009, 'Kicked by host');
+          return;
+        }
+      }
     });
 
     this.onMessage<{ locked?: boolean }>('set_locked', (client, msg) => {
@@ -603,6 +644,13 @@ export class PokeMatchRoom extends Room {
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
       this.roomLocked = Boolean(msg.locked);
+      if (this.roomLocked && this.spectators.size > 0) {
+        for (const sid of Array.from(this.spectators.keys())) {
+          const specClient = this.clients.find((c) => c.sessionId === sid);
+          specClient?.send('room_error', { message: 'El anfitrión ha bloqueado la sala.' });
+          specClient?.leave(4009, 'Room locked');
+        }
+      }
       this.syncRegistry();
       this.broadcastLobbyState();
     });
@@ -622,6 +670,59 @@ export class PokeMatchRoom extends Room {
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
       this.resetToLobby();
+    });
+
+    this.onMessage('start_tournament', (client) => {
+      if (client.sessionId !== this.hostSessionId || this.isMatchedRoom || this.phase !== 'lobby') return;
+      if (this.settings.privacy === 'public') {
+        client.send('room_error', { message: 'Los torneos solo se pueden iniciar en salas privadas.' });
+        return;
+      }
+      const ip = this.sessionIp.get(client.sessionId);
+      if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
+      const connected = Array.from(this.players.values())
+        .filter((p) => p.connected)
+        .map((p) => ({ playerId: p.playerId, name: p.name, elo: p.elo }));
+      const res = this.tournament.start(connected);
+      if (!res.ok) {
+        client.send('room_error', { message: res.error });
+        return;
+      }
+      this.tournament.setPreviousRoomSettings(this.settings.mode, this.settings.fillWithBots);
+      this.settings.mode = '1v1';
+      this.settings.fillWithBots = false;
+      const cur = this.tournament.getCurrentMatch();
+      const byeNote = res.byeCount > 0 ? ` (${res.byeCount} pase(s) directo(s) BYE por ranking ELO)` : '';
+      this.pushChat(
+        undefined,
+        'Sistema',
+        -1,
+        `🏆 ¡Torneo casual de ${res.state.size} plazas iniciado${byeNote}! Primer cruce: ${cur?.playerAName ?? '?'} vs ${cur?.playerBName ?? '?'}.`,
+        true,
+      );
+      this.broadcastLobbyState();
+    });
+
+    this.onMessage('cancel_tournament', (client) => {
+      if (client.sessionId !== this.hostSessionId || this.isMatchedRoom) return;
+      const ip = this.sessionIp.get(client.sessionId);
+      if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
+      if (!this.tournament.getSnapshot()) return;
+      const prev = this.tournament.getPreviousRoomSettings();
+      this.tournament.reset();
+      if (prev) {
+        this.settings.mode = prev.mode;
+        this.settings.fillWithBots = prev.fillWithBots;
+        this.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+      }
+      this.pushChat(
+        undefined,
+        'Sistema',
+        -1,
+        '🏆 El anfitrión ha cancelado el torneo (la partida en curso continúa como casual).',
+        true,
+      );
+      this.broadcastLobbyState();
     });
 
     this.onMessage('rematch_vote', (client) => {
@@ -708,22 +809,30 @@ export class PokeMatchRoom extends Room {
     this.onMessage('surrender_vote', (client) => {
       if (this.phase !== 'playing' || !this.engine) return;
       const player = this.getPlayerByClient(client);
-      if (!player) return;
+      if (!player || !this.participatingPlayerIds.has(player.playerId)) return;
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip, userId: player.playerId })) return;
 
-      const side = player.teamIndex;
+      // In tournament matches, map side strictly to active bracket slot (never lobby teamIndex!)
+      let side: OnlineTeamSide = player.teamIndex;
+      if (this.tournament.isActive()) {
+        const cur = this.tournament.getCurrentMatch();
+        if (!cur || (cur.playerAId !== player.playerId && cur.playerBId !== player.playerId)) return;
+        side = cur.playerAId === player.playerId ? 0 : 1;
+      }
       const now = Date.now();
-      // Count participating teammates who are connected OR dropped < 30s ago (so a 2s WiFi blip
-      // never lets 1 griefer unilaterally surrender for the whole team, while true abandons >=30s don't lock surrender!)
       let eligibleHumans = 0;
-      for (const p of this.players.values()) {
-        if (p.teamIndex !== side || !this.participatingPlayerIds.has(p.playerId)) continue;
-        if (p.connected) {
-          eligibleHumans++;
-        } else if (!this.abandonedPlayerIds.has(p.playerId)) {
-          const droppedAt = this.disconnectedAtByPlayerId.get(p.playerId) ?? 0;
-          if (now - droppedAt < 30_000) eligibleHumans++;
+      if (this.tournament.isActive()) {
+        eligibleHumans = 1;
+      } else {
+        for (const p of this.players.values()) {
+          if (p.teamIndex !== side || !this.participatingPlayerIds.has(p.playerId)) continue;
+          if (p.connected) {
+            eligibleHumans++;
+          } else if (!this.abandonedPlayerIds.has(p.playerId)) {
+            const droppedAt = this.disconnectedAtByPlayerId.get(p.playerId) ?? 0;
+            if (now - droppedAt < 30_000) eligibleHumans++;
+          }
         }
       }
       const required = Math.max(1, Math.ceil(eligibleHumans * 0.75));
@@ -835,13 +944,40 @@ export class PokeMatchRoom extends Room {
         return;
       }
       if (msg.patch && typeof msg.patch === 'object') {
-        // ANTI-CHEAT: NEVER accept client-supplied firePower in authoritative rooms (prevents +22% ranked spoofing!)
         const safePatch = sanitizeInputPatch(msg.patch, false);
         if (!safePatch) return;
         if (this.afkTakenOverIds.has(player.playerId) && isMeaningfulInput(safePatch)) {
           this.reclaimPlayerControl(player);
         }
         if (!this.engine.canPlayerControl(player.playerId)) return;
+
+        // Track charge start & apply bounded lag-compensated shot power on release so
+        // RTT jitter never skews ranked shots while still blocking instant-max-power spoofing.
+        const nowMs = Date.now();
+        if (safePatch.fireJustPressed || (safePatch.fireHeld && !this.playerChargeStartMs.has(player.playerId))) {
+          this.playerChargeStartMs.set(player.playerId, nowMs);
+        }
+        if (safePatch.cancelCharge) {
+          this.playerChargeStartMs.delete(player.playerId);
+        }
+        if (safePatch.fireJustReleased) {
+          const startedAt = this.playerChargeStartMs.get(player.playerId);
+          this.playerChargeStartMs.delete(player.playerId);
+          const activeWorm = this.engine.getActiveWorm();
+          const serverRatio =
+            activeWorm && activeWorm.isCharging
+              ? activeWorm.chargeRatio
+              : startedAt !== undefined
+                ? Math.max(0.08, Math.min(1, (nowMs - startedAt) / 1150))
+                : 0.5;
+          const boundedPower = reconcileLagCompensatedPower(
+            (msg.patch as { firePower?: unknown }).firePower,
+            serverRatio,
+          );
+          if (boundedPower !== undefined) {
+            safePatch.firePower = boundedPower;
+          }
+        }
 
         if (player.playerId === this.lastTurnOwnerPlayerId && isMeaningfulInput(safePatch)) {
           this.turnHadHumanInput = true;
@@ -927,7 +1063,8 @@ export class PokeMatchRoom extends Room {
         messageType: 'map_click',
       });
       if (coords) {
-        this.engine.handleMapClick(coords.wx, coords.wy, false);
+        const angle = typeof msg.angle === 'number' && Number.isFinite(msg.angle) ? msg.angle : undefined;
+        this.engine.handleMapClick(coords.wx, coords.wy, false, angle);
       }
     });
 
@@ -1012,12 +1149,22 @@ export class PokeMatchRoom extends Room {
   ): {
     playerId: string;
     isAccount: boolean;
+    isSpectator: boolean;
     guestToken?: string;
     authenticatedName?: string;
     authenticatedSkin?: PokemonSkinId;
     elo: number;
     ip: string;
   } {
+    if (
+      typeof options.protocolVersion === 'number' &&
+      options.protocolVersion !== PROTOCOL_VERSION
+    ) {
+      throw new Error(
+        `Versión incompatible (cliente v${options.protocolVersion}, servidor v${PROTOCOL_VERSION}). Recarga la página.`,
+      );
+    }
+
     const normalizedOpts = {
       authToken:
         typeof options.authToken === 'string' && !options.authToken.startsWith('gst_')
@@ -1033,12 +1180,45 @@ export class PokeMatchRoom extends Room {
 
     const resolved = resolveRoomAuth(normalizedOpts, context);
     const playerId = resolved.playerId;
+    const wantsSpectate = options.spectate === true && !this.players.has(playerId);
 
     // Block rejoining after being kicked for spam or kicked by host
     // (for accounts: strictly by playerId; for guests: playerId + short 5-min guest IP cooldown!)
     if (this.messageGuard.isKicked(playerId, resolved.ip, resolved.isAccount)) {
       connectionGuard.releaseConnection(resolved.ip);
       throw new Error('Has sido expulsado de esta sala.');
+    }
+
+    if (wantsSpectate) {
+      if (this.isMatchedRoom || this.isRankedMatch) {
+        connectionGuard.releaseConnection(resolved.ip);
+        throw new Error('No se puede espectar una partida emparejada o ranked.');
+      }
+      if (this.roomLocked) {
+        connectionGuard.releaseConnection(resolved.ip);
+        throw new Error('Esta sala está bloqueada por el anfitrión.');
+      }
+      if (this.spectators.size >= MAX_SPECTATORS) {
+        connectionGuard.releaseConnection(resolved.ip);
+        throw new Error('Límite de espectadores alcanzado en esta sala.');
+      }
+      return {
+        playerId,
+        isAccount: resolved.isAccount,
+        isSpectator: true,
+        guestToken: resolved.guestToken,
+        authenticatedName: resolved.authenticatedName,
+        authenticatedSkin: resolved.authenticatedSkin,
+        elo: 1000,
+        ip: resolved.ip,
+      };
+    }
+
+    // Enforce explicit player capacity separately from spectator capacity so spectators NEVER steal player slots!
+    const playerCapacity = maxPerTeamFor(this.settings.mode) * 2;
+    if (!this.players.has(playerId) && this.players.size >= playerCapacity) {
+      connectionGuard.releaseConnection(resolved.ip);
+      throw new Error('La sala está llena.');
     }
 
     const recentLobbyExp = this.recentlyLeftLobby.get(playerId);
@@ -1082,6 +1262,7 @@ export class PokeMatchRoom extends Room {
     return {
       playerId,
       isAccount: resolved.isAccount,
+      isSpectator: false,
       guestToken: resolved.guestToken,
       authenticatedName: resolved.authenticatedName,
       authenticatedSkin: resolved.authenticatedSkin,
@@ -1096,6 +1277,7 @@ export class PokeMatchRoom extends Room {
     auth?: {
       playerId: string;
       isAccount: boolean;
+      isSpectator?: boolean;
       guestToken?: string;
       authenticatedName?: string;
       authenticatedSkin?: PokemonSkinId;
@@ -1107,6 +1289,22 @@ export class PokeMatchRoom extends Room {
     const elo = auth?.elo ?? 1000;
     if (auth?.ip) this.sessionIp.set(client.sessionId, auth.ip);
     if (auth?.guestToken) this.sessionGuestToken.set(client.sessionId, auth.guestToken);
+
+    if (auth?.isSpectator) {
+      const specName = sanitizePlayerName(auth.authenticatedName ?? options.name, 'Espectador');
+      this.spectators.set(client.sessionId, { playerId, name: specName });
+      // Do NOT send pre-join chat history or team surrender votes to spectators
+      client.send('lobby_state', this.getLobbySnapshot(false, undefined, true));
+      if (this.phase === 'playing' && this.engine) {
+        const initPayload = this.buildMatchInitPayload(false);
+        if (initPayload) {
+          client.send('match_init', initPayload);
+          this.initialMatchInitSent.add(client.sessionId);
+        }
+      }
+      this.broadcastLobbyState(client);
+      return;
+    }
     if (!this.isMatchedRoom && !this.creatorKey) {
       this.creatorKey = playerId;
       this.originalHostPlayerId = playerId;
@@ -1128,7 +1326,7 @@ export class PokeMatchRoom extends Room {
         const oldClient = this.clients.find((c) => c.sessionId === existing.sessionId);
         if (oldClient) {
           oldClient.send('session_replaced', {
-            message: 'Tu cuenta ha retomado esta sala desde otra pestaña.',
+            message: 'Tu cuenta ha retomado esta sala desde otra pestaña o dispositivo.',
           });
           oldClient.leave(4001);
         }
@@ -1305,8 +1503,14 @@ export class PokeMatchRoom extends Room {
     presenceRegistry.setStatus(
       playerId,
       'in_lobby',
-      `En sala ${this.settings.mode.toUpperCase()} · ${this.settings.roomCode}`,
-      !this.isMatchedRoom ? { kind: 'room', code: this.settings.roomCode } : undefined,
+      `En sala ${this.settings.mode.toUpperCase()}`,
+      !this.isMatchedRoom
+        ? {
+            kind: 'room',
+            code: this.settings.roomCode,
+            isPrivate: this.settings.privacy === 'private',
+          }
+        : undefined,
     );
 
     this.pushChat(undefined, 'Sistema', -1, `${info.name} entró a la sala.`, true, client);
@@ -1343,6 +1547,11 @@ export class PokeMatchRoom extends Room {
     }
     for (const key of this.rateWindows.keys()) {
       if (key.startsWith(sessionPrefix)) this.rateWindows.delete(key);
+    }
+
+    if (this.spectators.delete(client.sessionId)) {
+      this.broadcastLobbyState();
+      return;
     }
 
     const playerId = this.sessionToPlayerId.get(client.sessionId);
@@ -1440,8 +1649,8 @@ export class PokeMatchRoom extends Room {
       }
       this.pushThrottledJoinLeaveChat(playerId, `${player.name} salió de la sala.`);
       if (wasCountdown) {
-        // Penalize dodging a matched Ranked countdown so players cannot dodge maps/opponents for free!
-        if (this.isRankedMatch && this.isMatchedRoom && consented) {
+        // Penalize dodging a matched Ranked countdown (both leave button AND closing tab!)
+        if (this.isRankedMatch && this.isMatchedRoom) {
           accountStore.applyAbandonPenalty(playerId, this.settings.mode);
         }
         this.cancelCountdown();
@@ -1477,8 +1686,10 @@ export class PokeMatchRoom extends Room {
     this.clearSurrenderTimers();
     presenceRegistry.revokeInvitesForCode(this.settings?.roomCode ?? '');
     presenceRegistry.clearActiveMatchesForRoom(this.roomId);
+    const code = this.settings?.roomCode ?? '';
     for (const p of this.players.values()) {
-      presenceRegistry.setStatus(p.playerId, 'online');
+      if (code) presenceRegistry.setOnlineIfRoomMatches(p.playerId, code);
+      else presenceRegistry.setStatus(p.playerId, 'online');
     }
     this.messageGuard.dispose();
     this.serverPingProbe.clear();
@@ -1661,8 +1872,13 @@ export class PokeMatchRoom extends Room {
   private buildMatchConfig(): MatchConfig {
     // Prune ghost players from previous matches before launching a rematch!
     this.pruneDisconnectedPlayers();
-    const team0Players = this.getTeamPlayers(0).filter((p) => p.connected);
-    const team1Players = this.getTeamPlayers(1).filter((p) => p.connected);
+    const activeBracketMatch = this.tournament.isActive() ? this.tournament.getCurrentMatch() : null;
+    const team0Players = activeBracketMatch?.playerAId
+      ? Array.from(this.players.values()).filter((p) => p.connected && p.playerId === activeBracketMatch.playerAId)
+      : this.getTeamPlayers(0).filter((p) => p.connected);
+    const team1Players = activeBracketMatch?.playerBId
+      ? Array.from(this.players.values()).filter((p) => p.connected && p.playerId === activeBracketMatch.playerBId)
+      : this.getTeamPlayers(1).filter((p) => p.connected);
     this.matchHadBots = false;
 
     const buildTeam = (
@@ -1767,6 +1983,8 @@ export class PokeMatchRoom extends Room {
       suddenDeathTurn: this.settings.suddenDeathTurn,
       crateFrequency: this.settings.crateFrequency,
       scheme: this.settings.scheme,
+      normalizeStats: this.isRankedMatch,
+      disableRng: this.isRankedMatch && this.settings.scheme === 'competitive',
       chessClockEnabled: Boolean(this.settings.chessClockEnabled),
       chessClockSeconds: this.settings.chessClockSeconds ?? 180,
       chessClockIncrement: this.settings.chessClockIncrement ?? 8,
@@ -1793,9 +2011,48 @@ export class PokeMatchRoom extends Room {
     this.surrenderedTeamIndex = null;
     this.cpuCoveredPlayerIds.clear();
     presenceRegistry.revokeInvitesForCode(this.settings.roomCode);
+    // Resolve absent tournament players by forfeit BEFORE starting a match (CPU never wins for an absent player!)
+    if (this.tournament.isActive()) {
+      let cur = this.tournament.getCurrentMatch();
+      while (cur && this.tournament.isActive()) {
+        const pA = cur.playerAId ? this.players.get(cur.playerAId) : undefined;
+        const pB = cur.playerBId ? this.players.get(cur.playerBId) : undefined;
+        const aOk = Boolean(pA && pA.connected);
+        const bOk = Boolean(pB && pB.connected);
+        if (aOk && bOk) break;
+        if (aOk && !bOk && cur.playerAId) {
+          this.pushChat(undefined, 'Sistema', -1, `🏆 ${cur.playerBName ?? 'Rival'} está ausente — ${cur.playerAName} avanza por incomparecencia.`, true);
+          this.tournament.recordWinner(cur.playerAId);
+        } else if (!aOk && bOk && cur.playerBId) {
+          this.pushChat(undefined, 'Sistema', -1, `🏆 ${cur.playerAName ?? 'Rival'} está ausente — ${cur.playerBName} avanza por incomparecencia.`, true);
+          this.tournament.recordWinner(cur.playerBId);
+        } else {
+          this.tournament.reset();
+          break;
+        }
+        cur = this.tournament.getCurrentMatch();
+      }
+      if (!this.tournament.isActive()) {
+        const snap = this.tournament.getSnapshot();
+        if (snap?.championName) {
+          this.pushChat(undefined, 'Sistema', -1, `🏆 ¡${snap.championName} gana el torneo!`, true);
+        }
+        const prev = this.tournament.getPreviousRoomSettings();
+        if (prev) {
+          this.settings.mode = prev.mode;
+          this.settings.fillWithBots = prev.fillWithBots;
+          this.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+        }
+        this.broadcastLobbyState();
+        return;
+      }
+    }
+
     const config = this.buildMatchConfig();
     this.carveHistory = [];
     this.carveHistoryStartVersion = 0;
+    this.cachedTerrainRleVersion = -1;
+    this.cachedTerrainRle = null;
     this.pendingCarves = [];
     this.pendingEvents = [];
     this.lastRankingDeltas = [];
@@ -1812,8 +2069,11 @@ export class PokeMatchRoom extends Room {
     this.lastTurnOwnerPlayerId = undefined;
 
     this.participatingPlayerIds.clear();
+    const activeDuel = this.tournament.isActive() ? this.tournament.getCurrentMatch() : null;
     for (const p of this.players.values()) {
-      if (p.connected) this.participatingPlayerIds.add(p.playerId);
+      if (!p.connected) continue;
+      if (activeDuel && p.playerId !== activeDuel.playerAId && p.playerId !== activeDuel.playerBId) continue;
+      this.participatingPlayerIds.add(p.playerId);
     }
 
     // Any match that started with bots is strictly Casual (never changes ELO!)
@@ -1856,6 +2116,7 @@ export class PokeMatchRoom extends Room {
     });
 
     for (const p of this.players.values()) {
+      if (!this.participatingPlayerIds.has(p.playerId)) continue;
       presenceRegistry.setActiveMatch(p.playerId, {
         roomId: this.roomId,
         roomCode: this.settings.roomCode,
@@ -1905,7 +2166,11 @@ export class PokeMatchRoom extends Room {
       // players ALWAYS recover 100% exact terrain with zero lost craters!
       carves = [];
       fromTv = tv;
-      terrainRle = encodeMaskRle(this.engine.terrain.data);
+      if (this.cachedTerrainRleVersion !== tv || !this.cachedTerrainRle) {
+        this.cachedTerrainRle = encodeMaskRle(this.engine.terrain.data);
+        this.cachedTerrainRleVersion = tv;
+      }
+      terrainRle = this.cachedTerrainRle;
     } else {
       carves = this.carveHistory;
       fromTv = 0;
@@ -1945,8 +2210,9 @@ export class PokeMatchRoom extends Room {
         ? Math.min(deltaMs, 250) / 1000
         : FIXED_DT;
     this.simAccumulator += dtSec;
+    // Cap catch-up ticks to 2 per frame so a single 6ms spike never cascades into a 24ms multi-room freeze!
     let steps = 0;
-    while (this.simAccumulator >= FIXED_DT - 1e-6 && steps < 4) {
+    while (this.simAccumulator >= FIXED_DT - 1e-6 && steps < 2) {
       this.simAccumulator -= FIXED_DT;
       steps++;
       this.onSimulationTick();
@@ -1955,8 +2221,8 @@ export class PokeMatchRoom extends Room {
         return;
       }
     }
-    if (steps >= 4) {
-      this.simAccumulator = Math.min(this.simAccumulator, FIXED_DT);
+    if (steps >= 2) {
+      this.simAccumulator = Math.min(this.simAccumulator, FIXED_DT * 1.5);
     }
   }
 
@@ -2053,6 +2319,50 @@ export class PokeMatchRoom extends Room {
         this.clearSurrenderTimers();
         this.phase = 'finished';
         this.autoDispose = true;
+        if (this.tournament.isActive() && this.engine.matchSummary) {
+          if (this.engine.matchSummary.isDraw) {
+            this.pushChat(
+              undefined,
+              'Sistema',
+              -1,
+              '🏆 ¡Empate en el cruce del torneo! Pulsa "Iniciar Ya" para repetir el enfrentamiento.',
+              true,
+            );
+          } else {
+            const curMatch = this.tournament.getCurrentMatch();
+            const winIdx = this.engine.matchSummary.winnerTeamId === 'team_1' ? 0 : 1;
+            const winnerId = winIdx === 0 ? curMatch?.playerAId : curMatch?.playerBId;
+            if (winnerId) {
+              const nextBracket = this.tournament.recordWinner(winnerId);
+              if (nextBracket?.championName) {
+                this.pushChat(
+                  undefined,
+                  'Sistema',
+                  -1,
+                  `🏆 ¡${nextBracket.championName} se corona CAMPEÓN DEL TORNEO!`,
+                  true,
+                );
+                const prev = this.tournament.getPreviousRoomSettings();
+                if (prev) {
+                  this.settings.mode = prev.mode;
+                  this.settings.fillWithBots = prev.fillWithBots;
+                  this.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+                }
+              } else {
+                const nextMatch = this.tournament.getCurrentMatch();
+                if (nextMatch) {
+                  this.pushChat(
+                    undefined,
+                    'Sistema',
+                    -1,
+                    `🏆 Siguiente cruce del torneo: ${nextMatch.playerAName ?? '?'} vs ${nextMatch.playerBName ?? '?'}.`,
+                    true,
+                  );
+                }
+              }
+            }
+          }
+        }
         presenceRegistry.clearActiveMatchesForRoom(this.roomId);
         this.broadcastFullSnapshot();
         this.syncRegistry();
@@ -2158,11 +2468,12 @@ export class PokeMatchRoom extends Room {
       if (p.teamIndex === 0) coveredTeam0 = true;
       else coveredTeam1 = true;
     }
-    let noLossTeamIndex: OnlineTeamSide | undefined;
     if (!summary.isDraw && winnerTeamIndex !== null && coveredTeam0 !== coveredTeam1) {
       const coveredSide: OnlineTeamSide = coveredTeam0 ? 0 : 1;
       if (winnerTeamIndex === coveredSide) {
-        noLossTeamIndex = coveredSide === 0 ? 1 : 0;
+        // Prevent ELO inflation from disconnecting a turn to let CPU play: void ELO change when winner had CPU assist!
+        this.lastRankingDeltas = [];
+        return;
       }
     }
 
@@ -2220,7 +2531,6 @@ export class PokeMatchRoom extends Room {
       {
         totalTurns,
         durationSec,
-        noLossTeamIndex,
       },
     );
   }
@@ -2291,6 +2601,7 @@ export class PokeMatchRoom extends Room {
   private getLobbySnapshot(
     includeChat: boolean = false,
     viewerTeamIndex?: OnlineTeamSide,
+    isSpectatorViewer: boolean = false,
   ): LobbySnapshot {
     const partyLabelMap = new Map<string, string>();
     const players: LobbyPlayerInfo[] = [];
@@ -2310,14 +2621,16 @@ export class PokeMatchRoom extends Room {
       });
     }
 
-    // Hide rival team's surrender votes so opponents NEVER see your team proposing surrender!
+    // Hide rival team's surrender votes AND hide all surrender votes from spectators!
     const activeSurrenderMap: Partial<Record<OnlineTeamSide, SurrenderVoteState>> = {};
-    if (viewerTeamIndex !== undefined) {
-      const own = this.surrenderVotes[viewerTeamIndex];
-      if (own) activeSurrenderMap[viewerTeamIndex] = own;
-    } else {
-      if (this.surrenderVotes[0]) activeSurrenderMap[0] = this.surrenderVotes[0];
-      if (this.surrenderVotes[1]) activeSurrenderMap[1] = this.surrenderVotes[1];
+    if (!isSpectatorViewer) {
+      if (viewerTeamIndex !== undefined) {
+        const own = this.surrenderVotes[viewerTeamIndex];
+        if (own) activeSurrenderMap[viewerTeamIndex] = own;
+      } else {
+        if (this.surrenderVotes[0]) activeSurrenderMap[0] = this.surrenderVotes[0];
+        if (this.surrenderVotes[1]) activeSurrenderMap[1] = this.surrenderVotes[1];
+      }
     }
 
     return {
@@ -2328,14 +2641,17 @@ export class PokeMatchRoom extends Room {
       isRankedMatch: this.isRankedMatch,
       isMatchedRoom: this.isMatchedRoom,
       roomLocked: this.roomLocked,
+      spectatorsCount: this.spectators.size,
+      tournament: this.tournament.getSnapshot(),
       settings: this.settings,
       players,
       hostSessionId: this.hostSessionId,
-      ...(includeChat ? { chat: [...this.chat] } : {}),
+      ...(includeChat && !isSpectatorViewer ? { chat: [...this.chat] } : {}),
       rematchVotes: Array.from(this.rematchVotes),
       stayAsTeamVotes: Array.from(this.stayAsTeamVotes),
-      surrenderVote:
-        viewerTeamIndex !== undefined
+      surrenderVote: isSpectatorViewer
+        ? null
+        : viewerTeamIndex !== undefined
           ? this.surrenderVotes[viewerTeamIndex] ?? null
           : this.surrenderVotes[0] ?? this.surrenderVotes[1] ?? null,
       surrenderVotes: activeSurrenderMap,
@@ -2343,12 +2659,17 @@ export class PokeMatchRoom extends Room {
   }
 
   private broadcastLobbyState(except?: Client): void {
-    // When a surrender vote is active, deliver per-team so opponents never see rival surrender votes!
-    if (this.surrenderVotes[0] || this.surrenderVotes[1]) {
-      const snap0 = this.getLobbySnapshot(false, 0);
-      const snap1 = this.getLobbySnapshot(false, 1);
+    // Always deliver spectators a clean snapshot without team surrender votes!
+    if (this.surrenderVotes[0] || this.surrenderVotes[1] || this.spectators.size > 0) {
+      const snap0 = this.getLobbySnapshot(false, 0, false);
+      const snap1 = this.getLobbySnapshot(false, 1, false);
+      const snapSpec = this.getLobbySnapshot(false, undefined, true);
       for (const c of this.clients) {
         if (except && c.sessionId === except.sessionId) continue;
+        if (this.spectators.has(c.sessionId)) {
+          c.send('lobby_state', snapSpec);
+          continue;
+        }
         const p = this.getPlayerByClient(c);
         c.send('lobby_state', p?.teamIndex === 1 ? snap1 : snap0);
       }
@@ -2372,7 +2693,7 @@ export class PokeMatchRoom extends Room {
         roomCode: this.settings.roomCode,
         mode: this.settings.mode,
         playersCount: connectedCount,
-        maxPlayers: this.maxClients,
+        maxPlayers: maxPerTeamFor(this.settings.mode) * 2,
         phase: this.phase,
         biome: this.settings.biome,
         hostName,

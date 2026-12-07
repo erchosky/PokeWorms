@@ -212,6 +212,14 @@ class MatchmakerService {
   private pendingReadyChecks = new Map<string, PendingReadyCheck>();
   private entryToTicketId = new Map<string, string>();
   private dodgeCooldownUntil = new Map<string, number>();
+  private lockWaiters: Array<() => void> = [];
+
+  private pruneDodgeCooldowns(now: number = Date.now()): void {
+    if (this.dodgeCooldownUntil.size === 0) return;
+    for (const [pid, until] of this.dodgeCooldownUntil.entries()) {
+      if (until <= now) this.dodgeCooldownUntil.delete(pid);
+    }
+  }
   private ticketSeq = 1;
 
   private matchingLock = false;
@@ -241,6 +249,7 @@ class MatchmakerService {
     this.removeByEntryId(entry.entryId);
     const now = Date.now();
     for (const m of entry.members) {
+      this.pruneDodgeCooldowns();
       const until = this.dodgeCooldownUntil.get(m.playerId);
       if (until && until > now) {
         const wait = Math.ceil((until - now) / 1000);
@@ -585,10 +594,14 @@ class MatchmakerService {
   }
 
   async forceLaunchWithBots(entryId: string): Promise<boolean> {
-    let waitTries = 0;
-    while (this.matchingLock && waitTries < 20) {
-      waitTries++;
-      await new Promise((r) => setTimeout(r, 25));
+    if (this.matchingLock) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 600);
+        this.lockWaiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
     }
     if (this.matchingLock) return false;
     this.matchingLock = true;
@@ -605,6 +618,9 @@ class MatchmakerService {
       this.entryLocation.delete(entryId);
     } finally {
       this.matchingLock = false;
+      while (this.lockWaiters.length > 0) {
+        this.lockWaiters.shift()?.();
+      }
       if (this.pendingKeys.size > 0) {
         const nextKey = this.pendingKeys.values().next().value as QueueKey;
         this.pendingKeys.delete(nextKey);

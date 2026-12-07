@@ -1,5 +1,6 @@
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
+import { assetLoader } from './AssetLoader';
 
 type ParticleKind = 'circle' | 'smoke' | 'spark' | 'ring' | 'debris' | 'splash' | 'star';
 
@@ -593,10 +594,15 @@ export class ParticleSystem {
     if (this.activeCount === 0) return;
     ctx.save();
 
-    const starSprite = getStarSprite();
+    const starSprite = assetLoader.getFx('star_bounce') ?? getStarSprite();
+    const smokeSprite = assetLoader.getFx('smoke_puff');
+    const explosionSprite = assetLoader.getFx('explosion_puff');
+    const sparkSprite = assetLoader.getFx('teleport_spark');
+    const waterSplashSprite = assetLoader.getFx('splash_water');
+    const lavaSplashSprite = assetLoader.getFx('splash_lava');
     let lastFill = '';
 
-    // Single order-preserving pass (never reorders fire/smoke/debris and eliminates circleBuckets Map overhead!)
+    // Single order-preserving pass using illustrated FX sprites with crisp Canvas fallback
     for (let i = 0; i < this.activeCount; i++) {
       const p = this.pool[i];
       if (
@@ -612,7 +618,20 @@ export class ParticleSystem {
       const alpha = Math.max(0, (p.life / p.maxLife) * p.alpha);
       ctx.globalAlpha = alpha;
 
-      if (p.kind === 'circle' || p.kind === 'smoke' || p.kind === 'spark' || p.kind === 'splash') {
+      if (p.kind === 'smoke' && smokeSprite && p.size >= 6) {
+        const drawSz = p.size * (1.8 + progress * 1.4);
+        ctx.drawImage(smokeSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
+      } else if (p.kind === 'spark' && sparkSprite) {
+        const drawSz = p.size * (2.6 * (1 - progress * 0.35));
+        ctx.drawImage(sparkSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
+      } else if (p.kind === 'splash' && (waterSplashSprite || lavaSplashSprite)) {
+        const isHot = p.color === '#F97316' || p.color === '#FEF08A';
+        const spr = isHot ? lavaSplashSprite : waterSplashSprite;
+        if (spr) {
+          const drawSz = p.size * 2.4 * (1 - progress * 0.3);
+          ctx.drawImage(spr, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
+        }
+      } else if (p.kind === 'circle' || p.kind === 'smoke' || p.kind === 'spark' || p.kind === 'splash') {
         if (p.color !== lastFill) {
           ctx.fillStyle = p.color;
           lastFill = p.color;
@@ -626,6 +645,12 @@ export class ParticleSystem {
         ctx.fill();
       } else if (p.kind === 'ring') {
         const r = Math.max(4, p.size * (0.25 + progress * 0.95));
+        if (explosionSprite && progress < 0.72) {
+          ctx.globalAlpha = alpha * (1 - progress * 1.15);
+          const puffSz = r * 2.05;
+          ctx.drawImage(explosionSprite, p.x - puffSz * 0.5, p.y - puffSz * 0.5, puffSz, puffSz);
+          ctx.globalAlpha = alpha;
+        }
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.max(1.5, 7 * (1 - progress));
         ctx.beginPath();
@@ -641,7 +666,7 @@ export class ParticleSystem {
         ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
         ctx.strokeRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
       } else if (p.kind === 'star' && starSprite) {
-        const drawSz = p.size * 2.2 * (1 - progress * 0.35);
+        const drawSz = p.size * 2.4 * (1 - progress * 0.35);
         ctx.drawImage(starSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
       }
     }

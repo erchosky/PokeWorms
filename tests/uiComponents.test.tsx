@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfirmDialog } from '../src/ui/ModalDialog';
+import { WeaponArsenal } from '../src/ui/WeaponArsenal';
+import { GameHUD } from '../src/ui/GameHUD';
+import { GameEngine } from '../src/engine/GameEngine';
+import { createInitialAmmo } from '../src/data/weapons';
+import { useGameStore } from '../src/store/useGameStore';
+
+// React 19 testing flag for act()
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// jsdom does not implement HTMLDialogElement.prototype.showModal/close natively
+beforeEach(() => {
+  if (typeof HTMLDialogElement !== 'undefined') {
+    HTMLDialogElement.prototype.showModal = function showModal() {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close = function close() {
+      this.removeAttribute('open');
+    };
+  }
+});
+
+let container: HTMLDivElement | null = null;
+let root: Root | null = null;
+
+function mount(node: React.ReactElement): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(node);
+  });
+  return container;
+}
+
+afterEach(() => {
+  if (root) {
+    act(() => {
+      root!.unmount();
+    });
+    root = null;
+  }
+  if (container) {
+    container.remove();
+    container = null;
+  }
+});
+
+describe('UI Components (jsdom)', () => {
+  it('renders ConfirmDialog and invokes onCancel / onConfirm callbacks', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+
+    const el = mount(
+      React.createElement(ConfirmDialog, {
+        open: true,
+        title: 'Expulsar jugador',
+        message: '¿Expulsar a Gary de la sala?',
+        confirmLabel: 'Expulsar',
+        danger: true,
+        onCancel,
+        onConfirm,
+      }),
+    );
+
+    expect(el.textContent).toContain('Expulsar jugador');
+    expect(el.textContent).toContain('¿Expulsar a Gary de la sala?');
+
+    const buttons = Array.from(el.querySelectorAll('button'));
+    const confirmBtn = buttons.find((b) => b.textContent?.includes('Expulsar'));
+    const cancelBtn = buttons.find((b) => b.textContent?.includes('Cancelar'));
+    expect(confirmBtn).toBeTruthy();
+    expect(cancelBtn).toBeTruthy();
+
+    act(() => {
+      cancelBtn!.click();
+      confirmBtn!.click();
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays super-effective (↑) and not-very-effective (↓) badges in WeaponArsenal', () => {
+    const onSelectWeapon = vi.fn();
+    const el = mount(
+      React.createElement(WeaponArsenal, {
+        open: true,
+        ammo: createInitialAmmo(),
+        selectedWeapon: 'flamethrower',
+        turnCount: 5,
+        nearestEnemyType: 'grass',
+        nearestEnemyName: 'Bulbaworm',
+        grenadeFuse: 3,
+        onSelectWeapon,
+        onSetFuse: () => {},
+        onClose: () => {},
+      }),
+    );
+
+    expect(el.textContent).toContain('↑×1.75');
+    expect(el.textContent).toContain('↓×0.6');
+  });
+
+  it('renders GameHUD with Turn-1 controls bar, Repeat Last Shot button, and Photo Mode toolbar', () => {
+    useGameStore.setState({
+      photoMode: false,
+      arsenalOpen: false,
+    });
+
+    const engine = new GameEngine({
+      seed: 4242,
+      biome: 'kanto_meadow',
+      topography: 'islands',
+      turnTime: 30,
+      suddenDeathTurn: 12,
+      crateFrequency: 0.4,
+      scheme: 'classic',
+      humanFirst: true,
+      teams: [
+        {
+          id: 'team_1',
+          name: 'Equipo Rojo',
+          color: '#EF4444',
+          controller: 'human',
+          members: [{ name: 'Charizorm', skinId: 'charizorm' }],
+        },
+        {
+          id: 'team_2',
+          name: 'Equipo Azul',
+          color: '#3B82F6',
+          controller: 'ai_trainer',
+          members: [{ name: 'Venuworm', skinId: 'venuworm' }],
+        },
+      ],
+    });
+    const hud = {
+      ...engine.getHudSnapshot(),
+      phase: 'PLAYER_CONTROL' as const,
+      turnCount: 1,
+      lastShotAvailable: true,
+    };
+
+    const el = mount(
+      React.createElement(GameHUD, {
+        hud,
+        minimapRef: { current: null },
+        fpsRef: { current: null },
+        onMinimapClick: () => {},
+        onCenterCamera: () => {},
+        onSetFuse: () => {},
+        onToggleAirstrikeDir: () => {},
+        onRepeatLastShot: () => {},
+        onCapturePhoto: () => {},
+        onTouchInput: () => {},
+        onResetInputs: () => {},
+      }),
+    );
+
+    expect(el.textContent).toContain('Mover');
+    expect(el.textContent).toContain('Disparar');
+    expect(el.textContent).toContain('Repetir');
+
+    act(() => {
+      useGameStore.setState({ photoMode: true });
+    });
+    expect(el.textContent).toContain('Modo Foto');
+    expect(el.textContent).toContain('Capturar PNG');
+  });
+});

@@ -75,9 +75,12 @@ export interface LastShotRecord {
   points: { x: number; y: number }[];
   impactX: number;
   impactY: number;
+  aimAngle?: number;
+  facing?: 1 | -1;
+  power?: number;
 }
 
-export type MatchSchemeId = 'classic' | 'roper' | 'chaos_1hp' | 'super_rain';
+export type MatchSchemeId = 'classic' | 'roper' | 'chaos_1hp' | 'super_rain' | 'competitive' | 'custom';
 
 export interface SpeechBubbleEntity {
   id: string;
@@ -210,6 +213,8 @@ export interface WormEntity {
   grudgeTargetWormId?: string;
   aimedAt?: boolean;
   lastShot?: LastShotRecord;
+  /** True in Ranked/Competitive normalized mode (equal species HP/speed/weight/knockback/passives) */
+  normalized?: boolean;
 }
 
 export interface TeamConfigMember {
@@ -362,6 +367,16 @@ export interface MatchConfig {
   chessClockEnabled?: boolean;
   chessClockSeconds?: number;
   chessClockIncrement?: number;
+  /** Guided tutorial: fixed map, the human team always plays, nobody can really die. */
+  tutorial?: boolean;
+  /** Disable random status procs, random weather changes, and legendary RNG (Competitive mode). */
+  disableRng?: boolean;
+  /** Normalize skin HP & speed variance for ranked fairness. */
+  normalizeStats?: boolean;
+  /** Force human team to always act first (Quick Match / Time-to-Fun). */
+  humanFirst?: boolean;
+  /** Custom scheme overrides when scheme === 'custom'. */
+  customSchemeId?: string;
 }
 
 export interface InputState {
@@ -422,7 +437,9 @@ export interface EngineEvent {
     | 'biome_event'
     | 'grudge'
     | 'item_trigger'
-    | 'legendary_event';
+    | 'legendary_event'
+    | 'girder_place'
+    | 'hitstop';
   x?: number;
   y?: number;
   radius?: number;
@@ -447,6 +464,27 @@ export interface AwardEntry {
   winnerName: string;
   teamColor: string;
   valueLabel: string;
+}
+
+export interface BestShotRecord {
+  wormName: string;
+  skinId: PokemonSkinId;
+  teamColor: string;
+  weaponId: WeaponId;
+  damage: number;
+  kills: number;
+  turn: number;
+  x: number;
+  y: number;
+  aimAngle: number;
+  facing: 1 | -1;
+  power: number;
+}
+
+export interface WeaponTelemetryEntry {
+  uses: number;
+  totalDamage: number;
+  kos: number;
 }
 
 export interface MatchSummary {
@@ -474,6 +512,14 @@ export interface MatchSummary {
   isDailyChallenge?: boolean;
   dailyDateKey?: string;
   dailyScore?: number;
+  bestShot?: BestShotRecord | null;
+  finalKillShot?: BestShotRecord | null;
+  weaponTelemetry?: Partial<Record<WeaponId, WeaponTelemetryEntry>>;
+  skinTelemetry?: Record<string, { damage: number; kos: number; survived: boolean; won: boolean; bestShot: number }>;
+  humanMovedThisMatch?: boolean;
+  maxDrownedInOneTurn?: number;
+  tombstoneKills?: number;
+  focusSashSaves?: number;
 }
 
 export interface TurnQueueEntry {

@@ -2,10 +2,16 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "pokeworms-preview",
+      "name": "pokeworms-dev",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "preview", "--port", "4173", "--strictPort"],
-      "port": 4173
+      "runtimeArgs": ["vite", "--port", "5173", "--strictPort"],
+      "port": 5173
+    },
+    {
+      "name": "pokeworms-online",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:online"],
+      "port": 5173
     }
   ]
 }

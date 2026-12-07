@@ -1,6 +1,7 @@
 import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from './biomes';
 import { HELD_ITEMS, HeldItemId } from './heldItems';
 import { POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
+import { grantTrainerXp, TrainerProfile } from './progression';
 import { ElementType } from './typeChart';
 import { PRNG } from '../engine/PRNG';
 import { MatchConfig } from '../engine/types';
@@ -11,6 +12,7 @@ export interface MissionDef {
   description: string;
   cadence: 'daily' | 'weekly';
   target: number;
+  xpReward: number;
   rewardLabel: string;
   kind:
     | 'win_with_type'
@@ -53,10 +55,8 @@ function getBrowserStorage(): SimpleStorage | null {
 }
 
 export function getTodayDateKey(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  // Always use UTC date so every player worldwide gets the exact same Daily Challenge
+  return date.toISOString().slice(0, 10);
 }
 
 export function hashDateToSeed(dateKey: string): number {
@@ -98,6 +98,7 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       description: `Gana 1 partida llevando un worm tipo ${pickedEl.label}`,
       cadence: 'daily',
       target: 1,
+      xpReward: 150,
       rewardLabel: '+150 XP',
       kind: 'win_with_type',
       elementFilter: pickedEl.type,
@@ -108,6 +109,7 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       description: 'Provoca 3 combos elementales en el terreno',
       cadence: 'daily',
       target: 3,
+      xpReward: 120,
       rewardLabel: '+120 XP',
       kind: 'trigger_combos',
     },
@@ -117,6 +119,7 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       description: 'Tira a un enemigo al agua, lava o niebla',
       cadence: 'daily',
       target: 1,
+      xpReward: 100,
       rewardLabel: '+100 XP',
       kind: 'drown_enemy',
     },
@@ -126,6 +129,7 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       description: 'Evoluciona 3 worms en mitad de combate esta semana',
       cadence: 'weekly',
       target: 3,
+      xpReward: 400,
       rewardLabel: '+400 XP',
       kind: 'evolve_worm',
     },
@@ -268,6 +272,7 @@ export function recordMissionMatchResult(params: {
         missionId: m.id,
         current: nextVal,
         completed: nowComplete,
+        claimed: prev.claimed,
       };
     }
   }
@@ -322,4 +327,28 @@ export function getTodayDailyRecord(): DailyChallengeRecord | null {
   } catch {
     return null;
   }
+}
+
+export function claimMissionReward(missionId: string): {
+  claimed: boolean;
+  xpAwarded: number;
+  leveledUp: boolean;
+  profile: TrainerProfile | null;
+} {
+  const missions = buildDailyMissions();
+  const def = missions.find((m) => m.id === missionId);
+  const progress = loadMissionProgress();
+  const entry = progress[missionId];
+  if (!def || !entry || !entry.completed || entry.claimed) {
+    return { claimed: false, xpAwarded: 0, leveledUp: false, profile: null };
+  }
+  progress[missionId] = { ...entry, claimed: true };
+  saveMissionProgress(progress);
+  const res = grantTrainerXp(def.xpReward);
+  return {
+    claimed: true,
+    xpAwarded: def.xpReward,
+    leveledUp: res.leveledUp,
+    profile: res.profile,
+  };
 }

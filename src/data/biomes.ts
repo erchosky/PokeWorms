@@ -2,9 +2,11 @@ export type BiomeId =
   | 'kanto_meadow'
   | 'cinnabar_volcano'
   | 'seafoam_islands'
-  | 'lavender_tower';
+  | 'lavender_tower'
+  | 'viridian_ruins'
+  | 'cerulean_caverns';
 
-export type TopographyId = 'islands' | 'cavern' | 'floating';
+export type TopographyId = 'islands' | 'cavern' | 'floating' | 'fortress' | 'twin_towers';
 
 export interface BiomeDef {
   id: BiomeId;
@@ -148,6 +150,62 @@ export const BIOMES: readonly BiomeDef[] = [
     ambientSecondary: '#5EEAD4',
     isLavaLike: false,
   },
+  {
+    id: 'viridian_ruins',
+    name: 'Ruinas Viridian',
+    subtitle: 'Templo selvático invadido por lianas, humedad mortal y estatuas con muy mala pinta',
+    skyTop: '#064E3B',
+    skyBottom: '#6EE7B7',
+    celestialType: 'sun',
+    farHillsColor: '#065F46',
+    midHillsColor: '#059669',
+    soilBase: '#5C4B3B',
+    soilDark: '#3A2E23',
+    soilSpeck: '#A3E635',
+    indestructibleColor: '#374151',
+    indestructibleHighlight: '#9CA3AF',
+    crustTop: '#16A34A',
+    crustEdge: '#14532D',
+    scorchColor: '#1C1917',
+    fluidName: 'pantano ácido',
+    fluidDestination: 'al pantano ácido',
+    fluidColor: 'rgba(21, 128, 61, 0.85)',
+    fluidSurface: '#84CC16',
+    fluidHighlight: '#ECFCCB',
+    fluidDrownVerb: 'se disolvió en el pantano de Viridian',
+    ambientParticle: 'leaf',
+    ambientColor: '#A3E635',
+    ambientSecondary: '#34D399',
+    isLavaLike: false,
+  },
+  {
+    id: 'cerulean_caverns',
+    name: 'Cueva Celeste',
+    subtitle: 'Cristales bioluminiscentes, eco infernal y el escondite de Mewtworm',
+    skyTop: '#020617',
+    skyBottom: '#1D4ED8',
+    celestialType: 'aurora',
+    farHillsColor: '#1E1B4B',
+    midHillsColor: '#312E81',
+    soilBase: '#334155',
+    soilDark: '#1E293B',
+    soilSpeck: '#38BDF8',
+    indestructibleColor: '#0F172A',
+    indestructibleHighlight: '#60A5FA',
+    crustTop: '#22D3EE',
+    crustEdge: '#0284C7',
+    scorchColor: '#0B1120',
+    fluidName: 'agua abisal',
+    fluidDestination: 'al agua abisal',
+    fluidColor: 'rgba(29, 78, 216, 0.86)',
+    fluidSurface: '#22D3EE',
+    fluidHighlight: '#CFFAFE',
+    fluidDrownVerb: 'se hundió en el abismo de Cueva Celeste',
+    ambientParticle: 'wisp',
+    ambientColor: '#22D3EE',
+    ambientSecondary: '#818CF8',
+    isLavaLike: false,
+  },
 ];
 
 export const BIOME_MAP: Record<BiomeId, BiomeDef> = Object.fromEntries(
@@ -173,6 +231,16 @@ export const TOPOGRAPHIES: readonly {
     id: 'floating',
     name: 'Islas Flotantes',
     description: 'Archipiélago aéreo sobre el abismo. Ideal para Cola Férrea y Látigo Cepa.',
+  },
+  {
+    id: 'fortress',
+    name: 'Fortaleza Asedio',
+    description: 'Dos bastiones fortificados frente a frente con puente destructible en el centro.',
+  },
+  {
+    id: 'twin_towers',
+    name: 'Torres Gemelas',
+    description: 'Riscos verticales altos y pasarelas aéreas donde la altura decide la partida.',
   },
 ];
 

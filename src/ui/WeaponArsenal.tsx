@@ -6,7 +6,7 @@ import {
   TYPE_META,
 } from '../data/typeChart';
 import { WEAPONS, WeaponCategory, WeaponDef, WeaponId } from '../data/weapons';
-import { renderWeaponFallbackGlyph, WeaponSpriteIcon } from './AssetIcons';
+import { renderWeaponFallbackGlyph, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 
 interface WeaponArsenalProps {
   open: boolean;
@@ -36,9 +36,7 @@ export function renderWeaponIcon(glyph: string, className = 'w-5 h-5') {
 }
 
 /**
- * Classic Worms Armageddon compact right-click Weapon Grid!
- * Renders nothing when closed (zero CPU work during gameplay) and floats cleanly
- * on the right side without blacking out the battlefield.
+ * Compact right-click Weapon Grid floating cleanly on the right side without obscuring the battlefield.
  */
 export const WeaponArsenal = memo(function WeaponArsenal({
   open,
@@ -198,10 +196,21 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                           )}
                         </span>
 
-                        {/* Super-Effective green spark badge */}
+                        {/* Effectiveness indicator against nearest targeted enemy (Discoverability + Colorblind arrows!) */}
                         {!disabled && eff && eff.category === 'super' && (
-                          <span className="absolute -top-1 -left-1 px-1 rounded bg-emerald-400 text-slate-950 text-[0.5rem] font-black border border-black leading-tight">
-                            ×1.75
+                          <span
+                            className="absolute -top-1.5 -left-1.5 px-1 rounded bg-emerald-400 text-slate-950 text-[0.55rem] font-black border border-black leading-tight"
+                            title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                          >
+                            ↑×{eff.multiplier}
+                          </span>
+                        )}
+                        {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
+                          <span
+                            className="absolute -top-1.5 -left-1.5 px-1 rounded bg-rose-900 text-rose-200 text-[0.55rem] font-black border border-black leading-tight"
+                            title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                          >
+                            ↓×{eff.multiplier}
                           </span>
                         )}
                       </button>
@@ -233,12 +242,13 @@ export const WeaponArsenal = memo(function WeaponArsenal({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
-                  className="px-1.5 py-0.5 rounded text-[0.5625rem] font-black uppercase border border-black/40 shrink-0"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.5625rem] font-black uppercase border border-black/40 shrink-0"
                   style={{
                     backgroundColor: inspectedType.color,
                     color: inspectedType.textColor,
                   }}
                 >
+                  <TypeSpriteIcon type={inspectedWeapon.type} size={12} className="w-3 h-3" />
                   {inspectedType.label}
                 </span>
                 <span className="font-black text-xs text-white truncate">

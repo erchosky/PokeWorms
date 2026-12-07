@@ -6,23 +6,28 @@ import {
   ArrowUp,
   Backpack,
   BookOpen,
+  Camera,
   Crosshair,
+  Download,
   Flame,
+  History,
   Maximize2,
   Megaphone,
   Minimize2,
   Pause,
   RotateCcw,
   Wind,
+  X,
 } from 'lucide-react';
 import { getHeldItemById } from '../data/heldItems';
-import { ROLE_META } from '../data/pokemonSkins';
 import { TYPE_META } from '../data/typeChart';
 import { getWeaponById } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
+import { formatKeyCode } from '../engine/InputManager';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
+import { PhotoFilterId } from '../renderer/CanvasRenderer';
 import { useGameStore } from '../store/useGameStore';
-import { HeldItemSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
+import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 import {
   getFullscreenElement,
@@ -63,9 +68,19 @@ interface GameHUDProps {
   onCenterCamera: () => void;
   onSetFuse: (sec: number) => void;
   onToggleAirstrikeDir: () => void;
+  onRepeatLastShot?: () => void;
+  onCapturePhoto?: () => void;
   onTouchInput: (patch: Partial<InputState>) => void;
   onResetInputs: () => void;
 }
+
+const PHOTO_FILTERS: { id: PhotoFilterId; label: string }[] = [
+  { id: 'none', label: 'Normal' },
+  { id: 'comic', label: 'Cómic' },
+  { id: 'retro', label: 'Retro GB' },
+  { id: 'noir', label: 'Noir' },
+  { id: 'sunset', label: 'Atardecer' },
+];
 
 export const GameHUD = memo(function GameHUD({
   hud,
@@ -76,6 +91,8 @@ export const GameHUD = memo(function GameHUD({
   onCenterCamera,
   onSetFuse,
   onToggleAirstrikeDir,
+  onRepeatLastShot,
+  onCapturePhoto,
   onTouchInput,
   onResetInputs,
 }: GameHUDProps) {
@@ -83,6 +100,13 @@ export const GameHUD = memo(function GameHUD({
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
   const setPauseOpen = useGameStore((s) => s.setPauseOpen);
   const showFps = useGameStore((s) => s.showFps);
+  const textScale = useGameStore((s) => s.textScale);
+  const language = useGameStore((s) => s.language);
+  const keyBindings = useGameStore((s) => s.keyBindings);
+  const photoMode = useGameStore((s) => s.photoMode);
+  const photoFilter = useGameStore((s) => s.photoFilter);
+  const setPhotoMode = useGameStore((s) => s.setPhotoMode);
+  const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
 
   // Show touch controls on touch/coarse-pointer devices or narrow screens (via matchMedia listener, zero resize spam!)
   const [showTouchControls, setShowTouchControls] = useState(false);
@@ -144,8 +168,6 @@ export const GameHUD = memo(function GameHUD({
     }
   }, [canControl, hud.activeWormId, onResetInputs]);
 
-  const activeType = TYPE_META[hud.activeWormType];
-  const activeRole = ROLE_META[hud.activeWormRole ?? 'hybrid'];
   const activeItem = getHeldItemById(hud.activeWormHeldItem);
   const weatherDef = getWeatherById(hud.weather);
   const nextWeatherDef = getWeatherById(hud.nextWeather);
@@ -159,7 +181,7 @@ export const GameHUD = memo(function GameHUD({
 
   const windAbs = Math.abs(hud.wind);
   const windPct = Math.min(100, windAbs);
-  // Faster animated stripes for stronger wind (classic Worms Armageddon wind meter!)
+  // Faster animated stripes for stronger wind
   const windAnimSec = windAbs > 0 ? Math.max(0.22, 1.3 - (windAbs / 100) * 1.05) : 0;
 
   const handleMinimapPointer = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -169,9 +191,60 @@ export const GameHUD = memo(function GameHUD({
     onMinimapClick(nx * WORLD_WIDTH, ny * WORLD_HEIGHT);
   };
 
+  // Photo Mode: hide the entire combat HUD and show only a minimal floating camera toolbar
+  if (photoMode) {
+    return (
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-4 safe-hud">
+        <div className="pointer-events-auto self-center flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950/90 border border-slate-700 shadow-xl">
+          <span className="inline-flex items-center gap-1.5 text-xs font-black text-sky-300 pr-1">
+            <Camera className="w-4 h-4" aria-hidden="true" /> Modo Foto
+          </span>
+          <div className="flex items-center gap-1">
+            {PHOTO_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setPhotoFilter(f.id)}
+                className={`px-2.5 py-1 rounded-xl text-xs font-black cursor-pointer ${
+                  photoFilter === f.id
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          {onCapturePhoto && (
+            <button
+              type="button"
+              onClick={onCapturePhoto}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" /> Capturar PNG
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPhotoMode(false)}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir (P)
+          </button>
+        </div>
+        <p className="self-center text-[0.6875rem] font-bold text-white/80 bg-slate-950/70 px-3 py-1 rounded-full">
+          Arrastra con el ratón para mover la cámara · Rueda para zoom
+        </p>
+      </div>
+    );
+  }
+
+  const hudScaleClass =
+    textScale === 'xlarge' ? 'text-[116%]' : textScale === 'large' ? 'text-[108%]' : '';
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud">
-      {/* TOP BAR — Classic Worms Event Ticker + Compact Arcade Utility Buttons */}
+    <div className={`pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}>
+      {/* TOP BAR — Grouped Compact Chips + Auto-clearing Event Ticker */}
       <div className="flex items-start justify-between gap-2">
         {/* Left: Compact Action Icons */}
         <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
@@ -179,7 +252,7 @@ export const GameHUD = memo(function GameHUD({
             type="button"
             onClick={() => setPauseOpen(true)}
             aria-label="Abrir pausa y ajustes"
-            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-lg bg-slate-950/92 hover:bg-slate-800 text-slate-100 text-xs font-black comic-border-sm cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-slate-100 text-xs font-black comic-border-sm cursor-pointer"
             title="Pausa (Esc)"
           >
             <Pause className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -189,7 +262,7 @@ export const GameHUD = memo(function GameHUD({
             type="button"
             onClick={() => setTypeChartOpen(true)}
             aria-label="Abrir Pokédex y tabla de tipos"
-            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-lg bg-slate-950/92 hover:bg-slate-800 text-slate-100 text-xs font-black comic-border-sm cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-slate-100 text-xs font-black comic-border-sm cursor-pointer"
             title="Pokédex y Tabla de Tipos"
           >
             <BookOpen className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
@@ -199,18 +272,30 @@ export const GameHUD = memo(function GameHUD({
             type="button"
             onClick={onCenterCamera}
             aria-label="Centrar cámara en el gusano activo"
-            className="inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-lg bg-slate-950/92 hover:bg-slate-800 text-emerald-400 comic-border-sm cursor-pointer"
+            className="inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-emerald-400 comic-border-sm cursor-pointer"
             title="Centrar cámara (C)"
           >
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
+          {onRepeatLastShot && canControl && (
+            <button
+              type="button"
+              onClick={onRepeatLastShot}
+              aria-label="Repetir ángulo del último disparo"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-amber-300 text-xs font-black comic-border-sm cursor-pointer"
+              title="Repetir último disparo (R)"
+            >
+              <History className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">Repetir (R)</span>
+            </button>
+          )}
           {fullscreenSupported && (
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
               aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
               aria-pressed={isFullscreen}
-              className="inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-lg bg-slate-950/92 hover:bg-slate-800 text-violet-300 comic-border-sm cursor-pointer"
+              className="inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-violet-300 comic-border-sm cursor-pointer"
               title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
             >
               {isFullscreen ? (
@@ -222,38 +307,65 @@ export const GameHUD = memo(function GameHUD({
           )}
         </div>
 
-        {/* Center: Classic Worms Armageddon Arcade Event Ticker! */}
+        {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina+Evo) */}
         <div className="flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
-          <div className="w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-lg bg-slate-950/94 comic-border-sm overflow-hidden">
-            <Megaphone className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-black text-amber-100 truncate tracking-wide">
-              {hud.tickerText}
-            </p>
-          </div>
+          {hud.tickerText && (
+            <div className="w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
+              <Megaphone className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <p className="text-xs sm:text-sm font-black text-amber-100 truncate tracking-wide">
+                {hud.tickerText}
+              </p>
+            </div>
+          )}
+
+          {/* First-Turn Quick Controls Helper so players immediately know how to play */}
+          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && !showTouchControls && (
+            <div className="px-3 py-1 rounded-xl bg-amber-400/95 text-slate-950 text-[0.6875rem] font-black border-2 border-black shadow">
+              {language === 'en'
+                ? `Controls: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Move · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Aim · ${formatKeyCode(keyBindings.fire)} Fire · ${formatKeyCode(keyBindings.arsenal)} Arsenal`
+                : `Controles: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Mover · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Apuntar · ${formatKeyCode(keyBindings.fire)} Disparar · ${formatKeyCode(keyBindings.arsenal)} Armas`}
+            </div>
+          )}
 
           <div className="pointer-events-auto max-w-full flex flex-nowrap items-center justify-start gap-1.5 overflow-x-auto no-scrollbar *:shrink-0 *:whitespace-nowrap sm:flex-wrap sm:justify-center short:flex-nowrap short:justify-start">
-            <span className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[0.625rem] font-black uppercase text-slate-200">
-              R{hud.roundCount} · T{hud.turnCount}
-            </span>
+            {/* Grouped Chip 1: Round + Weather */}
             <span
-              className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[0.625rem] font-black text-white truncate max-w-[14.375rem]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-slate-950/92 border border-slate-700 text-[0.65rem] font-black text-slate-100"
+              title={`${weatherDef.name}: ${weatherDef.description} | Siguiente: ${nextWeatherDef.name}`}
+            >
+              <span className="text-amber-300">R{hud.roundCount}·T{hud.turnCount}</span>
+              <span className="text-slate-600">|</span>
+              <span className="text-sky-200">{weatherDef.name} ({hud.weatherTurnsLeft}t)</span>
+            </span>
+
+            {/* Grouped Chip 2: Active Worm + Type Icon + Role Icon + Stamina + Evo */}
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-slate-950/92 border border-slate-700 text-[0.65rem] font-black text-white"
               title={`${hud.activeWormPassiveName}: ${hud.activeWormPassiveDesc} · Peso: ${hud.activeWormWeight}`}
             >
-              {hud.activeWormEvolved ? '⭐ ' : ''}
-              {hud.activeWormName} ·{' '}
-              <span style={{ color: activeType.color }}>{activeType.label}</span> ·{' '}
-              <span style={{ color: activeRole.color }}>{activeRole.emoji}</span>
-              {!isHumanTurn && ' (CPU)'}
+              <TypeSpriteIcon type={hud.activeWormType} size={14} className="w-3.5 h-3.5" />
+              <RoleSpriteIcon role={hud.activeWormRole ?? 'hybrid'} size={14} className="w-3.5 h-3.5" />
+              <span className="truncate max-w-[8.5rem]">
+                {hud.activeWormEvolved ? '★ ' : ''}
+                {hud.activeWormName}
+              </span>
+              {!isHumanTurn && <span className="text-slate-400">(CPU)</span>}
+              <span className="text-slate-600">|</span>
+              <span className="text-sky-300 tabular-nums" title="Estamina restante">
+                STM {hud.activeWormStamina}/{hud.activeWormMaxStamina}
+              </span>
+              <span className="text-slate-600">|</span>
+              <span
+                className={hud.activeWormEvolved ? 'text-amber-300' : 'text-purple-300'}
+                title="Barra de Evolución"
+              >
+                {hud.activeWormEvolved ? 'EVO' : `${hud.activeWormEvolutionCharge}%`}
+              </span>
             </span>
-            <span
-              className="px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[0.625rem] font-black text-sky-200"
-              title={`${weatherDef.name}: ${weatherDef.description} | Previsión: ${nextWeatherDef.name}`}
-            >
-              {weatherDef.emoji} {weatherDef.name} ({hud.weatherTurnsLeft}t) → {nextWeatherDef.emoji}
-            </span>
+
             {activeItem.id !== 'none' && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/90 border text-[0.625rem] font-black ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-slate-950/92 border text-[0.65rem] font-black ${
                   hud.activeWormHeldItemUsed
                     ? 'border-slate-700 text-slate-500 line-through opacity-60'
                     : 'border-amber-500/60 text-amber-200'
@@ -264,29 +376,13 @@ export const GameHUD = memo(function GameHUD({
                 {activeItem.shortName}
               </span>
             )}
-            <span
-              className="px-2 py-0.5 rounded bg-slate-950/90 border border-sky-500/50 text-[0.625rem] font-black text-sky-300 tabular-nums"
-              title="Estamina de movimiento restante en este turno"
-            >
-              🏃 {hud.activeWormStamina}/{hud.activeWormMaxStamina}
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded bg-slate-950/90 border text-[0.625rem] font-black tabular-nums ${
-                hud.activeWormEvolved
-                  ? 'border-amber-400 text-amber-300'
-                  : 'border-purple-500/50 text-purple-200'
-              }`}
-              title="Barra de Evolución: se carga al hacer daño; al 100% evoluciona (+25 HP, +peso, +15% daño)"
-            >
-              ⭐ {hud.activeWormEvolved ? 'EVO' : `${hud.activeWormEvolutionCharge}%`}
-            </span>
             {hud.activeWormGrudgeTargetName && (
-              <span className="px-2 py-0.5 rounded bg-rose-950/90 border border-rose-500 text-[0.625rem] font-black text-rose-300">
-                💢 vs {hud.activeWormGrudgeTargetName}
+              <span className="px-2 py-0.5 rounded-xl bg-rose-950/90 border border-rose-500 text-[0.65rem] font-black text-rose-300">
+                Rencor vs {hud.activeWormGrudgeTargetName}
               </span>
             )}
             {hud.suddenDeathActive && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600 text-white text-[0.625rem] font-black border border-black">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-rose-600 text-white text-[0.65rem] font-black border border-black">
                 <Flame className="w-3 h-3" aria-hidden="true" /> MUERTE SÚBITA
               </span>
             )}

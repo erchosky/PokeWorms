@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Home, RotateCcw, Sliders, Trophy, UserPlus, Users } from 'lucide-react';
+import { Award, Crosshair, Film, Home, RotateCcw, Sliders, Sparkles, Trophy, UserPlus, Users } from 'lucide-react';
+import { getSkinById } from '../data/pokemonSkins';
+import { getWeaponById } from '../data/weapons';
 import { MatchSummary } from '../engine/types';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import { getNextRankTierForElo } from '../net/protocol';
 import { WormRenderer } from '../renderer/WormRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
+import { WeaponSpriteIcon } from './AssetIcons';
 
 interface VictoryScreenProps {
   summary: MatchSummary;
@@ -17,7 +20,56 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const setScreen = useGameStore((s) => s.setScreen);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const recentlyCompletedMissions = useGameStore((s) => s.recentlyCompletedMissions);
+  const lastProgressionReward = useGameStore((s) => s.lastProgressionReward);
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
+  const [exportingClip, setExportingClip] = useState(false);
+
+  const handleExportHighlightClip = () => {
+    const canvas = podiumRef.current;
+    if (!canvas || exportingClip) return;
+    if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
+      const preferredMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
+              MediaRecorder.isTypeSupported(m),
+            )
+          : 'video/webm';
+      if (preferredMime) {
+        setExportingClip(true);
+        try {
+          const stream = canvas.captureStream(30);
+          const rec = new MediaRecorder(stream, { mimeType: preferredMime });
+          const chunks: BlobPart[] = [];
+          rec.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          rec.onstop = () => {
+            const blob = new Blob(chunks, { type: preferredMime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pokeworms-victoria-${Date.now()}.webm`;
+            a.click();
+            // Delay revoke so Firefox/Safari finish reading the blob URL before cleanup
+            window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+            setExportingClip(false);
+          };
+          rec.start();
+          window.setTimeout(() => {
+            if (rec.state === 'recording') rec.stop();
+          }, 2500);
+          return;
+        } catch {
+          setExportingClip(false);
+        }
+      }
+    }
+    // PNG fallback when MediaRecorder is unavailable
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `pokeworms-victoria-${Date.now()}.png`;
+    a.click();
+  };
   const lobby = useOnlineStore((s) => s.lobby);
   const playerId = useOnlineStore((s) => s.playerId);
   const lastRankingDeltas = useOnlineStore((s) => s.lastRankingDeltas);
@@ -224,13 +276,93 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
           )}
         </div>
 
-        {/* Animated Podium Canvas */}
-        <div className="flex justify-center">
+        {/* Animated Podium Canvas + Export Clip Button */}
+        <div className="flex flex-col items-center gap-2">
           <canvas
             ref={podiumRef}
             className="w-full max-w-[42.5rem] h-auto rounded-2xl comic-border"
           />
+          <button
+            type="button"
+            disabled={exportingClip}
+            onClick={handleExportHighlightClip}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-black border border-slate-600 cursor-pointer disabled:opacity-60"
+          >
+            <Film className="w-3.5 h-3.5" aria-hidden="true" />
+            {exportingClip ? 'Grabando clip (2.5s)...' : 'Exportar Clip / Captura'}
+          </button>
         </div>
+
+        {/* Trainer XP Progression + Shot of the Match Highlight Row */}
+        {(lastProgressionReward || summary.bestShot) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {lastProgressionReward && (
+              <div className="bg-slate-900/95 p-4 rounded-2xl comic-border space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase text-amber-300">
+                    <Sparkles className="w-4 h-4" aria-hidden="true" /> Progreso de Entrenador
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500 text-slate-950 font-black text-xs">
+                    +{lastProgressionReward.xpEarned} XP
+                  </span>
+                </div>
+                <p className="text-sm font-black text-white">
+                  Nivel {lastProgressionReward.newLevel}
+                  {lastProgressionReward.leveledUp && (
+                    <span className="ml-2 text-amber-300">¡SUBISTE DE NIVEL!</span>
+                  )}
+                </p>
+                {lastProgressionReward.newlyUnlockedSkins.length > 0 && (
+                  <p className="text-xs font-bold text-sky-300">
+                    Desbloqueados:{' '}
+                    {lastProgressionReward.newlyUnlockedSkins
+                      .map((id) => getSkinById(id).name)
+                      .join(', ')}
+                  </p>
+                )}
+                {lastProgressionReward.newlyUnlockedAchievements.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {lastProgressionReward.newlyUnlockedAchievements.map((ach) => (
+                      <span
+                        key={ach.id}
+                        className="px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/60 text-amber-200 text-[0.6875rem] font-black"
+                      >
+                        Logro: {ach.title} (+{ach.xpReward} XP)
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {summary.bestShot && (
+              <div className="bg-slate-900/95 p-4 rounded-2xl comic-border flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-400/60 flex items-center justify-center shrink-0">
+                  <WeaponSpriteIcon
+                    weaponId={summary.bestShot.weaponId}
+                    fallbackGlyph={getWeaponById(summary.bestShot.weaponId).iconGlyph}
+                    size={34}
+                    className="w-8 h-8"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="inline-flex items-center gap-1 text-[0.6875rem] font-black uppercase text-amber-300">
+                    <Crosshair className="w-3.5 h-3.5" aria-hidden="true" /> Disparo de la Partida (Turno {summary.bestShot.turn})
+                  </span>
+                  <p className="text-sm font-black text-white truncate">
+                    <span style={{ color: summary.bestShot.teamColor }}>{summary.bestShot.wormName}</span>{' '}
+                    con {getWeaponById(summary.bestShot.weaponId).name}
+                  </p>
+                  <p className="text-xs font-bold text-slate-300">
+                    {summary.bestShot.damage} HP de impacto
+                    {summary.bestShot.kills > 0 ? ` · ${summary.bestShot.kills} KO` : ''} · Potencia{' '}
+                    {Math.round(summary.bestShot.power * 100)}%
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Animated Ranked ELO Progress Banner */}
         {inOnlineMatch && myRankingDelta && eloProgress && (

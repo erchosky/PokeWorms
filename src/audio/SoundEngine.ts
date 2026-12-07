@@ -1,15 +1,41 @@
 import { WeaponId } from '../data/weapons';
 import { EngineEvent } from '../engine/types';
+import { getPublicAssetUrl } from '../renderer/AssetLoader';
+
+type SampleKey =
+  | 'fire'
+  | 'explosion_big'
+  | 'explosion_small'
+  | 'jump'
+  | 'hit'
+  | 'splash'
+  | 'voice'
+  | 'pickup';
+
+const SAMPLE_FILES: Record<SampleKey, string> = {
+  fire: 'audio/sfx/fire.mp3',
+  explosion_big: 'audio/sfx/explosion_big.mp3',
+  explosion_small: 'audio/sfx/explosion_small.mp3',
+  jump: 'audio/sfx/jump.mp3',
+  hit: 'audio/sfx/hit.mp3',
+  splash: 'audio/sfx/splash.mp3',
+  voice: 'audio/sfx/voice.mp3',
+  pickup: 'audio/sfx/pickup.mp3',
+};
 
 /**
- * Procedural Web Audio API sound effects synthesizer.
- * Uses a master DynamicsCompressorNode to avoid clipping during multi-meteor explosions.
+ * Hybrid Web Audio sound engine:
+ * - Loads real mastered Foley/SFX MP3 buffers for the core combat sounds (fire, explosion, jump, hit, splash, voice, pickup).
+ * - Falls back seamlessly to procedural synthesis when offline, headless, or before buffers finish decoding.
+ * - Uses a master DynamicsCompressorNode to avoid clipping during multi-meteor explosions.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private sampleBuffers = new Map<SampleKey, AudioBuffer>();
+  private samplesRequested: boolean = false;
   private sfxVolume: number = 0.72;
   private unlocked: boolean = false;
   private voiceEndTimes: number[] = [];
@@ -70,7 +96,43 @@ export class SoundEngine {
       void this.ctx.resume();
     }
     this.unlocked = true;
+    this.preloadSamples(this.ctx);
     return this.ctx;
+  }
+
+  private preloadSamples(ctx: AudioContext): void {
+    if (this.samplesRequested || typeof fetch === 'undefined') return;
+    this.samplesRequested = true;
+    for (const [key, relPath] of Object.entries(SAMPLE_FILES) as [SampleKey, string][]) {
+      const url = getPublicAssetUrl(relPath);
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf.slice(0)) : null))
+        .then((decoded) => {
+          if (decoded) {
+            this.sampleBuffers.set(key, decoded);
+          }
+        })
+        .catch(() => {
+          // Graceful fallback to procedural synth if sample fails to load
+        });
+    }
+  }
+
+  private playSample(key: SampleKey, gainVal: number = 0.75, rateJitter: number = 0.08, baseRate: number = 1.0): boolean {
+    if (!this.ctx || !this.masterGain) return false;
+    const buffer = this.sampleBuffers.get(key);
+    if (!buffer) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = Math.max(0.5, Math.min(2.0, this.pitchJitter(baseRate, rateJitter)));
+    const g = this.ctx.createGain();
+    g.gain.value = gainVal;
+    src.connect(g);
+    g.connect(this.masterGain);
+    src.start(this.ctx.currentTime);
+    this.trackVoice(buffer.duration / src.playbackRate.value);
+    return true;
   }
 
   suspend(): void {
@@ -260,6 +322,9 @@ export class SoundEngine {
     if (!this.canSpawnVoice('voice', 180)) return;
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    if (this.playSample('voice', 0.48, 0.14, charCount > 24 ? 0.96 : 1.06)) {
+      return;
+    }
     const now = ctx.currentTime;
     // Worms-style high-pitched playful gibberish chirps!
     const syllables = Math.min(4, Math.max(2, Math.round(charCount / 6)));
@@ -343,6 +408,11 @@ export class SoundEngine {
     if (!this.canSpawnVoice('explosion', 55)) return;
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    const sampleKey: SampleKey = radius >= 52 ? 'explosion_big' : 'explosion_small';
+    const gainScale = radius >= 75 ? 0.92 : radius >= 42 ? 0.76 : 0.58;
+    if (this.playSample(sampleKey, gainScale, 0.09, radius >= 75 ? 0.92 : 1.04)) {
+      return;
+    }
     const noiseBuffer = this.getNoiseBuffer(ctx);
     const now = ctx.currentTime;
     const size = radius >= 75 ? 'massive' : radius >= 42 ? 'medium' : 'small';
@@ -392,6 +462,12 @@ export class SoundEngine {
   playWeaponFire(weaponId: WeaponId): void {
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    if (weaponId !== 'hydro_pump') {
+      const rate = weaponId === 'shadow_ball' ? 1.18 : weaponId === 'draco_meteor' ? 0.88 : 1.0;
+      if (this.playSample('fire', 0.68, 0.08, rate)) {
+        return;
+      }
+    }
     const now = ctx.currentTime;
 
     if (weaponId === 'hydro_pump') {
@@ -449,6 +525,9 @@ export class SoundEngine {
   playJump(): void {
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    if (this.playSample('jump', 0.55, 0.1, 1.0)) {
+      return;
+    }
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -465,7 +544,25 @@ export class SoundEngine {
 
   playSplash(isLava: boolean, withScream: boolean): void {
     const ctx = this.unlock();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    if (!ctx || !this.masterGain) return;
+    if (!isLava && this.playSample('splash', 0.72, 0.09, 1.0)) {
+      if (withScream) {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const sg = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(980, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.42);
+        sg.gain.setValueAtTime(0.18, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(sg);
+        sg.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.46);
+      }
+      return;
+    }
+    if (!this.noiseBuffer) return;
     const now = ctx.currentTime;
 
     // Splash / Sizzle noise
@@ -545,6 +642,9 @@ export class SoundEngine {
   playPickup(): void {
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    if (this.playSample('pickup', 0.65, 0.05, 1.0)) {
+      return;
+    }
     const now = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, idx) => {
@@ -607,6 +707,9 @@ export class SoundEngine {
   playMeleeWhack(): void {
     const ctx = this.unlock();
     if (!ctx || !this.masterGain) return;
+    if (this.playSample('hit', 0.8, 0.09, 1.0)) {
+      return;
+    }
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

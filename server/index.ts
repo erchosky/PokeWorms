@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { mountApiRoutes } from './apiRoutes';
@@ -23,6 +26,23 @@ const gameServer = new Server({
   }),
   express: (app) => {
     mountApiRoutes(app);
+
+    // Serve built SPA frontend when `dist/index.html` is present (Docker / single-node production)
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const indexHtml = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexHtml)) {
+      app.use(
+        '/assets',
+        express.static(path.join(distDir, 'assets'), {
+          maxAge: '365d',
+          immutable: true,
+        }),
+      );
+      app.use(express.static(distDir, { maxAge: '1h' }));
+      app.get(/^\/(?!api\/|matchmake\/).*/, (_req, res) => {
+        res.sendFile(indexHtml);
+      });
+    }
   },
 });
 

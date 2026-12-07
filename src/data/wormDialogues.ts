@@ -1,4 +1,5 @@
 import { PokemonSkinId } from './pokemonSkins';
+import { ElementType } from './typeChart';
 
 export const SPECIES_TURN_QUIPS: Record<PokemonSkinId, readonly string[]> = {
   charizorm: [
@@ -232,6 +233,9 @@ export const MISSED_SHOT_QUIPS: readonly string[] = [
   '¡Joder, ni mi abuela ciega falla eso!',
   '¡Eso ha dolido... pero de vergüenza ajena!',
   '¡Buen tiro... si jugaras para nuestro equipo!',
+  '¡Bro, hasta un Magikarp con resaca apunta mejor!',
+  '¡Has gastado un turno entero para decorar el cielo, genio!',
+  '¡Pero qué cojones estás mirando, el tutorial?!',
 ];
 
 export const HURT_QUIPS: readonly string[] = [
@@ -243,6 +247,9 @@ export const HURT_QUIPS: readonly string[] = [
   '¡Llamad a mi abogado, esto es abuso!',
   '¡Chúpame las bolas, qué dolor!',
   '¡Eh, a la cara no, que vivo de esto!',
+  '¡Esto en el Centro Pokémon no entra por la Seguridad Social!',
+  '¡Me cago en la madre que parió a tu bazooka!',
+  '¡Ayyy! ¡Alguien que llame a la enfermera Joy, joder!',
 ];
 
 export const FRIENDLY_FIRE_QUIPS: readonly string[] = [
@@ -252,6 +259,8 @@ export const FRIENDLY_FIRE_QUIPS: readonly string[] = [
   '¡Fuego amigo! ¡Te voy a reportar por tolai!',
   '¡Genio, que llevamos el mismo color!',
   '¡Para amigos así, prefiero jugar con bots!',
+  '¡Me cago en tu estampa, ¿eres daltónico o solo gilipollas?!',
+  '¡Te juro por Arceus que en la siguiente te tiro al agua!',
 ];
 
 export const FLYING_PANIC_QUIPS: readonly string[] = [
@@ -261,6 +270,8 @@ export const FLYING_PANIC_QUIPS: readonly string[] = [
   '¡MI VIDA PASA ANTE MIS OJOS... QUÉ TRISTE!',
   '¡WIIII... NO, JODER, PARAAAA!',
   '¡VOY A DEMANDAR A LA GRAVEDAD!',
+  '¡SOY UN POKÉMON DE TIERRA, NO UN PUTO PATO!',
+  '¡QUE ALGUIEN USE LÁTIGO CEPA, HOSTIAAA!',
 ];
 
 export const LAST_WORDS_QUIPS: readonly string[] = [
@@ -272,6 +283,8 @@ export const LAST_WORDS_QUIPS: readonly string[] = [
   '¡Esto en mi pueblo es tarjeta roja!',
   '¡Malditos bastardos, matasteis a un icono!',
   '¡Al menos no muero siendo manco!',
+  '¡Mi lápida os va a caer en la puta cabeza, recordadlo!',
+  '¡Nos vemos en Torre Lavanda, hijos de puta!',
 ];
 
 export const VICTORY_TAUNT_QUIPS: readonly string[] = [
@@ -281,6 +294,8 @@ export const VICTORY_TAUNT_QUIPS: readonly string[] = [
   '¡100% Tegridad, 0% rival!',
   '¡A mamarla todos, somos los campeones!',
   '¡Llamad a la ambulancia... pero no para mí!',
+  '¡Vuestros padres deberían quitaros la Pokédex!',
+  '¡Vaya paliza, ni en South Park hay tanta crueldad!',
 ];
 
 export const AIM_PANIC_QUIPS: readonly string[] = [
@@ -288,25 +303,114 @@ export const AIM_PANIC_QUIPS: readonly string[] = [
   '¡NO ME APUNTES A MÍ, QUE TENGO FAMILIA!',
   '¡Tranquilo, podemos hablarlo como adultos!',
   '¡Ay ay ay, que me la va a liar!',
+  '¡Eh cabrón, que solo tengo 12 años Pokémon!',
 ];
 
 export const FIRE_REACTION_QUIPS: readonly string[] = [
   '¡ME HAS QUEMADO EL BOSQUE, PIRÓMANO!',
   '¡Que alguien llame a los bomberos, hostia!',
   '¡Huele a churrasco y no me gusta!',
+  '¡Me arde el culo más que un kebab a las 4 de la mañana!',
 ];
 
 export const GRUDGE_TRIGGER_QUIPS: readonly string[] = [
   '¡Ya van dos veces! ¡AHORA ES PERSONAL!',
   '¡Te tengo en mi lista negra, cabrón!',
   '¡RENCOR ACTIVADO! ¡Prepárate que vas a cobrar!',
+  '¡Te voy a hacer un chili con tus amigos, estilo Cartman!',
 ];
 
 export const TEAMMATE_KO_QUIPS: readonly string[] = [
-  '¡Han matado a mi colega! ¡Hijos de puta!',
-  '¡Esto va por mi compañero, cabrones!',
-  '¡Me cago en todo, ahora voy sin frenos!',
+  '¡Oh Dios mío, han matado a {ally}! ¡Hijos de puta!',
+  '¡Esto va por {ally}, cabrones sin alma!',
+  '¡Me cago en todo, {ally} me debía 20 pavos!',
+  '¡Pobre {ally}... al menos ahora me quedo su botiquín!',
+  '¡Han reventado a {ally}! ¡Ahora voy sin frenos, hostia!',
 ];
+
+export const TYPE_RIVALRY_QUIPS: Partial<Record<`${ElementType}_vs_${ElementType}`, readonly string[]>> = {
+  fire_vs_grass: [
+    '¡A fumar lechuga, hippie de mierda!',
+    '¡Fuego contra Planta: barbacoa vegana gratis!',
+  ],
+  water_vs_fire: [
+    '¡Te voy a apagar el mechero de un manguerazo, pringado!',
+    '¡Chorro de agua directo a tu ego en llamas!',
+  ],
+  grass_vs_water: [
+    '¡A chupar agua, pescadito de mierda!',
+    '¡Te voy a plantar un huerto encima de la cara!',
+  ],
+  electric_vs_water: [
+    '¡Tostadora en la bañera, clásico de South Park!',
+    '¡Sardina frita a 100.000 voltios, cabrón!',
+  ],
+  ghost_vs_psychic: [
+    '¡Tanto cerebro y te cagas con un fantasma!',
+    '¡Bú, listillo! ¡Tu IQ no te salva de esta!',
+  ],
+  dragon_vs_dragon: [
+    '¡Aquí solo cabe un lagarto con esteroides!',
+    '¡Duelo de dragones: el que pierda es un Charizard sin alas!',
+  ],
+  fighting_vs_rock: [
+    '¡Te voy a partir las piedras a hostia limpia!',
+    '¡Roca mis cojones, toma puñetazo!',
+  ],
+  fire_vs_water: [
+    '¡Me suda el tipo Agua, te quemo igual por chulo!',
+  ],
+};
+
+export function pickRivalryQuip(
+  attackerType: ElementType,
+  targetType: ElementType,
+  rand: () => number,
+): string | null {
+  const key = `${attackerType}_vs_${targetType}` as `${ElementType}_vs_${ElementType}`;
+  const list = TYPE_RIVALRY_QUIPS[key];
+  if (!list || list.length === 0) return null;
+  return pickQuip(list, rand);
+}
+
+const FAMILY_REPLACEMENTS: readonly [RegExp, string][] = [
+  [/\bhijos? de puta\b/gi, 'caracoles'],
+  [/\bme cago en\b/gi, 'rayos y centellas con'],
+  [/\bcabrones?\b/gi, 'tunantes'],
+  [/\bcabrón\b/gi, 'tunante'],
+  [/\bgilipollas\b/gi, 'tontolaba'],
+  [/\bsubnormal\b/gi, 'despistado'],
+  [/\bque te folle\b/gi, 'que te persiga'],
+  [/\bchúpame las bolas\b/gi, 'qué faena'],
+  [/\bmierda\b/gi, 'porras'],
+  [/\bjoder\b/gi, 'caramba'],
+  [/\bjódete\b/gi, 'fastídiate'],
+  [/\bjodidos?\b/gi, 'liados'],
+  [/\bjodido\b/gi, 'estropeado'],
+  [/\bjodan\b/gi, 'fastidien'],
+  [/\bput[ao]s?\b/gi, 'dichoso'],
+  [/\bhostias?\b/gi, 'tortazos'],
+  [/\bcojones\b/gi, 'narices'],
+  [/\bhuevos\b/gi, 'agallas'],
+  [/\bculo\b/gi, 'trasero'],
+  [/\bperras\b/gi, 'colegas'],
+  [/\bmamarla\b/gi, 'dormir'],
+  [/\bbastardos?\b/gi, 'bribones'],
+  [/\bsuda\b/gi, 'da igual'],
+];
+
+/**
+ * Applies optional family-friendly language filter to dialogues when enabled in Settings.
+ */
+export function filterDialogueText(text: string, familyFilterEnabled: boolean): string {
+  if (!familyFilterEnabled) return text;
+  let out = text;
+  for (let i = 0; i < FAMILY_REPLACEMENTS.length; i++) {
+    const [re, rep] = FAMILY_REPLACEMENTS[i];
+    out = out.replace(re, rep);
+  }
+  return out;
+}
 
 export const EVOLUTION_QUIPS: readonly string[] = [
   '¡MEGA EVOLUCIÓN! ¡Ahora sí que estáis jodidos!',

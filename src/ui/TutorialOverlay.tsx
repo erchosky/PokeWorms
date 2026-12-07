@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'react';
+import { Check, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
+import { TUTORIAL_STEPS } from '../data/tutorial';
+import { useGameStore } from '../store/useGameStore';
+import { useTutorialStore } from '../store/useTutorialStore';
+
+/** Same rule the HUD uses to show the on-screen touch controls. */
+function useTouchHints(): boolean {
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const queries = [
+      window.matchMedia('(pointer: coarse)'),
+      window.matchMedia('(max-width: 1023px)'),
+      window.matchMedia('(any-pointer: coarse) and (not (any-pointer: fine))'),
+    ];
+    const update = () => setTouch(queries.some((q) => q.matches));
+    update();
+    for (const q of queries) {
+      if (q.addEventListener) q.addEventListener('change', update);
+      else q.addListener(update);
+    }
+    return () => {
+      for (const q of queries) {
+        if (q.removeEventListener) q.removeEventListener('change', update);
+        else q.removeListener(update);
+      }
+    };
+  }, []);
+  return touch;
+}
+
+export function TutorialOverlay() {
+  const stepIndex = useTutorialStore((s) => s.stepIndex);
+  const cleared = useTutorialStore((s) => s.stepJustCleared);
+  const finished = useTutorialStore((s) => s.finished);
+  const returnToMenu = useGameStore((s) => s.returnToMenu);
+  const startQuickMatch = useGameStore((s) => s.startQuickMatch);
+  const restartSameSeed = useGameStore((s) => s.restartSameSeed);
+  const touch = useTouchHints();
+
+  const step = TUTORIAL_STEPS[Math.min(stepIndex, TUTORIAL_STEPS.length - 1)];
+  const total = TUTORIAL_STEPS.length;
+
+  if (finished) {
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 p-4 safe-hud">
+        <div
+          role="dialog"
+          aria-labelledby="tutorial-done-title"
+          className="animate-pop-in w-full max-w-sm bg-slate-900 rounded-2xl comic-border p-5 short:p-4 text-center space-y-3 short:space-y-2"
+        >
+          <div className="mx-auto w-12 h-12 short:w-10 short:h-10 rounded-full bg-emerald-400 flex items-center justify-center comic-border-sm">
+            <Check className="w-7 h-7 text-slate-950" strokeWidth={3} aria-hidden="true" />
+          </div>
+          <h2 id="tutorial-done-title" className="text-2xl short:text-xl font-black text-amber-300">
+            ¡Tutorial completado!
+          </h2>
+          <p className="text-sm text-slate-300">
+            Ya sabes moverte, disparar, aprovechar los tipos y usar el arsenal. Las cajas, el clima
+            y los combos los irás descubriendo jugando.
+          </p>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={startQuickMatch}
+              className="inline-flex items-center justify-center gap-2 py-3 short:py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black comic-border-sm cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-slate-950" aria-hidden="true" /> Jugar partida rápida
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={restartSameSeed}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 short:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-black text-sm comic-border-sm cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" /> Repetir
+              </button>
+              <button
+                type="button"
+                onClick={returnToMenu}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 short:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-black text-sm comic-border-sm cursor-pointer"
+              >
+                <Home className="w-4 h-4" aria-hidden="true" /> Menú
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const hint = touch ? step.hintTouch : step.hintPc;
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[4.5rem] z-30 flex justify-center px-3">
+      <div
+        key={step.id}
+        className={`animate-fade-in-up pointer-events-auto w-full max-w-lg rounded-2xl comic-border px-3 py-2 short:py-1.5 ${
+          cleared ? 'bg-emerald-500 text-slate-950' : step.emphasis ? 'bg-amber-300 text-slate-950' : 'bg-slate-950/94 text-white'
+        }`}
+        aria-live="polite"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <GraduationCap
+              className={`w-4 h-4 shrink-0 ${cleared || step.emphasis ? 'text-slate-950' : 'text-amber-300'}`}
+              aria-hidden="true"
+            />
+            <span className="text-[0.625rem] font-black uppercase tracking-wider opacity-80">
+              Tutorial {Math.min(stepIndex + 1, total)}/{total}
+            </span>
+            <div className="flex items-center gap-1" aria-hidden="true">
+              {TUTORIAL_STEPS.map((s, i) => (
+                <span
+                  key={s.id}
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    i < stepIndex || (i === stepIndex && cleared)
+                      ? 'bg-emerald-400'
+                      : i === stepIndex
+                        ? cleared || step.emphasis
+                          ? 'bg-slate-950'
+                          : 'bg-amber-300'
+                        : 'bg-slate-600'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={returnToMenu}
+            className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-[2.25rem] rounded-lg text-xs font-black cursor-pointer ${
+              cleared || step.emphasis
+                ? 'bg-slate-950/15 hover:bg-slate-950/25 text-slate-950'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+            }`}
+            title="Salir del tutorial y volver al menú"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir del tutorial
+          </button>
+        </div>
+
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {cleared ? (
+            <p className="text-base short:text-sm font-black inline-flex items-center gap-1.5">
+              <Check className="w-5 h-5" strokeWidth={3} aria-hidden="true" /> ¡Bien hecho!
+            </p>
+          ) : (
+            <>
+              <p className="text-base short:text-sm font-black leading-tight">{hint}</p>
+              {!touch && step.keys && (
+                <span className="inline-flex items-center gap-1">
+                  {step.keys.map((k) => (
+                    <kbd
+                      key={k}
+                      className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-950 text-[0.6875rem] font-black border-b-2 border-slate-400"
+                    >
+                      {k}
+                    </kbd>
+                  ))}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

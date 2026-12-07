@@ -222,6 +222,27 @@ export function sanitizeInputPatch(
 }
 
 /**
+ * Lag-compensated shot power reconciliation:
+ * Accepts the client's locally-released firePower ONLY within a bounded window around
+ * the server's observed charge duration, preventing both lag-induced power drift in ranked
+ * AND instant-max-power spoofing cheats.
+ */
+export function reconcileLagCompensatedPower(
+  clientPower: unknown,
+  serverChargeRatio: number,
+  maxJitterDelta: number = 0.10,
+): number | undefined {
+  if (typeof clientPower !== 'number' || !Number.isFinite(clientPower)) {
+    return undefined;
+  }
+  const clampedClient = Math.max(0.08, Math.min(1, clientPower));
+  const clampedServer = Math.max(0.08, Math.min(1, serverChargeRatio));
+  const lo = Math.max(0.08, clampedServer - maxJitterDelta);
+  const hi = Math.min(1, clampedServer + maxJitterDelta);
+  return Math.max(lo, Math.min(hi, clampedClient));
+}
+
+/**
  * Returns true only if the input patch contains at least one active gameplay action
  * (prevents AFK-bypass bots from sending empty `{ left: false }` keepalive packets).
  */
@@ -311,7 +332,8 @@ export class RoomMessageGuard {
     if (list.length >= SPAM_KICK_THRESHOLD) {
       this.kickedSessions.add(client.sessionId);
       if (ctx?.userId) {
-        this.markKicked(ctx.userId, ctx.userId.startsWith('guest_') ? ctx.ip : undefined);
+        // Spam kick revokes abusive guest tokens, but never IP-blocks innocent household members
+        this.markKicked(ctx.userId, undefined, ctx.userId.startsWith('guest_'));
       }
       securityLogger.log(
         'ROOM_SPAM_KICK',
@@ -327,14 +349,19 @@ export class RoomMessageGuard {
     return false;
   }
 
-  markKicked(playerId?: string, guestIp?: string): void {
+  /**
+   * Marks a player as kicked from THIS room only.
+   * Host kicks NEVER globally revoke a guest's server identity or block their household IP;
+   * global revocation is reserved strictly for spam-guard kicks or admin bans.
+   */
+  markKicked(playerId?: string, guestIp?: string, revokeGlobally: boolean = false): void {
     if (playerId) {
       this.kickedIdentifiers.add(`u:${playerId}`);
-      if (playerId.startsWith('guest_')) {
+      if (revokeGlobally && playerId.startsWith('guest_')) {
         guestSessionManager.revokeGuest(playerId);
       }
     }
-    if (guestIp && guestIp !== 'unknown') {
+    if (revokeGlobally && guestIp && guestIp !== 'unknown') {
       this.kickedGuestIps.set(guestIp, Date.now() + GUEST_IP_KICK_TTL_MS);
     }
   }

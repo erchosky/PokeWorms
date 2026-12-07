@@ -11,18 +11,43 @@ export interface SchemeDef {
   crateFrequency: number;
   startingHpOverride?: number;
   unlockAllTurn1?: boolean;
+  disableRng?: boolean;
+  normalizeStats?: boolean;
   ammoOverrides?: Partial<Record<WeaponId, number>>;
 }
+
+export interface CustomSchemeRecord extends Omit<SchemeDef, 'id'> {
+  id: string;
+  createdAt: number;
+}
+
+const CUSTOM_SCHEMES_KEY = 'pokeworms_custom_schemes_v1';
 
 export const MATCH_SCHEMES: readonly SchemeDef[] = [
   {
     id: 'classic',
-    name: 'Clásico WA',
+    name: 'Clásico',
     badge: 'Equilibrado',
     description: 'Reglas oficiales de PokéWorms: 35s, Muerte Súbita en R12 y arsenal táctico estándar.',
     turnTime: 35,
     suddenDeathTurn: 12,
     crateFrequency: 2,
+  },
+  {
+    id: 'competitive',
+    name: 'Competitivo Sin RNG',
+    badge: 'Esports',
+    description: 'Cero azar: sin quemaduras aleatorias, sin eventos legendarios ni clima variable y stats normalizados.',
+    turnTime: 30,
+    suddenDeathTurn: 10,
+    crateFrequency: 0,
+    disableRng: true,
+    normalizeStats: true,
+    ammoOverrides: {
+      rock_girder: 3,
+      shadow_ball: 4,
+      sludge_bomb: 3,
+    },
   },
   {
     id: 'roper',
@@ -37,6 +62,7 @@ export const MATCH_SCHEMES: readonly SchemeDef[] = [
       seed_bomb: Infinity,
       rolling_voltorb: 5,
       teleport: 4,
+      rock_girder: 5,
     },
   },
   {
@@ -57,7 +83,7 @@ export const MATCH_SCHEMES: readonly SchemeDef[] = [
   {
     id: 'super_rain',
     name: 'Lluvia Súper',
-    badge: 'Armageddon',
+    badge: 'Caos Total',
     description: 'Súper Armas desbloqueadas desde Turno 1 con munición disparada y cajas cada ronda.',
     turnTime: 35,
     suddenDeathTurn: 8,
@@ -73,10 +99,54 @@ export const MATCH_SCHEMES: readonly SchemeDef[] = [
   },
 ];
 
-export const SCHEME_MAP: Record<MatchSchemeId, SchemeDef> = Object.fromEntries(
+export const SCHEME_MAP: Record<string, SchemeDef> = Object.fromEntries(
   MATCH_SCHEMES.map((s) => [s.id, s]),
-) as Record<MatchSchemeId, SchemeDef>;
+);
 
 export function getSchemeById(id?: MatchSchemeId): SchemeDef {
-  return (id && SCHEME_MAP[id]) || SCHEME_MAP.classic;
+  if (id && id in SCHEME_MAP) return SCHEME_MAP[id];
+  return SCHEME_MAP.classic;
+}
+
+export function loadCustomSchemes(): CustomSchemeRecord[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(CUSTOM_SCHEMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomSchemeRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomScheme(scheme: Omit<CustomSchemeRecord, 'id' | 'createdAt'> & { id?: string }): CustomSchemeRecord[] {
+  const existing = loadCustomSchemes();
+  const id = scheme.id || `custom_${Date.now()}`;
+  const next: CustomSchemeRecord = {
+    ...scheme,
+    id,
+    createdAt: Date.now(),
+  };
+  const updated = [next, ...existing.filter((s) => s.id !== id)].slice(0, 10);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CUSTOM_SCHEMES_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+export function deleteCustomScheme(id: string): CustomSchemeRecord[] {
+  const updated = loadCustomSchemes().filter((s) => s.id !== id);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CUSTOM_SCHEMES_KEY, JSON.stringify(updated));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
 }

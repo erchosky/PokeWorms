@@ -3,7 +3,11 @@ export type HeldItemId =
   | 'focus_sash'
   | 'leftovers'
   | 'heavy_boots'
-  | 'air_balloon';
+  | 'air_balloon'
+  | 'life_orb'
+  | 'assault_vest'
+  | 'choice_scarf'
+  | 'rocky_helmet';
 
 export interface HeldItemDef {
   id: HeldItemId;
@@ -17,6 +21,13 @@ export interface HeldItemDef {
   jumpMod: number;
   windResistMod: number;
   turnHeal: number;
+  damageDealtMod?: number;
+  damageTakenMod?: number;
+  recoilDamage?: number;
+  maxHpBonus?: number;
+  speedMod?: number;
+  staminaMod?: number;
+  reflectRatio?: number;
 }
 
 export const HELD_ITEMS: readonly HeldItemDef[] = [
@@ -37,7 +48,7 @@ export const HELD_ITEMS: readonly HeldItemDef[] = [
     id: 'focus_sash',
     name: 'Banda Focus',
     shortName: 'Focus',
-    emoji: '🎗️',
+    emoji: 'F',
     color: '#EF4444',
     description: 'Aguanta un golpe mortal con 1 HP (1 uso; no protege contra ahogarse).',
     weightBonus: 0,
@@ -50,7 +61,7 @@ export const HELD_ITEMS: readonly HeldItemDef[] = [
     id: 'leftovers',
     name: 'Restos',
     shortName: 'Restos',
-    emoji: '🍎',
+    emoji: 'R',
     color: '#22C55E',
     description: 'Recupera +5 HP al inicio de cada turno propio.',
     weightBonus: 0,
@@ -63,7 +74,7 @@ export const HELD_ITEMS: readonly HeldItemDef[] = [
     id: 'heavy_boots',
     name: 'Botas Pesadas',
     shortName: 'Botas',
-    emoji: '🥾',
+    emoji: 'B',
     color: '#D97706',
     description: '+35% peso: -28% knockback y -30% arrastre del viento, pero -15% salto.',
     weightBonus: 0.35,
@@ -76,7 +87,7 @@ export const HELD_ITEMS: readonly HeldItemDef[] = [
     id: 'air_balloon',
     name: 'Globo',
     shortName: 'Globo',
-    emoji: '🎈',
+    emoji: 'G',
     color: '#EC4899',
     description: 'Flota y rebota hacia arriba la primera vez que caes al agua/lava (1 uso).',
     weightBonus: -0.05,
@@ -84,6 +95,67 @@ export const HELD_ITEMS: readonly HeldItemDef[] = [
     jumpMod: 1.05,
     windResistMod: 1.08,
     turnHeal: 0,
+  },
+  {
+    id: 'life_orb',
+    name: 'Vidasfera',
+    shortName: 'Vidasfera',
+    emoji: 'V',
+    color: '#E11D48',
+    description: '+25% daño en todos tus ataques, pero pierdes 8 HP de retroceso tras disparar.',
+    weightBonus: 0,
+    knockbackMod: 1.0,
+    jumpMod: 1.0,
+    windResistMod: 1.0,
+    turnHeal: 0,
+    damageDealtMod: 1.25,
+    recoilDamage: 8,
+  },
+  {
+    id: 'assault_vest',
+    name: 'Chaleco Asalto',
+    shortName: 'Chaleco',
+    emoji: 'C',
+    color: '#475569',
+    description: '+20 HP máx. y -18% daño recibido, pero -20% velocidad al caminar.',
+    weightBonus: 0.2,
+    knockbackMod: 0.88,
+    jumpMod: 0.92,
+    windResistMod: 0.85,
+    turnHeal: 0,
+    damageTakenMod: 0.82,
+    maxHpBonus: 20,
+    speedMod: 0.8,
+  },
+  {
+    id: 'choice_scarf',
+    name: 'Pañuelo Elección',
+    shortName: 'Pañuelo',
+    emoji: 'P',
+    color: '#38BDF8',
+    description: '+35% estamina, +18% velocidad y +12% salto, pero -12 HP máximos.',
+    weightBonus: -0.1,
+    knockbackMod: 1.08,
+    jumpMod: 1.12,
+    windResistMod: 1.06,
+    turnHeal: 0,
+    maxHpBonus: -12,
+    speedMod: 1.18,
+    staminaMod: 1.35,
+  },
+  {
+    id: 'rocky_helmet',
+    name: 'Casco Dentado',
+    shortName: 'Casco',
+    emoji: 'D',
+    color: '#B45309',
+    description: 'Devuelve el 25% del daño de impactos cuerpo a cuerpo y explosiones cercanas al atacante.',
+    weightBonus: 0.15,
+    knockbackMod: 0.9,
+    jumpMod: 0.96,
+    windResistMod: 0.92,
+    turnHeal: 0,
+    reflectRatio: 0.25,
   },
 ];
 
