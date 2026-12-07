@@ -43,6 +43,8 @@ export class TurnMachine {
   suddenDeathActive: boolean = false;
   private lastCountdownInt: number = 6;
   private damageResolutionElapsed: number = 0;
+  /** True while settling the worms knocked around by a sudden-death update (skips crate/SD re-entry). */
+  private settlingAfterSuddenDeath: boolean = false;
   private chargingStallTimer: number = 0;
   private config: TurnMachineConfig;
   private callbacks: TurnCallbacks;
@@ -224,7 +226,9 @@ export class TurnMachine {
           this.phaseTimer <= 0 ||
           this.damageResolutionElapsed >= DAMAGE_RESOLUTION_MAX_DURATION
         ) {
-          if (this.callbacks.isMatchOver()) {
+          if (this.callbacks.isMatchOver() || this.settlingAfterSuddenDeath) {
+            // Second pass after sudden-death tremors: KOs resolved, go straight to the next turn
+            this.settlingAfterSuddenDeath = false;
             this.transitionTo('VICTORY_CHECK', 0);
           } else if (this.callbacks.shouldDropCrate(this.turnCount, this.roundCount)) {
             this.transitionTo('CRATE_DROP', CRATE_DROP_MAX_DURATION);
@@ -251,7 +255,19 @@ export class TurnMachine {
       case 'SUDDEN_DEATH_UPDATE': {
         this.phaseTimer -= dt;
         if (this.phaseTimer <= 0) {
-          this.transitionTo('VICTORY_CHECK', 0);
+          const busy =
+            !this.callbacks.isMatchOver() &&
+            (this.callbacks.hasActiveProjectilesOrActions() ||
+              !this.callbacks.areAllWormsSettled() ||
+              (this.callbacks.hasPendingKOs?.() ?? false));
+          if (busy) {
+            // Tremor blasts / attrition moved worms or queued KOs: let everything land and
+            // resolve BEFORE the next player's turn starts (never hand over a turn mid-fall).
+            this.settlingAfterSuddenDeath = true;
+            this.transitionTo('SETTLING', SETTLING_FAILSAFE_TIMEOUT);
+          } else {
+            this.transitionTo('VICTORY_CHECK', 0);
+          }
         }
         break;
       }

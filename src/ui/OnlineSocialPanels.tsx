@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { POKEMON_SKINS } from '../data/pokemonSkins';
 import { getRankTierForElo, PresenceStatus } from '../net/protocol';
+import { isRememberSessionEnabled, setRememberSessionEnabled } from '../net/onlineStorage';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
@@ -526,6 +527,47 @@ export function RankingTabPanel() {
   );
 }
 
+/** Shows the one-time recovery code until the player confirms they saved it. */
+function RecoveryCodeNotice() {
+  const code = useOnlineStore((s) => s.pendingRecoveryCode);
+  const dismiss = useOnlineStore((s) => s.dismissRecoveryCode);
+  const [copied, setCopied] = useState(false);
+  if (!code) return null;
+  return (
+    <div
+      role="alert"
+      className="max-w-lg mx-auto bg-amber-400/95 text-slate-950 p-4 rounded-2xl comic-border space-y-2"
+    >
+      <h3 className="text-sm font-black">🔑 Tu código de recuperación (guárdalo ahora)</h3>
+      <p className="text-xs font-bold">
+        Si olvidas la contraseña, con tu usuario y este código podrás poner una nueva. Solo se muestra
+        esta vez: apúntalo o haz una captura.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="px-3 py-2 rounded-lg bg-slate-950 text-amber-300 font-black tracking-wider text-sm select-all">
+          {code}
+        </code>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(code).then(() => setCopied(true));
+          }}
+          className="px-3 py-2 rounded-lg bg-slate-900 text-white font-black text-xs cursor-pointer"
+        >
+          {copied ? '¡Copiado!' : 'Copiar'}
+        </button>
+        <button
+          type="button"
+          onClick={dismiss}
+          className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-black text-xs cursor-pointer"
+        >
+          Ya lo he guardado
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AccountTabPanel() {
   const account = useOnlineStore((s) => s.account);
   const recentMatches = useOnlineStore((s) => s.recentMatches);
@@ -539,8 +581,13 @@ export function AccountTabPanel() {
   const [deletePw, setDeletePw] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const changePassword = useOnlineStore((s) => s.changePassword);
+  const recoverAccount = useOnlineStore((s) => s.recoverAccount);
+  const regenerateRecoveryCode = useOnlineStore((s) => s.regenerateRecoveryCode);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [rememberSession, setRememberSession] = useState(() => isRememberSessionEnabled());
+  const [regenPw, setRegenPw] = useState('');
 
-  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('register');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState(playerName);
@@ -549,8 +596,14 @@ export function AccountTabPanel() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setRememberSessionEnabled(rememberSession);
     if (mode === 'register') {
       await registerAccount(username, password, displayName);
+    } else if (mode === 'recover') {
+      if (await recoverAccount(username, recoveryInput, password)) {
+        setRecoveryInput('');
+        setPassword('');
+      }
     } else {
       await loginAccount(username, password);
     }
@@ -575,7 +628,7 @@ export function AccountTabPanel() {
             type="button"
             onClick={() => setMode('login')}
             className={`flex-1 py-2.5 rounded-xl font-black text-xs cursor-pointer ${
-              mode === 'login'
+              mode !== 'register'
                 ? 'bg-sky-400 text-slate-950'
                 : 'bg-slate-800 text-slate-300'
             }`}
@@ -613,8 +666,25 @@ export function AccountTabPanel() {
             </label>
           )}
 
+          {mode === 'recover' && (
+            <label className="block space-y-1">
+              <span className="text-xs font-black text-slate-300">Código de recuperación</span>
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                value={recoveryInput}
+                onChange={(e) => setRecoveryInput(e.target.value)}
+                placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-white tracking-wider"
+              />
+            </label>
+          )}
+
           <label className="block space-y-1">
-            <span className="text-xs font-black text-slate-300">Contraseña</span>
+            <span className="text-xs font-black text-slate-300">
+              {mode === 'recover' ? 'Contraseña nueva' : 'Contraseña'}
+            </span>
             <input
               type="password"
               required
@@ -626,14 +696,37 @@ export function AccountTabPanel() {
             />
           </label>
 
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rememberSession}
+              onChange={(e) => setRememberSession(e.target.checked)}
+              className="w-4 h-4 accent-emerald-500"
+            />
+            Mantener sesión iniciada en este dispositivo (no lo marques en ordenadores compartidos)
+          </label>
+
           <button
             type="submit"
             disabled={busy}
             className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm comic-border-sm cursor-pointer disabled:opacity-50"
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-            {mode === 'register' ? 'Registrar Cuenta & Activar Ranking' : 'Iniciar Sesión'}
+            {mode === 'register'
+              ? 'Registrar Cuenta & Activar Ranking'
+              : mode === 'recover'
+                ? 'Poner contraseña nueva'
+                : 'Iniciar Sesión'}
           </button>
+          {mode !== 'register' && (
+            <button
+              type="button"
+              onClick={() => setMode(mode === 'recover' ? 'login' : 'recover')}
+              className="w-full text-xs font-bold text-sky-300 hover:text-sky-200 underline cursor-pointer"
+            >
+              {mode === 'recover' ? 'Volver a iniciar sesión' : '¿Olvidaste tu contraseña?'}
+            </button>
+          )}
         </form>
       </div>
     );
@@ -680,6 +773,41 @@ export function AccountTabPanel() {
           </button>
         </div>
       </div>
+
+      <RecoveryCodeNotice />
+
+      {/* Security: Recovery code (forgotten-password safety net) */}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await regenerateRecoveryCode(regenPw)) setRegenPw('');
+        }}
+        className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
+      >
+        <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+          Seguridad · Código de recuperación
+        </h3>
+        <p className="text-xs text-slate-300">
+          Sirve para entrar si olvidas la contraseña. Generar uno nuevo invalida el anterior.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="password"
+            required
+            value={regenPw}
+            onChange={(e) => setRegenPw(e.target.value)}
+            placeholder="Tu contraseña actual"
+            className="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-50"
+          >
+            Generar código nuevo
+          </button>
+        </div>
+      </form>
 
       {/* Security: Change Password */}
       <form

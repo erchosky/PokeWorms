@@ -57,12 +57,12 @@ export function MainMenu() {
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
   const setAchievementsOpen = useGameStore((s) => s.setAchievementsOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
-  const anyModalOpen = useGameStore((s) => s.typeChartOpen || s.achievementsOpen || s.settingsOpen);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
   const claimMission = useGameStore((s) => s.claimMission);
   const language = useGameStore((s) => s.language);
 
-  useMenuGamepadNav(!anyModalOpen);
+  // Always on: navigation is scoped to the front-most dialog, so menu modals work with a pad too
+  useMenuGamepadNav(true);
 
   const [missionRefresh, setMissionRefresh] = useState(0);
   const savedMatch = useMemo(() => loadLocalMatch(), []);

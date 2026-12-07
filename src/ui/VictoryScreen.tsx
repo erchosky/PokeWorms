@@ -28,7 +28,9 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const [exportingClip, setExportingClip] = useState(false);
   const [skipAnim, setSkipAnim] = useState(false);
 
-  useMenuGamepadNav(true, returnToMenu);
+  // No B-to-menu here: players mashing B (= jump) at the end of a match would skip the results.
+  // Use the D-pad + A on the "Menú" button instead.
+  useMenuGamepadNav(true);
 
   const handleExportHighlightClip = () => {
     const canvas = podiumRef.current;

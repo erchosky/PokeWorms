@@ -20,8 +20,8 @@ const SD_VARIANTS: readonly SuddenDeathVariant[] = [
 /**
  * Sudden Death variant controller extracted from GameEngine:
  * - `water_rise`: classic rapid flooding (+42 px per round)
- * - `terrain_crumble`: seismic tremors blast chunks off edges & pillars (+18 px water)
- * - `storm_fury`: violent gale/hail + extreme wind swings + rising water (+24 px water)
+ * - `terrain_crumble`: seismic tremors blast chunks off edges & pillars (+32 px water)
+ * - `storm_fury`: violent gale/hail + extreme wind swings + rising water (+32 px water)
  */
 export class SuddenDeathManager {
   static pickVariant(seed: number, explicit?: SuddenDeathVariant): SuddenDeathVariant {
@@ -57,7 +57,8 @@ export class SuddenDeathManager {
         }
       }
       return {
-        waterRisePx: 18,
+        // 32 px/round (was 18): tremors alone made matches drag on ~20% longer
+        waterRisePx: 32,
         crumbleBlasts: blasts,
         bannerText: '🌋 ¡MUERTE SÚBITA: El terreno se desmorona!',
       };
@@ -66,7 +67,7 @@ export class SuddenDeathManager {
     if (variant === 'storm_fury') {
       const stormWeather: WeatherId = rng.chance(0.5) ? 'gale' : 'hail';
       return {
-        waterRisePx: 24,
+        waterRisePx: 32,
         crumbleBlasts: [],
         forcedWeather: stormWeather,
         windBoost: rng.chance(0.5) ? 95 : -95,

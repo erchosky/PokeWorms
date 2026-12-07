@@ -3,6 +3,24 @@ import { CombatLogEntry, LastShotRecord, MatchConfig, SuddenDeathVariant, TimeOf
 import { EngineNetworkSnapshot } from '../net/protocol';
 import { SerializedMatchStats } from './MatchStats';
 import { SerializedAIState } from './AIController';
+import { SerializedSkillshots } from './SkillshotTracker';
+import { WeaponId } from '../data/weapons';
+
+/** Per-worm state not carried by the network snapshot (kill credit, HP-bar animation, tombstones…). */
+export interface SavedWormExtras {
+  lastDamagedByTeamId?: string;
+  lastDamagedByWormId?: string;
+  lastDamagedAt?: number;
+  dyingKillerTeamId?: string;
+  displayHp?: number;
+  lastWeaponId?: WeaponId;
+  tombstoneX?: number;
+  tombstoneY?: number;
+  tombstoneVx?: number;
+  tombstoneVy?: number;
+  tombstoneAngle?: number;
+  tombstoneGrounded?: boolean;
+}
 
 export const SAVE_SCHEMA_VERSION = 2;
 export const SAVE_APP_VERSION = '2.1';
@@ -32,6 +50,13 @@ export interface SavedLocalMatch {
   aiState?: SerializedAIState;
   wormLastShots?: Record<string, LastShotRecord>;
   replayState?: { tickCount: number; frames: ReplayInputFrame[] };
+  wormExtras?: Record<string, SavedWormExtras>;
+  skillshots?: SerializedSkillshots;
+  firstBloodEmitted?: boolean;
+  combatLogSeq?: number;
+  pendingSpeechReplies?: { wormId: string; text: string; delay: number; duration: number; color?: string }[];
+  lastQuipBySkin?: Record<string, string>;
+  elapsedTime?: number;
   /** Lossless RLE-encoded terrain bitmask so craters and girders survive reload 100% identically */
   terrainRle: number[];
   snapshot: EngineNetworkSnapshot;

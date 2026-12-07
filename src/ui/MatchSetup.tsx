@@ -65,6 +65,7 @@ export function MatchSetup() {
   const setSeed = useGameStore((s) => s.setSeed);
   const setTurnTime = useGameStore((s) => s.setTurnTime);
   const setSuddenDeathTurn = useGameStore((s) => s.setSuddenDeathTurn);
+  const setSuddenDeathVariant = useGameStore((s) => s.setSuddenDeathVariant);
   const setCrateFrequency = useGameStore((s) => s.setCrateFrequency);
   const applyScheme = useGameStore((s) => s.applyScheme);
   const setWeatherEnabled = useGameStore((s) => s.setWeatherEnabled);
@@ -811,6 +812,35 @@ export function MatchSetup() {
                       onClick={() => setSuddenDeathTurn(opt.val)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
                         setupConfig.suddenDeathTurn === opt.val
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Sudden Death variant (random by default, or pick one) */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-300">Tipo de Muerte Súbita</span>
+                <div className="flex gap-1.5 flex-wrap justify-end">
+                  {(
+                    [
+                      { val: undefined, label: '🎲 Azar', title: 'Se elige una variante al azar en cada partida' },
+                      { val: 'water_rise', label: '🌊 Marea', title: 'El agua sube rápidamente cada ronda' },
+                      { val: 'terrain_crumble', label: '🌋 Terremoto', title: 'Temblores que derrumban el terreno + sube el agua' },
+                      { val: 'storm_fury', label: '⛈️ Tormenta', title: 'Viento extremo y granizo/vendaval + sube el agua' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      title={opt.title}
+                      onClick={() => setSuddenDeathVariant(opt.val)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        setupConfig.suddenDeathVariant === opt.val
                           ? 'bg-rose-500 text-white'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}

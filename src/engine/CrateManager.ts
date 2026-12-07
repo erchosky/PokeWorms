@@ -165,6 +165,17 @@ export class CrateManager {
     }
 
     if (crate.kind === 'held_item') {
+      // Never overwrite the item the player chose that is still unused: reward HP instead
+      if (worm.heldItem && worm.heldItem !== 'none' && !worm.heldItemUsed) {
+        const current = HELD_ITEMS.find((h) => h.id === worm.heldItem);
+        const heal = Math.min(20, worm.maxHp - worm.hp);
+        worm.hp = Math.min(worm.maxHp, worm.hp + 20);
+        cb.emitFloatingText(worm.x, worm.y - 28, `🎒 +${Math.max(heal, 0)} HP`, '#4ADE80', 1.15);
+        cb.pushLog(
+          `🎒 ${worm.name} ya lleva ${current?.name ?? worm.heldItem}: la Caja de Objeto le cura +20 HP.`,
+        );
+        return;
+      }
       const itemId = rng.pick(COLLECTIBLE_HELD_ITEMS);
       const def = HELD_ITEMS.find((h) => h.id === itemId);
       worm.heldItem = itemId;

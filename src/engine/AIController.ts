@@ -17,6 +17,7 @@ import {
   TeamState,
   WORLD_WIDTH,
   WORM_HALF_H,
+  WORM_HALF_W,
   WormEntity,
 } from './types';
 
@@ -240,33 +241,59 @@ export class AIController {
     let y = worm.y;
     let vx = dir * speed;
     let vy = vy0;
+    let tumbling = false;
     for (let t = 0; t < 3; t += step) {
-      vx += windAccel * step;
-      x += vx * step;
       vy += g * step;
-      y += vy * step;
-      if (x < 40 || x > WORLD_WIDTH - 40) return false;
-      if (y + WORM_HALF_H >= waterLevel - 24) return false;
-      const feetY = Math.round(y + WORM_HALF_H);
-      const sideX = Math.round(x + dir * 10);
-      const hitsWall = terrain.isSolid(sideX, Math.round(y));
-      const lands = vy > 0 && terrain.isSolid(Math.round(x), feetY);
-      if (hitsWall || lands) {
-        // Wherever the arc stops, the worm drops straight down from there: that ground must be safe.
-        const probeX = hitsWall ? x - dir * 4 : x;
-        const surface = terrain.findSurfaceY(probeX, Math.max(20, Math.round(y) - WORM_HALF_H), waterLevel + 8);
-        if (surface === null || surface >= waterLevel - 24) return false;
-        if (surface - (y + WORM_HALF_H) > 75) return false;
-        // The worm keeps skidding after touching down: the ground just past the landing spot
-        // (in the direction it is moving) must not be a cliff or water either.
-        const skidDir: -1 | 1 = vx < 0 ? -1 : 1;
-        for (const d of [16, 36, 60]) {
-          const sx = probeX + skidDir * d;
-          if (sx < 36 || sx > WORLD_WIDTH - 36) return false;
-          const s2 = terrain.findSurfaceY(sx, Math.max(20, surface - 40), waterLevel + 8);
-          if (s2 === null || s2 >= waterLevel - 16 || s2 - surface > 58) return false;
+      vx += windAccel * step;
+      // Same sub-stepped integration as Physics.updateWorm (wall probes at 4 heights, then feet)
+      const dx = vx * step;
+      const dy = vy * step;
+      const subSteps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 2.5));
+      for (let i = 0; i < subSteps; i++) {
+        const testX = x + dx / subSteps;
+        const leadX = testX + Math.sign(dx) * (WORM_HALF_W - 2);
+        if (testX < 40 || testX > WORLD_WIDTH - 40) return false;
+        if (
+          dx !== 0 &&
+          (terrain.isSolid(leadX, y - WORM_HALF_H + 2) ||
+            terrain.isSolid(leadX, y - 8) ||
+            terrain.isSolid(leadX, y) ||
+            terrain.isSolid(leadX, y + 6))
+        ) {
+          // Real physics smacks off walls and flies BACKWARDS (often off the ledge behind)
+          if (Math.abs(vx) > 95) tumbling = true;
+          vx = -vx * 0.48;
+          break;
         }
-        return true;
+        x = testX;
+        const testY = y + dy / subSteps;
+        if (testY + WORM_HALF_H >= waterLevel - 24) return false;
+        if (dy > 0 && terrain.hasGroundSupport(x, testY + WORM_HALF_H, 6)) {
+          // A tumbling landing bounces/skids unpredictably: never gamble a retreat on it
+          if (tumbling) return false;
+          const surface = Math.round(testY + WORM_HALF_H);
+          if (surface >= waterLevel - 24) return false;
+          // Fast landings keep skidding (Physics: > 145 px/s), slow ones stop dead
+          if (Math.abs(vx) > 145) {
+            const skidDir: -1 | 1 = vx < 0 ? -1 : 1;
+            for (const d of [16, 36, 60, 90]) {
+              const sx = x + skidDir * d;
+              if (sx < 36 || sx > WORLD_WIDTH - 36) return false;
+              const s2 = terrain.findSurfaceY(sx, Math.max(20, surface - 40), waterLevel + 8);
+              if (s2 === null || s2 >= waterLevel - 16 || s2 - surface > 58) return false;
+            }
+          }
+          // Retreat keeps walking the same way after landing: the next step must be solid too
+          const walkDir: -1 | 1 = dir;
+          const ahead = terrain.findSurfaceY(x + walkDir * 18, Math.max(20, surface - 30), waterLevel + 8);
+          if (ahead === null || ahead >= waterLevel - 16 || ahead - surface > 40) return false;
+          return true;
+        }
+        if (dy < 0 && terrain.isSolid(x, testY - WORM_HALF_H)) {
+          vy = 0;
+          break;
+        }
+        y = testY;
       }
     }
     return false;
@@ -1017,8 +1044,9 @@ export class AIController {
         weaponId: hasOverheadCeiling ? 'flamethrower' : 'seed_bomb',
         targetWormId: target.id,
         desiredFacing: facing,
-        desiredAimAngle: hasOverheadCeiling ? 0.35 : 1.15,
-        desiredPower: hasOverheadCeiling ? 0.8 : 0.65,
+        // Last-resort lob: thrown long & flatter so it never lands (and rolls back) at our own feet
+        desiredAimAngle: hasOverheadCeiling ? 0.35 : 0.95,
+        desiredPower: hasOverheadCeiling ? 0.8 : 0.92,
         grenadeFuse: hasOverheadCeiling ? undefined : 3,
         retreatDir: (-facing) as -1 | 1,
         stage: 'aiming',
@@ -1211,6 +1239,9 @@ export class AIController {
         const sdx = impactX - originX;
         const sdy = impactY - originY;
         if (sdx * sdx + sdy * sdy < selfSafeDist * selfSafeDist) continue;
+        // Never blow up our own footing: a blast just below/beside our feet collapses the ledge
+        // we stand on and drops us into the water during the retreat.
+        if (sdy > 0 && sdy < 240 && Math.abs(sdx) < wDef.blastRadius + 70) continue;
 
         for (let a = 0; a < allies.length; a++) {
           const adx = impactX - allies[a].x;

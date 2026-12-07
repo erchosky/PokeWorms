@@ -15,6 +15,10 @@ function randomCode(len: number): string {
 export interface RoomKickHandler {
   kickPlayer: (playerId: string, reason: string) => void;
   kickIp?: (ip: string, reason: string) => void;
+  /** Server is about to restart: tell players the current match will finish first. */
+  notifyDraining?: () => void;
+  /** True while a match is being simulated in this room (graceful shutdown waits for these). */
+  isMatchInProgress?: () => boolean;
 }
 
 class RoomRegistry {
@@ -37,6 +41,24 @@ class RoomRegistry {
   private tickSampleCount = 0;
   private maxTickMs = 0;
   private maxTickResetAt = Date.now();
+
+  // Bounded ring of recent room exceptions (visible to admins via /api/health) for post-mortem debugging
+  private recentRoomErrors: Array<{ ts: number; roomId: string; method: string; message: string; stack?: string }> = [];
+
+  recordRoomError(roomId: string, method: string, err: Error): void {
+    this.recentRoomErrors.push({
+      ts: Date.now(),
+      roomId,
+      method,
+      message: String(err?.message ?? err).slice(0, 300),
+      stack: typeof err?.stack === 'string' ? err.stack.split('\n').slice(0, 8).join('\n') : undefined,
+    });
+    if (this.recentRoomErrors.length > 100) this.recentRoomErrors.shift();
+  }
+
+  getRecentRoomErrors(): ReadonlyArray<{ ts: number; roomId: string; method: string; message: string; stack?: string }> {
+    return this.recentRoomErrors;
+  }
 
   recordTickDuration(ms: number): void {
     const now = Date.now();
@@ -68,6 +90,38 @@ class RoomRegistry {
       p99TickMs: Math.round(p99 * 100) / 100,
       maxTickMs: Math.round(this.maxTickMs * 100) / 100,
     };
+  }
+
+  // ==================== GRACEFUL SHUTDOWN (deploys / PM2 restarts never kill live matches) ====================
+  private draining = false;
+
+  isDraining(): boolean {
+    return this.draining;
+  }
+
+  /** Stops new matches from starting and warns every room; running matches keep playing. */
+  beginDraining(): void {
+    if (this.draining) return;
+    this.draining = true;
+    for (const h of this.kickHandlers.values()) {
+      try {
+        h.notifyDraining?.();
+      } catch {
+        // isolate per-room errors
+      }
+    }
+  }
+
+  countMatchesInProgress(): number {
+    let n = 0;
+    for (const h of this.kickHandlers.values()) {
+      try {
+        if (h.isMatchInProgress?.()) n++;
+      } catch {
+        // ignore
+      }
+    }
+    return n;
   }
 
   registerKickHandler(roomId: string, handler: RoomKickHandler): void {

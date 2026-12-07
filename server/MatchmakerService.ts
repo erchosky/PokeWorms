@@ -246,6 +246,9 @@ class MatchmakerService {
   }
 
   enqueue(entry: QueuedPartyEntry): void {
+    if (roomRegistry.isDraining()) {
+      throw new Error('El servidor se está reiniciando: vuelve a buscar partida en un minuto.');
+    }
     this.removeByEntryId(entry.entryId);
     const now = Date.now();
     for (const m of entry.members) {
