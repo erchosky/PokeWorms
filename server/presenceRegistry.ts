@@ -9,6 +9,7 @@ import { PokemonSkinId } from '../src/data/pokemonSkins';
 interface PresenceRecord {
   status: PresenceStatus;
   detail?: string;
+  roomId?: string;
   joinableKind?: 'party' | 'room';
   joinableCode?: string;
   isPrivateJoinable?: boolean;
@@ -68,6 +69,7 @@ class PresenceRegistry {
     status: PresenceStatus,
     detail?: string,
     joinable?: { kind: 'party' | 'room'; code: string; isPrivate?: boolean },
+    roomId?: string,
   ): void {
     if (status === 'offline') {
       this.presenceByUserId.delete(userId);
@@ -76,6 +78,7 @@ class PresenceRegistry {
     this.presenceByUserId.set(userId, {
       status,
       detail,
+      roomId,
       joinableKind: joinable?.kind,
       joinableCode: joinable?.code,
       isPrivateJoinable: joinable?.isPrivate,
@@ -84,14 +87,17 @@ class PresenceRegistry {
   }
 
   /**
-   * Resets a player back to 'online' ONLY if they are still tracked in the given roomCode
+   * Resets a player back to 'online' ONLY if they are still tracked in the given roomId/roomCode
    * (prevents an old disposing room from clobbering a player who already joined a new match).
    */
-  setOnlineIfRoomMatches(userId: string, roomCode: string): void {
+  setOnlineIfRoomMatches(userId: string, roomCode: string, roomId?: string): void {
     if (this.activeMatchByPlayerId.has(userId)) return;
     const rec = this.presenceByUserId.get(userId);
     if (!rec) return;
-    if (rec.joinableCode === roomCode || (rec.detail && rec.detail.includes(roomCode))) {
+    if (
+      (roomId && rec.roomId === roomId) ||
+      (roomCode && rec.joinableCode === roomCode)
+    ) {
       this.setStatus(userId, 'online');
     }
   }

@@ -509,6 +509,9 @@ export function AccountTabPanel() {
   const loginAccount = useOnlineStore((s) => s.loginAccount);
   const logoutAccount = useOnlineStore((s) => s.logoutAccount);
   const logoutAllSessions = useOnlineStore((s) => s.logoutAllSessions);
+  const deleteAccount = useOnlineStore((s) => s.deleteAccount);
+  const [deletePw, setDeletePw] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const changePassword = useOnlineStore((s) => s.changePassword);
 
   const [mode, setMode] = useState<'login' | 'register'>('register');
@@ -693,6 +696,67 @@ export function AccountTabPanel() {
           </button>
         </div>
       </form>
+
+      {/* Privacy / GDPR: Permanent Account Deletion */}
+      <div className="bg-rose-950/35 p-4 rounded-2xl border border-rose-500/40 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
+              Privacidad (RGPD) · Eliminar Cuenta
+            </h3>
+            <p className="text-[0.6875rem] text-slate-400">
+              Elimina permanentemente tu cuenta, sesiones, amigos, historial, reportes y datos asociados.
+            </p>
+          </div>
+          {!confirmDelete && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-black text-xs cursor-pointer"
+            >
+              Eliminar cuenta...
+            </button>
+          )}
+        </div>
+        {confirmDelete && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await deleteAccount(deletePw);
+              setDeletePw('');
+              setConfirmDelete(false);
+            }}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1"
+          >
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={deletePw}
+              onChange={(e) => setDeletePw(e.target.value)}
+              placeholder="Confirma tu contraseña"
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-rose-500/60 text-xs font-bold text-white"
+            />
+            <button
+              type="submit"
+              disabled={busy || deletePw.length < 8}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
+            >
+              Confirmar eliminación definitiva
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDelete(false);
+                setDeletePw('');
+              }}
+              className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-black text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </form>
+        )}
+      </div>
 
       {/* ELO Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

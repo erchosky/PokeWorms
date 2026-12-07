@@ -8,6 +8,7 @@ import { POKEMON_SKINS, PokemonSkinId } from '../../src/data/pokemonSkins';
 import {
   AccountPublicProfile,
   AuthSessionResponse,
+  CURRENT_SEASON_ID,
   FriendEntry,
   FriendRequestEntry,
   FriendsOverviewResponse,
@@ -889,6 +890,7 @@ export class AccountStore {
 
   /**
    * GDPR-compliant permanent account deletion (requires current password verification).
+   * Commits DB deletion BEFORE kicking active sessions, and cleans reports (including IP) + pair_daily_matches.
    */
   async deleteAccount(userId: string, password: string): Promise<void> {
     const acc = this.getAccountRowById(userId);
@@ -896,13 +898,14 @@ export class AccountStore {
     const ok = await verifyPasswordAsync(password, acc.password_salt, acc.password_hash);
     if (!ok) throw new Error('Contraseña incorrecta.');
 
-    roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
     this.db.exec('BEGIN');
     try {
       this.stmt('DELETE FROM sessions WHERE user_id = ?').run(userId);
       this.stmt('DELETE FROM friends WHERE user_id = ? OR friend_id = ?').run(userId, userId);
       this.stmt('DELETE FROM friend_requests WHERE from_user_id = ? OR to_user_id = ?').run(userId, userId);
       this.stmt('DELETE FROM match_history WHERE user_id = ?').run(userId);
+      this.stmt('DELETE FROM reports WHERE reporter_id = ? OR target_player_id = ?').run(userId, userId);
+      this.stmt('DELETE FROM pair_daily_matches WHERE user_a = ? OR user_b = ?').run(userId, userId);
       this.stmt('DELETE FROM accounts WHERE id = ?').run(userId);
       this.db.exec('COMMIT');
       this.leaderboardVersion++;
@@ -910,12 +913,13 @@ export class AccountStore {
       this.db.exec('ROLLBACK');
       throw err;
     }
+    roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
   }
 
   /**
    * Checks stored season id and executes soft-reset automatically when transitioning to a new season.
    */
-  ensureCurrentSeason(targetSeasonId: string = 'S1-2026'): boolean {
+  ensureCurrentSeason(targetSeasonId: string = CURRENT_SEASON_ID): boolean {
     const row = this.stmt("SELECT value FROM server_meta WHERE key = 'current_season_id'").get() as
       | { value: string }
       | undefined;

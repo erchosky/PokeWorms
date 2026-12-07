@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { matchMaker } from '@colyseus/core';
 import cors from 'cors';
 import express, { Application, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
-import { POKEMON_SKINS, PokemonSkinId } from '../src/data/pokemonSkins';
-import { WEAPONS } from '../src/data/weapons';
+import { PokemonSkinId } from '../src/data/pokemonSkins';
 import {
   CURRENT_SEASON_ID,
   HubSummaryResponse,
@@ -12,9 +12,11 @@ import {
   PROTOCOL_VERSION,
   ServerHealthInfo,
 } from '../src/net/protocol';
-
-const VALID_TELEMETRY_WEAPONS = new Set<string>(WEAPONS.map((w) => w.id));
-const VALID_TELEMETRY_SKINS = new Set<string>(POKEMON_SKINS.map((s) => s.id));
+import {
+  balanceTelemetryStore,
+  VALID_TELEMETRY_SKINS,
+  VALID_TELEMETRY_WEAPONS,
+} from './balanceTelemetryStore';
 import { matchmakerService } from './MatchmakerService';
 import { presenceRegistry } from './presenceRegistry';
 import { roomRegistry } from './roomRegistry';
@@ -175,6 +177,12 @@ function getCachedLeaderboard(
 }
 
 export function mountApiRoutes(app: Application): void {
+  // Ensure Colyseus's built-in CORS preflight headers ALSO allow X-Protocol-Version!
+  matchMaker.controller.DEFAULT_CORS_HEADERS['Access-Control-Allow-Headers'] =
+    'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Protocol-Version';
+  (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)['Access-Control-Expose-Headers'] =
+    'X-Server-Protocol-Version, ETag';
+
   const allowedOrigins = getAllowedOrigins();
 
   if (process.env.TRUST_PROXY === 'true') {
@@ -223,7 +231,8 @@ export function mountApiRoutes(app: Application): void {
         callback(new Error('Origen CORS no permitido.'));
       },
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Protocol-Version'],
+      exposedHeaders: ['X-Server-Protocol-Version', 'ETag'],
     }),
   );
 
@@ -263,15 +272,6 @@ export function mountApiRoutes(app: Application): void {
     next();
   });
 
-  const balanceTelemetry: {
-    matchesReported: number;
-    weapons: Record<string, { shots: number; totalDamage: number; kos: number }>;
-    skins: Record<string, { picks: number; wins: number; kos: number }>;
-  } = {
-    matchesReported: 0,
-    weapons: Object.create(null) as Record<string, { shots: number; totalDamage: number; kos: number }>,
-    skins: Object.create(null) as Record<string, { picks: number; wins: number; kos: number }>,
-  };
   const recentClientErrors: Array<{
     ts: number;
     kind: string;
@@ -979,12 +979,13 @@ export function mountApiRoutes(app: Application): void {
 
   app.post('/api/telemetry/balance', (req, res) => {
     const ip = getClientIp(req);
-    const authedId = resolveAnyAuthenticatedPlayerId(req);
-    if (!authedId && !process.env.VITEST) {
-      res.status(401).json({ error: 'Sesión requerida para enviar telemetría.' });
+    const token = extractBearerToken(req);
+    const acc = accountStore.authenticateToken(token);
+    if (!acc && !process.env.VITEST) {
+      res.status(401).json({ error: 'Cuenta registrada requerida para enviar telemetría.' });
       return;
     }
-    const rl = rateLimiter.consume(`tel-bal:${authedId ?? ip}`, 12, 60_000);
+    const rl = rateLimiter.consume(`tel-bal:${acc?.id ?? ip}`, 6, 60_000);
     if (!rl.allowed) {
       res.status(429).json({ error: 'Demasiados reportes de telemetría.' });
       return;
@@ -1003,7 +1004,7 @@ export function mountApiRoutes(app: Application): void {
         const dmg = Math.max(0, Math.min(10000, Math.round(Number(s.totalDamage) || 0)));
         const kos = Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
         if (shots === 0 && dmg === 0 && kos === 0) continue;
-        const cur = (balanceTelemetry.weapons[wid] ??= { shots: 0, totalDamage: 0, kos: 0 });
+        const cur = (balanceTelemetryStore.weapons[wid] ??= { shots: 0, totalDamage: 0, kos: 0 });
         cur.shots += shots;
         cur.totalDamage += dmg;
         cur.kos += kos;
@@ -1019,7 +1020,7 @@ export function mountApiRoutes(app: Application): void {
         const wins = Math.max(0, Math.min(10, Math.round(Number(s.wins) || 0)));
         const kos = Math.max(0, Math.min(30, Math.round(Number(s.kos) || 0)));
         if (picks === 0 && wins === 0 && kos === 0) continue;
-        const cur = (balanceTelemetry.skins[sid] ??= { picks: 0, wins: 0, kos: 0 });
+        const cur = (balanceTelemetryStore.skins[sid] ??= { picks: 0, wins: 0, kos: 0 });
         cur.picks += picks;
         cur.wins += wins;
         cur.kos += kos;
@@ -1030,7 +1031,7 @@ export function mountApiRoutes(app: Application): void {
       res.status(400).json({ error: 'Sin métricas válidas de armas o personajes.' });
       return;
     }
-    balanceTelemetry.matchesReported++;
+    balanceTelemetryStore.matchesReported++;
     res.status(202).json({ ok: true });
   });
 
@@ -1072,7 +1073,7 @@ export function mountApiRoutes(app: Application): void {
   app.get('/api/admin/telemetry', (req, res) => {
     if (!verifyAdminRequest(req, res)) return;
     res.json({
-      balance: balanceTelemetry,
+      balance: balanceTelemetryStore.getSnapshot(),
       clientErrors: recentClientErrors.slice(-50),
     });
   });

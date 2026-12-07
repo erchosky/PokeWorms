@@ -112,6 +112,7 @@ interface OnlineStoreState {
   loginAccount: (username: string, password: string) => Promise<void>;
   logoutAccount: () => Promise<void>;
   logoutAllSessions: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 
   // Friends & Invites
@@ -551,6 +552,35 @@ export const useOnlineStore = create<OnlineStoreState>((set, get) => {
         notice: 'Se han cerrado todas tus sesiones activas en todos los dispositivos.',
       });
       get().pushToast('info', 'Todas las sesiones fueron cerradas.');
+    },
+
+    deleteAccount: async (password) => {
+      set({ busy: true, error: null, notice: null });
+      try {
+        const client = await ensureClient();
+        await client.leaveAll();
+        await client.deleteAccount(password);
+        const guestProf = client.getProfile();
+        set({
+          busy: false,
+          account: null,
+          playerId: client.playerId,
+          playerName: guestProf.name,
+          playerSkinId: guestProf.skinId,
+          recentMatches: [],
+          friendsOverview: EMPTY_FRIENDS,
+          activeMatchReconnect: null,
+          party: null,
+          lobby: null,
+          inOnlineMatch: false,
+          notice: 'Tu cuenta y todos tus datos asociados han sido eliminados permanentemente.',
+        });
+        get().pushToast('info', 'Cuenta eliminada permanentemente.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo eliminar la cuenta.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+      }
     },
 
     changePassword: async (currentPassword, newPassword) => {
