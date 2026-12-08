@@ -113,6 +113,15 @@
   }
 }
 
+/* Online hub, rooms and groups: tighter vertical padding on landscape phones so the main
+   actions fit on screen without scrolling. */
+@media (max-height: 520px) {
+  .safe-screen.safe-screen-tight-y {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+}
+
 .safe-x {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);

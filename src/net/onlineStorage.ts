@@ -150,7 +150,13 @@ export function loadSavedOnlineProfile(): { name: string; skinId: PokemonSkinId 
   try {
     if (typeof window === 'undefined' || !window.localStorage) return fallback;
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) {
+      // Persist the random name right away: the store and the network client both call this, and
+      // without saving they each rolled a different name (the hub showed "Brock80" while the room
+      // showed "Misty39").
+      saveOnlineProfile(fallback.name, fallback.skinId);
+      return fallback;
+    }
     const parsed = JSON.parse(raw) as Partial<{ name: string; skinId: PokemonSkinId }>;
     const validSkin =
       typeof parsed.skinId === 'string' && VALID_SKIN_SET.has(parsed.skinId)

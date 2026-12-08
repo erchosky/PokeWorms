@@ -139,6 +139,8 @@ export interface OnlineStoreState {
 
   createRoom: (mode: OnlineGameMode, privacy: OnlineRoomPrivacy) => Promise<void>;
   joinRoomByCode: (code: string) => Promise<void>;
+  /** One code box for everything: tries a match room first, then a party (both use 6-char codes). */
+  joinByCode: (code: string) => Promise<void>;
   joinRoomById: (roomId: string) => Promise<void>;
   spectateRoomByCode: (code: string) => Promise<void>;
   spectateRoomById: (roomId: string) => Promise<void>;
