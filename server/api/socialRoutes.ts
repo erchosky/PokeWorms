@@ -4,14 +4,17 @@ import { presenceRegistry } from '../presenceRegistry';
 import { roomRegistry } from '../roomRegistry';
 import { rateLimiter } from '../security/RateLimiter';
 import { securityLogger } from '../security/SecurityLogger';
+import { stripDangerousUnicode } from '../security/textSanitizer';
 import { accountStore } from '../storage/AccountStore';
 import {
   CODE_REGEX,
+  bodyString,
   getClientIp,
   extractBearerToken,
   resolveAnyAuthenticatedPlayerId,
   sendCompressedJson,
   getCachedLeaderboard,
+  publicErrorMessage,
 } from './apiHelpers';
 
 /** Friends, direct invites, player reports and the public leaderboard. */
@@ -22,6 +25,11 @@ export function mountSocialRoutes(app: Application): void {
     const acc = accountStore.authenticateToken(extractBearerToken(req));
     if (!acc) {
       res.status(401).json({ error: 'Inicia sesión para ver tus amigos.' });
+      return;
+    }
+    // The client polls every ~10 s; this only stops scripted hammering of 3 SQLite queries
+    if (!rateLimiter.consume(`friends:${acc.id}`, 40, 60_000).allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas de amigos.' });
       return;
     }
     presenceRegistry.heartbeat(acc.id);
@@ -60,11 +68,11 @@ export function mountSocialRoutes(app: Application): void {
 
     try {
       const { target } = (req.body ?? {}) as { target?: string };
-      const result = accountStore.sendFriendRequest(acc.id, target ?? '');
+      const result = accountStore.sendFriendRequest(acc.id, bodyString(target, 32));
       res.json(result);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'No se pudo procesar la solicitud.',
+        error: publicErrorMessage(err, 'No se pudo procesar la solicitud.'),
       });
     }
   });
@@ -77,14 +85,14 @@ export function mountSocialRoutes(app: Application): void {
     }
     try {
       const { fromUserId, accept } = (req.body ?? {}) as {
-        fromUserId?: string;
-        accept?: boolean;
+        fromUserId?: unknown;
+        accept?: unknown;
       };
-      accountStore.respondFriendRequest(acc.id, fromUserId ?? '', Boolean(accept));
+      accountStore.respondFriendRequest(acc.id, bodyString(fromUserId, 40), accept === true);
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Error procesando solicitud.',
+        error: publicErrorMessage(err, 'Error procesando solicitud.'),
       });
     }
   });
@@ -95,7 +103,7 @@ export function mountSocialRoutes(app: Application): void {
       res.status(401).json({ error: 'Inicia sesión primero.' });
       return;
     }
-    accountStore.removeFriend(acc.id, String(req.params.friendId || ''));
+    accountStore.removeFriend(acc.id, String(req.params.friendId || '').slice(0, 40));
     res.json({ ok: true });
   });
 
@@ -121,7 +129,13 @@ export function mountSocialRoutes(app: Application): void {
       mode?: OnlineGameMode;
     };
     const cleanCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
-    if (!friendId || (kind !== 'party' && kind !== 'room') || !CODE_REGEX.test(cleanCode)) {
+    if (
+      typeof friendId !== 'string' ||
+      !friendId ||
+      friendId.length > 40 ||
+      (kind !== 'party' && kind !== 'room') ||
+      !CODE_REGEX.test(cleanCode)
+    ) {
       res.status(400).json({ error: 'Datos o formato de código de invitación inválidos.' });
       return;
     }
@@ -167,7 +181,7 @@ export function mountSocialRoutes(app: Application): void {
       res.status(401).json({ error: 'Inicia sesión primero.' });
       return;
     }
-    presenceRegistry.dismissInvite(acc.id, String(req.params.inviteId || ''));
+    presenceRegistry.dismissInvite(acc.id, String(req.params.inviteId || '').slice(0, 64));
     res.json({ ok: true });
   });
 
@@ -179,40 +193,37 @@ export function mountSocialRoutes(app: Application): void {
       res.status(401).json({ error: 'Token de sesión requerido para reportar.' });
       return;
     }
+    // Guest identities are cheap to mint, so also cap per network
+    const ip = getClientIp(req);
     const rl = rateLimiter.consume(`report:${authedId}`, 5, 10 * 60_000);
-    if (!rl.allowed) {
+    const rlIp = rateLimiter.consume(`report:ip:${ip}`, 15, 10 * 60_000);
+    if (!rl.allowed || !rlIp.allowed) {
       res.status(429).json({ error: 'Demasiados reportes seguidos. Espera un momento.' });
       return;
     }
-    const { targetName, targetPlayerId, reason, roomId } = (req.body ?? {}) as {
-      targetName?: string;
-      targetPlayerId?: string;
-      reason?: string;
-      roomId?: string;
-    };
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    // Strip control/BiDi/invisible characters: reports are shown verbatim in the admin panel and log
+    const clean = (v: unknown, max: number) => stripDangerousUnicode(bodyString(v, max * 2)).trim().slice(0, max);
+    const targetName = clean(body.targetName, 32);
+    const reason = clean(body.reason, 160);
+    const targetPlayerId = clean(body.targetPlayerId, 40) || undefined;
+    const roomId = clean(body.roomId, 40) || undefined;
     if (!targetName || !reason) {
       res.status(400).json({ error: 'Indica jugador y motivo del reporte.' });
       return;
     }
-    const ip = getClientIp(req);
     accountStore.recordPlayerReport({
       reporterId: authedId,
-      targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
-      targetName: String(targetName).slice(0, 32),
-      reason: String(reason).slice(0, 160),
-      roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
+      targetPlayerId,
+      targetName,
+      reason,
+      roomId,
       ip,
     });
     securityLogger.log(
       'PLAYER_REPORT',
       'info',
-      {
-        kind: 'player_report',
-        targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
-        targetName: String(targetName).slice(0, 32),
-        reason: String(reason).slice(0, 160),
-        roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
-      },
+      { kind: 'player_report', targetPlayerId, targetName, reason, roomId },
       { ip, userId: authedId },
     );
     res.json({ ok: true });

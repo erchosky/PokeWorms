@@ -167,10 +167,11 @@ export function recordActivity(
     json,
     Date.now(),
   );
-  // Keep the table bounded (newest 20k rows)
+  // Keep the table bounded (newest 20k rows). AUTOINCREMENT ids grow with insertion time, so a
+  // rowid range delete replaces the old NOT IN (sorted 20k-row subquery) on the game thread.
   if (Math.random() < 0.02) {
     store.stmt(
-      'DELETE FROM player_activity WHERE id NOT IN (SELECT id FROM player_activity ORDER BY created_at DESC LIMIT 20000)',
+      'DELETE FROM player_activity WHERE id <= (SELECT id FROM player_activity ORDER BY id DESC LIMIT 1 OFFSET 20000)',
     ).run();
   }
 }

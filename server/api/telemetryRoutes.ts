@@ -1,6 +1,7 @@
 import { Application } from 'express';
 import { balanceTelemetryStore, VALID_TELEMETRY_SKINS, VALID_TELEMETRY_WEAPONS } from '../balanceTelemetryStore';
 import { rateLimiter } from '../security/RateLimiter';
+import { stripDangerousUnicode } from '../security/textSanitizer';
 import { accountStore } from '../storage/AccountStore';
 import {
   getClientIp,
@@ -19,8 +20,12 @@ export function mountTelemetryRoutes(app: Application, recentClientErrors: Clien
       res.status(401).json({ error: 'Cuenta registrada requerida para enviar telemetría.' });
       return;
     }
-    const rl = rateLimiter.consume(`tel-bal:${acc?.id ?? ip}`, 6, 60_000);
-    if (!rl.allowed) {
+    // Hourly caps too: one account (or one network) must not be able to skew the balance stats
+    const who = acc?.id ?? ip;
+    const rl = rateLimiter.consume(`tel-bal:${who}`, 6, 60_000);
+    const rlHour = rateLimiter.consume(`tel-bal:h:${who}`, 30, 60 * 60_000);
+    const rlIp = rateLimiter.consume(`tel-bal:ip:${ip}`, 60, 60 * 60_000);
+    if (!rl.allowed || !rlHour.allowed || !rlIp.allowed) {
       res.status(429).json({ error: 'Demasiados reportes de telemetría.' });
       return;
     }
@@ -104,7 +109,8 @@ export function mountTelemetryRoutes(app: Application, recentClientErrors: Clien
     const ip = getClientIp(req);
     const authedId = resolveAnyAuthenticatedPlayerId(req);
     const rl = rateLimiter.consume(`tel-err:${authedId ?? ip}`, authedId ? 10 : 5, 60_000);
-    if (!rl.allowed) {
+    const rlIp = rateLimiter.consume(`tel-err:ip:${ip}`, 20, 60_000);
+    if (!rl.allowed || !rlIp.allowed) {
       res.status(429).json({ error: 'Rate limit de telemetría.' });
       return;
     }
@@ -115,17 +121,27 @@ export function mountTelemetryRoutes(app: Application, recentClientErrors: Clien
       source?: string;
       stack?: string;
     };
-    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 320) : '';
+    // Shown in the admin panel: drop control/BiDi/invisible characters (stack keeps its newlines)
+    const text = (v: unknown, max: number) =>
+      typeof v === 'string' ? stripDangerousUnicode(v.slice(0, max * 2)).trim().slice(0, max) || undefined : undefined;
+    const message = text(body.message, 320) ?? '';
     if (!message) {
       res.status(400).json({ error: 'Mensaje requerido.' });
       return;
     }
-    const context = typeof body.context === 'string' ? body.context.trim().slice(0, 60) : undefined;
-    const source = typeof body.source === 'string' ? body.source.trim().slice(0, 120) : context;
-    const stack = typeof body.stack === 'string' ? body.stack.slice(0, 400) : undefined;
+    const context = text(body.context, 60);
+    const source = text(body.source, 120) ?? context;
+    const stack =
+      typeof body.stack === 'string'
+        ? body.stack
+            .slice(0, 400)
+            .split('\n')
+            .map((line) => stripDangerousUnicode(line))
+            .join('\n')
+        : undefined;
     recentClientErrors.push({
       ts: Date.now(),
-      kind: typeof body.kind === 'string' ? body.kind.slice(0, 40) : (context ?? 'error'),
+      kind: text(body.kind, 40) ?? context ?? 'error',
       context,
       message,
       source,

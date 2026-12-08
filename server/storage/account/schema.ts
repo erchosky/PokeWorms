@@ -12,6 +12,8 @@ export function initSchema(store: AccountStore): void {
   store.db.exec(`
       PRAGMA foreign_keys = ON;
       PRAGMA busy_timeout = 5000;
+      PRAGMA temp_store = MEMORY;
+      PRAGMA cache_size = -16000;
 
       CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY,
@@ -58,6 +60,7 @@ export function initSchema(store: AccountStore): void {
         FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE,
         FOREIGN KEY (friend_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
+      CREATE INDEX IF NOT EXISTS idx_friends_friend ON friends(friend_id);
 
       CREATE TABLE IF NOT EXISTS friend_requests (
         from_user_id TEXT NOT NULL,
@@ -67,6 +70,7 @@ export function initSchema(store: AccountStore): void {
         FOREIGN KEY (from_user_id) REFERENCES accounts(id) ON DELETE CASCADE,
         FOREIGN KEY (to_user_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
+      CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_user_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS match_history (
         id TEXT PRIMARY KEY,

@@ -87,6 +87,12 @@ export function maxPerTeamFor(mode: OnlineGameMode): number {
   return mode === '1v1' ? 1 : 4;
 }
 
+/** Map seeds stay in the 31-bit integer range the terrain generator was designed for. */
+export function sanitizeMapSeed(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return randomSeed();
+  return Math.floor(Math.abs(raw)) % 2_147_483_647 || randomSeed();
+}
+
 export function randomSeed(): number {
   return Math.floor(100000 + Math.random() * 899999);
 }

@@ -6,6 +6,7 @@ import { securityLogger } from '../../security/SecurityLogger';
 import { guestSessionManager } from '../../security/GuestSessionManager';
 import { isReservedDisplayName, sanitizeDisplayName, validatePasswordStrength } from '../../security/textSanitizer';
 import {
+  AccountRow,
   FRIEND_CODE_ALPHABET,
   SESSION_TTL_MS,
   MAX_SESSIONS_PER_ACCOUNT,
@@ -110,25 +111,21 @@ export function createSession(store: AccountStore, userId: string): string {
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
 
-  // Prune expired sessions for this user first
-  store.stmt('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').run(userId, now);
+  store.transaction(() => {
+    // Prune expired sessions for this user first
+    store.stmt('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').run(userId, now);
 
-  // Enforce max sessions per account (evict oldest)
-  const existing = store.stmt(
-    'SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_at DESC',
-  ).all(userId) as { token_hash: string }[];
+    // Enforce max sessions per account (evict oldest, keeping room for the new one)
+    store.stmt(
+      `DELETE FROM sessions WHERE token_hash IN (
+         SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?
+       )`,
+    ).run(userId, MAX_SESSIONS_PER_ACCOUNT - 1);
 
-  if (existing.length >= MAX_SESSIONS_PER_ACCOUNT) {
-    const toEvict = existing.slice(MAX_SESSIONS_PER_ACCOUNT - 1);
-    const delStmt = store.stmt('DELETE FROM sessions WHERE token_hash = ?');
-    for (const row of toEvict) {
-      delStmt.run(row.token_hash);
-    }
-  }
-
-  store.stmt(
-    'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-  ).run(tokenHash, userId, now, expiresAt);
+    store.stmt(
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+    ).run(tokenHash, userId, now, expiresAt);
+  });
 
   return rawToken;
 }
@@ -345,8 +342,7 @@ export async function deleteAccount(
   const ok = await verifyPasswordAsync(password, acc.password_salt, acc.password_hash);
   if (!ok) throw new Error('Contraseña incorrecta.');
 
-  store.db.exec('BEGIN');
-  try {
+  store.transaction(() => {
     store.stmt('DELETE FROM sessions WHERE user_id = ?').run(userId);
     store.stmt('DELETE FROM friends WHERE user_id = ? OR friend_id = ?').run(userId, userId);
     store.stmt('DELETE FROM friend_requests WHERE from_user_id = ? OR to_user_id = ?').run(userId, userId);
@@ -354,12 +350,8 @@ export async function deleteAccount(
     store.stmt('DELETE FROM reports WHERE reporter_id = ? OR target_player_id = ?').run(userId, userId);
     store.stmt('DELETE FROM pair_daily_matches WHERE user_a = ? OR user_b = ?').run(userId, userId);
     store.stmt('DELETE FROM accounts WHERE id = ?').run(userId);
-    store.db.exec('COMMIT');
-    store.leaderboardVersion++;
-  } catch (err) {
-    store.db.exec('ROLLBACK');
-    throw err;
-  }
+  });
+  store.leaderboardVersion++;
   roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
 }
 
@@ -384,24 +376,32 @@ export function authenticateToken(
 ): AccountPublicProfile | null {
   if (!rawToken || typeof rawToken !== 'string') return null;
   const tokenHash = sha256Hex(rawToken);
-  const sess = store.stmt('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?').get(
-    tokenHash,
-  ) as { user_id: string; expires_at: number } | undefined;
-  if (!sess) return null;
-
   const now = Date.now();
-  if (now > sess.expires_at) {
+  // Hot path (every authenticated request, hub poll and room join): session, account and
+  // active-ban check resolved in ONE indexed query instead of three round trips.
+  const row = store.stmt(
+    `SELECT s.expires_at AS session_expires_at,
+            EXISTS (
+              SELECT 1 FROM bans b
+               WHERE b.target_type = 'account' AND b.target_value = s.user_id
+                 AND (b.expires_at IS NULL OR b.expires_at > ?)
+            ) AS banned,
+            a.*
+       FROM sessions s
+       LEFT JOIN accounts a ON a.id = s.user_id
+      WHERE s.token_hash = ?`,
+  ).get(now, tokenHash) as
+    | (Partial<AccountRow> & { session_expires_at: number; banned: number })
+    | undefined;
+  if (!row) return null;
+
+  if (now > row.session_expires_at) {
     store.stmt('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
     return null;
   }
-
-  const ban = moderationSys.getActiveBan(store, sess.user_id, null);
-  if (ban) {
-    return null;
-  }
-
-  const acc = store.getAccountRowById(sess.user_id);
-  if (!acc) return null;
+  if (row.banned) return null;
+  if (!row.id) return null;
+  const acc = row as AccountRow;
 
   // Throttle SQLite write: only refresh last_seen_at every 5 minutes (avoids DB write on every 10s hub poll)
   if (now - acc.last_seen_at > 5 * 60_000) {

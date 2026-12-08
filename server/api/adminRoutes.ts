@@ -3,7 +3,7 @@ import { balanceTelemetryStore } from '../balanceTelemetryStore';
 import { connectionGuard } from '../security/ConnectionGuard';
 import { securityLogger } from '../security/SecurityLogger';
 import { accountStore } from '../storage/AccountStore';
-import { getClientIp, verifyAdminRequest, ClientErrorLog } from './apiHelpers';
+import { getClientIp, verifyAdminRequest, ClientErrorLog, publicErrorMessage } from './apiHelpers';
 
 /** Admin moderation: bans and reports (ADMIN_API_KEY + rate limit). */
 export function mountAdminModerationRoutes(app: Application): void {
@@ -119,7 +119,7 @@ export function mountAdminInsightRoutes(app: Application, recentClientErrors: Cl
       res.setHeader('Cache-Control', 'no-store');
       res.json(result);
     } catch (err) {
-      res.status(404).json({ error: err instanceof Error ? err.message : 'No se pudo generar el código.' });
+      res.status(404).json({ error: publicErrorMessage(err, 'No se pudo generar el código.') });
     }
   });
 

@@ -63,8 +63,15 @@ export class AccountStore {
 
     // Periodic cleanup of expired sessions & daily inactivity decay sweep
     this.sessionCleanupTimer = setInterval(() => {
-      authSys.cleanupExpiredSessions(this);
-      rankedSys.applyInactivityDecaySweep(this);
+      try {
+        authSys.cleanupExpiredSessions(this);
+        rankedSys.applyInactivityDecaySweep(this);
+        rankedSys.pruneDailyPairCounts(this);
+        // Keeps query-planner statistics fresh as tables grow (cheap no-op when nothing changed)
+        this.db.exec('PRAGMA optimize');
+      } catch (err) {
+        console.error('[AccountStore] Periodic maintenance failed:', err);
+      }
     }, 15 * 60_000);
     this.sessionCleanupTimer.unref();
 
@@ -92,28 +99,53 @@ export class AccountStore {
   }
 
   /**
+   * Runs `fn` inside one SQLite transaction (single commit/fsync instead of one per statement).
+   * Rolls back and rethrows on error. Nested calls simply join the outer transaction.
+   */
+  transaction<T>(fn: () => T): T {
+    // Own flag instead of db.isTransaction (only available from Node 22.16; engines allow 22.13)
+    if (this.inTransaction) return fn();
+    this.db.exec('BEGIN');
+    this.inTransaction = true;
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // SQLite may already have rolled back on its own (e.g. SQLITE_FULL)
+      }
+      throw err;
+    } finally {
+      this.inTransaction = false;
+    }
+  }
+  private inTransaction = false;
+
+  /**
    * SQLite runs synchronously on the same thread as every room's 60 Hz simulation, so any slow
    * statement stalls ALL matches. Time every run/get/all and keep a slow-query log for /api/health.
+   *
+   * The timed wrappers are installed once per prepared statement (own properties shadowing the
+   * prototype methods) instead of a Proxy, so a query allocates no per-call closures.
    */
   private instrumentStatement(sql: string, statement: StatementSync): StatementSync {
-    const onSlow = (ms: number) => this.recordSlowQuery(sql, ms);
-    return new Proxy(statement, {
-      get(target, prop, receiver) {
-        const value = Reflect.get(target, prop, receiver);
-        if (prop !== 'run' && prop !== 'get' && prop !== 'all') {
-          return typeof value === 'function' ? value.bind(target) : value;
+    const timed = statement as unknown as Record<'run' | 'get' | 'all', (...a: unknown[]) => unknown>;
+    for (const method of ['run', 'get', 'all'] as const) {
+      const original = timed[method];
+      timed[method] = (...args: unknown[]) => {
+        const t0 = performance.now();
+        try {
+          return original.apply(statement, args);
+        } finally {
+          const ms = performance.now() - t0;
+          if (ms >= SLOW_QUERY_MS) this.recordSlowQuery(sql, ms);
         }
-        return (...args: unknown[]) => {
-          const t0 = performance.now();
-          try {
-            return (value as (...a: unknown[]) => unknown).apply(target, args);
-          } finally {
-            const ms = performance.now() - t0;
-            if (ms >= SLOW_QUERY_MS) onSlow(ms);
-          }
-        };
-      },
-    });
+      };
+    }
+    return statement;
   }
 
   private slowQueries: Array<{ ts: number; ms: number; sql: string }> = [];
@@ -499,6 +531,11 @@ export class AccountStore {
   close(): void {
     clearInterval(this.sessionCleanupTimer);
     if (this.backupTimer) clearInterval(this.backupTimer);
+    try {
+      this.db.exec('PRAGMA optimize');
+    } catch {
+      // Best effort only
+    }
     this.stmts.clear();
     this.db.close();
   }

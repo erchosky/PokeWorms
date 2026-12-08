@@ -4,12 +4,13 @@ import { isReservedDisplayName } from '../../security/roomSecurity';
 import {
   VALID_BIOME_IDS,
   VALID_TOPO_IDS,
+  VALID_SCHEME_IDS,
   MAX_SPECTATORS,
   sanitizeHeldItem,
   sanitizeSkinId,
   sanitizePlayerName,
   maxPerTeamFor,
-  randomSeed,
+  sanitizeMapSeed,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
@@ -110,7 +111,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
       matchRoom.settings.topography = msg.topography;
     }
     if (typeof msg.mapSeed === 'number' && Number.isFinite(msg.mapSeed)) {
-      matchRoom.settings.mapSeed = Math.floor(Math.abs(msg.mapSeed)) || randomSeed();
+      matchRoom.settings.mapSeed = sanitizeMapSeed(msg.mapSeed);
     }
     if (typeof msg.turnTime === 'number' && Number.isFinite(msg.turnTime)) {
       matchRoom.settings.turnTime = Math.max(15, Math.min(60, Math.round(msg.turnTime)));
@@ -121,7 +122,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     if (typeof msg.crateFrequency === 'number' && Number.isFinite(msg.crateFrequency)) {
       matchRoom.settings.crateFrequency = Math.max(0, Math.min(5, Math.round(msg.crateFrequency)));
     }
-    if (msg.scheme) {
+    if (typeof msg.scheme === 'string' && VALID_SCHEME_IDS.has(msg.scheme)) {
       const def = getSchemeById(msg.scheme);
       matchRoom.settings.scheme = def.id;
       matchRoom.settings.turnTime = def.turnTime;

@@ -4,7 +4,16 @@ import { presenceRegistry } from '../presenceRegistry';
 import { rateLimiter } from '../security/RateLimiter';
 import { securityLogger } from '../security/SecurityLogger';
 import { accountStore } from '../storage/AccountStore';
-import { getClientIp, extractBearerToken } from './apiHelpers';
+import { bodyString, getClientIp, extractBearerToken, publicErrorMessage } from './apiHelpers';
+
+/** Same canonical form as AccountStore usernames, so rate-limit buckets can't be dodged with "victim!". */
+function canonicalUsername(raw: unknown): string {
+  return bodyString(raw, 64)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, '')
+    .slice(0, 32);
+}
 
 /** Accounts and authentication (register, login, sessions, recovery, profile). */
 export function mountAuthRoutes(app: Application): void {
@@ -36,21 +45,19 @@ export function mountAuthRoutes(app: Application): void {
         displayName?: string;
         skinId?: PokemonSkinId;
       };
+      // Only real strings reach the store (objects/arrays in JSON bodies used to surface Node errors)
       const session = await accountStore.register(
-        username ?? '',
-        password ?? '',
-        displayName,
-        skinId,
+        bodyString(username, 64),
+        bodyString(password, 256),
+        typeof displayName === 'string' ? displayName.slice(0, 64) : undefined,
+        typeof skinId === 'string' ? skinId : undefined,
       );
       presenceRegistry.heartbeat(session.account.id);
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json(session);
     } catch (err) {
       res.status(400).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo completar el registro con esos datos.',
+        error: publicErrorMessage(err, 'No se pudo completar el registro con esos datos.'),
       });
     }
   });
@@ -62,11 +69,7 @@ export function mountAuthRoutes(app: Application): void {
       password?: string;
     };
     // Canonicalize username before rate-limit keying so "victim!" and "victim@" share the SAME bucket (G2)!
-    const cleanUser = String(username || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_.-]/g, '')
-      .slice(0, 32);
+    const cleanUser = canonicalUsername(username);
 
     // Rate limit per (IP, username) at 5/min (prevents G3 cross-IP account DoS AND M15 household lockout)
     // plus a generous per-IP global cap at 20/min (prevents G2 multi-username credential stuffing).
@@ -99,7 +102,7 @@ export function mountAuthRoutes(app: Application): void {
     }
 
     try {
-      const session = await accountStore.login(cleanUser, password ?? '', ip);
+      const session = await accountStore.login(cleanUser, bodyString(password, 256), ip);
       // Refund the pre-consumed attempt slots on successful authentication
       rateLimiter.unconsumeOne(ipCapKey);
       if (pairKey) rateLimiter.resetKey(pairKey);
@@ -107,7 +110,7 @@ export function mountAuthRoutes(app: Application): void {
       res.setHeader('Cache-Control', 'no-store');
       res.json(session);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Usuario o contraseña incorrectos.';
+      const msg = publicErrorMessage(err, 'Usuario o contraseña incorrectos.');
       const status = msg.includes('suspendida') ? 403 : 401;
       res.status(status).json({ error: msg });
     }
@@ -160,12 +163,12 @@ export function mountAuthRoutes(app: Application): void {
     }
     const { password } = (req.body ?? {}) as { password?: string };
     try {
-      await accountStore.deleteAccount(acc.id, String(password ?? ''));
+      await accountStore.deleteAccount(acc.id, bodyString(password, 256));
       presenceRegistry.setStatus(acc.id, 'offline');
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'No se pudo eliminar la cuenta.',
+        error: publicErrorMessage(err, 'No se pudo eliminar la cuenta.'),
       });
     }
   });
@@ -201,13 +204,13 @@ export function mountAuthRoutes(app: Application): void {
       };
       const session = await accountStore.changePassword(
         acc.id,
-        currentPassword ?? '',
-        newPassword ?? '',
+        bodyString(currentPassword, 256),
+        bodyString(newPassword, 256),
       );
       res.json(session);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'No se pudo cambiar la contraseña.',
+        error: publicErrorMessage(err, 'No se pudo cambiar la contraseña.'),
       });
     }
   });
@@ -220,7 +223,7 @@ export function mountAuthRoutes(app: Application): void {
       recoveryCode?: string;
       newPassword?: string;
     };
-    const userKey = String(username ?? '').trim().toLowerCase().slice(0, 24);
+    const userKey = canonicalUsername(username);
     const rlIp = rateLimiter.consume(`recover:ip:${ip}`, 5, 15 * 60_000);
     const rlUser = rateLimiter.consume(`recover:user:${userKey}`, 5, 60 * 60_000);
     if (!rlIp.allowed || !rlUser.allowed) {
@@ -230,16 +233,16 @@ export function mountAuthRoutes(app: Application): void {
     }
     try {
       const session = await accountStore.recoverWithCode(
-        String(username ?? ''),
-        String(recoveryCode ?? ''),
-        String(newPassword ?? ''),
+        bodyString(username, 64),
+        bodyString(recoveryCode, 64),
+        bodyString(newPassword, 256),
         ip,
       );
       res.setHeader('Cache-Control', 'no-store');
       res.json(session);
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'No se pudo recuperar la cuenta.',
+        error: publicErrorMessage(err, 'No se pudo recuperar la cuenta.'),
       });
     }
   });
@@ -258,12 +261,12 @@ export function mountAuthRoutes(app: Application): void {
     }
     try {
       const { password } = (req.body ?? {}) as { password?: string };
-      const recoveryCode = await accountStore.regenerateRecoveryCode(acc.id, String(password ?? ''));
+      const recoveryCode = await accountStore.regenerateRecoveryCode(acc.id, bodyString(password, 256));
       res.setHeader('Cache-Control', 'no-store');
       res.json({ recoveryCode });
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'No se pudo generar el código.',
+        error: publicErrorMessage(err, 'No se pudo generar el código.'),
       });
     }
   });
@@ -291,16 +294,25 @@ export function mountAuthRoutes(app: Application): void {
       res.status(401).json({ error: 'Debes iniciar sesión.' });
       return;
     }
+    // Each update rewrites the account row and invalidates the leaderboard cache
+    const rl = rateLimiter.consume(`profile:${acc.id}`, 10, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: `Demasiados cambios de perfil. Espera ${rl.retryAfterSec}s.` });
+      return;
+    }
     try {
       const { displayName, skinId } = (req.body ?? {}) as {
-        displayName?: string;
-        skinId?: PokemonSkinId;
+        displayName?: unknown;
+        skinId?: unknown;
       };
-      const updated = accountStore.updateProfile(acc.id, { displayName, skinId });
+      const updated = accountStore.updateProfile(acc.id, {
+        displayName: typeof displayName === 'string' ? displayName.slice(0, 64) : undefined,
+        skinId: typeof skinId === 'string' ? (skinId as PokemonSkinId) : undefined,
+      });
       res.json({ account: updated });
     } catch (err) {
       res.status(400).json({
-        error: err instanceof Error ? err.message : 'Error actualizando perfil.',
+        error: publicErrorMessage(err, 'Error actualizando perfil.'),
       });
     }
   });

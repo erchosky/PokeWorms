@@ -66,8 +66,10 @@ export function mountPublicRoutes(app: Application): void {
     }
     const mode: OnlineGameMode = req.query.mode === '4v4' ? '4v4' : '1v1';
     const token = extractBearerToken(req);
-    const acc = accountStore.authenticateToken(token);
-    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    // One token check per request (this used to authenticate account tokens twice)
+    const isGuestToken = Boolean(token?.startsWith('gst_'));
+    const acc = token && !isGuestToken ? accountStore.authenticateToken(token) : null;
+    const authedId = acc ? acc.id : isGuestToken ? resolveAnyAuthenticatedPlayerId(req) : null;
     if (acc) {
       presenceRegistry.heartbeat(acc.id);
     }
@@ -102,6 +104,10 @@ export function mountPublicRoutes(app: Application): void {
   });
 
   app.get('/api/rooms', (req, res) => {
+    if (!rateLimiter.consume(`rooms:${getClientIp(req)}`, 60, 60_000).allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas de salas.' });
+      return;
+    }
     sendCompressedJson(req, res, { rooms: roomRegistry.listPublicRooms() }, true);
   });
 

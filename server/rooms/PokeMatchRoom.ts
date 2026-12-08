@@ -30,7 +30,7 @@ import {
   VALID_SCHEME_IDS,
   MAX_SPECTATORS,
   maxPerTeamFor,
-  randomSeed,
+  sanitizeMapSeed,
 } from './match/roomShared';
 import * as connHandlers from './match/connectionHandlers';
 import * as lobbyHandlers from './match/lobbyHandlers';
@@ -43,6 +43,12 @@ import * as matchSys from './match/matchLifecycle';
 import * as simSys from './match/simulation';
 
 export class PokeMatchRoom extends Room {
+  /**
+   * Hard per-client cap across ALL message types (Colyseus defaults to Infinity). Legit clients send
+   * input on key changes and aim at most ~30/s, so this only trips on floods: binary frames, requests
+   * or unregistered types that bypass the per-type RoomMessageGuard limits. Over the cap = disconnect.
+   */
+  override maxMessagesPerSecond = 120;
   settings!: LobbySettings;
   phase: 'lobby' | 'countdown' | 'playing' | 'finished' = 'lobby';
   countdownSeconds: number = 0;
@@ -99,6 +105,8 @@ export class PokeMatchRoom extends Room {
   emptyMatchDisposeTimer: ReturnType<typeof setTimeout> | null = null;
   finishedEngineCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   pingBroadcastCounter: number = 0;
+  private simLoopTimer: ReturnType<typeof setInterval> | null = null;
+  private lastSimFrameAt: number = 0;
 
   // Per-client rate limit & security tracking
   rateTimestamps = new Map<string, number>();
@@ -178,10 +186,7 @@ export class PokeMatchRoom extends Room {
         options.topography && VALID_TOPO_IDS.has(options.topography)
           ? options.topography
           : randomTopo,
-      mapSeed:
-        typeof options.mapSeed === 'number' && Number.isFinite(options.mapSeed)
-          ? Math.floor(Math.abs(options.mapSeed))
-          : randomSeed(),
+      mapSeed: sanitizeMapSeed(options.mapSeed),
       turnTime:
         typeof options.turnTime === 'number' && Number.isFinite(options.turnTime)
           ? Math.max(15, Math.min(60, Math.round(options.turnTime)))
@@ -230,12 +235,43 @@ export class PokeMatchRoom extends Room {
     });
 
     this.registerMessageHandlers();
-    this.setSimulationInterval((deltaMs) => simSys.onSimulationFrame(this, deltaMs), 1000 / 60);
+    // The 60 Hz simulation loop only runs while a match is being played (see startSimulationLoop)
     lobbySys.syncRegistry(this);
 
     if (this.autoStartRoom) {
       this.scheduleMatchedGraceStart(15_000);
     }
+  }
+
+  /**
+   * Starts the 60 Hz fixed-step loop for a match. Lobbies, countdowns and finished rooms never pay
+   * for it: the loop stops itself as soon as the room leaves the 'playing' phase.
+   * (Own timer instead of Colyseus setSimulationInterval, whose interval can't be fully released
+   * through the public API; errors are still routed to onUncaughtException as 'setTimestep'.)
+   */
+  startSimulationLoop(): void {
+    if (this.simLoopTimer) return;
+    this.lastSimFrameAt = performance.now();
+    this.simLoopTimer = setInterval(() => {
+      const now = performance.now();
+      const deltaMs = now - this.lastSimFrameAt;
+      this.lastSimFrameAt = now;
+      try {
+        simSys.onSimulationFrame(this, deltaMs);
+      } catch (err) {
+        this.onUncaughtException(err instanceof Error ? err : new Error(String(err)), 'setTimestep');
+      }
+    }, 1000 / 60);
+  }
+
+  get isSimulationLoopRunning(): boolean {
+    return this.simLoopTimer !== null && this.simLoopTimer !== undefined;
+  }
+
+  stopSimulationLoop(): void {
+    if (!this.simLoopTimer) return;
+    clearInterval(this.simLoopTimer);
+    this.simLoopTimer = null;
   }
 
   scheduleMatchedGraceStart(delayMs: number): void {
@@ -445,6 +481,7 @@ export class PokeMatchRoom extends Room {
   }
 
   override onDispose(): void {
+    this.stopSimulationLoop();
     lobbySys.cancelCountdown(this);
     if (this.autoStartGraceTimer) {
       clearTimeout(this.autoStartGraceTimer);
