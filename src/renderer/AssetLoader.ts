@@ -68,6 +68,7 @@ const SVG_HELD_ITEMS = new Set<string>([
 ]);
 
 const SVG_WEAPONS = new Set<string>(['rock_girder']);
+const WEAPONS_WITHOUT_SPRITES = new Set<WeaponId>(['protect', 'heal_pulse']);
 
 /** Parallax background layers currently shipped on disk (avoids speculative 404s for pending biomes). */
 const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId>>> = {
@@ -90,7 +91,8 @@ export function getPublicAssetUrl(relativePath: string): string {
   return `${normalized}${clean}`;
 }
 
-export function getWeaponIconUrl(weaponId: WeaponId): string {
+export function getWeaponIconUrl(weaponId: WeaponId): string | null {
+  if (WEAPONS_WITHOUT_SPRITES.has(weaponId)) return null;
   const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'webp';
   return getPublicAssetUrl(`sprites/weapons/icons/${weaponId}.${ext}`);
 }
@@ -213,6 +215,7 @@ class AssetLoaderImpl {
   }
 
   getHeldWeapon(weaponId: WeaponId): HTMLImageElement | null {
+    if (WEAPONS_WITHOUT_SPRITES.has(weaponId)) return null;
     if (SVG_WEAPONS.has(weaponId)) {
       return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.svg`);
     }

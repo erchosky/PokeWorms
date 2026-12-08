@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../src/ui/ModalDialog';
+import { WeaponSpriteIcon } from '../src/ui/AssetIcons';
 import { WeaponArsenal } from '../src/ui/WeaponArsenal';
 import { GameHUD } from '../src/ui/GameHUD';
 import { GameEngine } from '../src/engine/GameEngine';
@@ -51,6 +52,21 @@ afterEach(() => {
 });
 
 describe('UI Components (jsdom)', () => {
+  it('renders utility weapon glyphs without requesting missing sprites', () => {
+    const el = mount(
+      <>
+        <WeaponSpriteIcon weaponId="protect" fallbackGlyph="shield" />
+        <WeaponSpriteIcon weaponId="heal_pulse" fallbackGlyph="sparkles" />
+        <WeaponSpriteIcon weaponId="rock_girder" fallbackGlyph="anchor" />
+      </>,
+    );
+
+    expect(el.querySelectorAll('svg')).toHaveLength(2);
+    const images = el.querySelectorAll('img');
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute('src')).toContain('/rock_girder.svg');
+  });
+
   it('renders ConfirmDialog and invokes onCancel / onConfirm callbacks', () => {
     const onCancel = vi.fn();
     const onConfirm = vi.fn();

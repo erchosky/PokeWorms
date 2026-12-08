@@ -81,14 +81,15 @@ export function WeaponSpriteIcon({
   lowPriority = false,
 }: WeaponSpriteIconProps) {
   const [failedId, setFailedId] = useState<WeaponId | null>(null);
+  const src = getWeaponIconUrl(weaponId);
 
-  if (failedId === weaponId) {
+  if (!src || failedId === weaponId) {
     return renderWeaponFallbackGlyph(fallbackGlyph, className || 'w-5 h-5');
   }
 
   return (
     <img
-      src={getWeaponIconUrl(weaponId)}
+      src={src}
       alt=""
       aria-hidden="true"
       width={size}
