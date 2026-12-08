@@ -1,6 +1,7 @@
 import { EngineEvent, MatchConfig } from '../engine/types';
 import { getSkinById, POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
-import { WeaponId } from './weapons';
+import { formatKeyCode, KeyAction, KeyBindings } from '../engine/InputManager';
+import { quickSlotKey, WeaponId } from './weapons';
 
 /**
  * Guided tutorial (~1 minute): every step is cleared by DOING the action, never by a "Next" button.
@@ -13,9 +14,17 @@ export type TutorialStepId =
   | 'shoot'
   | 'types'
   | 'roster'
+  | 'quickswap'
   | 'arsenal'
   | 'grenade'
+  | 'thunder'
   | 'finisher';
+
+/**
+ * A key chip shown next to the PC hint. Actions and weapon slots are resolved against the
+ * player's own key bindings and favorites, so the tutorial never shows a key that doesn't work.
+ */
+export type TutorialKey = { action: KeyAction } | { weaponSlot: WeaponId } | { label: string };
 
 export interface TutorialStepDef {
   id: TutorialStepId;
@@ -23,8 +32,10 @@ export interface TutorialStepDef {
   hintPc: string;
   /** Short line shown on touch devices. */
   hintTouch: string;
+  /** Short line shown while a gamepad is connected (falls back to the PC line, without key chips). */
+  hintPad?: string;
   /** Key chips shown next to the PC hint. */
-  keys?: string[];
+  keys?: TutorialKey[];
   /** Weapons the player gets (infinite) when the step starts, and which one is selected. */
   loadout?: { weapons: WeaponId[]; select: WeaponId };
   /** Drops the training dummy's shield so it can finally be KO'd. */
@@ -42,20 +53,23 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     id: 'move',
     hintPc: 'Camina hacia el rival',
     hintTouch: 'Camina con las flechas hacia el rival',
-    keys: ['A', 'D'],
+    hintPad: 'Camina hacia el rival con el stick izquierdo',
+    keys: [{ action: 'moveLeft' }, { action: 'moveRight' }],
     loadout: { weapons: ['flamethrower'], select: 'flamethrower' },
   },
   {
     id: 'jump',
     hintPc: 'Ahora salta',
     hintTouch: 'Ahora pulsa Saltar (dos toques rápidos = mortal hacia atrás)',
-    keys: ['Enter'],
+    hintPad: 'Ahora salta con B',
+    keys: [{ action: 'jumpForward' }],
   },
   {
     id: 'shoot',
     hintPc: 'Apunta y mantén para cargar. ¡Suelta para disparar!',
     hintTouch: 'Apunta con ↑↓ y mantén FUEGO. ¡Suelta para disparar!',
-    keys: ['W', 'S', 'Espacio'],
+    hintPad: 'Apunta con el stick y mantén A (o RT). ¡Suelta para disparar!',
+    keys: [{ action: 'aimUp' }, { action: 'aimDown' }, { action: 'fire' }],
   },
   {
     id: 'types',
@@ -68,37 +82,71 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     id: 'roster',
     hintPc: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
     hintTouch: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
-    autoAdvanceMs: 6500,
+    autoAdvanceMs: 5500,
     emphasis: true,
     showRoster: true,
   },
   {
+    id: 'quickswap',
+    hintPc: 'El Agua apenas daña a Planta. Cambia rápido al Lanzallamas',
+    hintTouch: 'El Agua apenas daña a Planta. Toca tu arma y vuelve al Lanzallamas',
+    hintPad: 'El Agua apenas daña a Planta. Pulsa Y y vuelve al Lanzallamas',
+    keys: [{ weaponSlot: 'flamethrower' }],
+    loadout: { weapons: ['flamethrower', 'hydro_pump'], select: 'hydro_pump' },
+  },
+  {
     id: 'arsenal',
     hintPc: 'Abre el arsenal (o clic derecho) y elige Bomba Germen',
-    hintTouch: 'Toca tu arma (o «Coger otra arma») y elige Bomba Germen',
-    keys: ['Tab'],
+    hintTouch: 'Toca «Coger otra arma» y elige Bomba Germen',
+    hintPad: 'Pulsa Y para abrir el arsenal y elige Bomba Germen',
+    keys: [{ action: 'arsenal' }],
     loadout: { weapons: ['flamethrower', 'seed_bomb'], select: 'flamethrower' },
   },
   {
     id: 'grenade',
     hintPc: 'Lánzala cerca del rival. Rebota antes de explotar',
-    hintTouch: 'Lánzala cerca del rival. Rebota antes de explotar',
-    keys: ['Espacio'],
+    hintTouch: 'Lánzala cerca del rival. Rebota antes de explotar (⏱ = mecha)',
+    hintPad: 'Lánzala con A cerca del rival. Rebota antes de explotar',
+    keys: [{ action: 'fire' }, { label: '1-5 mecha' }],
+  },
+  {
+    id: 'thunder',
+    hintPc: 'Trueno cae del cielo: haz clic justo encima del rival',
+    hintTouch: 'Trueno cae del cielo: toca justo encima del rival',
+    hintPad: 'Trueno: mueve la mira con el stick sobre el rival y pulsa A',
+    keys: [{ label: 'Clic' }],
+    loadout: { weapons: ['thunder'], select: 'thunder' },
   },
   {
     id: 'finisher',
     hintPc: '¡Súper Pokéball desbloqueada! Remátalo',
     hintTouch: '¡Súper Pokéball desbloqueada! Remátalo',
-    keys: ['Espacio'],
+    hintPad: '¡Súper Pokéball desbloqueada! Remátalo con A',
+    keys: [{ action: 'fire' }],
     loadout: { weapons: ['super_pokeball'], select: 'super_pokeball' },
     dropShield: true,
     emphasis: true,
   },
 ];
 
+/**
+ * Text of a key chip for this player: their own binding for an action, or the 1-9 quick-select
+ * digit of a weapon (null when that weapon has no digit, so no misleading chip is shown).
+ */
+export function resolveTutorialKey(
+  key: TutorialKey,
+  bindings: KeyBindings,
+  favorites: readonly WeaponId[],
+): string | null {
+  if ('label' in key) return key.label;
+  if ('action' in key) return formatKeyCode(bindings[key.action]);
+  const digit = quickSlotKey(key.weaponSlot, favorites);
+  return digit === null ? null : String(digit);
+}
+
 /** Distance the worm has to walk to clear the "move" step. */
 export const TUTORIAL_MOVE_DISTANCE = 36;
-/** How close to the dummy a grenade has to explode to count. */
+/** How close to the dummy a grenade (or lightning) has to land to count. */
 export const TUTORIAL_GRENADE_RADIUS = 220;
 
 export interface TutorialProgressContext {
@@ -126,12 +174,15 @@ export function isTutorialStepComplete(step: TutorialStepDef, ctx: TutorialProgr
     case 'types':
     case 'roster':
       return ctx.elapsedMs >= (step.autoAdvanceMs ?? 0);
+    case 'quickswap':
+      return ctx.selectedWeapon === 'flamethrower';
     case 'arsenal':
       return ctx.selectedWeapon === 'seed_bomb';
     case 'grenade':
+    case 'thunder':
       if (ev?.type === 'damage' && ev.wormId !== undefined && ev.wormId === ctx.dummyId) return true;
       return (
-        ev?.type === 'explosion' &&
+        (ev?.type === 'explosion' || (step.id === 'thunder' && ev?.type === 'lightning_strike')) &&
         ev.x !== undefined &&
         ev.y !== undefined &&
         Math.hypot(ev.x - ctx.dummyX, ev.y - ctx.dummyY) <= TUTORIAL_GRENADE_RADIUS
@@ -196,6 +247,33 @@ export function createTutorialConfig(cast?: { playerSkinId: PokemonSkinId; dummy
     legendaryEventEnabled: false,
     weatherEnabled: false,
     tutorial: true,
+  };
+}
+
+/** One training dummy per lesson type: Grass (weak to Fire), Fire (weak to Water), Water (weak to Grass/Electric). */
+const PRACTICE_DUMMY_TYPES = ['grass', 'fire', 'water'] as const;
+
+/**
+ * Free practice: the tutorial island with every weapon (infinite), no timer and three dummies
+ * of different types that heal every turn, so players can test weapons and type matchups freely.
+ */
+export function createPracticeConfig(playerSkinId?: PokemonSkinId): MatchConfig {
+  const base = createTutorialConfig(playerSkinId ? { playerSkinId, dummySkinId: 'venuworm' } : undefined);
+  const player = base.teams[0].members[0];
+  const dummies = PRACTICE_DUMMY_TYPES.map(
+    (type) => POKEMON_SKINS.find((sk) => sk.type === type && sk.id !== player.skinId) ?? POKEMON_SKINS[0],
+  );
+  return {
+    ...base,
+    practice: true,
+    teams: [
+      base.teams[0],
+      {
+        ...base.teams[1],
+        name: 'Muñecos de práctica',
+        members: dummies.map((sk) => ({ name: sk.name, skinId: sk.id, heldItem: 'none' })),
+      },
+    ],
   };
 }
 

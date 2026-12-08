@@ -375,7 +375,7 @@ export const WEAPONS: readonly WeaponDef[] = [
     type: 'rock',
     category: 'utility',
     categoryLabel: 'Construcción',
-    description: 'Haz clic en el mapa para colocar una viga blindada de roca (cubre ataques o crea puentes). Pulsa Q/E para inclinar.',
+    description: 'Haz clic en el mapa para colocar una viga blindada de roca (cubre ataques o crea puentes). Pulsa [ / ] (o , / .) para inclinar.',
     initialAmmo: 3,
     unlockTurn: 1,
     baseDamage: 0,
@@ -478,6 +478,20 @@ export const WEAPONS: readonly WeaponDef[] = [
 export const WEAPON_MAP: Record<WeaponId, WeaponDef> = Object.fromEntries(
   WEAPONS.map((w) => [w.id, w]),
 ) as Record<WeaponId, WeaponDef>;
+
+/**
+ * Weapon order behind the 1-9 quick-select keys: the player's favorites first, then the rest
+ * of the arsenal in its standard order.
+ */
+export function quickSlotOrder(favorites: readonly WeaponId[]): WeaponId[] {
+  return [...favorites, ...WEAPONS.map((w) => w.id).filter((id) => !favorites.includes(id))];
+}
+
+/** 1-based quick-select key for a weapon (null when it falls outside keys 1-9). */
+export function quickSlotKey(weaponId: WeaponId, favorites: readonly WeaponId[]): number | null {
+  const idx = quickSlotOrder(favorites).indexOf(weaponId);
+  return idx >= 0 && idx < 9 ? idx + 1 : null;
+}
 
 export function getWeaponById(id: WeaponId): WeaponDef {
   return WEAPON_MAP[id];

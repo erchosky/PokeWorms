@@ -23,8 +23,6 @@ export interface MatchReplayData {
   finalKillShot: BestShotRecord | null;
 }
 
-const LAST_REPLAY_KEY = 'pokeworms_last_replay_v1';
-
 export class ReplayRecorder {
   private seed: number = 0;
   private config: MatchConfig | null = null;
@@ -76,32 +74,5 @@ export class ReplayRecorder {
       bestShot,
       finalKillShot,
     };
-  }
-
-  persistLastReplay(
-    bestShot: BestShotRecord | null,
-    finalKillShot: BestShotRecord | null,
-  ): void {
-    const data = this.exportReplay(bestShot, finalKillShot);
-    if (!data) return;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(LAST_REPLAY_KEY, JSON.stringify(data));
-      }
-    } catch {
-      // Ignore quota errors
-    }
-  }
-}
-
-export function loadLastReplay(): MatchReplayData | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(LAST_REPLAY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as MatchReplayData;
-    return parsed && parsed.version === 1 ? parsed : null;
-  } catch {
-    return null;
   }
 }

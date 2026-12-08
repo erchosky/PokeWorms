@@ -65,10 +65,12 @@ function setup() {
 
 describe('Tutorial steps', () => {
   it('is short: a handful of steps, each one cleared by an action or a short info beat', () => {
-    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(8);
+    // 10 at most: the two weapon lessons (quick swap + targeted weapon) are worth the extra beats
+    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(10);
     for (const s of TUTORIAL_STEPS) {
       expect(s.hintPc.length).toBeLessThan(70);
       expect(s.hintTouch.length).toBeLessThan(70);
+      if (s.hintPad) expect(s.hintPad.length).toBeLessThan(70);
       if (s.autoAdvanceMs) expect(s.autoAdvanceMs).toBeLessThanOrEqual(7000);
     }
     expect(TUTORIAL_STEPS.at(-1)?.id).toBe('finisher');

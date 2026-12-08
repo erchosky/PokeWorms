@@ -408,6 +408,8 @@ export interface MatchConfig {
   chessClockIncrement?: number;
   /** Guided tutorial: fixed map, the human team always plays, nobody can really die. */
   tutorial?: boolean;
+  /** Free practice (on top of `tutorial`): every weapon is infinite, dummies of several types heal each turn. */
+  practice?: boolean;
   /** Disable random status procs, random weather changes, and legendary RNG (Competitive mode). */
   disableRng?: boolean;
   /** Normalize skin HP & speed variance for ranked fairness. */

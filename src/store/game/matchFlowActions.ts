@@ -1,6 +1,6 @@
 import { buildDailyChallengeConfig } from '../../data/missions';
 import { getUnlockedOfflineSkins } from '../../data/progression';
-import { createTutorialConfig, pickTutorialCast } from '../../data/tutorial';
+import { createPracticeConfig, createTutorialConfig, pickTutorialCast } from '../../data/tutorial';
 import { clearLocalMatch, loadLocalMatch } from '../../engine/MatchPersistence';
 import { ControllerType, MatchConfig } from '../../engine/types';
 import { musicSequencer } from '../../audio/MusicSequencer';
@@ -13,7 +13,7 @@ import { persistLastCustomSetup } from './settingsPersistence';
 export function createMatchFlowActions(
   set: StoreSet,
   get: StoreGet,
-): Pick<GameStoreState, 'setScreen' | 'startQuickMatch' | 'openLocalMultiplayerSetup' | 'resumeSavedLocalMatch' | 'clearPendingResumeSave' | 'startDailyChallenge' | 'startTutorial' | 'startConfiguredMatch' | 'startOnlineMatch' | 'rematch' | 'restartSameSeed' | 'returnToMenu'> {
+): Pick<GameStoreState, 'setScreen' | 'startQuickMatch' | 'openLocalMultiplayerSetup' | 'resumeSavedLocalMatch' | 'clearPendingResumeSave' | 'startDailyChallenge' | 'startTutorial' | 'startPractice' | 'startConfiguredMatch' | 'startOnlineMatch' | 'rematch' | 'restartSameSeed' | 'returnToMenu'> {
   return {
     setScreen: (screen) =>
       set({
@@ -134,6 +134,28 @@ export function createMatchFlowActions(
       }));
     },
 
+    startPractice: () => {
+      soundEngine.unlock();
+      musicSequencer.notifyUserGesture();
+      const profile = get().trainerProfile;
+      const cast = pickTutorialCast(getUnlockedOfflineSkins(profile), profile.creatureMastery ?? {});
+      const cfg = createPracticeConfig(cast.playerSkinId);
+      set((s) => ({
+        activeMatchConfig: cfg,
+        pendingResumeSave: null,
+        matchRunId: s.matchRunId + 1,
+        screen: 'playing',
+        hud: null,
+        lastSummary: null,
+        lastProgressionReward: null,
+        arsenalOpen: false,
+        pauseOpen: false,
+        typeChartOpen: false,
+        settingsOpen: false,
+        photoMode: false,
+      }));
+    },
+
     startConfiguredMatch: () => {
       soundEngine.unlock();
       musicSequencer.notifyUserGesture();
@@ -201,8 +223,9 @@ export function createMatchFlowActions(
 
     restartSameSeed: () => {
       soundEngine.unlock();
-      clearLocalMatch();
       const prev = get().activeMatchConfig ?? get().setupConfig;
+      // Replaying the tutorial must never wipe the player's saved "Resume match"
+      if (!prev.tutorial) clearLocalMatch();
       set((s) => ({
         activeMatchConfig: cloneMatchConfig(prev),
         pendingResumeSave: null,

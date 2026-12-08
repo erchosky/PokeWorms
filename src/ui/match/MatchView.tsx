@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_COSMETICS } from '../../data/progression';
 import { getSchemeById } from '../../data/schemes';
-import { WeaponId } from '../../data/weapons';
+import { WeaponId, WEAPONS } from '../../data/weapons';
 import { GameEngine } from '../../engine/GameEngine';
 import { GamepadPoller } from '../../engine/InputManager';
 import { saveLocalMatch } from '../../engine/MatchPersistence';
@@ -16,6 +16,7 @@ import { qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
+import { useShotReplayStore } from '../../store/useShotReplayStore';
 import { useOnlineStore } from '../../store/useOnlineStore';
 import { MatchIntroOverlay } from '../MatchIntroOverlay';
 import { isPhonePortrait } from '../orientation';
@@ -161,13 +162,8 @@ export function MatchView() {
         ) {
           victoryScheduled = true;
           const summary = snapshot.matchSummary;
-          // Persist replay asynchronously so MATCH_OVER tick stays fast
-          window.setTimeout(() => {
-            engine.replayRecorder.persistLastReplay(
-              summary.bestShot ?? null,
-              summary.finalKillShot ?? null,
-            );
-          }, 0);
+          // Best-shot replay for the victory screen (offline matches capture it, see below)
+          useShotReplayStore.getState().setLastShotReplay(summary.bestShot ? engine.bestShotReplay : null);
           // Online balance telemetry is recorded authoritatively ONCE on the server. Offline matches
           // (vs CPU, most of the play time) are reported by the client — only with a registered account.
           reportOfflineMatchTelemetry(summary, activeMatchConfig);
@@ -245,7 +241,16 @@ export function MatchView() {
       renderer.syncTerrain(engine);
       initStore.clearPendingResumeSave();
     }
-    if (isTutorial) tutorialDirector = createTutorialDirector(engine);
+    // Offline matches remember the state before each shot so the best one can be replayed
+    useShotReplayStore.getState().setLastShotReplay(null);
+    engine.shotReplayCapture =
+      !useOnlineStore.getState().inOnlineMatch && !activeMatchConfig.tutorial && !activeMatchConfig.demoMode;
+    if (activeMatchConfig.practice) {
+      // Free practice: the whole arsenal, infinite
+      engine.setTutorialLoadout(WEAPONS.map((w) => w.id), 'flamethrower');
+    } else if (isTutorial) {
+      tutorialDirector = createTutorialDirector(engine);
+    }
     const onlineState = useOnlineStore.getState();
     const isOnline = onlineState.inOnlineMatch;
     const localPlayerId = isOnline ? onlineState.playerId : null;
