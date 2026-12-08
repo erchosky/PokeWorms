@@ -135,6 +135,31 @@ describe('TerrainMask', () => {
     expect(mask.get(150, 270)).toBe(TERRAIN_EARTH);
   });
 
+  it('reports crumbs erased in place so the visuals can repaint them', () => {
+    const mask = new TerrainMask(300, 300);
+    for (let y = 240; y < 300; y++) {
+      for (let x = 0; x < 300; x++) mask.set(x, y, TERRAIN_EARTH);
+    }
+    // A 4x4 floating crumb: one coarse cell, too small to fall as a chunk
+    for (let y = 100; y < 104; y++) {
+      for (let x = 100; x < 104; x++) mask.set(x, y, TERRAIN_EARTH);
+    }
+
+    const chunks = mask.extractDetachedChunks(102, 102, 30);
+    expect(chunks.length).toBe(0);
+    expect(mask.get(101, 101)).toBe(TERRAIN_AIR);
+    const crumbs = mask.lastVaporizedRect;
+    expect(crumbs).not.toBeNull();
+    expect(crumbs!.minX).toBeLessThanOrEqual(100);
+    expect(crumbs!.maxX).toBeGreaterThanOrEqual(104);
+    expect(crumbs!.minY).toBeLessThanOrEqual(100);
+    expect(crumbs!.maxY).toBeGreaterThanOrEqual(104);
+
+    // Nothing left to erase: the next call reports no crumbs
+    mask.extractDetachedChunks(102, 102, 30);
+    expect(mask.lastVaporizedRect).toBeNull();
+  });
+
   it('generates biome materials, floating rock veins, and lightweight miniature masks', () => {
     const snowMask = new TerrainMask(240, 110);
     TerrainGenerator.generate(snowMask, 'seafoam_islands', 'islands', 424242);

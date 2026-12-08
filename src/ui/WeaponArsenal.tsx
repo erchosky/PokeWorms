@@ -8,7 +8,7 @@ import {
 import { WEAPONS, WeaponCategory, WeaponDef, WeaponId } from '../data/weapons';
 import { tr } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
-import { renderWeaponFallbackGlyph, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
+import { TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 
 export interface WeaponArsenalProps {
   open: boolean;
@@ -32,10 +32,6 @@ const CATEGORY_SECTIONS: { key: WeaponCategory; label: string }[] = [
   { key: 'utility', label: 'Utilidades' },
   { key: 'super', label: 'Súper Armas' },
 ];
-
-export function renderWeaponIcon(glyph: string, className = 'w-5 h-5') {
-  return renderWeaponFallbackGlyph(glyph, className);
-}
 
 /**
  * Intuitive floating Weapon Arsenal with full category names, labeled weapon tiles,

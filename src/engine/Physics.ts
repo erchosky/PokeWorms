@@ -17,7 +17,6 @@ import {
 
 export const WIND_ACCEL_SCALE = 2.35; // wind [-100..100] -> [-235..+235] px/s^2
 export const MAX_SUBSTEP_PX = 3.0;
-export const WORM_WALK_SPEED = 78; // px/s
 
 export interface ProjectileStepOutcome {
   exploded: boolean;

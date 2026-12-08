@@ -173,6 +173,8 @@ export class TerrainMask {
    */
   coarseSolidInitialized: boolean = false;
   coarseBedrock: Uint8Array | null = null;
+  /** Bounds of the crumbs the last extractDetachedChunks call erased without returning a chunk. */
+  lastVaporizedRect: DirtyRect | null = null;
   dirtyMinC: number = 0;
   dirtyMaxC: number = -1;
   dirtyMinR: number = 0;

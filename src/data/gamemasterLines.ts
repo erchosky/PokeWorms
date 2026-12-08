@@ -1,4 +1,4 @@
-import type { NarratorCueId } from '../audio/NarratorEngine';
+import type { NarratorCueId } from '../audio/narratorCues';
 
 /**
  * Gloomworm, the Game Master: every narrator intervention is a line from him, a sinister host who

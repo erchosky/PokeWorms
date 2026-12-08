@@ -7,11 +7,29 @@
 import { getBiomeById } from '../../data/biomes';
 import { CombatResolver } from '../CombatResolver';
 import { TerrainGenerator } from '../TerrainGenerator';
-import { decodeMaskRle, DirtyRect, encodeMaskRle } from '../TerrainMask';
+import { decodeMaskRle, DetachedChunkDescriptor, DirtyRect, encodeMaskRle } from '../TerrainMask';
 import { FallingTerrainChunk, GRAVITY, WORLD_WIDTH, WORM_HALF_H, WORM_HALF_W } from '../types';
 import type { TerrainCarveOp } from '../../net/protocol';
 import type { GameEngine } from '../GameEngine';
 import * as combatSys from './combat';
+
+/**
+ * Repaints everything the last extractDetachedChunks call removed from the mask: every slab
+ * that broke loose plus the crumbs it erased in place (otherwise they would linger on screen
+ * with no collision).
+ */
+function repaintDetachedTerrain(engine: GameEngine, detached: readonly DetachedChunkDescriptor[]): void {
+  const onDirty = engine.listeners.onTerrainRegionDirty;
+  if (!onDirty) return;
+  for (let i = 0; i < detached.length; i++) {
+    const d = detached[i];
+    onDirty({ minX: d.minX - 4, minY: d.minY - 4, maxX: d.minX + d.width + 4, maxY: d.minY + d.height + 4 }, false);
+  }
+  const crumbs = engine.terrain.lastVaporizedRect;
+  if (crumbs) {
+    onDirty({ minX: crumbs.minX - 2, minY: crumbs.minY - 2, maxX: crumbs.maxX + 2, maxY: crumbs.maxY + 2 }, false);
+  }
+}
 
 export function spawnDetachedChunksFromBlast(
   engine: GameEngine,
@@ -21,22 +39,13 @@ export function spawnDetachedChunksFromBlast(
 ): void {
   const maxCells = engine.config.topography === 'floating' ? 220 : 360;
   const detached = engine.terrain.extractDetachedChunks(cx, cy, blastRadius, maxCells, 8);
+  // Repaint the detached slabs and erased crumbs immediately from mask.data (no ghost terrain!)
+  repaintDetachedTerrain(engine, detached);
   if (detached.length === 0) return;
   engine.emitEvent({ type: 'terrain_collapse', x: cx, y: cy, value: detached.length });
 
   for (let i = 0; i < detached.length; i++) {
     const d = detached[i];
-    // Repaint the detached chunk's exact dirty rect immediately from mask.data (no ghost terrain!)
-    engine.listeners.onTerrainRegionDirty?.(
-      {
-        minX: d.minX - 4,
-        minY: d.minY - 4,
-        maxX: d.minX + d.width + 4,
-        maxY: d.minY + d.height + 4,
-      },
-      false,
-    );
-
     // Wake any worms standing on top of this newly detached slab so they drop cleanly instead of hovering!
     for (let wIdx = 0; wIdx < engine.worms.length; wIdx++) {
       const w = engine.worms[wIdx];
@@ -272,20 +281,7 @@ export function applyCarveOp(
     if (op.radius >= 20 && crater.pixelsRemoved >= 24) {
       const maxCells = engine.config.topography === 'floating' ? 220 : 360;
       const detached = engine.terrain.extractDetachedChunks(op.cx, op.cy, op.radius, maxCells, 8);
-      if (animateVisuals) {
-        for (let i = 0; i < detached.length; i++) {
-          const d = detached[i];
-          engine.listeners.onTerrainRegionDirty?.(
-            {
-              minX: d.minX - 4,
-              minY: d.minY - 4,
-              maxX: d.minX + d.width + 4,
-              maxY: d.minY + d.height + 4,
-            },
-            false,
-          );
-        }
-      }
+      if (animateVisuals) repaintDetachedTerrain(engine, detached);
     }
     return crater;
   } else if (op.kind === 'beam') {
@@ -304,20 +300,7 @@ export function applyCarveOp(
         maxCells,
         8,
       );
-      if (animateVisuals) {
-        for (let i = 0; i < detached.length; i++) {
-          const d = detached[i];
-          engine.listeners.onTerrainRegionDirty?.(
-            {
-              minX: d.minX - 4,
-              minY: d.minY - 4,
-              maxX: d.minX + d.width + 4,
-              maxY: d.minY + d.height + 4,
-            },
-            false,
-          );
-        }
-      }
+      if (animateVisuals) repaintDetachedTerrain(engine, detached);
     }
     return beam;
   } else if (op.kind === 'girder') {

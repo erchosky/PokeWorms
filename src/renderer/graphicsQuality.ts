@@ -7,8 +7,6 @@
  */
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 
-export const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['high', 'medium', 'low'];
-
 interface QualityProfile {
   /** Upper bound for the canvas device-pixel-ratio. */
   maxDpr: number;

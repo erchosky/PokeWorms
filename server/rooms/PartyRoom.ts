@@ -1,5 +1,5 @@
 import { AuthContext, Client, Room } from '@colyseus/core';
-import { POKEMON_SKINS, PokemonSkinId } from '../../src/data/pokemonSkins';
+import { PokemonSkinId } from '../../src/data/pokemonSkins';
 import {
   ClientUpdateProfileMessage,
   getRankTierForElo,
@@ -16,11 +16,9 @@ import { presenceRegistry } from '../presenceRegistry';
 import { roomRegistry } from '../roomRegistry';
 import { connectionGuard } from '../security/ConnectionGuard';
 import { isReservedDisplayName, resolveRoomAuth, RoomMessageGuard } from '../security/roomSecurity';
-import {
-  sanitizeChatMessage,
-  sanitizeDisplayName,
-} from '../security/textSanitizer';
+import { sanitizeChatMessage } from '../security/textSanitizer';
 import { accountStore } from '../storage/AccountStore';
+import { sanitizePlayerName as sanitizeName, sanitizeSkinId } from './match/roomShared';
 
 interface PartyCreateOptions {
   mode?: OnlineGameMode;
@@ -35,19 +33,6 @@ interface PartyJoinOptions {
   playerId?: string;
   name?: string;
   skinId?: PokemonSkinId;
-}
-
-const VALID_SKIN_IDS = new Set<string>(POKEMON_SKINS.map((s) => s.id));
-
-function sanitizeSkinId(raw: unknown): PokemonSkinId {
-  if (typeof raw === 'string' && VALID_SKIN_IDS.has(raw)) {
-    return raw as PokemonSkinId;
-  }
-  return POKEMON_SKINS[Math.floor(Math.random() * POKEMON_SKINS.length)].id;
-}
-
-function sanitizeName(raw: unknown, fallback: string): string {
-  return sanitizeDisplayName(raw, fallback);
 }
 
 export class PartyRoom extends Room {
