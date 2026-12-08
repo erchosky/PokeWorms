@@ -201,14 +201,13 @@ export function MainMenu() {
     };
   }, []);
 
+  // The click sound comes from the global listener (uiClickFeedback), like every other button
   const click = (fn: () => void) => () => {
-    soundEngine.playUiClick();
     fn();
   };
   /** Launching a match from a tap: also go fullscreen on phones/tablets (Android). */
   const launch = (fn: () => void) => () => {
     autoFullscreenOnTouch();
-    soundEngine.playUiClick();
     fn();
   };
 

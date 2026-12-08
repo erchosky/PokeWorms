@@ -172,6 +172,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                       <button
                         key={w.id}
                         type="button"
+                        data-own-sound
                         aria-disabled={disabled}
                         onMouseEnter={() => setHoveredId(w.id)}
                         onFocus={() => setHoveredId(w.id)}

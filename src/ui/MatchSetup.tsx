@@ -618,6 +618,7 @@ export function MatchSetup() {
                     <button
                       key={skin.id}
                       type="button"
+                      data-own-sound
                       disabled={!isUnlocked}
                       onClick={() => handleAssignSkin(skin.id)}
                       title={

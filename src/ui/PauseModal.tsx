@@ -188,6 +188,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                 <button
                   key={item.id}
                   type="button"
+                  data-own-sound
                   onClick={() => {
                     soundEngine.playUi('tab');
                     setTab(item.id as typeof tab);
@@ -275,6 +276,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
               </div>
               <button
                 type="button"
+                data-own-sound
                 onClick={() => {
                   const next = !narratorEnabled;
                   setNarratorEnabled(next);

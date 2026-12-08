@@ -243,37 +243,29 @@ function TurnPortraitCard({ card }: { card: TurnCardData }) {
   );
 }
 
-/** Max gap between two taps for a back-flip (the single tap waits this long before jumping). */
-const DOUBLE_TAP_MS = 240;
+/** Max gap between two taps for a back-flip (matches the engine's upgrade window). */
+const DOUBLE_TAP_MS = 260;
 
 /**
  * One Jump button for touch: tap = jump forward, double tap = back-flip (high jump backwards).
- * The forward jump waits a moment to see whether a second tap is coming.
+ * The forward jump takes off on the first tap; a quick second tap upgrades it into the back-flip.
  */
 function TouchJumpButton({ onTouchInput }: { onTouchInput: (patch: Partial<InputState>) => void }) {
-  const pendingRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (pendingRef.current !== null) window.clearTimeout(pendingRef.current);
-    },
-    [],
-  );
+  const lastTapRef = useRef(-Infinity);
   return (
     <button
       type="button"
       aria-label="Saltar (doble toque: salto mortal hacia atrás)"
       onPointerDown={(e) => {
         e.preventDefault();
-        if (pendingRef.current !== null) {
-          window.clearTimeout(pendingRef.current);
-          pendingRef.current = null;
+        const now = performance.now();
+        if (now - lastTapRef.current <= DOUBLE_TAP_MS) {
+          lastTapRef.current = -Infinity;
           onTouchInput({ jumpBack: true });
           return;
         }
-        pendingRef.current = window.setTimeout(() => {
-          pendingRef.current = null;
-          onTouchInput({ jumpForward: true });
-        }, DOUBLE_TAP_MS);
+        lastTapRef.current = now;
+        onTouchInput({ jumpForward: true });
       }}
       onContextMenu={(e) => e.preventDefault()}
       className="game-btn w-[4rem] h-[4rem] short:w-[3.5rem] short:h-[3.5rem] flex flex-col items-center justify-center rounded-full bg-sky-600 active:bg-sky-400 active:scale-95 text-white font-black text-xs comic-border-sm transition-transform"
@@ -482,6 +474,7 @@ export const GameHUD = memo(function GameHUD({
           {onCapturePhoto && (
             <button
               type="button"
+              data-own-sound
               onClick={onCapturePhoto}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
             >
@@ -1032,6 +1025,7 @@ export const GameHUD = memo(function GameHUD({
                       <button
                         key={wid}
                         type="button"
+                        data-own-sound
                         disabled={disabled}
                         onClick={() => {
                           onSelectWeapon(wid);

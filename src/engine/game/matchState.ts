@@ -76,6 +76,7 @@ export function initMatch(engine: GameEngine): void {
   engine.combatLog = [];
   engine.combatLogSeq = 1;
   engine.lastFootstepAt = 0;
+  engine.lastForwardJump = null;
   engine.firstBloodEmitted = false;
   engine.suddenDeathVariant = SuddenDeathManager.pickVariant(
     engine.config.seed,
