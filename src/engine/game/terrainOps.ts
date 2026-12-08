@@ -320,6 +320,13 @@ export function applyCarveOp(
       }
     }
     return beam;
+  } else if (op.kind === 'girder') {
+    const rect = engine.terrain.stampGirder(op.cx, op.cy, 46, 8, op.a);
+    engine.terrainVersion++;
+    if (animateVisuals) {
+      engine.listeners.onTerrainRegionDirty?.(rect, false);
+    }
+    return rect;
   } else {
     // Authoritative chunk re-weld from server!
     const pixels = new Uint8Array(op.w * op.h);

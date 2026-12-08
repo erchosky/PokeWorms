@@ -37,15 +37,6 @@ export interface OnlineMatchHandlers {
   onStateSync?: (sync: WireStateSync) => void;
   onEngineEvent?: (event: ServerEngineEventPayload) => void;
   onTerrainOp?: (op: TerrainCarveOp, version?: number) => void;
-  onTerrainCarved?: (cx: number, cy: number, radius: number, version?: number) => void;
-  onTerrainBeamCarved?: (
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    radius: number,
-    version?: number,
-  ) => void;
   onMapPing?: (ping: MapPingPayload) => void;
 }
 

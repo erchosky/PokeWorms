@@ -91,20 +91,12 @@ export class OnlineClientManager {
 
   setMatchHandlers(handlers: OnlineMatchHandlers): void {
     this.matchHandlers = handlers;
-    this.handlersMounted = Boolean(
-      handlers.onStateSync || handlers.onTerrainOp || handlers.onTerrainCarved,
-    );
+    this.handlersMounted = Boolean(handlers.onStateSync || handlers.onTerrainOp);
     if (this.handlersMounted && this.pendingTerrainOps.length > 0) {
       const queued = this.pendingTerrainOps;
       this.pendingTerrainOps = [];
       for (const op of queued) {
-        if (this.matchHandlers.onTerrainOp) {
-          this.matchHandlers.onTerrainOp(op);
-        } else if (op.kind === 'circle') {
-          this.matchHandlers.onTerrainCarved?.(op.cx, op.cy, op.radius);
-        } else if (op.kind === 'beam') {
-          this.matchHandlers.onTerrainBeamCarved?.(op.x0, op.y0, op.x1, op.y1, op.radius);
-        }
+        this.matchHandlers.onTerrainOp?.(op);
       }
     }
   }

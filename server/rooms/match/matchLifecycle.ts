@@ -296,6 +296,10 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
       pushCarveOp(matchRoom, op);
       matchRoom.pendingCarves.push(op);
     },
+    onTerrainGirderStamped: (op) => {
+      pushCarveOp(matchRoom, op);
+      matchRoom.pendingCarves.push(op);
+    },
   });
 
   for (const p of matchRoom.players.values()) {

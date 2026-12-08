@@ -8,7 +8,7 @@ import {
   OnlineGameMode,
   OnlineRoomPrivacy,
   OnlineTeamSide,
-  ServerEngineEventPayload,
+  TerrainCarveOp,
   WireStateSync,
 } from '../protocol';
 import { saveGuest, clearSavedGuest } from './clientCore';
@@ -17,6 +17,15 @@ import * as httpApi from './httpApi';
 import * as partyConn from './partyConnection';
 
 // ==================== MATCH ROOMS (PRIVATE / PUBLIC / RECONNECT) ====================
+/** Applies a server terrain op now, or queues it until the match view mounts its handlers. */
+function deliverTerrainOp(manager: OnlineClientManager, op: TerrainCarveOp, version?: number): void {
+  if (manager.handlersMounted && manager.matchHandlers.onTerrainOp) {
+    manager.matchHandlers.onTerrainOp(op, version);
+  } else {
+    manager.pendingTerrainOps.push(op);
+  }
+}
+
 export function clearReconnectTimer(manager: OnlineClientManager): void {
   if (manager.reconnectTimer !== null) {
     window.clearTimeout(manager.reconnectTimer);
@@ -218,27 +227,11 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   });
 
   room.onMessage<WireStateSync>('state_sync', (sync) => {
-    // Unpack bundled terrain carves & engine events in the SAME frame as state delta!
+    // Terrain ops & engine events ride in the SAME frame as the state delta, applied before it
     if ('d' in sync && sync.d === 1) {
       if (Array.isArray(sync.cv)) {
         for (let i = 0; i < sync.cv.length; i++) {
-          const op = sync.cv[i];
-          if (manager.handlersMounted && manager.matchHandlers.onTerrainOp) {
-            manager.matchHandlers.onTerrainOp(op, sync.tv);
-          } else if (op.kind === 'circle' && manager.handlersMounted && manager.matchHandlers.onTerrainCarved) {
-            manager.matchHandlers.onTerrainCarved(op.cx, op.cy, op.radius, sync.tv);
-          } else if (op.kind === 'beam' && manager.handlersMounted && manager.matchHandlers.onTerrainBeamCarved) {
-            manager.matchHandlers.onTerrainBeamCarved(
-              op.x0,
-              op.y0,
-              op.x1,
-              op.y1,
-              op.radius,
-              sync.tv,
-            );
-          } else {
-            manager.pendingTerrainOps.push(op);
-          }
+          deliverTerrainOp(manager, sync.cv[i], sync.tv);
         }
       }
       if (Array.isArray(sync.ev)) {
@@ -249,47 +242,6 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
     }
     manager.matchHandlers.onStateSync?.(sync);
   });
-
-  // Batched engine events (1 WS frame per tick) + backwards-compatible single event handler
-  room.onMessage<ServerEngineEventPayload[]>('engine_events', (events) => {
-    if (!Array.isArray(events)) return;
-    for (let i = 0; i < events.length; i++) {
-      manager.matchHandlers.onEngineEvent?.(events[i]);
-    }
-  });
-
-  room.onMessage<ServerEngineEventPayload>('engine_event', (ev) => {
-    manager.matchHandlers.onEngineEvent?.(ev);
-  });
-
-  room.onMessage<{ cx: number; cy: number; radius: number; v?: number }>(
-    'terrain_carved',
-    (d) => {
-      if (manager.handlersMounted && manager.matchHandlers.onTerrainCarved) {
-        manager.matchHandlers.onTerrainCarved(d.cx, d.cy, d.radius, d.v);
-      } else {
-        manager.pendingTerrainOps.push({ kind: 'circle', cx: d.cx, cy: d.cy, radius: d.radius });
-      }
-    },
-  );
-
-  room.onMessage<{ x0: number; y0: number; x1: number; y1: number; radius: number; v?: number }>(
-    'terrain_beam_carved',
-    (d) => {
-      if (manager.handlersMounted && manager.matchHandlers.onTerrainBeamCarved) {
-        manager.matchHandlers.onTerrainBeamCarved(d.x0, d.y0, d.x1, d.y1, d.radius, d.v);
-      } else {
-        manager.pendingTerrainOps.push({
-          kind: 'beam',
-          x0: d.x0,
-          y0: d.y0,
-          x1: d.x1,
-          y1: d.y1,
-          radius: d.radius,
-        });
-      }
-    },
-  );
 
   room.onMessage<MapPingPayload>('map_ping', (ping) => {
     manager.matchHandlers.onMapPing?.({ ...ping, receivedAt: Date.now() });
