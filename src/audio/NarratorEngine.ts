@@ -101,6 +101,7 @@ export class NarratorEngine {
   private loading = new Map<NarratorCueId, Promise<AudioBuffer | null>>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activePriority: number = 0;
+  private playbackGeneration = 0;
   private lastPlayedAt = new Map<NarratorCueId, number>();
   private lastAnyPlayedAt: number = 0;
   private lineListeners = new Set<NarratorLineListener>();
@@ -173,6 +174,7 @@ export class NarratorEngine {
   }
 
   stop(): void {
+    this.playbackGeneration++;
     if (this.activeSource) {
       try {
         this.activeSource.stop();
@@ -236,14 +238,14 @@ export class NarratorEngine {
 
     this.lastPlayedAt.set(cue, now);
     this.lastAnyPlayedAt = now;
+    const generation = this.playbackGeneration;
     // Gloomworm's subtitle shows even when the voice is muted or audio is not unlocked yet
     for (const listener of this.lineListeners) listener({ cue, priority: prio, at: now });
     if (this.volume <= 0.01 || !this.ctx || !this.output) return true;
-    const requestedAt = now;
     void this.loadCue(cue).then((buffer) => {
       // A line that arrives too late (slow network) would comment on something already over: skip it
-      if (!buffer || !this.ctx || !this.output || !this.enabled) return;
-      if (performance.now() - requestedAt > 1500) return;
+      if (!buffer || !this.ctx || !this.output || generation !== this.playbackGeneration) return;
+      if (performance.now() - now > 1500) return;
       if (this.activeSource) {
         if (prio <= this.activePriority && !opts?.force) return;
         this.stop();
