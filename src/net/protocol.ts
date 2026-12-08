@@ -399,13 +399,13 @@ export interface QuickEmoteDef {
 }
 
 export const QUICK_EMOTES: readonly QuickEmoteDef[] = [
-  { id: 'here', label: '¡Aquí!', icon: '🎯', bubbleText: '¡Disparad AQUÍ, melones!', color: '#FACC15' },
-  { id: 'nice_shot', label: 'Buen tiro', icon: '🔥', bubbleText: '¡Hostia, qué pepinazo!', color: '#4ADE80' },
-  { id: 'watch_out', label: '¡Cuidado!', icon: '⚠️', bubbleText: '¡Al suelo, que llueve mierda!', color: '#F97316' },
-  { id: 'laugh', label: '¡Jaja!', icon: '😂', bubbleText: '¡JAJAJA menuda cantada!', color: '#38BDF8' },
-  { id: 'save_me', label: '¡Sálvame!', icon: '🆘', bubbleText: '¡Sacadme de aquí, cabrones!', color: '#EF4444' },
-  { id: 'authority', label: 'Autoridad', icon: '👮', bubbleText: '¡RESPETAD MI AUTORIDAD!', color: '#A855F7' },
-  { id: 'kenny', label: '¡Oh Dios mío!', icon: '💀', bubbleText: '¡Han matado al colega! ¡Hijos de...!', color: '#FB7185' },
+  { id: 'here', label: '¡Aquí!', icon: '🎯', bubbleText: '¡Disparad AQUÍ, pedazo de melones!', color: '#FACC15' },
+  { id: 'nice_shot', label: 'Buen tiro', icon: '🔥', bubbleText: '¡Hostia puta, qué pepinazo!', color: '#4ADE80' },
+  { id: 'watch_out', label: '¡Cuidado!', icon: '⚠️', bubbleText: '¡Al suelo, que llueve mierda, cabrones!', color: '#F97316' },
+  { id: 'laugh', label: '¡Jaja!', icon: '😂', bubbleText: '¡JAJAJA menudo manco, a la llorería!', color: '#38BDF8' },
+  { id: 'save_me', label: '¡Sálvame!', icon: '🆘', bubbleText: '¡Sacadme de aquí, hijos de puta!', color: '#EF4444' },
+  { id: 'authority', label: 'Autoridad', icon: '👮', bubbleText: '¡RESPETAD MI AUTORIDAD, PRINGAOS!', color: '#A855F7' },
+  { id: 'kenny', label: '¡Oh Dios mío!', icon: '💀', bubbleText: '¡Han matado al colega! ¡Hijos de puta!', color: '#FB7185' },
 ];
 
 export interface MapPingPayload {
