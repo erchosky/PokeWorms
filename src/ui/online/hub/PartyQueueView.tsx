@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { POKEMON_SKINS } from '../../../data/pokemonSkins';
-import { soundEngine } from '../../../audio/SoundEngine';
 import { getLoadedOnlineClient } from '../../../net/onlineRuntime';
 import { ConfirmDialog } from '../../ModalDialog';
 import { useOnlineStore } from '../../../store/useOnlineStore';
@@ -27,6 +26,7 @@ import { InviteFriendsStrip } from '../../OnlineSocialPanels';
 import { QrCodeSvg } from '../../QrCodeSvg';
 import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 import { formatRoomCode, formatMmSs, buildInviteUrl } from './hubFormat';
+import { TrainerChip, TrainerProfileModal } from './TrainerProfileModal';
 
 // ==================== VIEW 2: PARTY / MATCHMAKING QUEUE ====================
 
@@ -65,10 +65,7 @@ export const ReadyCheckCountdown = memo(function ReadyCheckCountdown({
 export const PartyQueueView = memo(function PartyQueueView() {
   const party = useOnlineStore((s) => s.party);
   const playerId = useOnlineStore((s) => s.playerId);
-  const playerName = useOnlineStore((s) => s.playerName);
-  const playerSkinId = useOnlineStore((s) => s.playerSkinId);
   const chatMessages = useOnlineStore((s) => s.partyChatMessages);
-  const updateProfile = useOnlineStore((s) => s.updateProfile);
   const setPartyMode = useOnlineStore((s) => s.setPartyMode);
   const setPartyQueueType = useOnlineStore((s) => s.setPartyQueueType);
   const startPartyQueue = useOnlineStore((s) => s.startPartyQueue);
@@ -84,6 +81,7 @@ export const PartyQueueView = memo(function PartyQueueView() {
   const [chatInput, setChatInput] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [pendingPartyKick, setPendingPartyKick] = useState<{ playerId: string; name: string } | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [waitAnchor, setWaitAnchor] = useState<{ base: number; at: number }>(() => ({
@@ -160,8 +158,13 @@ export const PartyQueueView = memo(function PartyQueueView() {
     setChatInput('');
   };
 
+  const segBtn = (active: boolean, activeClass: string) =>
+    `min-h-10 px-2.5 sm:px-3 rounded-lg text-xs sm:text-sm font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+      active ? activeClass : 'text-slate-300 hover:text-white'
+    }`;
+
   return (
-    <div className="relative w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 overflow-y-auto overscroll-contain custom-scroll safe-screen">
+    <div className="relative w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col safe-screen safe-screen-tight-y">
       {/* 10s "Aceptar Partida" Ready-Check Modal! */}
       {isReadyCheck && rc && (
         <div
@@ -231,216 +234,175 @@ export const PartyQueueView = memo(function PartyQueueView() {
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto space-y-5">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 p-4 rounded-2xl comic-border">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void leaveParty()}
-              aria-label="Salir del grupo"
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
-            >
-              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-            </button>
-            <div>
-              <span className="text-xs font-black uppercase text-fuchsia-300">
-                Matchmaking {party.mode.toUpperCase()} ·{' '}
-                {party.queueType === 'ranked' ? '🏆 Ranked (ELO)' : 'Casual'}
-              </span>
-              <h1 className="text-xl sm:text-2xl font-black text-white">
-                {party.mode === '4v4'
-                  ? 'Escuadrón 4vs4 (Mismo equipo)'
-                  : 'Cola Individual 1vs1'}
-              </h1>
-            </div>
-          </div>
-
-          {party.mode === '4v4' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => copyText('code', party.partyCode, 'Código del grupo')}
-                aria-label={`Copiar código de grupo ${party.partyCode}`}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black comic-border-sm cursor-pointer"
-              >
-                <Users className="w-4 h-4" aria-hidden="true" />
-                <span className="font-mono text-base tracking-widest">
-                  {formatRoomCode(party.partyCode)}
-                </span>
-                {copiedKey === 'code' ? (
-                  <Check className="w-4 h-4 text-emerald-300" aria-hidden="true" />
-                ) : (
-                  <Copy className="w-4 h-4 opacity-90" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleShare()}
-                aria-label="Compartir enlace del grupo"
-                className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600 cursor-pointer"
-                title="Compartir enlace"
-              >
-                {canNativeShare ? (
-                  <Share2 className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <Link2 className="w-4 h-4" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowQr((v) => !v)}
-                aria-expanded={showQr}
-                aria-label="Mostrar código QR del grupo"
-                className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-600 cursor-pointer"
-                title="QR para móvil"
-              >
-                <QrCode className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+      {/* Header */}
+      <header className="max-w-5xl w-full mx-auto shrink-0 flex flex-wrap items-center gap-2 sm:gap-3 bg-slate-900/90 p-2 sm:p-3 rounded-2xl comic-border">
+        <button
+          type="button"
+          onClick={() => void leaveParty()}
+          aria-label={party.mode === '4v4' ? 'Salir del grupo' : 'Salir de la cola'}
+          title={party.mode === '4v4' ? 'Salir del grupo' : 'Salir de la cola'}
+          className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer shrink-0"
+        >
+          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <span className="text-[0.6875rem] font-black uppercase text-fuchsia-300">
+            {party.mode.toUpperCase()} · {party.queueType === 'ranked' ? '🏆 Ranked' : 'Casual'}
+          </span>
+          <h1 className="text-lg sm:text-2xl short:text-base font-black text-white truncate leading-tight">
+            {party.mode === '4v4' ? 'Tu grupo (mismo equipo)' : 'Partida rápida 1 vs 1'}
+          </h1>
         </div>
 
-        {showQr && party.mode === '4v4' && (
-          <div className="animate-fade-in-up bg-slate-900/95 p-4 rounded-2xl comic-border flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <QrCodeSvg value={inviteUrl} size={120} label={`QR para grupo ${party.partyCode}`} />
-              <div className="space-y-1">
-                <p className="text-sm font-black text-fuchsia-300">
-                  Escanea para unirte al escuadrón 4vs4
-                </p>
-                <p className="text-xs font-mono text-slate-300 break-all">{inviteUrl}</p>
-              </div>
-            </div>
+        {party.mode === '4v4' && (
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setShowQr(false)}
-              aria-label="Cerrar QR"
-              className="p-2 rounded-xl bg-slate-800 text-slate-200 cursor-pointer"
+              onClick={() => copyText('code', party.partyCode, 'Código del grupo')}
+              aria-label={`Copiar código de grupo ${party.partyCode}`}
+              title="Copiar código"
+              className="min-h-11 inline-flex items-center gap-2 px-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black comic-border-sm cursor-pointer"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <Users className="w-4 h-4" aria-hidden="true" />
+              <span className="font-mono text-base tracking-widest">
+                {formatRoomCode(party.partyCode)}
+              </span>
+              {copiedKey === 'code' ? (
+                <Check className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+              ) : (
+                <Copy className="w-4 h-4 opacity-90" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              aria-label="Compartir enlace del grupo"
+              title="Compartir enlace"
+              className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600 cursor-pointer"
+            >
+              {canNativeShare ? (
+                <Share2 className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Link2 className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQr((v) => !v)}
+              aria-expanded={showQr}
+              aria-label="Mostrar código QR del grupo"
+              title="QR para móvil"
+              className={`min-h-11 min-w-11 flex items-center justify-center rounded-xl border cursor-pointer ${
+                showQr
+                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-600'
+              }`}
+            >
+              <QrCode className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )}
+      </header>
 
-        {/* Squad Slots (2 columns on mobile!) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {slots.map((m, idx) =>
-            m ? (
-              <div
-                key={m.sessionId}
-                className="bg-slate-900/90 p-3.5 rounded-2xl comic-border flex flex-col items-center text-center gap-1.5"
-              >
-                <WormPreviewCanvas skinId={m.skinId} size={58} celebrating={isSearching} animate={isSearching} />
-                <div className="flex items-center gap-1">
-                  {m.isLeader && <Crown className="w-4 h-4 text-amber-400" aria-hidden="true" />}
-                  <span className="font-black text-white text-sm truncate max-w-[7.5rem]">{m.name}</span>
+      <main className="min-h-0 overflow-y-auto overscroll-contain custom-scroll mt-3 short:mt-2">
+        <div className="max-w-5xl mx-auto space-y-3 short:space-y-2">
+          {showQr && party.mode === '4v4' && (
+            <div className="animate-fade-in-up bg-slate-900/95 p-3 sm:p-4 rounded-2xl comic-border flex items-center justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <QrCodeSvg value={inviteUrl} size={120} label={`QR para grupo ${party.partyCode}`} />
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm font-black text-fuchsia-300">
+                    Escanea para unirte al grupo
+                  </p>
+                  <p className="text-xs font-mono text-slate-300 break-all">{inviteUrl}</p>
                 </div>
-                {m.tier && (
-                  <span
-                    className="px-2 py-0.5 rounded bg-slate-950 border text-[0.625rem] font-black"
-                    style={{ borderColor: m.tier.color, color: m.tier.color }}
-                  >
-                    {m.tier.label} · {m.elo ?? 1000}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQr(false)}
+                aria-label="Cerrar QR"
+                className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-slate-800 text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* Squad slots: one row of 4 on landscape phones and PC */}
+          <div className={`grid gap-2 sm:gap-3 ${slots.length > 1 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 max-w-xs'}`}>
+            {slots.map((m, idx) =>
+              m ? (
+                <div
+                  key={m.sessionId}
+                  className="bg-slate-900/90 p-2.5 sm:p-3.5 rounded-2xl comic-border flex flex-col items-center text-center gap-1"
+                >
+                  <WormPreviewCanvas skinId={m.skinId} size={48} celebrating={isSearching} animate={isSearching} />
+                  <div className="flex items-center gap-1">
+                    {m.isLeader && <Crown className="w-4 h-4 text-amber-400" aria-hidden="true" />}
+                    <span className="font-black text-white text-sm truncate max-w-[7.5rem]">{m.name}</span>
+                  </div>
+                  {m.tier && (
+                    <span
+                      className="px-2 py-0.5 rounded bg-slate-950 border text-[0.625rem] font-black"
+                      style={{ borderColor: m.tier.color, color: m.tier.color }}
+                    >
+                      {m.tier.label} · {m.elo ?? 1000}
+                    </span>
+                  )}
+                  <div className="flex items-center gap-2 text-[0.6875rem] font-bold text-slate-300">
+                    <span>{POKEMON_SKINS.find((s) => s.id === m.skinId)?.name}</span>
+                    <PingBars ms={m.pingMs} compact />
+                    {isLeader && !isSearching && !isReadyCheck && m.playerId !== playerId && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingPartyKick({ playerId: m.playerId, name: m.name })}
+                        title={`Expulsar a ${m.name} del grupo`}
+                        aria-label={`Expulsar a ${m.name} del grupo`}
+                        className="min-h-8 min-w-8 flex items-center justify-center rounded-lg bg-rose-900/70 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/60 cursor-pointer"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  key={`empty_party_${idx}`}
+                  className="bg-slate-900/45 p-4 rounded-2xl border-2 border-dashed border-slate-700 flex flex-col items-center justify-center text-center gap-1.5 min-h-[7.5rem] short:min-h-[6.5rem]"
+                >
+                  <UserPlus className="w-6 h-6 text-slate-400" aria-hidden="true" />
+                  <span className="text-xs font-bold text-slate-300">
+                    Código <strong className="font-mono text-fuchsia-300">{party.partyCode}</strong>
+                  </span>
+                  <span className="text-[0.6875rem] text-slate-300">
+                    (o se rellena con randoms)
+                  </span>
+                </div>
+              ),
+            )}
+          </div>
+
+
+          {isSearching && (
+            <div className="bg-slate-900/90 p-3 sm:p-4 rounded-2xl comic-border space-y-2">
+              <p className="text-xs sm:text-sm font-bold text-slate-200 flex flex-wrap items-center gap-2">
+                <span>
+                  Jugadores encontrados:{' '}
+                  <strong className="text-emerald-300">
+                    {queuedPlayers} / {neededPlayers}
+                  </strong>
+                </span>
+                {party.queueStatus?.eloRange && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 text-[0.6875rem]">
+                    Margen ±{party.queueStatus.eloRange} ELO
                   </span>
                 )}
-                <div className="flex items-center gap-2 text-[0.6875rem] font-bold text-slate-300">
-                  <span>{POKEMON_SKINS.find((s) => s.id === m.skinId)?.name}</span>
-                  <PingBars ms={m.pingMs} compact />
-                  {isLeader && !isSearching && !isReadyCheck && m.playerId !== playerId && (
-                    <button
-                      type="button"
-                      onClick={() => setPendingPartyKick({ playerId: m.playerId, name: m.name })}
-                      title={`Expulsar a ${m.name} del grupo`}
-                      aria-label={`Expulsar a ${m.name} del grupo`}
-                      className="p-1 rounded bg-rose-900/70 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/60 cursor-pointer"
-                    >
-                      <UserMinus className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div
-                key={`empty_party_${idx}`}
-                className="bg-slate-900/45 p-4 rounded-2xl border-2 border-dashed border-slate-700 flex flex-col items-center justify-center text-center gap-1.5 min-h-[9.0625rem]"
-              >
-                <UserPlus className="w-6 h-6 text-slate-400" aria-hidden="true" />
-                <span className="text-xs font-bold text-slate-300">
-                  Código <strong className="font-mono text-fuchsia-300">{party.partyCode}</strong>
-                </span>
-                <span className="text-[0.6875rem] text-slate-300">
-                  (o se rellena con randoms)
-                </span>
-              </div>
-            ),
-          )}
-        </div>
-
-        <InviteFriendsStrip />
-
-        {/* Queue Search Panel */}
-        <div className="bg-slate-900/90 p-5 rounded-2xl comic-border space-y-4">
-          {isSearching ? (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-400 flex items-center justify-center shrink-0">
-                    <Loader2 className="w-6 h-6 text-amber-300 animate-spin" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-black text-amber-300 flex items-center gap-2 flex-wrap">
-                      <Radio className="w-4 h-4 animate-pulse" aria-hidden="true" />
-                      <span>
-                        Buscando {party.queueType === 'ranked' ? 'Ranked' : 'Casual'}{' '}
-                        ({party.mode.toUpperCase()})
-                      </span>
-                      <span className="font-mono px-2 py-0.5 rounded-lg bg-slate-950 text-white text-sm">
-                        {formatMmSs(localWaitSec)}
-                      </span>
-                    </h2>
-                    <p className="text-xs font-bold text-slate-200 mt-0.5 flex flex-wrap items-center gap-2">
-                      <span>
-                        Jugadores:{' '}
-                        <strong className="text-emerald-300">
-                          {queuedPlayers} / {neededPlayers}
-                        </strong>
-                      </span>
-                      {party.queueStatus?.eloRange && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 text-[0.6875rem]">
-                          Margen ±{party.queueStatus.eloRange} ELO
-                        </span>
-                      )}
-                      {typeof party.queueStatus?.estimatedWaitSeconds === 'number' && (
-                        <span className="text-slate-300">
-                          Est. ~{party.queueStatus.estimatedWaitSeconds}s
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {isLeader && (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={launchPartyWithBots}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm comic-border-sm cursor-pointer"
-                      title="Lanza inmediatamente en modo Casual con bots"
-                    >
-                      <Bot className="w-4 h-4" aria-hidden="true" /> ¡Lanzar con Bots! (Casual)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={cancelPartyQueue}
-                      className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm comic-border-sm cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
+                {typeof party.queueStatus?.estimatedWaitSeconds === 'number' && (
+                  <span className="text-slate-300">
+                    Espera estimada ~{party.queueStatus.estimatedWaitSeconds}s
+                  </span>
                 )}
-              </div>
-
+              </p>
               {/* Visual Filling Slots Bar */}
               <div className="flex items-center gap-2 flex-wrap">
                 {Array.from({ length: neededPlayers }, (_, idx) => {
@@ -460,102 +422,26 @@ export const PartyQueueView = memo(function PartyQueueView() {
                 })}
               </div>
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-black uppercase text-slate-300">Modo:</span>
-                  {(['4v4', '1v1'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      disabled={!isLeader || (m === '1v1' && party.members.length > 1)}
-                      onClick={() => setPartyMode(m)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer disabled:opacity-40 ${
-                        party.mode === m
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                      }`}
-                    >
-                      {m === '4v4' ? '4 vs 4' : '1 vs 1'}
-                    </button>
-                  ))}
-                </div>
+          )}
 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-black uppercase text-slate-300">Cola:</span>
-                  {(['ranked', 'casual'] as const).map((qt) => (
-                    <button
-                      key={qt}
-                      type="button"
-                      disabled={!isLeader}
-                      onClick={() => setPartyQueueType(qt)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer disabled:opacity-40 ${
-                        party.queueType === qt
-                          ? qt === 'ranked'
-                            ? 'bg-emerald-400 text-slate-950'
-                            : 'bg-sky-400 text-slate-950'
-                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                      }`}
-                    >
-                      {qt === 'ranked' ? '🏆 Ranked' : 'Casual'}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <InviteFriendsStrip />
 
-              {isLeader ? (
-                <button
-                  type="button"
-                  onClick={startPartyQueue}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black text-base comic-border-sm cursor-pointer"
-                >
-                  <Swords className="w-5 h-5" aria-hidden="true" /> Buscar{' '}
-                  {party.queueType === 'ranked' ? 'Ranked' : 'Casual'} {party.mode.toUpperCase()}
-                </button>
-              ) : (
-                <span className="text-xs font-bold text-slate-300">
-                  Esperando a que el líder inicie la búsqueda...
-                </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 short:gap-2">
+            <div className="bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 space-y-2">
+              <h3 className="text-xs font-black uppercase text-amber-300">Tu Poké-Worm</h3>
+              <TrainerChip
+                onClick={() => setProfileOpen(true)}
+                disabled={isSearching}
+                className="w-full"
+              />
+              {isSearching && (
+                <p className="text-[0.6875rem] font-bold text-slate-400">
+                  No se puede cambiar mientras se busca partida.
+                </p>
               )}
             </div>
-          )}
-        </div>
 
-        {/* Skin & Chat Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-slate-900/90 rounded-2xl comic-border p-4 space-y-2.5">
-            <h3 className="text-xs font-black uppercase text-amber-300">
-              Cambiar tu Poké-Worm
-            </h3>
-            <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto custom-scroll pr-1">
-              {POKEMON_SKINS.map((sk) => (
-                <button
-                  key={sk.id}
-                  type="button"
-                  disabled={isSearching}
-                  onClick={() => {
-                    soundEngine.playUi('pick_worm');
-                    soundEngine.playCry(sk.id);
-                    void updateProfile(playerName, sk.id);
-                  }}
-                  aria-label={`Elegir ${sk.name}`}
-                  className={`p-1 rounded-xl border flex flex-col items-center cursor-pointer disabled:opacity-40 ${
-                    playerSkinId === sk.id
-                      ? 'bg-amber-400/20 border-amber-400'
-                      : 'bg-slate-800/70 border-slate-700'
-                  }`}
-                >
-                  <WormPreviewCanvas skinId={sk.id} size={36} animate={playerSkinId === sk.id} />
-                  <span className="text-[0.5625rem] font-black text-slate-200 truncate w-full text-center">
-                    {sk.name.replace('worm', '')}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-slate-900/90 rounded-2xl comic-border p-4 flex flex-col h-52">
+          <div className="bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 flex flex-col h-48 sm:h-52">
             <h3 className="text-xs font-black uppercase text-amber-300 mb-2">
               Chat del Grupo
             </h3>
@@ -584,19 +470,121 @@ export const PartyQueueView = memo(function PartyQueueView() {
                 }}
                 placeholder="Habla con tus colegas..."
                 aria-label="Escribir mensaje en el chat del grupo"
-                className="flex-1 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white"
+                className="flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white"
               />
               <button
                 type="submit"
                 aria-label="Enviar mensaje"
-                className="px-3 py-1.5 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-white font-black cursor-pointer"
+                className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-white font-black cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                <Send className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
           </div>
+          </div>
         </div>
-      </div>
+      </main>
+
+      {/* Action bar: the one thing to do next is always on screen */}
+      <footer className="max-w-5xl w-full mx-auto shrink-0 mt-3 short:mt-2 flex flex-wrap items-center gap-2 sm:gap-3 bg-slate-900/95 p-2 sm:p-3 rounded-2xl comic-border">
+        {isSearching ? (
+          <>
+            <div className="flex-1 min-w-0 flex items-center gap-2">
+              <Loader2 className="w-5 h-5 text-amber-300 animate-spin shrink-0" aria-hidden="true" />
+              <p className="min-w-0 text-sm font-black text-amber-300 truncate">
+                <Radio className="w-4 h-4 inline animate-pulse mr-1" aria-hidden="true" />
+                Buscando {party.queueType === 'ranked' ? 'Ranked' : 'Casual'}{' '}
+                {party.mode.toUpperCase()}{' '}
+                <span className="font-mono px-2 py-0.5 rounded-lg bg-slate-950 text-white">
+                  {formatMmSs(localWaitSec)}
+                </span>
+              </p>
+            </div>
+            {isLeader ? (
+              <>
+                <button
+                  type="button"
+                  onClick={launchPartyWithBots}
+                  title="Lanza ya en modo Casual rellenando con bots"
+                  className="min-h-12 inline-flex items-center gap-1.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm comic-border-sm cursor-pointer"
+                >
+                  <Bot className="w-4 h-4" aria-hidden="true" /> Jugar ya con bots
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelPartyQueue}
+                  className="min-h-12 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm comic-border-sm cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </>
+            ) : (
+              <span className="text-xs font-bold text-slate-300">El líder controla la búsqueda</span>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700"
+                role="radiogroup"
+                aria-label="Modo"
+              >
+                {(['4v4', '1v1'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={party.mode === m}
+                    disabled={!isLeader || (m === '1v1' && party.members.length > 1)}
+                    onClick={() => setPartyMode(m)}
+                    className={segBtn(party.mode === m, 'bg-amber-400 text-slate-950')}
+                  >
+                    {m === '4v4' ? '4 vs 4' : '1 vs 1'}
+                  </button>
+                ))}
+              </div>
+              <div
+                className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700"
+                role="radiogroup"
+                aria-label="Cola"
+              >
+                {(['casual', 'ranked'] as const).map((qt) => (
+                  <button
+                    key={qt}
+                    type="button"
+                    role="radio"
+                    aria-checked={party.queueType === qt}
+                    disabled={!isLeader}
+                    onClick={() => setPartyQueueType(qt)}
+                    className={segBtn(
+                      party.queueType === qt,
+                      qt === 'ranked' ? 'bg-emerald-400 text-slate-950' : 'bg-sky-400 text-slate-950',
+                    )}
+                  >
+                    {qt === 'ranked' ? '🏆 Ranked' : 'Casual'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {isLeader ? (
+              <button
+                type="button"
+                onClick={startPartyQueue}
+                className="min-h-12 inline-flex items-center gap-2 px-5 sm:px-6 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black text-base comic-border-sm cursor-pointer"
+              >
+                <Swords className="w-5 h-5" aria-hidden="true" /> Buscar partida
+              </button>
+            ) : (
+              <span className="text-xs font-bold text-slate-300">
+                Esperando a que el líder busque partida…
+              </span>
+            )}
+          </>
+        )}
+      </footer>
+
+      <TrainerProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
 
       <ConfirmDialog
         open={Boolean(pendingPartyKick)}

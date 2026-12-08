@@ -7,7 +7,7 @@ export function createMatchmakingActions(
   set: StoreSet,
   get: StoreGet,
   ensureClient: () => Promise<OnlineClientManager>,
-): Pick<OnlineStoreState, 'checkActiveMatch' | 'reconnectToActiveMatch' | 'quickMatch' | 'createParty' | 'joinPartyByCode' | 'setPartyMode' | 'setPartyQueueType' | 'startPartyQueue' | 'cancelPartyQueue' | 'acceptReadyCheck' | 'declineReadyCheck' | 'launchPartyWithBots' | 'kickPartyMember' | 'leaveParty' | 'createRoom' | 'joinRoomByCode' | 'joinRoomById' | 'spectateRoomByCode' | 'spectateRoomById'> {
+): Pick<OnlineStoreState, 'checkActiveMatch' | 'reconnectToActiveMatch' | 'quickMatch' | 'createParty' | 'joinPartyByCode' | 'setPartyMode' | 'setPartyQueueType' | 'startPartyQueue' | 'cancelPartyQueue' | 'acceptReadyCheck' | 'declineReadyCheck' | 'launchPartyWithBots' | 'kickPartyMember' | 'leaveParty' | 'createRoom' | 'joinRoomByCode' | 'joinByCode' | 'joinRoomById' | 'spectateRoomByCode' | 'spectateRoomById'> {
   return {
     checkActiveMatch: async () => {
       if (get().inOnlineMatch) return;
@@ -129,6 +129,39 @@ export function createMatchmakingActions(
       }
     },
 
+    joinByCode: async (rawCode) => {
+      const code = normalizeJoinCode(rawCode);
+      if (!code) {
+        get().pushToast('error', 'Introduce un código de sala o de grupo.');
+        return;
+      }
+      set({ busy: true, error: null, chatMessages: [] });
+      try {
+        const client = await ensureClient();
+        try {
+          await client.joinMatchRoomByCode(code);
+        } catch (err) {
+          // 404 = no match room with that code: it may be a party code instead.
+          if ((err as { status?: number } | null)?.status !== 404) throw err;
+          try {
+            await client.joinPartyByCode(code);
+          } catch (partyErr) {
+            if ((partyErr as { status?: number } | null)?.status === 404) {
+              throw new Error(`No existe ninguna sala ni grupo con el código ${code}.`, {
+                cause: partyErr,
+              });
+            }
+            throw partyErr;
+          }
+        }
+        set({ busy: false, playerId: client.playerId });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo entrar con ese código.';
+        set({ busy: false, error: msg });
+        get().pushToast('error', msg);
+      }
+    },
+
     joinRoomById: async (roomId) => {
       set({ busy: true, error: null, chatMessages: [], isSpectating: false });
       try {
@@ -170,4 +203,16 @@ export function createMatchmakingActions(
       }
     },
   };
+}
+
+/**
+ * Accepts what players actually paste: "PKW·ABC123", "pkw-abc123", " abc 123 ", or a full invite
+ * link (?sala=ABC123 / ?grupo=ABC123). Returns the bare 6-char code (uppercase, alphanumeric).
+ */
+export function normalizeJoinCode(raw: string): string {
+  const fromLink = /[?&](?:sala|grupo)=([^&#\s]+)/i.exec(raw);
+  const source = fromLink ? decodeURIComponent(fromLink[1]) : raw;
+  const clean = source.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Visible codes are prefixed "PKW·": strip it only when it is clearly a prefix (code is 6 chars).
+  return clean.length > 6 && clean.startsWith('PKW') ? clean.slice(3) : clean;
 }
