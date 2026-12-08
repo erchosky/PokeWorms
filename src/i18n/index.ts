@@ -29,6 +29,11 @@ const DICT: Record<AppLanguage, Record<string, string>> = {
     'menu.missionsTitle': 'Pase de Misiones',
     'menu.claimed': 'Reclamado',
     'menu.loadingAssets': 'Cargando sprites y biomas...',
+    'menu.customShort': 'Personalizada',
+    'menu.unlocks': 'desbloquea',
+    'menu.and': 'y',
+    'menu.collectionDone': '¡Colección completa!',
+    'menu.profileTitle': 'Ver logros, progresión y desbloqueos',
     // HUD
     'hud.round': 'Ronda',
     'hud.turn': 'Turno',
@@ -155,6 +160,11 @@ const DICT: Record<AppLanguage, Record<string, string>> = {
     'menu.missionsTitle': 'Mission Pass',
     'menu.claimed': 'Claimed',
     'menu.loadingAssets': 'Loading sprites & biomes...',
+    'menu.customShort': 'Custom',
+    'menu.unlocks': 'unlocks',
+    'menu.and': 'and',
+    'menu.collectionDone': 'Collection complete!',
+    'menu.profileTitle': 'View achievements, progress and unlocks',
     // HUD
     'hud.round': 'Round',
     'hud.turn': 'Turn',

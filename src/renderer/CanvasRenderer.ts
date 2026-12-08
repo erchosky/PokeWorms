@@ -591,24 +591,24 @@ export class CanvasRenderer {
     const clampedAlpha = Math.min(1, alpha);
     const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
     if (showSpeechLod && engine.speechBubbles.length > 0) {
+      // Layout pass: place every visible bubble, then nudge overlapping ones apart so
+      // two worms talking side by side never cover each other's text.
+      const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
       for (let i = 0; i < engine.speechBubbles.length; i++) {
         const b = engine.speechBubbles[i];
         if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
+        if (WormRenderer.speechBubbleAlpha(b) <= 0.02) continue;
         const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
         const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
-        if (bx >= viewMinX - 120 && bx <= viewMaxX + 120) {
-          const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
-          const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 58 - cam.y) * cam.zoom;
-          WormRenderer.drawSpeechBubble(
-            ctx,
-            b,
-            sxScreen,
-            syScreen,
-            this.speechBubbleScale,
-            vw,
-            vh,
-          );
-        }
+        if (bx < viewMinX - 120 || bx > viewMaxX + 120) continue;
+        const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
+        const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 58 - cam.y) * cam.zoom;
+        const rect = WormRenderer.layoutSpeechBubble(b, sxScreen, syScreen, this.speechBubbleScale, vw, vh);
+        if (rect) placed.push({ b, ...rect });
+      }
+      resolveSpeechBubbleOverlaps(placed, vh);
+      for (const p of placed) {
+        WormRenderer.drawSpeechBubble(ctx, p.b, p.x, p.y, this.speechBubbleScale);
       }
     }
 
@@ -628,5 +628,35 @@ export class CanvasRenderer {
 
   renderMinimap(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     return minimapDraw.renderMinimap(this, ctx, engine);
+  }
+}
+
+const BUBBLE_GAP = 6;
+
+/**
+ * Pushes overlapping speech bubbles apart vertically (oldest keeps its spot, newer ones
+ * stack above it; if there is no room above, they go below instead).
+ */
+export function resolveSpeechBubbleOverlaps(
+  rects: { x: number; y: number; w: number; h: number }[],
+  viewportH: number,
+): void {
+  for (let i = 1; i < rects.length; i++) {
+    const r = rects[i];
+    for (let pass = 0; pass < 8; pass++) {
+      let moved = false;
+      for (let j = 0; j < i; j++) {
+        const o = rects[j];
+        const overlapX = Math.abs(r.x - o.x) < (r.w + o.w) * 0.5 + BUBBLE_GAP;
+        const overlapY = Math.abs(r.y - o.y) < (r.h + o.h) * 0.5 + BUBBLE_GAP;
+        if (!overlapX || !overlapY) continue;
+        const above = o.y - (o.h + r.h) * 0.5 - BUBBLE_GAP;
+        const below = o.y + (o.h + r.h) * 0.5 + BUBBLE_GAP;
+        const minY = r.h * 0.5 + 58;
+        r.y = above >= minY ? above : Math.min(below, viewportH - r.h * 0.5 - 86);
+        moved = true;
+      }
+      if (!moved) break;
+    }
   }
 }
