@@ -47,8 +47,7 @@ export function ensureCurrentSeason(
     elo_1v1: number;
     elo_4v4: number;
   }>;
-  store.db.exec('BEGIN');
-  try {
+  store.transaction(() => {
     const upd = store.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
     for (const a of accounts) {
       upd.run(applySeasonSoftReset(a.elo_1v1), applySeasonSoftReset(a.elo_4v4), a.id);
@@ -56,13 +55,9 @@ export function ensureCurrentSeason(
     store.stmt(
       "INSERT OR REPLACE INTO server_meta (key, value) VALUES ('current_season_id', ?)",
     ).run(targetSeasonId);
-    store.db.exec('COMMIT');
-    store.leaderboardVersion++;
-    return true;
-  } catch (err) {
-    store.db.exec('ROLLBACK');
-    throw err;
-  }
+  });
+  store.leaderboardVersion++;
+  return true;
 }
 
 /**
@@ -80,9 +75,8 @@ export function applyInactivityDecaySweep(store: AccountStore, nowMs: number = D
     'SELECT id, elo_1v1, elo_4v4, last_seen_at FROM accounts WHERE last_seen_at < ? AND (elo_1v1 > 1500 OR elo_4v4 > 1500)',
   ).all(cutoff) as Array<{ id: string; elo_1v1: number; elo_4v4: number; last_seen_at: number }>;
 
-  let updatedCount = 0;
-  store.db.exec('BEGIN');
-  try {
+  const updatedCount = store.transaction(() => {
+    let updated = 0;
     const upd = store.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
     for (const c of candidates) {
       const inactiveDays = Math.floor((nowMs - c.last_seen_at) / (24 * 60 * 60_000));
@@ -90,19 +84,16 @@ export function applyInactivityDecaySweep(store: AccountStore, nowMs: number = D
       const next4 = applyInactivityDecay(c.elo_4v4, inactiveDays);
       if (next1 !== c.elo_1v1 || next4 !== c.elo_4v4) {
         upd.run(next1, next4, c.id);
-        updatedCount++;
+        updated++;
       }
     }
     store.stmt(
       "INSERT OR REPLACE INTO server_meta (key, value) VALUES ('last_decay_sweep_at', ?)",
     ).run(String(nowMs));
-    store.db.exec('COMMIT');
-    if (updatedCount > 0) store.leaderboardVersion++;
-    return updatedCount;
-  } catch (err) {
-    store.db.exec('ROLLBACK');
-    throw err;
-  }
+    return updated;
+  });
+  if (updatedCount > 0) store.leaderboardVersion++;
+  return updatedCount;
 }
 
 export function getPlayerElo(store: AccountStore, playerId: string, mode: OnlineGameMode): number {
@@ -127,14 +118,20 @@ export function incrementDailyPairCount(
   b: string,
 ): number {
   const [u1, u2] = a < b ? [a, b] : [b, a];
-  const cur = getDailyPairCount(store, day, u1, u2);
-  const next = cur + 1;
-  store.stmt(
+  // Single atomic upsert (no read-then-write round trip)
+  const row = store.stmt(
     `INSERT INTO pair_daily_matches (day_utc, user_a, user_b, match_count)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(day_utc, user_a, user_b) DO UPDATE SET match_count = excluded.match_count`,
-  ).run(day, u1, u2, next);
-  return next;
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(day_utc, user_a, user_b) DO UPDATE SET match_count = match_count + 1
+       RETURNING match_count`,
+  ).get(day, u1, u2) as { match_count: number } | undefined;
+  return row?.match_count ?? 1;
+}
+
+/** Daily pair counters are only read for the current UTC day: drop older ones so the table stays tiny. */
+export function pruneDailyPairCounts(store: AccountStore, nowMs: number = Date.now()): number {
+  const res = store.stmt('DELETE FROM pair_daily_matches WHERE day_utc < ?').run(utcDayKey(nowMs - 24 * 60 * 60_000));
+  return Number(res.changes ?? 0);
 }
 
 export function applyAbandonPenalty(
@@ -151,28 +148,30 @@ export function applyAbandonPenalty(
   const eloDelta = eloAfter - eloBefore;
   const now = Date.now();
 
-  if (is1v1) {
-    store.stmt(
-      'UPDATE accounts SET elo_1v1 = ?, losses_1v1 = losses_1v1 + 1, matches_played = matches_played + 1, last_seen_at = ? WHERE id = ?',
-    ).run(eloAfter, now, acc.id);
-  } else {
-    store.stmt(
-      'UPDATE accounts SET elo_4v4 = ?, losses_4v4 = losses_4v4 + 1, matches_played = matches_played + 1, last_seen_at = ? WHERE id = ?',
-    ).run(eloAfter, now, acc.id);
-  }
+  store.transaction(() => {
+    if (is1v1) {
+      store.stmt(
+        'UPDATE accounts SET elo_1v1 = ?, losses_1v1 = losses_1v1 + 1, matches_played = matches_played + 1, last_seen_at = ? WHERE id = ?',
+      ).run(eloAfter, now, acc.id);
+    } else {
+      store.stmt(
+        'UPDATE accounts SET elo_4v4 = ?, losses_4v4 = losses_4v4 + 1, matches_played = matches_played + 1, last_seen_at = ? WHERE id = ?',
+      ).run(eloAfter, now, acc.id);
+    }
 
-  store.stmt(
-    `INSERT INTO match_history (id, user_id, mode, outcome, elo_before, elo_after, elo_delta, damage_dealt, kos, played_at)
-       VALUES (?, ?, ?, 'loss', ?, ?, ?, 0, 0, ?)`,
-  ).run(
-    `abn_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
-    acc.id,
-    mode,
-    eloBefore,
-    eloAfter,
-    eloDelta,
-    now,
-  );
+    store.stmt(
+      `INSERT INTO match_history (id, user_id, mode, outcome, elo_before, elo_after, elo_delta, damage_dealt, kos, played_at)
+         VALUES (?, ?, ?, 'loss', ?, ?, ?, 0, 0, ?)`,
+    ).run(
+      `abn_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      acc.id,
+      mode,
+      eloBefore,
+      eloAfter,
+      eloDelta,
+      now,
+    );
+  });
 
   store.leaderboardVersion++;
   securityLogger.log(
@@ -281,8 +280,7 @@ export function recordRankedMatch(
   const now = Date.now();
 
   // Wrap all pair increments, ELO updates, and match_history inserts in an atomic SQLite transaction!
-  store.db.exec('BEGIN');
-  try {
+  store.transaction(() => {
     if (!lossesOnly) {
       for (const a of team0Auth) {
         for (const b of team1Auth) {
@@ -390,12 +388,8 @@ export function recordRankedMatch(
         tier: getRankTierForElo(eloAfter),
       });
     }
-    store.db.exec('COMMIT');
-    store.leaderboardVersion++;
-  } catch (err) {
-    store.db.exec('ROLLBACK');
-    throw err;
-  }
+  });
+  store.leaderboardVersion++;
 
   return deltas;
 }

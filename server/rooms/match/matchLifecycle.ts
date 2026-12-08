@@ -311,6 +311,7 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
 
   matchRoom.lastBroadcastPhase = matchRoom.engine.turnMachine.phase;
   matchRoom.matchStartedAt = Date.now();
+  matchRoom.startSimulationLoop();
   matchRoom.abandonedPlayerIds.clear();
   lobbySys.syncRegistry(matchRoom);
   lobbySys.broadcastLobbyState(matchRoom);

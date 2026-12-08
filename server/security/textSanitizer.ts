@@ -1,6 +1,14 @@
-// Strips ASCII control chars, zero-width chars, and Unicode BiDi/RTL override controls
-// eslint-disable-next-line no-control-regex
-const DANGEROUS_UNICODE_RE = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+// Strips ASCII control chars, zero-width chars, Unicode BiDi/RTL override controls, plus the
+// "invisible" fillers used to fake blank names or smuggle hidden text: soft hyphen, combining
+// grapheme joiner, Hangul fillers, Khmer/Mongolian invisible vowels, braille blank, interlinear
+// annotation controls, Unicode tag characters (U+E0000–E007F), private-use code points and lone
+// surrogates (in /u mode the surrogate range only matches unpaired halves, never real emoji).
+const DANGEROUS_UNICODE_RE =
+  // eslint-disable-next-line no-control-regex, no-misleading-character-class
+  /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u2800\u3164\uE000-\uF8FF\uFE00-\uFE0E\uFEFF\uFFA0\uFFF0-\uFFFB\uD800-\uDFFF]|[\u{E0000}-\u{E007F}]|[\u{F0000}-\u{10FFFF}]/gu;
+
+/** Longest raw input we bother to sanitize (×4 the longest output): bounds regex work per message. */
+const MAX_RAW_TEXT_UNITS = 600;
 
 // Cyrillic / Greek / common confusable homoglyph map for reserved-name anti-impersonation checks
 const CONFUSABLE_MAP: Record<string, string> = {
@@ -190,7 +198,9 @@ const ZALGO_RE = /(\p{M})\p{M}+/gu;
 
 export function stripDangerousUnicode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw.replace(DANGEROUS_UNICODE_RE, '').replace(ZALGO_RE, '$1');
+  // Cut huge payloads first (an 8 KB WebSocket frame would otherwise go through every regex below)
+  const bounded = raw.length > MAX_RAW_TEXT_UNITS ? raw.slice(0, MAX_RAW_TEXT_UNITS) : raw;
+  return bounded.replace(DANGEROUS_UNICODE_RE, '').replace(ZALGO_RE, '$1');
 }
 
 const PROFANITY_COMPACT = PROFANITY_WORDS.map((w) =>

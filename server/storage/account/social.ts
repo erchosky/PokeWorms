@@ -93,26 +93,25 @@ export function respondFriendRequest(
   fromUserId: string,
   accept: boolean,
 ): void {
-  const exists = store.stmt(
-    'SELECT 1 FROM friend_requests WHERE from_user_id = ? AND to_user_id = ?',
-  ).get(fromUserId, userId);
-  if (!exists) {
-    throw new Error('Solicitud no encontrada.');
-  }
-
-  store.stmt('DELETE FROM friend_requests WHERE from_user_id = ? AND to_user_id = ?').run(
-    fromUserId,
-    userId,
-  );
-
-  if (accept) {
-    const now = Date.now();
-    const ins = store.stmt(
-      'INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)',
+  store.transaction(() => {
+    // DELETE doubles as the existence check (one statement instead of SELECT + DELETE)
+    const removed = store.stmt('DELETE FROM friend_requests WHERE from_user_id = ? AND to_user_id = ?').run(
+      fromUserId,
+      userId,
     );
-    ins.run(userId, fromUserId, now);
-    ins.run(fromUserId, userId, now);
-  }
+    if (Number(removed.changes ?? 0) === 0) {
+      throw new Error('Solicitud no encontrada.');
+    }
+
+    if (accept) {
+      const now = Date.now();
+      const ins = store.stmt(
+        'INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)',
+      );
+      ins.run(userId, fromUserId, now);
+      ins.run(fromUserId, userId, now);
+    }
+  });
 }
 
 export function removeFriend(store: AccountStore, userId: string, friendId: string): void {

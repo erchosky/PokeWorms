@@ -51,6 +51,8 @@ function sanitizeName(raw: unknown, fallback: string): string {
 }
 
 export class PartyRoom extends Room {
+  /** Hard per-client cap across ALL message types (Colyseus defaults to Infinity). */
+  override maxMessagesPerSecond = 40;
   private partyCode: string = '';
   private mode: OnlineGameMode = '4v4';
   private queueType: OnlineQueueType = 'ranked';
@@ -62,6 +64,9 @@ export class PartyRoom extends Room {
   private activeReadyCheck: ReadyCheckState | null = null;
   private autoQueueOnFirstJoin: boolean = false;
   private statusInterval: ReturnType<typeof setInterval> | null = null;
+  /** True while a bot match is being created (each one costs a room + a 60 Hz engine). */
+  private launchingWithBots = false;
+  private lastBotLaunchAt = 0;
   private lastQueueStatusKey: string = '';
   private matchedResetTimer: ReturnType<typeof setTimeout> | null = null;
   private chat: OnlineChatMessage[] = [];
@@ -264,10 +269,21 @@ export class PartyRoom extends Room {
       const ip = this.sessionIp.get(client.sessionId);
       if (!this.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
       if (this.queueState === 'ready_check' || this.queueState === 'matched') return;
+      // One launch at a time: spamming the button during the async room creation used to spin up
+      // several bot rooms (each with its own 60 Hz simulation) before the party flipped to 'matched'.
+      const now = Date.now();
+      if (this.launchingWithBots || now - this.lastBotLaunchAt < 5000) return;
       // Launch standalone Casual bot match directly without touching Ranked queue or throwing double errors!
       const entry = this.buildQueueEntry('casual');
       if (!entry) return;
-      const ok = await matchmakerService.launchStandaloneWithBots(entry);
+      this.launchingWithBots = true;
+      this.lastBotLaunchAt = now;
+      let ok: boolean;
+      try {
+        ok = await matchmakerService.launchStandaloneWithBots(entry);
+      } finally {
+        this.launchingWithBots = false;
+      }
       if (!ok) {
         client.send('room_error', {
           message: 'No se pudo lanzar con bots en este instante. Inténtalo de nuevo.',

@@ -45,7 +45,12 @@ export function registerConnectionHandlers(matchRoom: PokeMatchRoom): void {
       }
       const includeChat = safeMsg.includeChat !== false;
       const player = pid ? matchRoom.players.get(pid) : undefined;
-      client.send('lobby_state', lobbySys.getLobbySnapshot(matchRoom, includeChat, player?.teamIndex));
+      // Spectators get the same redacted view as on join (no chat history, no team surrender votes)
+      const isSpectator = matchRoom.spectators.has(client.sessionId);
+      client.send(
+        'lobby_state',
+        lobbySys.getLobbySnapshot(matchRoom, includeChat && !isSpectator, player?.teamIndex, isSpectator),
+      );
       if (matchRoom.engine && (matchRoom.phase === 'playing' || matchRoom.phase === 'finished')) {
         const knownTv =
           typeof safeMsg.knownTerrainVersion === 'number' &&

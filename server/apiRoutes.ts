@@ -137,9 +137,18 @@ export function mountApiRoutes(app: Application, servesFrontend = false): void {
 
   // Safe error handler: NEVER leak stack traces in HTTP 500 or CORS rejections!
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
     if (err.message?.includes('CORS')) {
       res.status(403).json({ error: 'Origen CORS no permitido.' });
+      return;
+    }
+    // Body-parser rejections (malformed JSON, >10 KB, bad charset) are client errors, not 500s
+    if (err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Petición demasiado grande.' });
+      return;
+    }
+    if (typeof err.status === 'number' && err.status >= 400 && err.status < 500) {
+      res.status(err.status).json({ error: 'Petición inválida.' });
       return;
     }
     res.status(500).json({ error: 'Error interno del servidor.' });

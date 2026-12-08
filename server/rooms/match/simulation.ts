@@ -15,6 +15,7 @@ import * as rankingSys from './ranking';
 export function onSimulationFrame(matchRoom: PokeMatchRoom, deltaMs: number): void {
   if (matchRoom.phase !== 'playing' || !matchRoom.engine) {
     matchRoom.simAccumulator = 0;
+    matchRoom.stopSimulationLoop();
     return;
   }
   const dtSec =
@@ -30,6 +31,7 @@ export function onSimulationFrame(matchRoom: PokeMatchRoom, deltaMs: number): vo
     onSimulationTick(matchRoom);
     if (matchRoom.phase !== 'playing' || !matchRoom.engine) {
       matchRoom.simAccumulator = 0;
+      matchRoom.stopSimulationLoop();
       return;
     }
   }

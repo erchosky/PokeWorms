@@ -72,6 +72,23 @@ export function verifyAdminRequest(req: Request, res: Response): boolean {
   return true;
 }
 
+/** Reads a JSON body field as a string: anything else (objects, arrays, numbers) becomes ''. */
+export function bodyString(value: unknown, maxLength: number = 256): string {
+  return typeof value === 'string' ? value.slice(0, maxLength) : '';
+}
+
+/**
+ * Error text safe to show a client. Our own validation errors are plain `Error`s with Spanish
+ * user-facing messages; Node/SQLite internals (TypeError, RangeError, errors carrying a `code`
+ * like SQLITE_CONSTRAINT or ERR_INVALID_ARG_TYPE) are replaced by the generic fallback so they
+ * never leak implementation details.
+ */
+export function publicErrorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error) || err.constructor !== Error) return fallback;
+  if ('code' in err && (err as { code?: unknown }).code !== undefined) return fallback;
+  return err.message ? err.message.slice(0, 200) : fallback;
+}
+
 export function extractBearerToken(req: Request): string | undefined {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return undefined;

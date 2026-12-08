@@ -104,7 +104,9 @@ export const SCHEME_MAP: Record<string, SchemeDef> = Object.fromEntries(
 );
 
 export function getSchemeById(id?: MatchSchemeId): SchemeDef {
-  if (id && id in SCHEME_MAP) return SCHEME_MAP[id];
+  // Own keys only: `in` also matched inherited names like 'toString' / '__proto__' sent by clients.
+  // (hasOwnProperty.call instead of Object.hasOwn: the client build still targets iOS 15.0–15.3.)
+  if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(SCHEME_MAP, id)) return SCHEME_MAP[id];
   return SCHEME_MAP.classic;
 }
 
