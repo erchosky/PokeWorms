@@ -4,6 +4,7 @@ import {
   TERRAIN_ROCK,
   COARSE_CELL,
   DetachedChunkDescriptor,
+  DirtyRect,
 } from './terrainMaskShared';
 import type { TerrainMask } from '../TerrainMask';
 
@@ -168,8 +169,19 @@ export function extractDetachedChunks(
     }
   }
 
-  // 3) Collect unvisited (detached) components
+  // 3) Collect unvisited (detached) components. Crumbs too small to fall are erased in place;
+  //    their bounds are reported in maskGrid.lastVaporizedRect so the visuals can be repainted.
   const chunks: DetachedChunkDescriptor[] = [];
+  let vMinX = w;
+  let vMinY = h;
+  let vMaxX = -1;
+  let vMaxY = -1;
+  const markVaporized = (x0: number, y0: number, x1: number, y1: number) => {
+    if (x0 < vMinX) vMinX = x0;
+    if (y0 < vMinY) vMinY = y0;
+    if (x1 > vMaxX) vMaxX = x1;
+    if (y1 > vMaxY) vMaxY = y1;
+  };
   for (let i = 0; i < totalCells && chunks.length < maxChunks; i++) {
     if (!solid[i] || visited[i]) continue;
 
@@ -233,6 +245,7 @@ export function extractDetachedChunks(
 
     // Vaporize tiny crumbs (< 2 cells) cleanly so no stray floating pixel dust remains!
     if (compLen < 2) {
+      markVaporized(chunkMinX, chunkMinY, chunkMinX + chunkW, chunkMinY + chunkH);
       for (let k = 0; k < compLen; k++) {
         const cell = compCells[k];
         const cr = (cell / cols) | 0;
@@ -288,7 +301,10 @@ export function extractDetachedChunks(
       }
     }
 
-    if (pixelCount < 32) continue;
+    if (pixelCount < 32) {
+      markVaporized(chunkMinX, chunkMinY, chunkMinX + chunkW, chunkMinY + chunkH);
+      continue;
+    }
 
     let dominantMaterial = TERRAIN_EARTH;
     let best = 0;
@@ -310,5 +326,8 @@ export function extractDetachedChunks(
     });
   }
 
+  const vaporized: DirtyRect | null =
+    vMaxX >= 0 ? { minX: vMinX, minY: vMinY, maxX: vMaxX, maxY: vMaxY } : null;
+  maskGrid.lastVaporizedRect = vaporized;
   return chunks;
 }

@@ -1107,14 +1107,6 @@ export function pickBanterConversation(
   return pickFrom(GENERAL_RIVAL_CONVERSATIONS, rand);
 }
 
-export const EVOLUTION_QUIPS: readonly string[] = [
-  '¡MEGA EVOLUCIÓN! ¡Ahora sí que estáis jodidos, panda de pringaos!',
-  '¡Se acabó el cachondeo: modo jefe cabreao activao!',
-  '¡Subidón al nivel 100 de golpe, a correr que os parto la cara!',
-  '¡Brillo dorado, +100% de mala hostia y cero piedad!',
-  '¡RESPETAD MI AUTORIDAD EVOLUCIONADA, CAPULLOS!',
-];
-
 export const COMBO_QUIPS: readonly string[] = [
   '¡COMBO ELEMENTAL! ¡Toma clase de química en toda la jeta!',
   '¡Reacción en cadena de manual, a llorar a casa!',

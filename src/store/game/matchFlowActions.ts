@@ -9,6 +9,34 @@ import { GameStoreState, StoreSet, StoreGet } from './gameStoreTypes';
 import { cloneMatchConfig, randomSeed, sanitizeMatchConfig, createQuickMatchConfig } from './matchConfigFactory';
 import { persistLastCustomSetup } from './settingsPersistence';
 
+/** Every match overlay closed: a new match (or the menu) always starts with a clean screen. */
+const CLOSED_OVERLAYS = {
+  arsenalOpen: false,
+  pauseOpen: false,
+  typeChartOpen: false,
+  settingsOpen: false,
+  photoMode: false,
+} as const;
+
+/** State for entering a new match run with `config` (bumps matchRunId so MatchView remounts). */
+function enterMatch(
+  s: GameStoreState,
+  config: MatchConfig,
+  extra: Partial<GameStoreState> = {},
+): Partial<GameStoreState> {
+  return {
+    activeMatchConfig: config,
+    pendingResumeSave: null,
+    matchRunId: s.matchRunId + 1,
+    screen: 'playing',
+    hud: null,
+    lastSummary: null,
+    lastProgressionReward: null,
+    ...CLOSED_OVERLAYS,
+    ...extra,
+  };
+}
+
 /** Screen navigation and starting/leaving matches (quick, local, daily, tutorial, online, rematch). */
 export function createMatchFlowActions(
   set: StoreSet,
@@ -30,21 +58,7 @@ export function createMatchFlowActions(
       const state = get();
       const delta = state.adaptiveAi ? state.trainerProfile.adaptiveAiDelta : 0;
       const cfg = createQuickMatchConfig(delta);
-      set((s) => ({
-        setupConfig: cfg,
-        activeMatchConfig: cfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cfg, { setupConfig: cfg }));
     },
 
     openLocalMultiplayerSetup: () => {
@@ -68,21 +82,7 @@ export function createMatchFlowActions(
       if (!saved) return false;
       soundEngine.unlock();
       musicSequencer.notifyUserGesture();
-      set((s) => ({
-        setupConfig: saved.config,
-        activeMatchConfig: saved.config,
-        pendingResumeSave: saved,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, saved.config, { setupConfig: saved.config, pendingResumeSave: saved }));
       return true;
     },
 
@@ -94,21 +94,7 @@ export function createMatchFlowActions(
       clearLocalMatch();
       const { config } = buildDailyChallengeConfig();
       config.humanFirst = true;
-      set((s) => ({
-        activeMatchConfig: config,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        recentlyCompletedMissions: [],
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, config, { recentlyCompletedMissions: [] }));
     },
 
     startTutorial: () => {
@@ -118,20 +104,7 @@ export function createMatchFlowActions(
       const cfg = createTutorialConfig(
         pickTutorialCast(getUnlockedOfflineSkins(profile), profile.creatureMastery ?? {}),
       );
-      set((s) => ({
-        activeMatchConfig: cfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cfg));
     },
 
     startPractice: () => {
@@ -140,20 +113,7 @@ export function createMatchFlowActions(
       const profile = get().trainerProfile;
       const cast = pickTutorialCast(getUnlockedOfflineSkins(profile), profile.creatureMastery ?? {});
       const cfg = createPracticeConfig(cast.playerSkinId);
-      set((s) => ({
-        activeMatchConfig: cfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cfg));
     },
 
     startConfiguredMatch: () => {
@@ -162,40 +122,13 @@ export function createMatchFlowActions(
       clearLocalMatch();
       const cfg = sanitizeMatchConfig(get().setupConfig);
       persistLastCustomSetup(cfg);
-      set((s) => ({
-        setupConfig: cfg,
-        activeMatchConfig: cfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cfg, { setupConfig: cfg }));
     },
 
     startOnlineMatch: (cfg, initialHud) => {
       soundEngine.unlock();
       musicSequencer.notifyUserGesture();
-      set((s) => ({
-        activeMatchConfig: cfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: initialHud,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cfg, { hud: initialHud }));
     },
 
     rematch: () => {
@@ -206,19 +139,7 @@ export function createMatchFlowActions(
         ...cloneMatchConfig(prev),
         seed: randomSeed(),
       };
-      set((s) => ({
-        setupConfig: nextCfg,
-        activeMatchConfig: nextCfg,
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, nextCfg, { setupConfig: nextCfg }));
     },
 
     restartSameSeed: () => {
@@ -226,18 +147,7 @@ export function createMatchFlowActions(
       const prev = get().activeMatchConfig ?? get().setupConfig;
       // Replaying the tutorial must never wipe the player's saved "Resume match"
       if (!prev.tutorial) clearLocalMatch();
-      set((s) => ({
-        activeMatchConfig: cloneMatchConfig(prev),
-        pendingResumeSave: null,
-        matchRunId: s.matchRunId + 1,
-        screen: 'playing',
-        hud: null,
-        lastSummary: null,
-        lastProgressionReward: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        photoMode: false,
-      }));
+      set((s) => enterMatch(s, cloneMatchConfig(prev)));
     },
 
     returnToMenu: () =>
@@ -246,11 +156,7 @@ export function createMatchFlowActions(
         activeMatchConfig: null,
         pendingResumeSave: null,
         hud: null,
-        arsenalOpen: false,
-        pauseOpen: false,
-        typeChartOpen: false,
-        settingsOpen: false,
-        photoMode: false,
+        ...CLOSED_OVERLAYS,
       }),
   };
 }

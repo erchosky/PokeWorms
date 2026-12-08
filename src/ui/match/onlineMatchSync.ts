@@ -20,7 +20,6 @@ export interface OnlineMatchSyncDeps {
   renderer: CanvasRenderer;
   onlineClient: NonNullable<ReturnType<typeof getLoadedOnlineClient>>;
   pingsRef: MutableRefObject<MapPingPayload[]>;
-  hiddenTerrain: HiddenTerrainBacklog;
 }
 
 /**
@@ -28,7 +27,7 @@ export interface OnlineMatchSyncDeps {
  * match (re)init and terrain resyncs, state deltas, engine events, terrain ops and map pings.
  */
 export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
-  const { engine, renderer, onlineClient, pingsRef, hiddenTerrain } = deps;
+  const { engine, renderer, onlineClient, pingsRef } = deps;
   let lastResyncRequestAt = 0;
   let resyncInFlight = false;
 
@@ -49,7 +48,7 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
           engine.regenerateBaseTerrain();
         }
         for (const op of payload.carveHistory) {
-          engine.applyCarveOp(op, isIncremental && !document.hidden);
+          engine.applyCarveOp(op, isIncremental);
         }
         engine.terrainVersion = targetTv;
         if (!isIncremental) {
@@ -89,18 +88,13 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
       }
     },
     onTerrainOp: (op, version) => {
-      const rect = engine.applyCarveOp(op, !document.hidden);
+      // The engine's onTerrainRegionDirty listener repaints (or queues while the tab is hidden)
+      // the crater AND any slabs/crumbs that broke loose with it.
+      engine.applyCarveOp(op, true);
       engine.terrainVersion =
         typeof version === 'number'
           ? Math.max(engine.terrainVersion, version)
           : engine.terrainVersion;
-      if (document.hidden) {
-        if (hiddenTerrain.dirtyRects.length < 160) {
-          hiddenTerrain.dirtyRects.push({ rect, scorch: op.kind === 'circle' || op.kind === 'beam' });
-        } else {
-          hiddenTerrain.needsFullRebuild = true;
-        }
-      }
     },
     onMapPing: (ping) => {
       const muted = useOnlineStore.getState().mutedPlayerIds;

@@ -148,6 +148,7 @@ export class CanvasRenderer {
     this.particles.setTerrainCollisionCheck((x, y) => engine.terrain.isSolid(x, y));
     this.lastTrailEmit.clear();
     this.skidEmitCooldown.clear();
+    for (const sprite of this.chunkSprites.values()) this.terrainVisuals.releaseChunkSprite(sprite);
     this.chunkSprites.clear();
     this.lightFlashes.length = 0;
     this.teamColorMap.clear();
@@ -315,7 +316,6 @@ export class CanvasRenderer {
       worldDraw.drawSurfaceZone(ctx, z, t);
     }
 
-    // 4. Physical Tombstones (frustum culled + slope tilted!)
     // 3c. Collapsing floating terrain chunks (tumbling & falling — fallback vector slab if synced remotely!)
     for (let i = 0; i < engine.fallingChunks.length; i++) {
       const c = engine.fallingChunks[i];
@@ -349,6 +349,7 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
+    // 4. Physical Tombstones (frustum culled + slope tilted!)
     for (let i = 0; i < engine.worms.length; i++) {
       const worm = engine.worms[i];
       if (!worm.alive && !worm.drowned && worm.tombstoneX !== undefined && worm.tombstoneY !== undefined) {

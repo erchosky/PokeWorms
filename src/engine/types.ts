@@ -440,14 +440,6 @@ export interface InputState {
   cancelCharge?: boolean;
 }
 
-export interface FloatingTextEvent {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  scale?: number;
-}
-
 export interface EngineEvent {
   type:
     | 'explosion'

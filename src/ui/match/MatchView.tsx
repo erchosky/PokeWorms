@@ -291,7 +291,7 @@ export function MatchView() {
         renderer.syncTerrain(engine);
       }
 
-      attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef, hiddenTerrain });
+      attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef });
     } else {
       renderer.syncTerrain(engine);
       setHud(engine.getHudSnapshot());
