@@ -201,6 +201,8 @@ export class GameEngine {
   remoteGhostSampleTick: number = 0;
   /** Tutorial only: while true the training dummy can't drop below 1 HP nor be launched away. */
   tutorialEnemyShield: boolean = true;
+  /** Tutorial only: hides the "×1.75 SÚPER / ×0.6 POCO" badges over enemies (steps not about types). */
+  hideMatchupHints: boolean = false;
   /** Capture the state before every shot so the best one can be replayed (offline matches only). */
   shotReplayCapture: boolean = false;
   /** Last captured shot, waiting to find out if it becomes the match's best shot. */
@@ -1032,6 +1034,8 @@ export class GameEngine {
     duration: number = 2.4,
     color?: string,
   ): void {
+    // Guided tutorial: the quips would cover the dummy (and the hints); free practice keeps them
+    if (this.config.tutorial && !this.config.practice) return;
     const team = this.teamById.get(worm.teamId);
     // Keep speech bubbles on screen long enough to actually read them (scales with text length)
     const finalDur = Math.max(duration + 2.4, 2.2 + text.length * 0.07);

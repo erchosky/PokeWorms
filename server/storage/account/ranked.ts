@@ -18,7 +18,7 @@ import {
   ABANDON_ELO_PENALTY,
   getDynamicEloKFactor,
   applySeasonSoftReset,
-  applyInactivityDecay,
+  applyInactivityDecaySince,
   sanitizeSkin,
   expectedScore,
   utcDayKey,
@@ -60,6 +60,8 @@ export function ensureCurrentSeason(
   return true;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
 /**
  * Applies gentle inactivity decay to high-ELO accounts (>1500) inactive >21 days (runs at most once per 24h).
  */
@@ -68,9 +70,10 @@ export function applyInactivityDecaySweep(store: AccountStore, nowMs: number = D
     | { value: string }
     | undefined;
   const lastSweep = row ? Number(row.value) : 0;
-  if (Number.isFinite(lastSweep) && nowMs - lastSweep < 24 * 60 * 60_000) return 0;
+  const hasPreviousSweep = Number.isFinite(lastSweep) && lastSweep > 0;
+  if (hasPreviousSweep && nowMs - lastSweep < DAY_MS) return 0;
 
-  const cutoff = nowMs - 21 * 24 * 60 * 60_000;
+  const cutoff = nowMs - 21 * DAY_MS;
   const candidates = store.stmt(
     'SELECT id, elo_1v1, elo_4v4, last_seen_at FROM accounts WHERE last_seen_at < ? AND (elo_1v1 > 1500 OR elo_4v4 > 1500)',
   ).all(cutoff) as Array<{ id: string; elo_1v1: number; elo_4v4: number; last_seen_at: number }>;
@@ -79,9 +82,11 @@ export function applyInactivityDecaySweep(store: AccountStore, nowMs: number = D
     let updated = 0;
     const upd = store.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
     for (const c of candidates) {
-      const inactiveDays = Math.floor((nowMs - c.last_seen_at) / (24 * 60 * 60_000));
-      const next1 = applyInactivityDecay(c.elo_1v1, inactiveDays);
-      const next4 = applyInactivityDecay(c.elo_4v4, inactiveDays);
+      const inactiveDays = Math.floor((nowMs - c.last_seen_at) / DAY_MS);
+      // Days of inactivity the previous sweep already charged for (0 if the player was active since)
+      const chargedDays = hasPreviousSweep ? Math.floor((lastSweep - c.last_seen_at) / DAY_MS) : 0;
+      const next1 = applyInactivityDecaySince(c.elo_1v1, inactiveDays, chargedDays);
+      const next4 = applyInactivityDecaySince(c.elo_4v4, inactiveDays, chargedDays);
       if (next1 !== c.elo_1v1 || next4 !== c.elo_4v4) {
         upd.run(next1, next4, c.id);
         updated++;

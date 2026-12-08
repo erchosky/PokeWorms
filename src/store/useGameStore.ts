@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { loadTrainerProfile } from '../data/progression';
+import { getUnlockedOfflineSkins, loadTrainerProfile } from '../data/progression';
 import { GameStoreState } from './game/gameStoreTypes';
 import { flushPendingSettings, loadLastCustomSetup, initialSettings } from './game/settingsPersistence';
 import { createMatchFlowActions } from './game/matchFlowActions';
@@ -7,6 +7,7 @@ import { createProfileActions } from './game/profileActions';
 import { createSetupActions } from './game/setupActions';
 import { createMatchResultActions } from './game/matchResultActions';
 import { createSettingsActions } from './game/settingsActions';
+import { replaceLockedMembers } from './game/matchConfigFactory';
 export { TEAM_PALETTE, randomSeed, buildRandomMembers, sanitizeMatchConfig, createDefaultSetup, createQuickMatchConfig } from './game/matchConfigFactory';
 export type { TextScaleOption, ChargeModeOption, OverheadModeOption, LiveToastNotice, AppScreen } from './game/gameStoreTypes';
 
@@ -14,9 +15,12 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushPendingSettings);
 }
 
+const initialProfile = loadTrainerProfile();
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   screen: 'menu',
-  setupConfig: loadLastCustomSetup(),
+  // A saved setup may hold Poké-Worms that are locked for this profile (older versions, the old default)
+  setupConfig: replaceLockedMembers(loadLastCustomSetup(), getUnlockedOfflineSkins(initialProfile)),
   activeMatchConfig: null,
   pendingResumeSave: null,
   matchRunId: 0,
@@ -24,7 +28,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lastSummary: null,
   lastProgressionReward: null,
   recentlyCompletedMissions: [],
-  trainerProfile: loadTrainerProfile(),
+  trainerProfile: initialProfile,
 
   arsenalOpen: false,
   typeChartOpen: false,

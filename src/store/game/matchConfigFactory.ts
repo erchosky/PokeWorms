@@ -1,6 +1,6 @@
 import { BIOMES, TOPOGRAPHIES } from '../../data/biomes';
 import { HELD_ITEMS, HeldItemId } from '../../data/heldItems';
-import { POKEMON_SKINS } from '../../data/pokemonSkins';
+import { POKEMON_SKINS, PokemonSkinDef, PokemonSkinId, teamBudget, teamCost } from '../../data/pokemonSkins';
 import { MATCH_SCHEMES } from '../../data/schemes';
 import { ControllerType, MatchConfig, TeamConfig } from '../../engine/types';
 
@@ -29,12 +29,89 @@ export function fisherYatesShuffle<T>(items: readonly T[]): T[] {
   return arr;
 }
 
-export function buildRandomMembers(count: number, offset: number = 0): TeamConfig['members'] {
-  const shuffled = fisherYatesShuffle(POKEMON_SKINS).slice(0, count);
-  while (shuffled.length < count) {
-    shuffled.push(POKEMON_SKINS[(shuffled.length + offset) % POKEMON_SKINS.length]);
+/** Roster entries for a set of ids (all of them when no set is given), in roster order. */
+export function skinsIn(available?: ReadonlySet<PokemonSkinId>): PokemonSkinDef[] {
+  const list = available ? POKEMON_SKINS.filter((s) => available.has(s.id)) : [...POKEMON_SKINS];
+  return list.length > 0 ? list : [...POKEMON_SKINS];
+}
+
+/**
+ * `count` random Poké-Worms from `available` (different ones while there are enough) whose total cost
+ * fits the team budget. Falls back to the cheapest ones if no shuffle fits.
+ */
+export function pickRandomTeam(
+  count: number,
+  available: readonly PokemonSkinDef[],
+  exclude: ReadonlySet<PokemonSkinId> = new Set(),
+): PokemonSkinDef[] {
+  const fresh = available.filter((s) => !exclude.has(s.id));
+  const pool = fresh.length >= count ? fresh : available;
+  const fill = (picked: PokemonSkinDef[]) => {
+    for (let i = 0; picked.length < count; i++) picked.push(pool[i % pool.length]);
+    return picked;
+  };
+  const budget = teamBudget(count);
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const team = fill(fisherYatesShuffle(pool).slice(0, count));
+    if (teamCost(team.map((s) => ({ skinId: s.id }))) <= budget) return team;
   }
-  return shuffled.map((s) => ({ name: s.name, skinId: s.id }));
+  return fill([...pool].sort((a, b) => a.cost - b.cost).slice(0, count));
+}
+
+export function buildRandomMembers(
+  count: number,
+  available?: ReadonlySet<PokemonSkinId>,
+  exclude?: ReadonlySet<PokemonSkinId>,
+): TeamConfig['members'] {
+  return pickRandomTeam(count, skinsIn(available), exclude).map((s) => ({ name: s.name, skinId: s.id }));
+}
+
+/** Swaps every locked Poké-Worm of a setup (old saves, the previous default) for an unlocked one. */
+export function replaceLockedMembers(cfg: MatchConfig, unlocked: ReadonlySet<PokemonSkinId>): MatchConfig {
+  if (cfg.teams.every((t) => t.members.every((m) => unlocked.has(m.skinId)))) return cfg;
+  const available = skinsIn(unlocked);
+  return {
+    ...cfg,
+    teams: cfg.teams.map((t) => {
+      const used = new Set(t.members.map((m) => m.skinId));
+      return {
+        ...t,
+        members: t.members.map((m) => {
+          if (unlocked.has(m.skinId)) return m;
+          // Cheapest unused unlocked one, so the swap never pushes the team over budget
+          const swap =
+            [...available].sort((a, b) => a.cost - b.cost).find((s) => !used.has(s.id)) ?? available[0];
+          used.add(swap.id);
+          const keepName = m.name && m.name !== POKEMON_SKINS.find((s) => s.id === m.skinId)?.name;
+          return { ...m, skinId: swap.id, name: keepName ? m.name : swap.name };
+        }),
+      };
+    }),
+  };
+}
+
+export interface SetupIssue {
+  teamIdx: number;
+  kind: 'over_budget' | 'locked';
+  message: string;
+}
+
+/** What stops a custom setup from starting: a team over its budget or a Poké-Worm still locked. */
+export function getSetupIssues(cfg: MatchConfig, unlocked: ReadonlySet<PokemonSkinId>): SetupIssue[] {
+  const issues: SetupIssue[] = [];
+  cfg.teams.forEach((t, teamIdx) => {
+    const cost = teamCost(t.members);
+    const budget = teamBudget(t.members.length);
+    if (cost > budget) {
+      issues.push({ teamIdx, kind: 'over_budget', message: `${t.name} se pasa del presupuesto (${cost}/${budget} pts)` });
+    }
+    const locked = t.members.filter((m) => !unlocked.has(m.skinId));
+    if (locked.length > 0) {
+      const names = locked.map((m) => POKEMON_SKINS.find((s) => s.id === m.skinId)?.name ?? m.skinId).join(', ');
+      issues.push({ teamIdx, kind: 'locked', message: `${t.name} lleva Poké-Worms bloqueados: ${names}` });
+    }
+  });
+  return issues;
 }
 
 export const VALID_CONTROLLERS: ReadonlySet<string> = new Set([
@@ -122,7 +199,7 @@ export function createDefaultSetup(): MatchConfig {
         controller: 'ai_lv3',
         members: [
           { name: 'Gengworm', skinId: 'gengworm', heldItem: 'focus_sash' },
-          { name: 'Tyranworm', skinId: 'tyranworm', heldItem: 'heavy_boots' },
+          { name: 'Onixworm', skinId: 'onixworm', heldItem: 'heavy_boots' },
           { name: 'Venuworm', skinId: 'venuworm', heldItem: 'leftovers' },
         ],
       },
@@ -144,10 +221,19 @@ export function aiLevelToController(lv: number): ControllerType {
   return `ai_lv${clamped}` as ControllerType;
 }
 
-export function createQuickMatchConfig(adaptiveDelta: number = 0): MatchConfig {
+/**
+ * Instant 3v3 against the CPU. Both teams come from the player's unlocked Poké-Worms and fit the team
+ * budget, the same rules as a custom match (no free legendaries).
+ */
+export function createQuickMatchConfig(
+  adaptiveDelta: number = 0,
+  unlocked?: ReadonlySet<PokemonSkinId>,
+): MatchConfig {
   const biome = BIOMES[Math.floor(Math.random() * BIOMES.length)].id;
   const topography = TOPOGRAPHIES[Math.floor(Math.random() * TOPOGRAPHIES.length)].id;
-  const pool = fisherYatesShuffle(POKEMON_SKINS);
+  const available = skinsIn(unlocked);
+  const playerTeam = pickRandomTeam(3, available);
+  const cpuTeam = pickRandomTeam(3, available, new Set(playerTeam.map((s) => s.id)));
   const aiController = aiLevelToController(3 + adaptiveDelta);
   return {
     teams: [
@@ -156,14 +242,14 @@ export function createQuickMatchConfig(adaptiveDelta: number = 0): MatchConfig {
         name: 'Tus Poké-Worms',
         color: TEAM_PALETTE[0],
         controller: 'human',
-        members: pool.slice(0, 3).map((s) => ({ name: s.name, skinId: s.id })),
+        members: playerTeam.map((s) => ({ name: s.name, skinId: s.id })),
       },
       {
         id: 'team_2',
         name: 'Rivales CPU',
         color: TEAM_PALETTE[1],
         controller: aiController,
-        members: pool.slice(3, 6).map((s) => ({ name: s.name, skinId: s.id })),
+        members: cpuTeam.map((s) => ({ name: s.name, skinId: s.id })),
       },
     ],
     biome,

@@ -1,9 +1,12 @@
 import {
+  getTutorialSteps,
   isTutorialStepComplete,
   markTutorialCompleted,
-  TUTORIAL_STEPS,
+  remapTutorialStep,
   TutorialStepDef,
 } from '../data/tutorial';
+import { quickSlotKey } from '../data/weapons';
+import { isGamepadConnected, isTouchUi, TOUCH_UI_QUERIES } from './inputMode';
 import { soundEngine } from '../audio/SoundEngine';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineEvent } from '../engine/types';
@@ -27,7 +30,15 @@ export interface TutorialDirector {
  */
 export function createTutorialDirector(engine: GameEngine): TutorialDirector {
   const store = useTutorialStore;
-  store.getState().reset();
+  // The steps depend on the device, so they're recomputed if it changes mid-tutorial (see refreshSteps)
+  const stepsForDevice = () =>
+    getTutorialSteps({
+      touch: isTouchUi(),
+      pad: isGamepadConnected(),
+      flamethrowerSlotKey: quickSlotKey('flamethrower', useGameStore.getState().favoriteWeapons),
+    });
+  let steps = stepsForDevice();
+  store.getState().reset(steps);
 
   const humanTeam = engine.teams.find((t) => t.controller === 'human');
   const dummy = engine.worms.find((w) => w.teamId !== humanTeam?.id);
@@ -44,7 +55,7 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
 
   const beginStep = (index: number) => {
     stepIndex = index;
-    const step: TutorialStepDef | undefined = TUTORIAL_STEPS[index];
+    const step: TutorialStepDef | undefined = steps[index];
     if (!step) return;
     stepStartedAt = performance.now();
     stepStartX = engine.getActiveWorm()?.x ?? stepStartX;
@@ -55,13 +66,14 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
       engine.targetCursorX = dummy.x;
       engine.targetCursorY = Math.max(100, dummy.y - 60);
     }
+    engine.hideMatchupHints = Boolean(step.hideMatchup);
     if (step.dropShield) engine.tutorialEnemyShield = false;
     store.getState().setStep(index);
   };
 
   const completeStep = () => {
     if (advancing) return;
-    const step = TUTORIAL_STEPS[stepIndex];
+    const step = steps[stepIndex];
     if (!step) return;
     advancing = true;
     if (step.id === 'finisher') {
@@ -81,7 +93,7 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
 
   const check = (event?: EngineEvent) => {
     if (advancing) return;
-    const step = TUTORIAL_STEPS[stepIndex];
+    const step = steps[stepIndex];
     if (!step) return;
     const worm = engine.getActiveWorm();
     const done = isTutorialStepComplete(step, {
@@ -96,6 +108,40 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     if (done) completeStep();
   };
 
+  /** A pad was plugged in / unplugged or the window crossed the touch width: adapt the remaining steps. */
+  const refreshSteps = () => {
+    const next = stepsForDevice();
+    if (next.length === steps.length && next.every((s, i) => s.id === steps[i].id)) return;
+    const { index, removed } = remapTutorialStep(steps, next, stepIndex);
+    steps = next;
+    if (removed && !advancing) {
+      // The step on screen no longer applies (e.g. the quick swap once a pad is in): go to its replacement
+      store.getState().setSteps(steps, index);
+      beginStep(index);
+    } else {
+      // Mid "✓" flash, the pending beginStep(stepIndex + 1) must land on the replacement
+      stepIndex = removed ? index - 1 : index;
+      store.getState().setSteps(steps, Math.max(0, stepIndex));
+    }
+  };
+
+  const detachDeviceListeners: (() => void)[] = [];
+  if (typeof window !== 'undefined') {
+    window.addEventListener('gamepadconnected', refreshSteps);
+    window.addEventListener('gamepaddisconnected', refreshSteps);
+    detachDeviceListeners.push(() => {
+      window.removeEventListener('gamepadconnected', refreshSteps);
+      window.removeEventListener('gamepaddisconnected', refreshSteps);
+    });
+    if (window.matchMedia) {
+      for (const q of TOUCH_UI_QUERIES) {
+        const mq = window.matchMedia(q);
+        mq.addEventListener?.('change', refreshSteps);
+        detachDeviceListeners.push(() => mq.removeEventListener?.('change', refreshSteps));
+      }
+    }
+  }
+
   beginStep(0);
 
   return {
@@ -104,6 +150,8 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     dispose: () => {
       for (const t of timers) window.clearTimeout(t);
       timers.length = 0;
+      for (const detach of detachDeviceListeners) detach();
+      detachDeviceListeners.length = 0;
     },
   };
 }

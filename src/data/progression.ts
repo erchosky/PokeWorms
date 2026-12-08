@@ -748,21 +748,28 @@ export function applyMatchProgression(params: {
     Object.entries(profile.creatureMastery ?? {}).map(([id, e]) => [id, getMasteryTier(e).tier]),
   );
   const shiniesBefore = new Set(POKEMON_SKINS.filter((s) => isShinyUnlocked(profile, s.id)).map((s) => s.id));
-  const won = !summary.isDraw && summary.winnerTeamId === humanTeamId;
+  const enemyControllers = (config?.teams ?? []).filter((t) => t.id !== humanTeamId).map((t) => t.controller);
+  const humanTeamsInMatch = (config?.teams ?? []).filter((t) => t.controller === 'human').length;
+  // Same-device multiplayer: the profile belongs to the device, not to one of the players, so the match
+  // is a friendly: it counts as played (and for «Sofá y Risas») but no one's win, stats or streak.
+  const friendly = !isOnline && humanTeamsInMatch >= 2;
+  // Only a solo match against the CPU tells the adaptive difficulty how hard the CPU should be
+  const vsCpuSolo = !isOnline && !friendly && enemyControllers.some((c) => c !== 'human');
+  const won = !friendly && !summary.isDraw && summary.winnerTeamId === humanTeamId;
   const teamStat = summary.teamStats.find((t) => t.teamId === humanTeamId);
   const enemyDrownings = summary.teamStats
     .filter((t) => t.teamId !== humanTeamId)
     .reduce((acc, t) => acc + t.drownings, 0);
 
   profile.matchesPlayed += 1;
-  if (won) {
-    profile.matchesWon += 1;
+  if (won) profile.matchesWon += 1;
+  if (vsCpuSolo && won) {
     profile.offlineStreak = profile.offlineStreak >= 0 ? profile.offlineStreak + 1 : 1;
     if (profile.offlineStreak >= 3) {
       profile.adaptiveAiDelta = Math.min(2, profile.adaptiveAiDelta + 1);
       profile.offlineStreak = 0;
     }
-  } else {
+  } else if (vsCpuSolo) {
     profile.offlineStreak = profile.offlineStreak <= 0 ? profile.offlineStreak - 1 : -1;
     if (profile.offlineStreak <= -2) {
       profile.adaptiveAiDelta = Math.max(-2, profile.adaptiveAiDelta - 1);
@@ -770,54 +777,60 @@ export function applyMatchProgression(params: {
     }
   }
 
-  profile.totalKos += teamStat?.kos ?? 0;
-  profile.totalDrownings += enemyDrownings;
-  profile.totalSuperEffective += teamStat?.superEffectiveHits ?? 0;
-  profile.totalDamage = (profile.totalDamage ?? 0) + Math.round(teamStat?.totalDamageDealt ?? 0);
-  profile.totalCombos = (profile.totalCombos ?? 0) + (summary.combosTriggered ?? 0);
-  if (summary.isDailyChallenge && won) profile.dailyWins = (profile.dailyWins ?? 0) + 1;
+  const humanWeaponUses = summary.teamWeaponUses?.[humanTeamId] ?? {};
+  const weaponsThisMatch = Object.keys(humanWeaponUses).filter((k) => (humanWeaponUses[k] ?? 0) > 0);
+  const humanWorms = (summary.wormStats ?? []).filter((w) => w.teamId === humanTeamId);
   if (config?.biome) {
     profile.biomesPlayed = Array.from(new Set([...(profile.biomesPlayed ?? []), config.biome]));
   }
-  const humanWeaponUses = summary.teamWeaponUses?.[humanTeamId] ?? {};
-  const weaponsThisMatch = Object.keys(humanWeaponUses).filter((k) => (humanWeaponUses[k] ?? 0) > 0);
-  profile.weaponsUsed = Array.from(new Set([...(profile.weaponsUsed ?? []), ...weaponsThisMatch]));
+  if (!friendly) {
+    profile.totalKos += teamStat?.kos ?? 0;
+    profile.totalDrownings += enemyDrownings;
+    profile.totalSuperEffective += teamStat?.superEffectiveHits ?? 0;
+    profile.totalDamage = (profile.totalDamage ?? 0) + Math.round(teamStat?.totalDamageDealt ?? 0);
+    profile.totalCombos = (profile.totalCombos ?? 0) + (summary.combosTriggered ?? 0);
+    if (summary.isDailyChallenge && won) profile.dailyWins = (profile.dailyWins ?? 0) + 1;
+    profile.weaponsUsed = Array.from(new Set([...(profile.weaponsUsed ?? []), ...weaponsThisMatch]));
 
-  // Update per-creature mastery progress (only the Poké-Worms on the player's team)
-  const humanWorms = (summary.wormStats ?? []).filter((w) => w.teamId === humanTeamId);
-  const humanSkins = new Set(humanWorms.map((w) => w.skinId));
-  if (summary.skinTelemetry) {
-    const mastery = { ...(profile.creatureMastery ?? {}) };
-    for (const [skinId, st] of Object.entries(summary.skinTelemetry)) {
-      if (humanSkins.size > 0 && !humanSkins.has(skinId as PokemonSkinId)) continue;
-      const prev = mastery[skinId] ?? { matches: 0, kos: 0, damage: 0 };
-      const shotThisMatch = Math.max(
-        0,
-        ...humanWorms.filter((w) => w.skinId === skinId).map((w) => Math.round(w.bestShot ?? 0)),
-      );
-      mastery[skinId] = {
-        matches: prev.matches + 1,
-        kos: prev.kos + (st.kos ?? 0),
-        damage: prev.damage + Math.round(st.damage ?? 0),
-        wins: (prev.wins ?? 0) + (won ? 1 : 0),
-        bestShot: Math.max(prev.bestShot ?? 0, shotThisMatch),
-      };
+    // Update per-creature mastery progress (only the Poké-Worms on the player's team)
+    const humanSkins = new Set(humanWorms.map((w) => w.skinId));
+    if (summary.skinTelemetry) {
+      const mastery = { ...(profile.creatureMastery ?? {}) };
+      for (const [skinId, st] of Object.entries(summary.skinTelemetry)) {
+        if (humanSkins.size > 0 && !humanSkins.has(skinId as PokemonSkinId)) continue;
+        const prev = mastery[skinId] ?? { matches: 0, kos: 0, damage: 0 };
+        const shotThisMatch = Math.max(
+          0,
+          ...humanWorms.filter((w) => w.skinId === skinId).map((w) => Math.round(w.bestShot ?? 0)),
+        );
+        mastery[skinId] = {
+          matches: prev.matches + 1,
+          kos: prev.kos + (st.kos ?? 0),
+          damage: prev.damage + Math.round(st.damage ?? 0),
+          wins: (prev.wins ?? 0) + (won ? 1 : 0),
+          bestShot: Math.max(prev.bestShot ?? 0, shotThisMatch),
+        };
+      }
+      profile.creatureMastery = mastery;
     }
-    profile.creatureMastery = mastery;
   }
 
   let xpEarned = won ? 110 : 45;
-  xpEarned += Math.min(80, Math.round((teamStat?.totalDamageDealt ?? 0) * 0.2));
-  xpEarned += (teamStat?.kos ?? 0) * 20;
-  xpEarned += (summary.combosTriggered ?? 0) * 15;
-  xpEarned += Math.min(250, summary.skillshotBonusXp ?? 0);
-  if (summary.isDailyChallenge && won) xpEarned += 85;
+  if (!friendly) {
+    xpEarned += Math.min(80, Math.round((teamStat?.totalDamageDealt ?? 0) * 0.2));
+    xpEarned += (teamStat?.kos ?? 0) * 20;
+    xpEarned += (summary.combosTriggered ?? 0) * 15;
+    xpEarned += Math.min(250, summary.skillshotBonusXp ?? 0);
+    if (summary.isDailyChallenge && won) xpEarned += 85;
+  }
 
   const unlockedSet = new Set(profile.unlockedAchievements);
   const newlyUnlockedAchievements: AchievementDef[] = [];
 
   const check = (id: string, condition: boolean) => {
     if (!condition || unlockedSet.has(id)) return;
+    // A friendly only earns its own achievement: every other one would credit one player's feat to the device
+    if (friendly && id !== 'hotseat') return;
     const def = ACHIEVEMENTS.find((a) => a.id === id);
     if (!def) return;
     unlockedSet.add(id);
@@ -834,8 +847,6 @@ export function applyMatchProgression(params: {
   const humanTeamColor = config?.teams.find((t) => t.id === humanTeamId)?.color ?? teamStat?.color;
   const usedByHuman = (id: string) =>
     summary.teamWeaponUses ? (humanWeaponUses[id] ?? 0) > 0 : (wt[id as keyof typeof wt]?.uses ?? 0) > 0;
-  const enemyControllers = (config?.teams ?? []).filter((t) => t.id !== humanTeamId).map((t) => t.controller);
-  const humanTeamsInMatch = (config?.teams ?? []).filter((t) => t.controller === 'human').length;
 
   check('drown_3_one_turn', (summary.maxDrownedInOneTurn ?? 0) >= 3);
   check('win_no_move', won && summary.humanMovedThisMatch === false);

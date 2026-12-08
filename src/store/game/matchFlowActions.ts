@@ -6,7 +6,7 @@ import { ControllerType, MatchConfig } from '../../engine/types';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { soundEngine } from '../../audio/SoundEngine';
 import { GameStoreState, StoreSet, StoreGet } from './gameStoreTypes';
-import { cloneMatchConfig, randomSeed, sanitizeMatchConfig, createQuickMatchConfig } from './matchConfigFactory';
+import { cloneMatchConfig, randomSeed, sanitizeMatchConfig, createQuickMatchConfig, getSetupIssues } from './matchConfigFactory';
 import { persistLastCustomSetup } from './settingsPersistence';
 
 /** Every match overlay closed: a new match (or the menu) always starts with a clean screen. */
@@ -57,7 +57,7 @@ export function createMatchFlowActions(
       clearLocalMatch();
       const state = get();
       const delta = state.adaptiveAi ? state.trainerProfile.adaptiveAiDelta : 0;
-      const cfg = createQuickMatchConfig(delta);
+      const cfg = createQuickMatchConfig(delta, getUnlockedOfflineSkins(state.trainerProfile));
       set((s) => enterMatch(s, cfg, { setupConfig: cfg }));
     },
 
@@ -121,6 +121,8 @@ export function createMatchFlowActions(
       musicSequencer.notifyUserGesture();
       clearLocalMatch();
       const cfg = sanitizeMatchConfig(get().setupConfig);
+      // The setup screen disables its start button with the reason; this is the backstop
+      if (getSetupIssues(cfg, getUnlockedOfflineSkins(get().trainerProfile)).length > 0) return;
       persistLastCustomSetup(cfg);
       set((s) => enterMatch(s, cfg, { setupConfig: cfg }));
     },

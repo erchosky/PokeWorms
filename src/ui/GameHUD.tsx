@@ -348,6 +348,9 @@ export const GameHUD = memo(function GameHUD({
   const [favWheelOpen, setFavWheelOpen] = useState(false);
   const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
   const turnCard = useTurnCard(hud);
+  // Tutorial: its own guide card replaces the turn portrait and the first-turn controls strip
+  const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
+  const inGuidedTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial && !s.activeMatchConfig?.practice));
   const [hasGamepad, setHasGamepad] = useState(false);
 
   useEffect(() => {
@@ -624,7 +627,7 @@ export const GameHUD = memo(function GameHUD({
           )}
 
           {/* Device-aware First-Turn Quick Controls Helper */}
-          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && (
+          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && !inGuidedTutorial && (
             <div className="px-3 py-1 rounded-xl bg-amber-400/95 text-slate-950 text-[0.6875rem] font-black border-2 border-black shadow">
               {showTouchControls
                 ? tr('hud.touchHint', language)
@@ -759,7 +762,7 @@ export const GameHUD = memo(function GameHUD({
             ★ KILL-CAM · CÁMARA LENTA ★
           </div>
         )}
-        {turnCard && !hud.killCamActive && <TurnPortraitCard card={turnCard} />}
+        {turnCard && !hud.killCamActive && !inTutorial && <TurnPortraitCard card={turnCard} />}
         {/* The portrait card replaces the engine's plain "Turno de X" banner */}
         {banner && !banner.text.startsWith('Turno de ') && (
           <div

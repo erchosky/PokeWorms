@@ -25,6 +25,8 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
   const language = useGameStore((s) => s.language);
   const narratorEnabled = useGameStore((s) => s.narratorEnabled);
   const pauseOpen = useGameStore((s) => s.pauseOpen);
+  // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
+  const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const [line, setLine] = useState<ShownLine | null>(null);
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
     };
   }, [line]);
 
-  if (!line || !narratorEnabled || pauseOpen) return null;
+  if (!line || !narratorEnabled || pauseOpen || inTutorial) return null;
 
   return (
     <div

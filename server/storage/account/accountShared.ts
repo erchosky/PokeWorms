@@ -93,10 +93,27 @@ export function applySeasonSoftReset(elo: number): number {
  * Gentle inactivity decay for high-elo players (>1500) inactive for more than 21 days.
  */
 export function applyInactivityDecay(elo: number, inactiveDays: number): number {
-  if (elo <= 1500 || inactiveDays <= 21) return elo;
-  const weeksOver = Math.floor((inactiveDays - 21) / 7);
-  if (weeksOver <= 0) return elo;
-  return Math.max(1500, elo - weeksOver * 10);
+  return applyInactivityDecaySince(elo, inactiveDays, 0);
+}
+
+/** Whole weeks of inactivity past the 21-day grace period (each one costs 10 ELO). */
+function inactivityDecayWeeks(inactiveDays: number): number {
+  return inactiveDays <= 21 ? 0 : Math.floor((inactiveDays - 21) / 7);
+}
+
+/**
+ * Decay owed between two sweeps: only the weeks that started since the last sweep, so a sweep that
+ * runs every day doesn't charge the same week again (the ELO it starts from is already decayed).
+ */
+export function applyInactivityDecaySince(
+  elo: number,
+  inactiveDaysNow: number,
+  inactiveDaysAtLastSweep: number,
+): number {
+  if (elo <= 1500) return elo;
+  const weeks = inactivityDecayWeeks(inactiveDaysNow) - inactivityDecayWeeks(Math.max(0, inactiveDaysAtLastSweep));
+  if (weeks <= 0) return elo;
+  return Math.max(1500, elo - weeks * 10);
 }
 
 export const MAX_BACKUPS_RETAINED = 7;
