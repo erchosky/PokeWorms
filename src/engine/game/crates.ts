@@ -6,6 +6,7 @@
  */
 import { getBiomeById } from '../../data/biomes';
 import { CRATE_REWARD_WEAPONS, getWeaponById } from '../../data/weapons';
+import { CRATE_PICKUP_QUIPS } from '../../data/wormDialogues';
 import { CrateManager } from '../CrateManager';
 import { Physics } from '../Physics';
 import { CrateEntity, CrateKind, WORLD_WIDTH } from '../types';
@@ -223,6 +224,9 @@ export function updateCrates(engine: GameEngine, dt: number): void {
                 : '¡Salud al máximo!';
           engine.emitFloatingText(worm.x, worm.y - 32, text, '#4ADE80', 1.1);
           engine.pushLog(`${worm.name} recogió un Botiquín (${text}).`);
+          if (!engine.config.demoMode && engine.dialogueRng.chance(0.7)) {
+            engine.spawnSpeechBubble(worm, engine.dialogueRng.pick(CRATE_PICKUP_QUIPS.medkit), 2.0, '#4ADE80');
+          }
         } else if (crate.kind === 'berry') {
           const heal = Math.min(20, worm.maxHp - worm.hp);
           worm.hp = Math.min(worm.maxHp, worm.hp + 20);
@@ -244,6 +248,9 @@ export function updateCrates(engine: GameEngine, dt: number): void {
             1.15,
           );
           engine.pushLog(`${worm.name} devoró una Caja de Bayas (+${heal} HP y estados curados)!`);
+          if (!engine.config.demoMode && engine.dialogueRng.chance(0.7)) {
+            engine.spawnSpeechBubble(worm, engine.dialogueRng.pick(CRATE_PICKUP_QUIPS.berry), 2.0, '#EC4899');
+          }
         } else if (crate.kind === 'ammo' && team && crate.rewardWeaponId) {
           const wDef = getWeaponById(crate.rewardWeaponId);
           if (team.ammo[wDef.id] !== Infinity) {
@@ -251,6 +258,9 @@ export function updateCrates(engine: GameEngine, dt: number): void {
           }
           engine.emitFloatingText(worm.x, worm.y - 32, `+1 ${wDef.name}`, '#FACC15', 1.1);
           engine.pushLog(`${worm.name} encontró +1 ${wDef.name}!`);
+          if (!engine.config.demoMode && engine.dialogueRng.chance(0.7)) {
+            engine.spawnSpeechBubble(worm, engine.dialogueRng.pick(CRATE_PICKUP_QUIPS.ammo), 2.0, '#FACC15');
+          }
         } else if (team) {
           CrateManager.resolvePickup(crate, worm, team, engine.rng, {
             emitFloatingText: (x, y, txt, col, sc) => engine.emitFloatingText(x, y, txt, col, sc),

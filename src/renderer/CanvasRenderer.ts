@@ -51,8 +51,12 @@ export class CanvasRenderer {
   bgWidth: number = 0;
   bgHeight: number = 0;
   bgDpr: number = 1;
+  bgHasSkySprite: boolean = false;
   farHillCanvas: HTMLCanvasElement | null = null;
   midHillCanvas: HTMLCanvasElement | null = null;
+  hillHasFarSprite: boolean = false;
+  hillHasMidSprite: boolean = false;
+  hillTimeOfDay: TimeOfDay = 'day';
 
   dispose(): void {
     this.terrainVisuals.dispose();
