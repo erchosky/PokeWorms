@@ -3,15 +3,17 @@ import { GameEngine } from '../../engine/GameEngine';
 import { isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
 import { InputState } from '../../engine/types';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
-import { CanvasRenderer } from '../../renderer/CanvasRenderer';
+import type { CanvasRenderer } from '../../renderer/CanvasRenderer';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
 
+const TARGET_CLICK_DRAG_THRESHOLD = 8;
+
 /** Everything the match input handlers need from MatchView's match-session effect. */
 export interface MatchInputDeps {
   engine: GameEngine;
-  renderer: CanvasRenderer;
+  renderer: Pick<CanvasRenderer, 'hoverWorldX' | 'hoverWorldY'>;
   canvas: HTMLCanvasElement;
   isOnline: boolean;
   onlineClient: ReturnType<typeof getLoadedOnlineClient>;
@@ -213,6 +215,8 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   };
 
   function isTargetClickTurn(): boolean {
+    const { pauseOpen, arsenalOpen, typeChartOpen, photoMode } = useGameStore.getState();
+    if (pauseOpen || arsenalOpen || typeChartOpen || photoMode) return false;
     const activeTeam = engine.getActiveTeam();
     return Boolean(
       activeTeam &&
@@ -234,7 +238,8 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       engine.usingKeyboardTarget = false;
     }
 
-    if (pendingTargetClick && Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY) > 8) {
+    if (pendingTargetClick) {
+      if (Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY) <= TARGET_CLICK_DRAG_THRESHOLD) return;
       pendingTargetClick = false;
     }
     if (isDragging) {
@@ -253,7 +258,13 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     isDragging = false;
     if (!pendingTargetClick) return;
     pendingTargetClick = false;
-    if (e.button !== 0 || isSyntheticMouse() || !isTargetClickTurn()) return;
+    if (
+      e.button !== 0 ||
+      e.target !== canvas ||
+      isSyntheticMouse() ||
+      Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY) > TARGET_CLICK_DRAG_THRESHOLD ||
+      !isTargetClickTurn()
+    ) return;
     const worldPt = engine.camera.screenToWorld(
       e.clientX - getCanvasRect().left,
       e.clientY - getCanvasRect().top,
@@ -338,13 +349,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     lastTouchAt = performance.now();
     if (touchPanning && touchMovedDist < 12 && e.changedTouches.length > 0) {
       const t = e.changedTouches[0];
-      const activeTeam = engine.getActiveTeam();
-      if (
-        activeTeam &&
-        canControlNow() &&
-        engine.turnMachine.phase === 'PLAYER_CONTROL' &&
-        getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
-      ) {
+      if (isTargetClickTurn()) {
         const worldPt = engine.camera.screenToWorld(
           t.clientX - getCanvasRect().left,
           t.clientY - getCanvasRect().top,
