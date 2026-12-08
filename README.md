@@ -1,6 +1,23 @@
 # PokéWorms
 
-Juego de artillería táctica 2D por turnos con terreno destructible píxel a píxel, 42 Poké-Worms, tabla de tipos elemental, clima dinámico, objetos equipables, modo Foto, repeticiones deterministas y multijugador online autoritativo (Colyseus).
+Juego de artillería táctica 2D por turnos con terreno destructible píxel a píxel, 42 Poké-Worms, tabla de tipos elemental, clima dinámico, objetos equipables, evolución en combate, modo Foto, repeticiones deterministas y multijugador online autoritativo (Colyseus).
+
+## Cómo se ve jugando
+
+![Partida rápida de PokéWorms contra la CPU](docs/demo/pokeworms-05-partida.webp)
+
+Saqué estas capturas jugando en Chrome con la compilación local. La última está hecha con el móvil en horizontal emulado a 912 × 400.
+
+| Pantalla | Captura |
+| --- | --- |
+| Menú principal | [Ver captura](docs/demo/pokeworms-01-menu.webp) |
+| Ajustes y controles | [Ver captura](docs/demo/pokeworms-02-ajustes.webp) |
+| Pokédex y tabla de tipos | [Ver captura](docs/demo/pokeworms-03-pokedex.webp) |
+| Configuración y equipos | [Ver captura](docs/demo/pokeworms-04-configuracion.webp) |
+| Partida rápida contra la CPU | [Ver captura](docs/demo/pokeworms-05-partida.webp) |
+| Partida con controles táctiles emulados | [Ver captura](docs/demo/pokeworms-06-movil-912x400.webp) |
+
+![Un turno de una partida rápida en movimiento](docs/demo/pokeworms-07-turno.gif)
 
 ## Requisitos
 - Node.js `>= 22.13.0`
