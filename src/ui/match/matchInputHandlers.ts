@@ -1,4 +1,4 @@
-import { getWeaponById, WEAPONS } from '../../data/weapons';
+import { getWeaponById, quickSlotOrder } from '../../data/weapons';
 import { GameEngine } from '../../engine/GameEngine';
 import { isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
 import { InputState } from '../../engine/types';
@@ -140,12 +140,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
           else engine.setGrenadeFuse(num, false);
         } else {
           // Keys 1-9 quick-select weapons (favorites first, then standard arsenal)
-          const favs = store.favoriteWeapons;
-          const orderedIds = [
-            ...favs,
-            ...WEAPONS.map((w) => w.id).filter((id) => !favs.includes(id)),
-          ];
-          const pickedId = orderedIds[num - 1];
+          const pickedId = quickSlotOrder(store.favoriteWeapons)[num - 1];
           if (pickedId) {
             if (isOnline && onlineClient) onlineClient.sendSelectWeapon(pickedId);
             else engine.selectWeapon(pickedId, false);

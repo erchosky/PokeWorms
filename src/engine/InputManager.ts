@@ -189,7 +189,7 @@ export function isEditableEventTarget(target: unknown): boolean {
 
 /**
  * Checks whether a physical key code triggers an action.
- * Secondary aliases (Arrows, KeyQ, Backspace) are only active if no other action has explicitly bound that code.
+ * Secondary aliases (Arrows, Backspace) are only active if no other action has explicitly bound that code.
  */
 export function matchesActionKey(
   code: string,
@@ -205,7 +205,6 @@ export function matchesActionKey(
   if (action === 'moveRight' && code === 'ArrowRight') return true;
   if (action === 'aimUp' && code === 'ArrowUp') return true;
   if (action === 'aimDown' && code === 'ArrowDown') return true;
-  if (action === 'jumpForward' && code === 'KeyQ') return true;
   if (action === 'jumpBack' && code === 'Backspace') return true;
   return false;
 }

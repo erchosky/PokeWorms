@@ -655,6 +655,7 @@ export function rotateToNextAliveTeamAndWorm(engine: GameEngine): void {
   if (engine.config.tutorial) {
     // Tutorial: the training dummy never plays, every turn goes back to the player
     engine.activeTeamIndex = engine.getTutorialHumanTeamIndex();
+    if (engine.config.practice) engine.healPracticeDummies();
     selectNextWormForActiveTeam(engine);
     return;
   }

@@ -86,6 +86,7 @@ export interface GameStoreState {
   clearPendingResumeSave: () => void;
   startDailyChallenge: () => void;
   startTutorial: () => void;
+  startPractice: () => void;
   startConfiguredMatch: () => void;
   startOnlineMatch: (config: MatchConfig, initialHud: HudSnapshot) => void;
   rematch: () => void;

@@ -6,6 +6,7 @@ import { Camera } from './Camera';
 import { MatchStats } from './MatchStats';
 import { SkillshotTracker } from './SkillshotTracker';
 import { SavedLocalMatch } from './MatchPersistence';
+import { ShotReplayAction, ShotReplayRecord } from './ShotReplay';
 import { PRNG } from './PRNG';
 import { ReplayRecorder } from './ReplayRecorder';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
@@ -199,6 +200,12 @@ export class GameEngine {
   remoteGhostSampleTick: number = 0;
   /** Tutorial only: while true the training dummy can't drop below 1 HP nor be launched away. */
   tutorialEnemyShield: boolean = true;
+  /** Capture the state before every shot so the best one can be replayed (offline matches only). */
+  shotReplayCapture: boolean = false;
+  /** Last captured shot, waiting to find out if it becomes the match's best shot. */
+  pendingShotReplay: ShotReplayRecord | null = null;
+  /** Replay of the shot behind `stats.bestShot`. */
+  bestShotReplay: ShotReplayRecord | null = null;
   readonly tutorialSpawns = new Map<string, { x: number; y: number }>();
 
   input: InputState = {
@@ -352,6 +359,18 @@ export class GameEngine {
     team.selectedWeapon = select;
     this.cachedAmmoRef = null;
     this.cachedAmmoKey = '';
+    hudSys.emitHudSnapshot(this, true);
+  }
+
+  /** Free practice: training dummies are back to full health every turn. */
+  healPracticeDummies(): void {
+    if (!this.config.practice) return;
+    const humanId = this.getTutorialHumanTeamId();
+    for (const w of this.worms) {
+      if (w.teamId === humanId || !w.alive) continue;
+      w.hp = w.maxHp;
+      w.displayHp = w.maxHp;
+    }
     hudSys.emitHudSnapshot(this, true);
   }
 
@@ -564,6 +583,7 @@ export class GameEngine {
     if (!weapon.requiresTargetClick) return false;
 
     if (weapon.id === 'thunder') {
+      this.captureShotReplay(worm, { kind: 'thunder', x: wx, y: wy });
       return this.weaponExecutor.executeThunder(
         this.getWeaponHost(),
         worm,
@@ -636,6 +656,25 @@ export class GameEngine {
     );
     hudSys.emitHudSnapshot(this, true);
     return true;
+  }
+
+  /** Called right before a weapon goes off: snapshots the world so the shot can be replayed. */
+  captureShotReplay(worm: WormEntity, action: ShotReplayAction): void {
+    if (!this.shotReplayCapture || this.remoteControlled) return;
+    this.pendingShotReplay = {
+      save: this.exportLocalSaveState(),
+      wormId: worm.id,
+      turn: this.turnMachine.turnCount,
+      action,
+    };
+  }
+
+  /** The best-shot record just changed: keep the replay of the shot that caused it. */
+  promoteShotReplay(attackerWormId: string): void {
+    const pending = this.pendingShotReplay;
+    if (pending && pending.wormId === attackerWormId && pending.turn === this.turnMachine.turnCount) {
+      this.bestShotReplay = pending;
+    }
   }
 
   exportLocalSaveState(): SavedLocalMatch {

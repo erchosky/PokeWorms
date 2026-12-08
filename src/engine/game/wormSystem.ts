@@ -16,7 +16,7 @@ import {
 import { CombatResolver } from '../CombatResolver';
 import { applyWormWalkStep, computeWormJumpMult, computeWormWalkSpeedMult } from '../MovementPhysics';
 import { Physics } from '../Physics';
-import { InputState, TeamState, WORM_HALF_H, WormEntity } from '../types';
+import { InputState, TeamState, WORLD_WIDTH, WORM_HALF_H, WormEntity } from '../types';
 import { WeaponExecutor } from '../WeaponExecutor';
 import type { GameEngine } from '../GameEngine';
 import * as combatSys from './combat';
@@ -82,13 +82,16 @@ export function processWormControls(
       const power = clientPower ?? Math.max(0.15, worm.chargeRatio);
       worm.isCharging = false;
       worm.chargeRatio = 0;
+      engine.captureShotReplay(worm, { kind: 'charged', power });
       engine.weaponExecutor.fireChargedWeapon(engine.getWeaponHost(), worm, team, power);
     }
     return;
   }
 
-  // Targeted weapons (Trueno / Teletransporte): allow walking/jumping with A/D/Enter/Q/E/Backspace,
-  // while W/S move target vertically (or mouse clicks anywhere), and ONLY Space confirms keyboard reticle!
+  // Targeted weapons (Trueno / Teletransporte): allow walking/jumping with A/D/Enter/E/Backspace,
+  // while W/S move the target (or mouse clicks anywhere), and ONLY Space confirms keyboard reticle!
+  // Once the reticle is being steered with W/S, A/D steer it sideways too (keyboard & gamepad
+  // players could otherwise never reach a target more than 90 px away).
   const activeWeapon = getWeaponById(team.selectedWeapon);
   const isTargetedHuman =
     phase === 'PLAYER_CONTROL' &&
@@ -97,12 +100,17 @@ export function processWormControls(
 
   if (isTargetedHuman) {
     const moveY = (input.down ? 1 : 0) - (input.up ? 1 : 0);
-    if (moveY !== 0) {
+    const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const steerX = engine.usingKeyboardTarget && moveX !== 0;
+    if (moveY !== 0 || steerX) {
       engine.usingKeyboardTarget = true;
       engine.targetCursorY = Math.max(
         40,
         Math.min(engine.waterLevel - 24, engine.targetCursorY + moveY * 360 * dt),
       );
+      if (steerX) {
+        engine.targetCursorX = Math.max(20, Math.min(WORLD_WIDTH - 20, engine.targetCursorX + moveX * 420 * dt));
+      }
       engine.camera.follow(engine.targetCursorX, engine.targetCursorY, true);
     }
     if (input.fireJustPressed) {
@@ -112,13 +120,15 @@ export function processWormControls(
         engine.emitFloatingText(
           worm.x,
           worm.y - 34,
-          'Haz clic en el mapa para lanzar',
+          'Haz clic en el mapa o mueve la mira con W/S',
           '#FACC15',
           0.9,
         );
       }
       return;
     }
+    // Steering the reticle sideways: the worm stays put
+    if (steerX) return;
   }
 
   const normalizeStats = Boolean(engine.config.normalizeStats);
@@ -208,6 +218,7 @@ export function processWormControls(
       worm.chargeRatio = 0.08;
       engine.turnMachine.beginCharging();
     } else {
+      engine.captureShotReplay(worm, { kind: 'instant' });
       engine.weaponExecutor.fireInstantWeapon(engine.getWeaponHost(), worm, team);
     }
   }

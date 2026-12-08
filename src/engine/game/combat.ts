@@ -594,6 +594,7 @@ export function applyHitToWorm(
   );
   if (attacker && attackerTeamId !== target.teamId && hit.damage > 0) {
     const aTeam = engine.teamById.get(attacker.teamId);
+    const bestBefore = engine.stats.bestShot;
     engine.stats.recordShotHighlight(
       {
         wormName: attacker.name,
@@ -611,6 +612,7 @@ export function applyHitToWorm(
       },
       isLethalHit && remainingEnemies === 0,
     );
+    if (engine.stats.bestShot !== bestBefore) engine.promoteShotReplay(attacker.id);
   }
 
   const typeColor =

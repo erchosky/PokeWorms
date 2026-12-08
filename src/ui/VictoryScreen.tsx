@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Award, Crosshair, FastForward, Film, Home, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Award, Crosshair, FastForward, Film, Home, Play, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
 import { getWeaponById } from '../data/weapons';
 import { MatchSummary } from '../engine/types';
@@ -9,9 +9,12 @@ import { getNextRankTierForElo } from '../net/protocol';
 import { WormRenderer } from '../renderer/WormRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
+import { useShotReplayStore } from '../store/useShotReplayStore';
 import { WeaponSpriteIcon } from './AssetIcons';
 import { MatchStatsPanel } from './MatchStatsPanel';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
+
+const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
 
 interface VictoryScreenProps {
   summary: MatchSummary;
@@ -29,6 +32,8 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const [exportingClip, setExportingClip] = useState(false);
   const [skipAnim, setSkipAnim] = useState(false);
+  const shotReplay = useShotReplayStore((s) => s.lastShotReplay);
+  const [replayOpen, setReplayOpen] = useState(false);
 
   // No B-to-menu here: players mashing B (= jump) at the end of a match would skip the results.
   // Use the D-pad + A on the "Menú" button instead.
@@ -379,7 +384,26 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
                     {Math.round(summary.bestShot.power * 100)}%
                   </p>
                 </div>
+                {shotReplay && !inOnlineMatch && (
+                  <button
+                    type="button"
+                    onClick={() => setReplayOpen(true)}
+                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-b from-red-400 to-red-600 hover:from-red-300 hover:to-red-500 text-white font-black text-xs comic-border-sm cursor-pointer"
+                    title="Ver la repetición del mejor disparo"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-white" aria-hidden="true" /> Ver repetición
+                  </button>
+                )}
               </div>
+            )}
+            {replayOpen && shotReplay && summary.bestShot && (
+              <Suspense fallback={null}>
+                <ShotReplayModal
+                  replay={shotReplay}
+                  title={`${summary.bestShot.wormName} · ${getWeaponById(summary.bestShot.weaponId).name} · ${summary.bestShot.damage} HP`}
+                  onClose={() => setReplayOpen(false)}
+                />
+              </Suspense>
             )}
           </div>
         )}
