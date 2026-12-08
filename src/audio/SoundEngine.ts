@@ -347,12 +347,13 @@ export class SoundEngine {
     else if (kind === 'all_ready') narratorEngine.play('all_ready');
   }
 
+  // UI feedback is only useful in the same instant as the tap: never play it late (noDefer)
   playUiHover(): void {
-    this.playWav('ui_hover', { gain: 0.22, jitter: 0.03, minGapMs: 55 });
+    this.playWav('ui_hover', { gain: 0.22, jitter: 0.03, minGapMs: 55, noDefer: true });
   }
 
   playUiClick(): void {
-    this.playVariantWav(['ui_click', 'ui_click_b'], { gain: 0.42, jitter: 0.02, minGapMs: 45 });
+    this.playVariantWav(['ui_click', 'ui_click_b'], { gain: 0.42, jitter: 0.02, minGapMs: 45, noDefer: true });
   }
 
   playAchievement(): void {

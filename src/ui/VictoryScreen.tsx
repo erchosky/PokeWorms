@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Award, Crosshair, FastForward, Film, Home, Play, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
 import { getWeaponById } from '../data/weapons';
@@ -12,9 +12,10 @@ import { useOnlineStore } from '../store/useOnlineStore';
 import { useShotReplayStore } from '../store/useShotReplayStore';
 import { WeaponSpriteIcon } from './AssetIcons';
 import { MatchStatsPanel } from './MatchStatsPanel';
+import { lazyWithPreload } from './lazyWithPreload';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 
-const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
+const ShotReplayModal = lazyWithPreload(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
 
 interface VictoryScreenProps {
   summary: MatchSummary;
@@ -95,6 +96,11 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
 
   const myRankingDelta = lastRankingDeltas.find((d) => d.playerId === playerId);
   const [eloBarAnimated, setEloBarAnimated] = useState(false);
+
+  // Warm the replay viewer so its button opens it on the first tap
+  useEffect(() => {
+    void ShotReplayModal.preload();
+  }, []);
 
   useEffect(() => {
     if (!myRankingDelta) return;
