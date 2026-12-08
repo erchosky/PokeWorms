@@ -117,12 +117,16 @@ export function processWormControls(
       if (engine.usingKeyboardTarget) {
         engine.handleMapClick(engine.targetCursorX, engine.targetCursorY, false);
       } else {
+        // First press shows the reticle in front of the worm (touch has no hover cursor, so
+        // otherwise it's invisible); arrows steer it and a second press drops the strike.
+        engine.usingKeyboardTarget = true;
+        engine.camera.follow(engine.targetCursorX, engine.targetCursorY, true);
         engine.emitFloatingText(
           worm.x,
           worm.y - 34,
-          'Haz clic en el mapa o mueve la mira con W/S',
+          'Toca el mapa, o mueve la mira y pulsa otra vez',
           '#FACC15',
-          0.9,
+          1.1,
         );
       }
       return;

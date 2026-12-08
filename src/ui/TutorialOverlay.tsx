@@ -168,10 +168,12 @@ function GuidedTutorialOverlay() {
           .filter((k): k is string => Boolean(k));
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[4.5rem] z-30 flex justify-center px-3">
+    // Taps go through the card to the map (only its buttons catch them): on landscape phones it sits
+    // right where "tap above the dummy" lands. There it also shrinks and moves to the left.
+    <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[5rem] z-30 flex justify-center short:justify-start px-3 short:pl-[max(0.5rem,env(safe-area-inset-left))]">
       <div
         key={step.id}
-        className={`animate-fade-in-up pointer-events-auto w-full max-w-lg rounded-2xl comic-border px-3 py-2 short:py-1.5 ${
+        className={`animate-fade-in-up w-full max-w-lg short:max-w-[21rem] rounded-2xl short:rounded-xl comic-border px-3 py-2 short:px-2.5 short:py-1 ${
           cleared ? 'bg-emerald-500 text-slate-950' : step.emphasis ? 'bg-amber-300 text-slate-950' : 'bg-slate-950/94 text-white'
         }`}
         aria-live="polite"
@@ -205,25 +207,25 @@ function GuidedTutorialOverlay() {
           <button
             type="button"
             onClick={returnToMenu}
-            className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-[2.25rem] rounded-lg text-xs font-black cursor-pointer ${
+            className={`pointer-events-auto shrink-0 inline-flex items-center gap-1 px-2 py-1 short:py-0.5 pointer-coarse:min-h-[2.25rem] rounded-lg text-xs short:text-[0.6875rem] font-black cursor-pointer ${
               cleared || step.emphasis
                 ? 'bg-slate-950/15 hover:bg-slate-950/25 text-slate-950'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
             }`}
             title="Salir del tutorial y volver al menú"
           >
-            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir del tutorial
+            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir<span className="short:hidden">&nbsp;del tutorial</span>
           </button>
         </div>
 
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="mt-1 short:mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           {cleared ? (
-            <p className="text-base short:text-sm font-black inline-flex items-center gap-1.5">
+            <p className="text-base short:text-[0.8125rem] font-black inline-flex items-center gap-1.5">
               <Check className="w-5 h-5" strokeWidth={3} aria-hidden="true" /> ¡Bien hecho!
             </p>
           ) : (
             <>
-              <p className="text-base short:text-sm font-black leading-tight">{hint}</p>
+              <p className="text-base short:text-[0.8125rem] font-black leading-tight">{hint}</p>
               {step.showRoster && <RosterPeek />}
               {keyChips.length > 0 && (
                 <span className="inline-flex items-center gap-1">
@@ -255,7 +257,7 @@ function RosterPeek() {
     .sort((a, b) => getSkinUnlockLevel(a.id) - getSkinUnlockLevel(b.id))[0];
   return (
     <div className="w-full mt-1 space-y-1">
-      <div className="flex gap-1.5 overflow-x-auto custom-scroll pb-0.5">
+      <div className="pointer-events-auto flex gap-1.5 overflow-x-auto custom-scroll pb-0.5">
         {shown.map((sk) => (
           <div
             key={sk.id}

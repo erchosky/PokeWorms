@@ -53,6 +53,8 @@ export interface WormDrawOptions {
   aimedAt?: boolean;
   effectivenessHint?: { label: string; color: string; highlight: boolean } | null;
   teamShape?: '▲' | '●' | '■' | '◆';
+  /** Extra size for the name/HP plate and turn arrow, so they stay readable on any screen. */
+  overheadScale?: number;
   /** Stable id enabling the procedural animation layer (landing squash, recoil, turn, idle quirks). */
   wormId?: string;
   chargeRatio?: number;
@@ -100,6 +102,15 @@ export class WormRenderer {
     }
 
     const hasOwnerLine = Boolean(opts.ownerName && opts.ownerName !== opts.name);
+    // Grow the plate + arrow upward from just above the head (the worm itself keeps its size)
+    const overheadScale = opts.overheadScale ?? 1;
+    const scaleOverhead = overheadScale !== 1 && Boolean(opts.showOverhead && opts.name) && !isDying;
+    if (scaleOverhead) {
+      ctx.save();
+      ctx.translate(0, -16);
+      ctx.scale(overheadScale, overheadScale);
+      ctx.translate(0, 16);
+    }
     if (opts.isActive && opts.showOverhead && !isDying) {
       const ay = (hasOwnerLine ? -68 : -56) + Math.sin(t * 7) * 4;
       ctx.fillStyle = opts.teamColor ?? '#FACC15';
@@ -158,6 +169,8 @@ export class WormRenderer {
           ctx.fillText(dmgTxt, bw * 0.5 + 4, by + 3);
         }
       }
+
+      if (scaleOverhead) ctx.restore();
 
       // Active worm Stamina mini-bar underneath feet (only during active turn!)
       if (opts.isActive && opts.maxStamina && opts.maxStamina > 0) {
@@ -255,7 +268,15 @@ export class WormRenderer {
         const h = opts.effectivenessHint;
         const badge = getOrBakeEffBadge(h.label, h.color, h.highlight);
         if (badge) {
+          // Sits above the name plate, so it grows with it (same pivot just above the head)
+          if (scaleOverhead) {
+            ctx.save();
+            ctx.translate(0, -16);
+            ctx.scale(overheadScale, overheadScale);
+            ctx.translate(0, 16);
+          }
           ctx.drawImage(badge.canvas, -badge.w * 0.5, -80 - (hasOwnerLine ? 12 : 0), badge.w, badge.h);
+          if (scaleOverhead) ctx.restore();
         }
       }
     }
@@ -478,18 +499,19 @@ export class WormRenderer {
     textScale: number,
     viewportW: number,
     viewportH: number,
+    hudScale: number = 1,
   ): { x: number; y: number; w: number; h: number } | null {
     const cached = getOrBakeSpeechBubble(bubble.text, bubble.color, textScale);
     if (!cached) return null;
     const marginX = cached.w * 0.5 + 10;
     const x = Math.max(marginX, Math.min(viewportW - marginX, anchorX));
-    const y = WormRenderer.clampSpeechBubbleY(anchorY - cached.h * 0.55, cached.h, viewportH);
+    const y = WormRenderer.clampSpeechBubbleY(anchorY - cached.h * 0.55, cached.h, viewportH, hudScale);
     return { x, y, w: cached.w, h: cached.h };
   }
 
-  /** Keeps a bubble centre between the top HUD and the bottom HUD. */
-  static clampSpeechBubbleY(y: number, h: number, viewportH: number): number {
-    return Math.max(h * 0.5 + 58, Math.min(viewportH - h * 0.5 - 86, y));
+  /** Keeps a bubble centre between the top HUD and the bottom HUD (which grow with the UI scale). */
+  static clampSpeechBubbleY(y: number, h: number, viewportH: number, hudScale: number = 1): number {
+    return Math.max(h * 0.5 + 58 * hudScale, Math.min(viewportH - h * 0.5 - 86 * hudScale, y));
   }
 
   /** Draws a speech bubble centred at (centerX, centerY) in screen space. */

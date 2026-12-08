@@ -16,9 +16,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'px-3 py-1.5 text-xs rounded-xl min-h-[30px]',
-  md: 'px-4 py-2 text-sm rounded-xl min-h-[38px]',
-  lg: 'px-5 py-3 text-base rounded-2xl min-h-[44px]',
+  sm: 'px-3 py-1.5 text-xs rounded-xl min-h-[1.875rem]',
+  md: 'px-4 py-2 text-sm rounded-xl min-h-[2.375rem]',
+  lg: 'px-5 py-3 text-base rounded-2xl min-h-[2.75rem]',
 };
 
 /**

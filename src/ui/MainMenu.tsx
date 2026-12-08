@@ -242,7 +242,7 @@ export function MainMenu() {
 
       {/* Scrollable layer: menu never gets clipped on short/narrow screens (phones, landscape, split-screen) */}
       <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain custom-scroll safe-screen flex">
-        <div className="animate-fade-in-up relative w-full max-w-[25rem] short:max-w-[44rem] m-auto grid grid-cols-1 short:grid-cols-[minmax(0,0.82fr)_minmax(0,1fr)] gap-2.5 short:gap-4 items-center">
+        <div className="menu-zoom animate-fade-in-up relative w-full max-w-[25rem] short:max-w-[44rem] m-auto grid grid-cols-1 short:grid-cols-[minmax(0,0.82fr)_minmax(0,1fr)] gap-2.5 short:gap-4 items-center">
           {/* ===== Brand + trainer progress (+ missions in landscape phones) ===== */}
           <div className="flex flex-col items-center text-center gap-2 min-w-0">
             <h1 className="sr-only">PokéWorms</h1>

@@ -120,7 +120,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
       <div
         role="dialog"
         aria-label="Arsenal de Armas"
-        className="w-full max-w-[29rem] short:max-w-[34rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
+        className="w-full max-w-[29rem] short:max-w-[32rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
       >
         {/* Clean Header */}
         <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 short:py-1.5 bg-slate-900 border-b-2 border-black">
@@ -146,20 +146,20 @@ export const WeaponArsenal = memo(function WeaponArsenal({
         </div>
 
         {/* Categorized Weapon Grid with Full Category Names & Labeled Tiles */}
-        <div className="p-3 space-y-3 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
+        <div className="p-3 short:p-2 short:pt-2.5 space-y-3 short:space-y-2.5 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
           {CATEGORY_SECTIONS.map((section) => {
             const items = WEAPONS.filter((w) => w.category === section.key);
             if (items.length === 0) return null;
             return (
-              <div key={section.key} className="space-y-1.5">
+              <div key={section.key} className="space-y-1.5 short:space-y-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+                  <h3 className="text-xs short:text-[0.6875rem] font-black uppercase tracking-wider text-slate-300">
                     {section.label}
                   </h3>
                   <div className="h-px flex-1 bg-slate-800" />
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-4 short:grid-cols-5 gap-2 short:gap-x-1.5">
                   {items.map((w: WeaponDef) => {
                     const count = ammo[w.id] ?? 0;
                     const locked = !unlockAllTurn1 && w.unlockTurn > turnCount;
@@ -192,7 +192,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                               ? `${w.name} — ${tr('hud.outOfAmmo', language)}`
                               : `${w.name}: ${w.description}`
                         }
-                        className={`relative px-1.5 pt-2 pb-1.5 rounded-xl border-2 flex flex-col items-center justify-between gap-1 transition-transform ${
+                        className={`relative px-1.5 pt-2 pb-1.5 short:px-1 short:pt-1.5 short:pb-1 rounded-xl border-2 flex flex-col items-center justify-between gap-1 transition-transform ${
                           disabled
                             ? 'bg-slate-900/90 border-slate-800 opacity-55 cursor-not-allowed'
                             : isSelected
@@ -203,7 +203,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                         {/* Top-left effectiveness pill */}
                         {!disabled && eff && eff.category === 'super' && (
                           <span
-                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[0.6875rem] font-black border border-black leading-none"
+                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
                             title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
                           >
                             ↑×{eff.multiplier}
@@ -211,7 +211,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                         )}
                         {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
                           <span
-                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-rose-900 text-rose-100 text-[0.6875rem] font-black border border-black leading-none"
+                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-rose-900 text-rose-100 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
                             title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
                           >
                             ↓×{eff.multiplier}
@@ -220,7 +220,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
 
                         {/* Top-right ammo or Turn unlock badge */}
                         <span
-                          className={`absolute -top-2 -right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[0.6875rem] font-black border border-black leading-none ${
+                          className={`absolute -top-2 -right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 short:px-1 rounded-md text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap ${
                             locked
                               ? 'bg-slate-950 text-amber-300'
                               : count === Infinity
@@ -253,7 +253,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                             ev.stopPropagation();
                             toggleFavoriteWeapon(w.id);
                           }}
-                          className={`absolute bottom-1 right-1 p-0.5 rounded transition-colors ${
+                          className={`absolute bottom-1 right-1 short:bottom-auto short:top-3 p-0.5 rounded transition-colors ${
                             favoriteWeapons.includes(w.id)
                               ? 'text-amber-400'
                               : 'text-slate-600 hover:text-amber-300'
@@ -267,7 +267,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
 
                         {/* Weapon Icon */}
                         <span
-                          className="w-11 h-11 rounded-lg flex items-center justify-center p-1 shrink-0"
+                          className="w-11 h-11 short:w-9 short:h-9 rounded-lg flex items-center justify-center p-1 shrink-0"
                           style={{
                             background: `radial-gradient(circle at 50% 50%, ${tMeta.color}44 0%, rgba(15, 23, 42, 0.45) 78%)`,
                             color: tMeta.textColor,
@@ -277,13 +277,13 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                             weaponId={w.id}
                             fallbackGlyph={w.iconGlyph}
                             size={38}
-                            className="w-9 h-9"
+                            className="w-9 h-9 short:w-7 short:h-7"
                             lowPriority
                           />
                         </span>
 
                         {/* Always-visible Weapon Name (works cleanly on mobile without hover!) */}
-                        <span className="w-full text-center text-[0.75rem] font-extrabold text-slate-100 leading-tight line-clamp-2">
+                        <span className="w-full text-center text-[0.75rem] short:text-[0.6875rem] font-extrabold text-slate-100 leading-tight line-clamp-2">
                           {w.name}
                         </span>
                       </button>
@@ -297,7 +297,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
 
         {/* Contextual Grenade Timer — shown ONLY when Bomba Germen (configurableFuse) is selected or inspected */}
         {showFuseTimer && (
-          <div className="shrink-0 px-3.5 py-2 bg-amber-950/45 border-t border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-3.5 py-2 short:py-1 bg-amber-950/45 border-t border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
               <Timer className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Temporizador ⏱ {grenadeFuse}s</span>
@@ -325,9 +325,9 @@ export const WeaponArsenal = memo(function WeaponArsenal({
         )}
 
         {/* Info Footer for Inspected / Selected Weapon */}
-        <div className="shrink-0 px-3.5 py-2.5 short:py-2 bg-slate-900 border-t-2 border-black flex items-center gap-3">
+        <div className="shrink-0 px-3.5 py-2.5 short:py-1.5 bg-slate-900 border-t-2 border-black flex items-center gap-3 short:gap-2">
           <div
-            className="w-12 h-12 shrink-0 rounded-xl border-2 border-black flex items-center justify-center p-1"
+            className="w-12 h-12 short:w-9 short:h-9 shrink-0 rounded-xl border-2 border-black flex items-center justify-center p-1"
             style={{
               background: `radial-gradient(circle at 50% 50%, ${inspectedType.color}55 0%, rgba(15, 23, 42, 0.9) 85%)`,
             }}
@@ -336,11 +336,11 @@ export const WeaponArsenal = memo(function WeaponArsenal({
               weaponId={inspectedWeapon.id}
               fallbackGlyph={inspectedWeapon.iconGlyph}
               size={40}
-              className="w-10 h-10"
+              className="w-10 h-10 short:w-7 short:h-7"
               lowPriority
             />
           </div>
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-0 flex-1 space-y-1 short:space-y-0.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
@@ -392,7 +392,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                   )}
               </div>
             </div>
-            <p className="text-xs text-slate-200 leading-snug short:line-clamp-2">
+            <p className="text-xs short:text-[0.6875rem] text-slate-200 leading-snug short:line-clamp-1">
               {inspectedWeapon.description}
             </p>
           </div>

@@ -850,8 +850,8 @@ export const GameHUD = memo(function GameHUD({
                 </div>
 
                 {weapon.configurableFuse ? (
-                  <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[0.6875rem] font-black text-amber-300 mr-0.5">
+                  <div className="flex items-center gap-1 mt-1 min-w-0 overflow-x-auto no-scrollbar">
+                    <span className="text-[0.6875rem] font-black text-amber-300 mr-0.5 shrink-0 short:hidden">
                       ⏱ {hud.grenadeFuse}s:
                     </span>
                     {[1, 2, 3, 4, 5].map((s) => (
@@ -861,7 +861,7 @@ export const GameHUD = memo(function GameHUD({
                         disabled={!isHumanTurn}
                         onClick={() => onSetFuse(s)}
                         title={`Explota a los ${s} segundos`}
-                        className={`px-1.5 py-0.5 pointer-coarse:px-2 pointer-coarse:py-1 rounded text-[0.6875rem] font-black disabled:opacity-40 cursor-pointer ${
+                        className={`shrink-0 px-1.5 py-0.5 pointer-coarse:px-2 short:pointer-coarse:px-1.5 pointer-coarse:py-1 rounded text-[0.6875rem] font-black disabled:opacity-40 cursor-pointer ${
                           hud.grenadeFuse === s
                             ? 'bg-amber-400 text-slate-950'
                             : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
@@ -942,7 +942,7 @@ export const GameHUD = memo(function GameHUD({
                 onClick={() => setArsenalOpen(true)}
                 disabled={!isHumanTurn}
                 aria-label="Coger otra arma (abrir arsenal)"
-                className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
+                className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 short:pointer-coarse:px-2 short:max-w-[6rem] short:leading-tight short:text-left rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
                 title="Abrir Arsenal (Clic Derecho o Tab)"
               >
                 <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Coger otra arma

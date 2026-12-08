@@ -27,7 +27,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
           <div className="text-xs font-black text-amber-300 uppercase tracking-wider">
             🏆 Modo Torneo en Cuadro (3 a 8 jugadores · Casual)
           </div>
-          <div className="text-[11px] text-amber-100/75">
+          <div className="text-[0.6875rem] text-amber-100/75">
             Eliminatorias automáticas 1v1 en sala privada (sin ELO). Los demás jugadores espectan cada cruce.
             {byes > 0 ? ` Con ${connectedPlayersCount} jugadores habrá ${byes} pase(s) directo(s) BYE para los cabezas de serie.` : ''}
           </div>
@@ -68,7 +68,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
               👑 ¡Campeón: {tournament.championName}!
             </div>
           ) : (
-            <div className="text-[11px] text-amber-100/80">
+            <div className="text-[0.6875rem] text-amber-100/80">
               Pulsa &quot;Iniciar Partida&quot; para lanzar el cruce activo del cuadro.
             </div>
           )}
@@ -77,7 +77,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
           <button
             type="button"
             onClick={onCancelTournament}
-            className="px-2.5 py-1 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-100 text-[11px] font-bold transition"
+            className="px-2.5 py-1 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-100 text-[0.6875rem] font-bold transition"
           >
             Cerrar Torneo
           </button>
@@ -87,7 +87,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         {rounds.map((r) => (
           <div key={r} className="bg-slate-950/60 border border-white/10 rounded-lg p-2 space-y-1.5">
-            <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+            <div className="text-[0.625rem] font-black uppercase tracking-wider text-slate-400">
               {roundLabel(r)}
             </div>
             {tournament.matches
@@ -117,7 +117,7 @@ export const TournamentBracketPanel: React.FC<TournamentBracketPanelProps> = ({
                       </span>
                       {m.winnerId && m.winnerId === m.playerAId && <span>🏆</span>}
                     </div>
-                    <div className="text-[9px] text-slate-500 font-bold">vs</div>
+                    <div className="text-[0.5625rem] text-slate-500 font-bold">vs</div>
                     <div className="flex items-center justify-between">
                       <span
                         className={`truncate ${

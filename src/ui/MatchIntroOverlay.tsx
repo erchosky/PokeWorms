@@ -104,7 +104,7 @@ export const MatchIntroOverlay: React.FC<Props> = ({ config, timeOfDay, onComple
         </div>
       )}
 
-      <p className="mt-3 text-[11px] font-bold text-slate-300/85 tracking-wide">
+      <p className="mt-3 text-[0.6875rem] font-bold text-slate-300/85 tracking-wide">
         {language === 'en' ? 'Click or press Space to skip' : 'Haz clic o pulsa Espacio para saltar'}
       </p>
     </div>
