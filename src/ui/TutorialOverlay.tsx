@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
+import { ROLE_META, POKEMON_SKINS } from '../data/pokemonSkins';
+import { getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
 import { TUTORIAL_STEPS } from '../data/tutorial';
+import { TYPE_META } from '../data/typeChart';
+import { TypeSpriteIcon } from './AssetIcons';
+import { WormPreviewCanvas } from './WormPreviewCanvas';
 import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
 
@@ -149,6 +154,7 @@ export function TutorialOverlay() {
           ) : (
             <>
               <p className="text-base short:text-sm font-black leading-tight">{hint}</p>
+              {step.showRoster && <RosterPeek />}
               {!touch && step.keys && (
                 <span className="inline-flex items-center gap-1">
                   {step.keys.map((k) => (
@@ -165,6 +171,41 @@ export function TutorialOverlay() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Roster beat: a peek at the player's own collection with each worm's type and role. */
+function RosterPeek() {
+  const profile = useGameStore((s) => s.trainerProfile);
+  const unlocked = getUnlockedOfflineSkins(profile);
+  const owned = POKEMON_SKINS.filter((sk) => unlocked.has(sk.id));
+  const shown = owned.slice(0, 6);
+  const nextLocked = POKEMON_SKINS.filter((sk) => !unlocked.has(sk.id))
+    .sort((a, b) => getSkinUnlockLevel(a.id) - getSkinUnlockLevel(b.id))[0];
+  return (
+    <div className="w-full mt-1 space-y-1">
+      <div className="flex gap-1.5 overflow-x-auto custom-scroll pb-0.5">
+        {shown.map((sk) => (
+          <div
+            key={sk.id}
+            className="shrink-0 w-[4.5rem] flex flex-col items-center rounded-xl bg-slate-950/85 border border-slate-800 px-1 py-1 text-white"
+          >
+            <WormPreviewCanvas skinId={sk.id} size={34} animate={false} />
+            <span className="text-[0.5625rem] font-black truncate w-full text-center">{sk.name}</span>
+            <span className="inline-flex items-center gap-0.5 text-[0.5rem] font-black" style={{ color: TYPE_META[sk.type].color }}>
+              <TypeSpriteIcon type={sk.type} size={10} className="w-2.5 h-2.5" /> {TYPE_META[sk.type].label}
+            </span>
+            <span className="text-[0.5rem] font-bold text-slate-400">
+              {ROLE_META[sk.role].emoji} {ROLE_META[sk.role].label}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-[0.6875rem] font-bold">
+        Tienes {owned.length}/{POKEMON_SKINS.length}. Cada nivel desbloquea 2 más
+        {nextLocked ? ` (siguiente: ${nextLocked.name}, Nv ${getSkinUnlockLevel(nextLocked.id)})` : ''}. Míralos en la Pokédex.
+      </p>
     </div>
   );
 }

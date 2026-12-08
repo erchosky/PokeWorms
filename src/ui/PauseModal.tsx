@@ -289,7 +289,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                 <Sparkles className="w-4 h-4 text-purple-400" aria-hidden="true" /> {tr('settings.vfxQuality', language)}
               </span>
               <div className="flex gap-1.5">
-                {(['high', 'low'] as const).map((q) => (
+                {(['high', 'medium', 'low'] as const).map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -300,10 +300,21 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                         : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
                     }`}
                   >
-                    {q === 'high' ? tr('settings.vfxHigh', language) : tr('settings.vfxLow', language)}
+                    {q === 'high'
+                      ? tr('settings.vfxHigh', language)
+                      : q === 'medium'
+                        ? tr('settings.vfxMedium', language)
+                        : tr('settings.vfxLow', language)}
                   </button>
                 ))}
               </div>
+              <p className="w-full text-[0.6875rem] text-slate-400 -mt-1">
+                {particleQuality === 'high'
+                  ? tr('settings.vfxHighDesc', language)
+                  : particleQuality === 'medium'
+                    ? tr('settings.vfxMediumDesc', language)
+                    : tr('settings.vfxLowDesc', language)}
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/70">

@@ -49,7 +49,45 @@ class BalanceTelemetryStore {
     }
     if (recorded) {
       this.matchesReported += 1;
+      this.markDirty();
     }
+  }
+
+  // ---- Persistence: totals survive server restarts (saved in SQLite server_meta, debounced) ----
+  private persist: ((json: string) => void) | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  attachPersistence(read: () => string | null, write: (json: string) => void): void {
+    try {
+      const raw = read();
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ServerBalanceTelemetrySnapshot>;
+        this.matchesReported = Math.max(this.matchesReported, Number(parsed.matchesReported) || 0);
+        for (const [k, v] of Object.entries(parsed.weapons ?? {})) {
+          if (VALID_TELEMETRY_WEAPONS.has(k) && v) this.weapons[k] = { shots: +v.shots || 0, totalDamage: +v.totalDamage || 0, kos: +v.kos || 0 };
+        }
+        for (const [k, v] of Object.entries(parsed.skins ?? {})) {
+          if (VALID_TELEMETRY_SKINS.has(k) && v) this.skins[k] = { picks: +v.picks || 0, wins: +v.wins || 0, kos: +v.kos || 0 };
+        }
+      }
+    } catch {
+      // Corrupt row: start from zero rather than crash the server
+    }
+    this.persist = write;
+  }
+
+  /** Call after any mutation; writes at most every 5 s. */
+  markDirty(): void {
+    if (!this.persist || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      try {
+        this.persist?.(JSON.stringify(this.getSnapshot()));
+      } catch {
+        // Non-critical
+      }
+    }, 5000);
+    (this.saveTimer as { unref?: () => void }).unref?.();
   }
 
   getSnapshot(): ServerBalanceTelemetrySnapshot {

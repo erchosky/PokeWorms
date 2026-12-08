@@ -552,6 +552,19 @@ export interface WeaponTelemetryEntry {
   kos: number;
 }
 
+export interface WormMatchStat {
+  wormId: string;
+  name: string;
+  skinId: PokemonSkinId;
+  teamId: string;
+  alive: boolean;
+  hpLeft: number;
+  damageDealt: number;
+  kos: number;
+  shots: number;
+  bestShot: number;
+}
+
 export interface MatchSummary {
   winnerTeamId: string | null;
   winnerTeamName: string | null;
@@ -580,6 +593,10 @@ export interface MatchSummary {
   bestShot?: BestShotRecord | null;
   finalKillShot?: BestShotRecord | null;
   weaponTelemetry?: Partial<Record<WeaponId, WeaponTelemetryEntry>>;
+  /** teamId -> weaponId -> shots fired by that team. */
+  teamWeaponUses?: Record<string, Record<string, number>>;
+  /** Per-worm breakdown for the end-of-match stats panel. */
+  wormStats?: WormMatchStat[];
   skinTelemetry?: Record<string, { damage: number; kos: number; survived: boolean; won: boolean; bestShot: number }>;
   humanMovedThisMatch?: boolean;
   maxDrownedInOneTurn?: number;

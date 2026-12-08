@@ -12,6 +12,8 @@ import {
   applyMatchProgression,
   CosmeticPreferences,
   DEFAULT_COSMETICS,
+  evaluateProfileAchievements,
+  getUnlockedOfflineSkins,
   loadTrainerProfile,
   MatchProgressionReward,
   SavedTeamPreset,
@@ -21,7 +23,7 @@ import {
 } from '../data/progression';
 import { WeaponId } from '../data/weapons';
 import { getSchemeById, MATCH_SCHEMES } from '../data/schemes';
-import { createTutorialConfig } from '../data/tutorial';
+import { createTutorialConfig, pickTutorialCast } from '../data/tutorial';
 import {
   DEFAULT_KEY_BINDINGS,
   isForbiddenKeyCode,
@@ -42,6 +44,11 @@ import {
 } from '../engine/types';
 import { AppLanguage } from '../i18n';
 import { PhotoFilterId } from '../renderer/CanvasRenderer';
+import {
+  detectDefaultQuality,
+  GraphicsQuality,
+  sanitizeGraphicsQuality,
+} from '../renderer/graphicsQuality';
 import { loadWithMigration, saveVersioned } from './storageMigration';
 import { musicSequencer } from '../audio/MusicSequencer';
 import { narratorEngine } from '../audio/NarratorEngine';
@@ -67,7 +74,7 @@ interface PersistedSettings {
   musicVolume: number;
   musicEnabled: boolean;
   narratorEnabled: boolean;
-  particleQuality: 'high' | 'low';
+  particleQuality: GraphicsQuality;
   showFps: boolean;
   screenShake: number; // 0..1
   colorblindMode: boolean;
@@ -110,7 +117,7 @@ function defaultSettings(): PersistedSettings {
     musicVolume: 0.28,
     musicEnabled: true,
     narratorEnabled: true,
-    particleQuality: 'high',
+    particleQuality: detectDefaultQuality(),
     showFps: false,
     screenShake: prefersReducedMotion() ? 0 : 1,
     colorblindMode: false,
@@ -158,7 +165,7 @@ function loadSettings(): PersistedSettings {
           typeof parsed.narratorEnabled === 'boolean'
             ? parsed.narratorEnabled
             : defaults.narratorEnabled,
-        particleQuality: parsed.particleQuality === 'low' ? 'low' : 'high',
+        particleQuality: sanitizeGraphicsQuality(parsed.particleQuality, defaults.particleQuality),
         showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
         screenShake:
           typeof parsed.screenShake === 'number'
@@ -485,7 +492,7 @@ interface GameStoreState {
   musicVolume: number;
   musicEnabled: boolean;
   narratorEnabled: boolean;
-  particleQuality: 'high' | 'low';
+  particleQuality: GraphicsQuality;
   showFps: boolean;
   screenShake: number;
   colorblindMode: boolean;
@@ -505,6 +512,8 @@ interface GameStoreState {
   // Actions
   setScreen: (screen: AppScreen) => void;
   startQuickMatch: () => void;
+  /** Opens the match setup prepared for local hotseat play (every team controlled by a human). */
+  openLocalMultiplayerSetup: () => void;
   resumeSavedLocalMatch: () => boolean;
   clearPendingResumeSave: () => void;
   startDailyChallenge: () => void;
@@ -567,7 +576,7 @@ interface GameStoreState {
   setMusicVolume: (v: number) => void;
   setMusicEnabled: (enabled: boolean) => void;
   setNarratorEnabled: (enabled: boolean) => void;
-  setParticleQuality: (q: 'high' | 'low') => void;
+  setParticleQuality: (q: GraphicsQuality) => void;
   setShowFps: (show: boolean) => void;
   setScreenShake: (scale: number) => void;
   setColorblindMode: (enabled: boolean) => void;
@@ -659,6 +668,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }));
   },
 
+  openLocalMultiplayerSetup: () => {
+    const base = sanitizeMatchConfig(get().setupConfig);
+    const teams = base.teams.map((t, idx) => ({
+      ...t,
+      controller: 'human' as ControllerType,
+      name: `Jugador ${idx + 1}`,
+    }));
+    set({
+      setupConfig: { ...base, teams, seed: randomSeed(), humanFirst: undefined },
+      screen: 'setup',
+      arsenalOpen: false,
+      pauseOpen: false,
+      photoMode: false,
+    });
+  },
+
   resumeSavedLocalMatch: () => {
     const saved = loadLocalMatch();
     if (!saved) return false;
@@ -710,7 +735,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   startTutorial: () => {
     soundEngine.unlock();
     musicSequencer.notifyUserGesture();
-    const cfg = createTutorialConfig();
+    const profile = get().trainerProfile;
+    const cfg = createTutorialConfig(
+      pickTutorialCast(getUnlockedOfflineSkins(profile), profile.creatureMastery ?? {}),
+    );
     set((s) => ({
       activeMatchConfig: cfg,
       pendingResumeSave: null,
@@ -828,7 +856,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   claimMission: (missionId) => {
     const res = claimMissionReward(missionId);
     if (res.claimed && res.profile) {
-      set({ trainerProfile: res.profile });
+      const counted = { ...res.profile, missionsClaimed: (res.profile.missionsClaimed ?? 0) + 1 };
+      saveTrainerProfile(counted);
+      const evald = evaluateProfileAchievements(counted);
+      set({ trainerProfile: evald.profile });
+      for (const def of evald.newlyUnlocked) {
+        get().pushLiveToast(`🏆 ${def.title}`, `${def.description} (+${def.xpReward} XP)`, '#FACC15');
+      }
     }
     return { claimed: res.claimed, xpAwarded: res.xpAwarded, leveledUp: res.leveledUp };
   },
@@ -1099,6 +1133,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         summary: enrichedSummary,
         humanTeamId: humanTeam.id,
         humanInitialWormCount: humanTeam.members.length,
+        config: cfg,
+        isOnline: isOnlineSession,
       });
 
       // Play tailored outcome sting + Spanish narrator + progression chimes!

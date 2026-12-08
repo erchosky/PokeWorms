@@ -1,4 +1,5 @@
 import { EngineEvent, MatchConfig } from '../engine/types';
+import { getSkinById, POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
 import { WeaponId } from './weapons';
 
 /**
@@ -11,6 +12,7 @@ export type TutorialStepId =
   | 'jump'
   | 'shoot'
   | 'types'
+  | 'roster'
   | 'arsenal'
   | 'grenade'
   | 'finisher';
@@ -31,6 +33,8 @@ export interface TutorialStepDef {
   autoAdvanceMs?: number;
   /** Highlighted text for info beats. */
   emphasis?: boolean;
+  /** Shows the player's Poké-Worm collection (types & roles) under the hint. */
+  showRoster?: boolean;
 }
 
 export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
@@ -44,7 +48,7 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     id: 'jump',
     hintPc: 'Ahora salta',
-    hintTouch: 'Ahora pulsa Salto',
+    hintTouch: 'Ahora pulsa Saltar (dos toques rápidos = mortal hacia atrás)',
     keys: ['Enter'],
   },
   {
@@ -61,9 +65,17 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     emphasis: true,
   },
   {
+    id: 'roster',
+    hintPc: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
+    hintTouch: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
+    autoAdvanceMs: 6500,
+    emphasis: true,
+    showRoster: true,
+  },
+  {
     id: 'arsenal',
     hintPc: 'Abre el arsenal (o clic derecho) y elige Bomba Germen',
-    hintTouch: 'Toca «Armas» y elige Bomba Germen',
+    hintTouch: 'Toca tu arma (o «Coger otra arma») y elige Bomba Germen',
     keys: ['Tab'],
     loadout: { weapons: ['flamethrower', 'seed_bomb'], select: 'flamethrower' },
   },
@@ -112,6 +124,7 @@ export function isTutorialStepComplete(step: TutorialStepDef, ctx: TutorialProgr
     case 'shoot':
       return ev?.type === 'damage' && ev.wormId !== undefined && ev.wormId === ctx.dummyId;
     case 'types':
+    case 'roster':
       return ctx.elapsedMs >= (step.autoAdvanceMs ?? 0);
     case 'arsenal':
       return ctx.selectedWeapon === 'seed_bomb';
@@ -128,7 +141,34 @@ export function isTutorialStepComplete(step: TutorialStepDef, ctx: TutorialProgr
   }
 }
 
-export function createTutorialConfig(): MatchConfig {
+/** Grass-type training dummies (the lesson is "Fire beats Grass", so the dummy must be Grass). */
+const GRASS_DUMMIES: readonly PokemonSkinId[] = POKEMON_SKINS.filter((s) => s.type === 'grass').map((s) => s.id);
+
+/**
+ * Picks the tutorial cast from the player's own collection: their most played unlocked
+ * Poké-Worm (or a random unlocked one) against an unlocked Grass-type dummy when possible.
+ */
+export function pickTutorialCast(
+  unlocked: ReadonlySet<PokemonSkinId>,
+  mastery: Record<string, { matches: number }> = {},
+  random: () => number = Math.random,
+): { playerSkinId: PokemonSkinId; dummySkinId: PokemonSkinId } {
+  const owned = POKEMON_SKINS.map((s) => s.id).filter((id) => unlocked.has(id));
+  const pool = owned.length > 0 ? owned : (['charizorm'] as PokemonSkinId[]);
+  const favorite = [...pool]
+    .filter((id) => (mastery[id]?.matches ?? 0) > 0)
+    .sort((a, b) => (mastery[b]?.matches ?? 0) - (mastery[a]?.matches ?? 0))[0];
+  const playerSkinId = favorite ?? pool[Math.floor(random() * pool.length)] ?? 'charizorm';
+  const dummyPool = GRASS_DUMMIES.filter((id) => id !== playerSkinId);
+  const ownedDummies = dummyPool.filter((id) => unlocked.has(id));
+  const dummies = ownedDummies.length > 0 ? ownedDummies : dummyPool;
+  const dummySkinId = dummies[Math.floor(random() * dummies.length)] ?? 'venuworm';
+  return { playerSkinId, dummySkinId };
+}
+
+export function createTutorialConfig(cast?: { playerSkinId: PokemonSkinId; dummySkinId: PokemonSkinId }): MatchConfig {
+  const playerSkin = getSkinById(cast?.playerSkinId ?? 'charizorm');
+  const dummySkin = getSkinById(cast?.dummySkinId ?? 'venuworm');
   return {
     teams: [
       {
@@ -136,14 +176,14 @@ export function createTutorialConfig(): MatchConfig {
         name: 'Tú',
         color: '#EF4444',
         controller: 'human',
-        members: [{ name: 'Charizorm', skinId: 'charizorm', heldItem: 'none' }],
+        members: [{ name: playerSkin.name, skinId: playerSkin.id, heldItem: 'none' }],
       },
       {
         id: 'team_2',
         name: 'Muñeco de práctica',
         color: '#3B82F6',
         controller: 'ai_novice',
-        members: [{ name: 'Venuworm', skinId: 'venuworm', heldItem: 'none' }],
+        members: [{ name: dummySkin.name, skinId: dummySkin.id, heldItem: 'none' }],
       },
     ],
     biome: 'kanto_meadow',

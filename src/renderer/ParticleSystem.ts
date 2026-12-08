@@ -1,3 +1,4 @@
+import { GraphicsQuality } from './graphicsQuality';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { assetLoader } from './AssetLoader';
@@ -47,7 +48,8 @@ interface AmbientParticle {
 }
 
 const MAX_PARTICLES_HIGH = 300;
-const MAX_PARTICLES_LOW = 140;
+const MAX_PARTICLES_MEDIUM = 210;
+const MAX_PARTICLES_LOW = 110;
 const MAX_FLOATING_TEXTS = 20;
 
 let cachedStarSprite: HTMLCanvasElement | null = null;
@@ -134,7 +136,7 @@ export class ParticleSystem {
   private textOverwriteCursor: number = 0;
 
   private ambient: AmbientParticle[] = [];
-  private quality: 'high' | 'low' = 'high';
+  private quality: GraphicsQuality = 'high';
   private biomeId: BiomeId = 'kanto_meadow';
   private terrainCheck: ((x: number, y: number) => boolean) | null = null;
 
@@ -171,7 +173,7 @@ export class ParticleSystem {
   }
 
   private get maxParticles(): number {
-    return this.quality === 'high' ? MAX_PARTICLES_HIGH : MAX_PARTICLES_LOW;
+    return this.quality === 'high' ? MAX_PARTICLES_HIGH : this.quality === 'medium' ? MAX_PARTICLES_MEDIUM : MAX_PARTICLES_LOW;
   }
 
   setTerrainCollisionCheck(fn: ((x: number, y: number) => boolean) | null): void {
@@ -215,7 +217,7 @@ export class ParticleSystem {
     p.bouncesLeft = bouncesLeft;
   }
 
-  setQuality(q: 'high' | 'low'): void {
+  setQuality(q: GraphicsQuality): void {
     if (this.quality === q) return;
     this.quality = q;
     if (this.ambient.length > 0) {
@@ -230,7 +232,7 @@ export class ParticleSystem {
     this.biomeId = biomeId;
     const biome = getBiomeById(biomeId);
     this.ambient = [];
-    const count = this.quality === 'high' ? 48 : 20;
+    const count = this.quality === 'high' ? 56 : this.quality === 'medium' ? 32 : 14;
     for (let i = 0; i < count; i++) {
       this.ambient.push({
         x: Math.random() * WORLD_WIDTH,
@@ -259,7 +261,7 @@ export class ParticleSystem {
     colorOverride?: string,
     debrisPalette?: readonly string[],
   ): void {
-    const mult = this.quality === 'high' ? 1 : 0.5;
+    const mult = this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.75 : 0.45;
     const biome = getBiomeById(this.biomeId);
 
     this.allocParticle(
@@ -343,7 +345,7 @@ export class ParticleSystem {
   }
 
   spawnDebrisBurst(x: number, y: number, color: string, count: number = 10): void {
-    const n = Math.max(3, Math.round(count * (this.quality === 'high' ? 1 : 0.5)));
+    const n = Math.max(3, Math.round(count * (this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.75 : 0.45)));
     for (let i = 0; i < n; i++) {
       const ang = -Math.PI * 0.08 - Math.random() * Math.PI * 0.84;
       const spd = 70 + Math.random() * 190;
@@ -366,7 +368,7 @@ export class ParticleSystem {
   }
 
   spawnBounceStars(x: number, y: number): void {
-    const count = this.quality === 'high' ? 6 : 3;
+    const count = this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
       const spd = 65 + Math.random() * 120;
@@ -388,7 +390,7 @@ export class ParticleSystem {
   }
 
   spawnSkidDust(x: number, y: number): void {
-    const count = this.quality === 'high' ? 3 : 1;
+    const count = this.quality === 'high' ? 3 : this.quality === 'medium' ? 2 : 1;
     for (let i = 0; i < count; i++) {
       this.allocParticle(
         x + (Math.random() - 0.5) * 10,
@@ -424,7 +426,7 @@ export class ParticleSystem {
   }
 
   spawnSplash(x: number, y: number, isLava: boolean, intensity: number = 1): void {
-    const count = Math.round(16 * intensity * (this.quality === 'high' ? 1 : 0.6));
+    const count = Math.round(16 * intensity * (this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.8 : 0.5));
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
       const spd = (110 + Math.random() * 220) * intensity;
@@ -486,12 +488,14 @@ export class ParticleSystem {
     }
     slot.x = x;
     slot.y = y;
-    slot.vy = -44;
+    // Long enough to read: ~2s, plus a little more for longer messages
+    const life = Math.min(3.2, 1.9 + Math.max(0, text.length - 8) * 0.045);
+    slot.vy = -30;
     slot.text = text;
     slot.color = color;
     slot.scale = scale;
-    slot.life = 1.35;
-    slot.maxLife = 1.35;
+    slot.life = life;
+    slot.maxLife = life;
     slot.sprite = getOrBakeFloatingText(text, color);
   }
 

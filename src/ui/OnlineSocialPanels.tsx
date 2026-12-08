@@ -861,6 +861,10 @@ export function AccountTabPanel() {
             <p className="text-[0.6875rem] text-slate-400">
               Elimina permanentemente tu cuenta, sesiones, amigos, historial, reportes y datos asociados.
             </p>
+            <p className="text-[0.6875rem] text-slate-400">
+              Con cuenta registrada, el servidor guarda un resumen de tus partidas (también offline: resultado, daño,
+              KOs, mapa y equipo) para estadísticas y equilibrado del juego. Se borra junto con tu cuenta.
+            </p>
           </div>
           {!confirmDelete && (
             <button

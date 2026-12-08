@@ -89,3 +89,70 @@ export function onFullscreenChange(cb: () => void): () => void {
     document.removeEventListener('webkitfullscreenchange', cb);
   };
 }
+
+/** iPhone/iPod Safari (and iOS in-app browsers): no element fullscreen, only "Add to Home Screen". */
+export function isIosBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const iPadOs = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1;
+  return /iPhone|iPod|iPad/.test(ua) || iPadOs;
+}
+
+function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(pointer: coarse)').matches
+    : false;
+}
+
+/**
+ * Phones/tablets: go fullscreen (and landscape) when a match is launched from a button tap,
+ * so Android's browser bars never eat the battlefield. Must run inside the tap handler.
+ */
+export function autoFullscreenOnTouch(): void {
+  if (!isCoarsePointer() || !isFullscreenSupported() || getFullscreenElement()) return;
+  void enterFullscreenLandscape();
+}
+
+// ---- PWA install prompt (Android Chrome/Edge): installed app always opens full screen ----
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+let deferredInstall: BeforeInstallPromptEvent | null = null;
+const installListeners = new Set<() => void>();
+
+export function captureInstallPrompt(): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e as BeforeInstallPromptEvent;
+    installListeners.forEach((cb) => cb());
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    installListeners.forEach((cb) => cb());
+  });
+}
+
+export function canPromptInstall(): boolean {
+  return deferredInstall !== null;
+}
+
+export function onInstallAvailabilityChange(cb: () => void): () => void {
+  installListeners.add(cb);
+  return () => installListeners.delete(cb);
+}
+
+export async function promptInstall(): Promise<boolean> {
+  const ev = deferredInstall;
+  if (!ev) return false;
+  deferredInstall = null;
+  installListeners.forEach((cb) => cb());
+  try {
+    await ev.prompt();
+    return (await ev.userChoice).outcome === 'accepted';
+  } catch {
+    return false;
+  }
+}

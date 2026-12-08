@@ -463,6 +463,17 @@ export class AccountStore {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS player_activity (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_player_activity_created ON player_activity(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_player_activity_user ON player_activity(user_id, created_at DESC);
     `);
   }
 
@@ -598,6 +609,7 @@ export class AccountStore {
       DELETE FROM pair_daily_matches;
       DELETE FROM bans;
       DELETE FROM reports;
+      DELETE FROM player_activity;
       DELETE FROM accounts;
     `);
     this.leaderboardVersion++;
@@ -1787,6 +1799,146 @@ export class AccountStore {
       kos: r.kos,
       playedAt: r.played_at,
     }));
+  }
+
+  // ==================== ADMIN TOOLS (owner of the server) ====================
+
+  /** Small key/value persistence for server-wide state (e.g. balance telemetry totals). */
+  readMeta(key: string): string | null {
+    const row = this.stmt('SELECT value FROM server_meta WHERE key = ?').get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  writeMeta(key: string, value: string): void {
+    this.stmt('INSERT OR REPLACE INTO server_meta (key, value) VALUES (?, ?)').run(key, value);
+  }
+
+  /** Logs what a registered player did (e.g. an offline match) so the server owner can follow it. */
+  recordActivity(userId: string, kind: string, detail: Record<string, unknown>): void {
+    const json = JSON.stringify(detail).slice(0, 2000);
+    this.stmt('INSERT INTO player_activity (user_id, kind, detail, created_at) VALUES (?, ?, ?, ?)').run(
+      userId,
+      kind.slice(0, 32),
+      json,
+      Date.now(),
+    );
+    // Keep the table bounded (newest 20k rows)
+    if (Math.random() < 0.02) {
+      this.stmt(
+        'DELETE FROM player_activity WHERE id NOT IN (SELECT id FROM player_activity ORDER BY created_at DESC LIMIT 20000)',
+      ).run();
+    }
+  }
+
+  /** Newest activity first: offline matches reported by clients + online ranked/casual matches. */
+  adminListActivity(limit: number = 100, username?: string): {
+    username: string;
+    displayName: string;
+    kind: string;
+    detail: Record<string, unknown>;
+    at: number;
+  }[] {
+    const lim = Math.max(1, Math.min(500, Math.floor(limit)));
+    const user = username ? this.getAccountRowByUsername(username) : undefined;
+    if (username && !user) return [];
+    const where = user ? 'WHERE a.id = ?' : '';
+    const args = user ? [user.id, lim] : [lim];
+    const offline = this.stmt(
+      `SELECT a.username, a.display_name, p.kind, p.detail, p.created_at AS at
+       FROM player_activity p JOIN accounts a ON a.id = p.user_id ${where}
+       ORDER BY p.created_at DESC LIMIT ?`,
+    ).all(...args) as { username: string; display_name: string; kind: string; detail: string; at: number }[];
+    const online = this.stmt(
+      `SELECT a.username, a.display_name, m.mode, m.outcome, m.elo_delta, m.damage_dealt, m.kos, m.played_at AS at
+       FROM match_history m JOIN accounts a ON a.id = m.user_id ${where}
+       ORDER BY m.played_at DESC LIMIT ?`,
+    ).all(...args) as {
+      username: string;
+      display_name: string;
+      mode: string;
+      outcome: string;
+      elo_delta: number;
+      damage_dealt: number;
+      kos: number;
+      at: number;
+    }[];
+    const parse = (raw: string): Record<string, unknown> => {
+      try {
+        const v = JSON.parse(raw) as unknown;
+        return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+      } catch {
+        return {};
+      }
+    };
+    return [
+      ...offline.map((r) => ({ username: r.username, displayName: r.display_name, kind: r.kind, detail: parse(r.detail), at: r.at })),
+      ...online.map((r) => ({
+        username: r.username,
+        displayName: r.display_name,
+        kind: `online_${r.mode}`,
+        detail: { outcome: r.outcome, eloDelta: r.elo_delta, damage: r.damage_dealt, kos: r.kos },
+        at: r.at,
+      })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, lim);
+  }
+
+  /** Every registered account with its headline numbers (no secrets). */
+  adminListAccounts(limit: number = 200): {
+    username: string;
+    displayName: string;
+    createdAt: number;
+    lastSeenAt: number;
+    matchesPlayed: number;
+    totalKos: number;
+    elo1v1: number;
+    elo4v4: number;
+    hasRecoveryCode: boolean;
+    offlineMatches: number;
+  }[] {
+    const lim = Math.max(1, Math.min(1000, Math.floor(limit)));
+    const rows = this.stmt(
+      `SELECT a.username, a.display_name, a.created_at, a.last_seen_at, a.matches_played, a.total_kos,
+              a.elo_1v1, a.elo_4v4, a.recovery_hash,
+              (SELECT COUNT(*) FROM player_activity p WHERE p.user_id = a.id AND p.kind = 'offline_match') AS offline_matches
+       FROM accounts a ORDER BY a.last_seen_at DESC LIMIT ?`,
+    ).all(lim) as {
+      username: string;
+      display_name: string;
+      created_at: number;
+      last_seen_at: number;
+      matches_played: number;
+      total_kos: number;
+      elo_1v1: number;
+      elo_4v4: number;
+      recovery_hash: string | null;
+      offline_matches: number;
+    }[];
+    return rows.map((r) => ({
+      username: r.username,
+      displayName: r.display_name,
+      createdAt: r.created_at,
+      lastSeenAt: r.last_seen_at,
+      matchesPlayed: r.matches_played,
+      totalKos: r.total_kos,
+      elo1v1: r.elo_1v1,
+      elo4v4: r.elo_4v4,
+      hasRecoveryCode: Boolean(r.recovery_hash),
+      offlineMatches: Number(r.offline_matches) || 0,
+    }));
+  }
+
+  /**
+   * Server owner helps a player who lost both password and recovery code: issues a NEW one-time
+   * recovery code (the old one stops working). The player then uses "¿Olvidaste tu contraseña?".
+   */
+  async adminIssueRecoveryCode(username: string): Promise<{ username: string; recoveryCode: string }> {
+    const acc = this.getAccountRowByUsername(username);
+    if (!acc) throw new Error('No existe ninguna cuenta con ese usuario.');
+    const recoveryCode = await this.issueRecoveryCode(acc.id);
+    securityLogger.log('RECOVERY_CODE_ADMIN_ISSUED', 'warn', { username: acc.username }, { userId: acc.id });
+    return { username: acc.username, recoveryCode };
   }
 
   close(): void {

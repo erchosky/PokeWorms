@@ -179,6 +179,36 @@ describe('Debug-audit fixes', () => {
     expect(MATCH_GAMEPLAY_SFX).toContain('explosion_small');
   });
 
+  it('admin tools: owner can issue a fresh recovery code, list players and follow their activity', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkw-admin-'));
+    const store = new AccountStore(path.join(tmpDir, 'test.sqlite'));
+    try {
+      const reg = await store.register('perdido', 'Pikachu!2026', 'Perdido', 'pikaworm');
+      await expect(store.adminIssueRecoveryCode('noexiste')).rejects.toThrow();
+      const issued = await store.adminIssueRecoveryCode('Perdido');
+      expect(issued.username).toBe('perdido');
+      expect(issued.recoveryCode).not.toBe(reg.recoveryCode);
+      // The code the player had before stops working; the one the owner sent works
+      await expect(store.recoverWithCode('perdido', reg.recoveryCode!, 'Charmander!2026')).rejects.toThrow();
+      await expect(store.recoverWithCode('perdido', issued.recoveryCode, 'Charmander!2026')).resolves.toBeTruthy();
+
+      store.recordActivity(reg.account.id, 'offline_match', { mode: 'vs_cpu', outcome: 'win', kos: 2 });
+      const activity = store.adminListActivity(10);
+      expect(activity[0]).toMatchObject({ username: 'perdido', kind: 'offline_match' });
+      expect(activity[0].detail.outcome).toBe('win');
+      expect(store.adminListActivity(10, 'otro')).toEqual([]);
+
+      const players = store.adminListAccounts();
+      expect(players[0]).toMatchObject({ username: 'perdido', offlineMatches: 1, hasRecoveryCode: true });
+
+      store.writeMeta('k', 'v');
+      expect(store.readMeta('k')).toBe('v');
+    } finally {
+      store.close?.();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('password recovery: code at signup, reset with it, used code stops working, regeneration', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkw-recover-'));
     const store = new AccountStore(path.join(tmpDir, 'test.sqlite'));

@@ -2,7 +2,7 @@ import { memo, useMemo, useState } from 'react';
 import { Lock, Volume2 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
 import { getSkinLore, POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
-import { getMasteryTier, getUnlockedOfflineSkins } from '../data/progression';
+import { getMasteryTier, getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
 import { tr } from '../i18n';
 import {
   ALL_TYPES,
@@ -122,10 +122,10 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                   </span>
                   {!isUnlocked && (
                     <span
-                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-950/90 text-amber-300"
-                      title="Desbloquea subiendo de nivel offline (disponible gratis en Online)"
+                      className="absolute top-1 right-1 px-1 py-0.5 rounded-md bg-slate-950/90 text-amber-300 inline-flex items-center gap-0.5 text-[0.625rem] font-black"
+                      title={`Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skin.id)} de Entrenador (en Online siempre disponible)`}
                     >
-                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      <Lock className="w-3 h-3" aria-hidden="true" /> Nv {getSkinUnlockLevel(skin.id)}
                     </span>
                   )}
                 </button>
