@@ -21,6 +21,9 @@ import {
   X,
 } from 'lucide-react';
 import { getHeldItemById } from '../data/heldItems';
+import { ROLE_META } from '../data/pokemonSkins';
+import { isShinyActive } from '../data/progression';
+import { useOnlineStore } from '../store/useOnlineStore';
 import { TYPE_META } from '../data/typeChart';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
@@ -88,6 +91,156 @@ function useStickyBanner(text: string | null | undefined, color: string | undefi
     };
   }, [text, color]);
   return banner;
+}
+
+/** How long the turn portrait card stays up (the engine's TURN_INTRO lasts 1 s; this reads better). */
+const TURN_CARD_MS = 2100;
+
+interface TurnCardData {
+  key: string;
+  skinId: HudSnapshot['activeWormSkinId'];
+  name: string;
+  teamName: string;
+  color: string;
+  type: HudSnapshot['activeWormType'];
+  role: HudSnapshot['activeWormRole'];
+  hp: number;
+  maxHp: number;
+  tag: string | null;
+  shiny: boolean;
+  fading: boolean;
+}
+
+/**
+ * Big portrait of the Poké-Worm whose turn starts (replaces the plain "Turno de X" text), so the
+ * characters read clearly even on phones where the worms themselves are a few dozen pixels tall.
+ */
+function useTurnCard(hud: HudSnapshot): TurnCardData | null {
+  const [card, setCard] = useState<TurnCardData | null>(null);
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const profile = useGameStore((s) => s.trainerProfile);
+  const onlinePlayerId = useOnlineStore((s) => s.playerId);
+  const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
+  const turnKey =
+    hud.phase === 'TURN_INTRO' && hud.activeWormId
+      ? `${hud.activeWormId}:${hud.roundCount}:${hud.activeTeamTurnNumber}`
+      : null;
+
+  // Derived state: a new turn builds the card once (adjusting state during render, not in an effect)
+  if (turnKey && turnKey !== shownKey) {
+    const team = hud.teams.find((t) => t.id === hud.activeTeamId);
+    const ownWorm = inOnlineMatch
+      ? Boolean(onlinePlayerId) && hud.activeWormOwnerPlayerId === onlinePlayerId
+      : hud.activeTeamController === 'human';
+    setShownKey(turnKey);
+    setCard({
+      key: turnKey,
+      skinId: hud.activeWormSkinId,
+      name: hud.activeWormName,
+      teamName: team?.name ?? '',
+      color: team?.color ?? hud.bannerColor ?? '#FACC15',
+      type: hud.activeWormType,
+      role: hud.activeWormRole,
+      hp: Math.max(0, Math.round(hud.activeWormHp)),
+      maxHp: Math.max(1, hud.activeWormMaxHp),
+      tag:
+        hud.activeWormBotControlled || hud.activeTeamController !== 'human'
+          ? /cpu/i.test(team?.name ?? '')
+            ? null
+            : 'CPU'
+          : hud.activeWormOwnerName && hud.activeWormOwnerName !== hud.activeWormName
+            ? hud.activeWormOwnerName
+            : null,
+      shiny: ownWorm && isShinyActive(profile, hud.activeWormSkinId),
+      fading: false,
+    });
+  }
+
+  useEffect(() => {
+    if (!shownKey) return undefined;
+    const fadeId = window.setTimeout(
+      () => setCard((c) => (c && c.key === shownKey ? { ...c, fading: true } : c)),
+      TURN_CARD_MS,
+    );
+    const clearId = window.setTimeout(
+      () => setCard((c) => (c && c.key === shownKey ? null : c)),
+      TURN_CARD_MS + 450,
+    );
+    return () => {
+      window.clearTimeout(fadeId);
+      window.clearTimeout(clearId);
+    };
+  }, [shownKey]);
+
+  return card;
+}
+
+function TurnPortraitCard({ card }: { card: TurnCardData }) {
+  const tMeta = TYPE_META[card.type];
+  const rMeta = ROLE_META[card.role];
+  const hpPct = Math.round((card.hp / card.maxHp) * 100);
+  // mb-[..vh] lifts the card into the upper third: the camera centres the active worm, so a centred card would hide it
+  return (
+    <div
+      key={card.key}
+      role="status"
+      aria-live="polite"
+      className={`animate-pop-in max-w-[92vw] mb-[34vh] short:mb-[44vh] flex items-center gap-3 short:gap-2 pl-2 pr-5 py-2 short:py-1 short:pr-3 rounded-2xl bg-slate-950/95 comic-border transition-opacity duration-500 ${
+        card.fading ? 'opacity-0' : 'opacity-100'
+      }`}
+      style={{ boxShadow: `0 0 0 3px ${card.color}55, 0 10px 30px rgba(0,0,0,0.45)` }}
+    >
+      <div
+        className="shrink-0 rounded-xl border-2 flex items-center justify-center"
+        style={{
+          borderColor: card.color,
+          background: `radial-gradient(circle at 50% 40%, ${tMeta.color}66 0%, rgba(15,23,42,0.95) 75%)`,
+        }}
+      >
+        <span className="block short:hidden">
+          <WormPreviewCanvas skinId={card.skinId} size={92} celebrating={false} shiny={card.shiny} />
+        </span>
+        <span className="hidden short:block">
+          <WormPreviewCanvas skinId={card.skinId} size={58} celebrating={false} shiny={card.shiny} />
+        </span>
+      </div>
+      <div className="min-w-0 flex flex-col gap-1 short:gap-0.5">
+        <span className="text-[0.6875rem] short:text-[0.625rem] font-black uppercase tracking-widest" style={{ color: card.color }}>
+          Turno de {card.teamName}
+          {card.tag ? <span className="text-slate-400"> · {card.tag}</span> : null}
+        </span>
+        <span className="text-2xl sm:text-3xl short:text-lg font-black text-white leading-none comic-outline-sm truncate">
+          {card.name}
+          {card.shiny ? <span className="ml-1 text-fuchsia-300" aria-label="variocolor">✨</span> : null}
+        </span>
+        <span className="flex items-center gap-1.5 flex-wrap">
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.625rem] font-black uppercase border border-black/40"
+            style={{ backgroundColor: tMeta.color, color: tMeta.textColor }}
+          >
+            <TypeSpriteIcon type={card.type} size={12} className="w-3 h-3" />
+            {tMeta.label}
+          </span>
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.625rem] font-black bg-slate-900 border border-slate-700"
+            style={{ color: rMeta.color }}
+          >
+            <RoleSpriteIcon role={card.role} size={12} className="w-3 h-3" />
+            {rMeta.label}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[0.625rem] font-black text-slate-200 tabular-nums">
+            <span className="w-14 short:w-10 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <span
+                className={`block h-full ${hpPct > 50 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500'}`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </span>
+            {card.hp} HP
+          </span>
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /** Max gap between two taps for a back-flip (the single tap waits this long before jumping). */
@@ -193,6 +346,7 @@ export const GameHUD = memo(function GameHUD({
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
   const [favWheelOpen, setFavWheelOpen] = useState(false);
   const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
+  const turnCard = useTurnCard(hud);
   const [hasGamepad, setHasGamepad] = useState(false);
 
   useEffect(() => {
@@ -604,7 +758,9 @@ export const GameHUD = memo(function GameHUD({
             ★ KILL-CAM · CÁMARA LENTA ★
           </div>
         )}
-        {banner && (
+        {turnCard && !hud.killCamActive && <TurnPortraitCard card={turnCard} />}
+        {/* The portrait card replaces the engine's plain "Turno de X" banner */}
+        {banner && !banner.text.startsWith('Turno de ') && (
           <div
             key={banner.key}
             className={`animate-pop-in max-w-[92vw] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center transition-opacity duration-500 ${

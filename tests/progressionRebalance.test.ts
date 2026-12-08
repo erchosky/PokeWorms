@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POKEDEX_ENTRIES } from '../src/data/pokedexEntries';
+import { POKEMON_SKINS } from '../src/data/pokemonSkins';
+import {
+  ACHIEVEMENT_SKIN_REWARDS,
+  ACHIEVEMENTS,
+  getEffectiveCosmetics,
+  getLevelRewardLabels,
+  getRewardLevels,
+  getSkinUnlockLabel,
+  getUnlockedOfflineSkins,
+  isShinyActive,
+  isShinyUnlocked,
+  LAST_SKIN_LEVEL,
+  LEVEL_UNLOCK_SKINS,
+  loadTrainerProfile,
+  SHINY_CHARM_LEVEL,
+  STARTER_UNLOCKED_SKINS,
+  TrainerProfile,
+  xpRequiredForLevel,
+} from '../src/data/progression';
+import { Camera } from '../src/engine/Camera';
+import { recolorShiny } from '../src/renderer/SpriteLoader';
+
+function installMemoryStorage(): Map<string, string> {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  });
+  return store;
+}
+
+function profileAt(level: number, extra: Partial<TrainerProfile> = {}): TrainerProfile {
+  return { ...loadTrainerProfile(), xp: xpRequiredForLevel(level), level, legacyUnlockedSkins: [], ...extra };
+}
+
+describe('offline unlock rebalance', () => {
+  beforeEach(() => {
+    installMemoryStorage();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('every Poké-Worm has exactly one way to be unlocked', () => {
+    const sources = [...STARTER_UNLOCKED_SKINS, ...LEVEL_UNLOCK_SKINS, ...Object.values(ACHIEVEMENT_SKIN_REWARDS)];
+    expect(new Set(sources).size).toBe(sources.length);
+    expect(new Set(sources)).toEqual(new Set(POKEMON_SKINS.map((s) => s.id)));
+  });
+
+  it('achievement rewards point at real achievements', () => {
+    const ids = new Set(ACHIEVEMENTS.map((a) => a.id));
+    for (const achId of Object.keys(ACHIEVEMENT_SKIN_REWARDS)) expect(ids.has(achId)).toBe(true);
+    // Collection achievements must not gift a skin (they depend on the collection itself)
+    expect(ACHIEVEMENT_SKIN_REWARDS.collector_all).toBeUndefined();
+    expect(ACHIEVEMENT_SKIN_REWARDS.collector_20).toBeUndefined();
+  });
+
+  it('levels give 2 Poké-Worms each until the level track ends', () => {
+    expect(getUnlockedOfflineSkins(profileAt(1)).size).toBe(STARTER_UNLOCKED_SKINS.length);
+    expect(getUnlockedOfflineSkins(profileAt(2)).size).toBe(STARTER_UNLOCKED_SKINS.length + 2);
+    expect(getUnlockedOfflineSkins(profileAt(LAST_SKIN_LEVEL)).size).toBe(
+      STARTER_UNLOCKED_SKINS.length + LEVEL_UNLOCK_SKINS.length,
+    );
+    expect(getUnlockedOfflineSkins(profileAt(50)).size).toBe(
+      STARTER_UNLOCKED_SKINS.length + LEVEL_UNLOCK_SKINS.length,
+    );
+  });
+
+  it('an achievement unlocks its Poké-Worm', () => {
+    const p = profileAt(1, { unlockedAchievements: ['beat_champion'] });
+    expect(getUnlockedOfflineSkins(p).has('mewtworm')).toBe(true);
+    expect(getSkinUnlockLabel('mewtworm')).toContain('Logro');
+  });
+
+  it('old saves keep every Poké-Worm the previous rule had given them', () => {
+    // v2 envelope at Trainer Level 15 (the old rule had the whole original roster unlocked by then)
+    localStorage.setItem(
+      'pokeworms_trainer_profile_v2',
+      JSON.stringify({ schemaVersion: 2, data: { xp: xpRequiredForLevel(15), level: 15, unlockedAchievements: [] } }),
+    );
+    const migrated = loadTrainerProfile();
+    expect(migrated.legacyUnlockedSkins?.length).toBe(40);
+    expect(getUnlockedOfflineSkins(migrated).size).toBeGreaterThanOrEqual(40);
+    // A fresh v3 save does not invent legacy unlocks
+    localStorage.clear();
+    expect(loadTrainerProfile().legacyUnlockedSkins).toEqual([]);
+  });
+
+  it('levels past the creature track still give rewards up to 50', () => {
+    const levels = getRewardLevels(50);
+    expect(levels.some((lv) => lv > LAST_SKIN_LEVEL + 15)).toBe(true);
+    expect(getLevelRewardLabels(50).join(' ')).toContain('Leyenda');
+    expect(getLevelRewardLabels(SHINY_CHARM_LEVEL).join(' ')).toContain('Amuleto Iris');
+  });
+
+  it('locked cosmetics fall back to the free default', () => {
+    const low = profileAt(1, { cosmetics: { tombstoneStyle: 'skull', shotTrailStyle: 'rainbow', trainerBanner: 'ghost' } });
+    expect(getEffectiveCosmetics(low)).toEqual({ tombstoneStyle: 'pokeball', shotTrailStyle: 'classic', trainerBanner: 'kanto' });
+    const high = { ...low, level: 40 };
+    expect(getEffectiveCosmetics(high).tombstoneStyle).toBe('skull');
+  });
+
+  it('shinies come from mastery (Gold, or Silver after the Iris Charm) and can be switched off', () => {
+    const silver = { matches: 6, kos: 2, damage: 0 }; // score 190
+    const gold = { matches: 15, kos: 5, damage: 0 }; // score 475
+    expect(isShinyUnlocked(profileAt(10, { creatureMastery: { pikaworm: silver } }), 'pikaworm')).toBe(false);
+    expect(isShinyUnlocked(profileAt(10, { creatureMastery: { pikaworm: gold } }), 'pikaworm')).toBe(true);
+    expect(isShinyUnlocked(profileAt(SHINY_CHARM_LEVEL, { creatureMastery: { pikaworm: silver } }), 'pikaworm')).toBe(true);
+    const off = profileAt(10, { creatureMastery: { pikaworm: gold }, shinyDisabled: ['pikaworm'] });
+    expect(isShinyActive(off, 'pikaworm')).toBe(false);
+  });
+
+  it('every Poké-Worm has a comic Pokédex entry in both languages', () => {
+    for (const skin of POKEMON_SKINS) {
+      const e = POKEDEX_ENTRIES[skin.id];
+      expect(e.entry.es.length).toBeGreaterThan(20);
+      expect(e.entry.en.length).toBeGreaterThan(20);
+      expect(e.likes.es && e.hates.es && e.likes.en && e.hates.en).toBeTruthy();
+    }
+  });
+});
+
+describe('shiny recolour', () => {
+  it('rotates coloured pixels but keeps outline, greys and transparency', () => {
+    const px = new Uint8ClampedArray([
+      230, 40, 40, 255, // saturated red -> recoloured
+      20, 20, 22, 255, // outline ink -> untouched
+      200, 200, 200, 255, // grey -> untouched
+      230, 40, 40, 0, // transparent -> untouched
+    ]);
+    recolorShiny(px, 180);
+    expect([px[0], px[1], px[2]]).not.toEqual([230, 40, 40]);
+    expect([px[4], px[5], px[6]]).toEqual([20, 20, 22]);
+    expect([px[8], px[9], px[10]]).toEqual([200, 200, 200]);
+    expect([px[12], px[13], px[14]]).toEqual([230, 40, 40]);
+  });
+});
+
+describe('cinematic camera', () => {
+  const settle = (cam: Camera, seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) cam.update(1 / 60);
+  };
+
+  it('zooms in for the turn close-up and returns when told', () => {
+    const cam = new Camera();
+    cam.setViewport(1280, 720);
+    const base = cam.targetZoom;
+    cam.setAutoZoom(cam.cinematicFactors().intro);
+    settle(cam, 3);
+    expect(cam.zoom).toBeGreaterThan(base * 1.25);
+    cam.setAutoZoom(1);
+    settle(cam, 4);
+    expect(Math.abs(cam.zoom - base)).toBeLessThan(0.01);
+  });
+
+  it('never exceeds the zoom limits on any screen', () => {
+    for (const [w, h] of [
+      [740, 360],
+      [1280, 720],
+      [2560, 1305],
+      [3840, 2160],
+      [5120, 1440],
+    ]) {
+      const cam = new Camera();
+      cam.setViewport(w, h);
+      cam.targetZoom = cam.maxZoom;
+      cam.setAutoZoom(cam.cinematicFactors().intro);
+      settle(cam, 3);
+      expect(cam.zoom).toBeLessThanOrEqual(cam.maxZoom + 1e-6);
+    }
+  });
+
+  it('manual zoom suspends the cinematic factor until the next turn', () => {
+    const cam = new Camera();
+    cam.setViewport(1280, 720);
+    cam.setAutoZoom(1.3);
+    settle(cam, 2);
+    cam.adjustZoom(-0.1);
+    cam.setAutoZoom(1.3);
+    expect(cam.autoZoomTarget).toBe(1);
+    cam.resetTurnZoomOverride();
+    cam.setAutoZoom(1.3);
+    expect(cam.autoZoomTarget).toBe(1.3);
+  });
+
+  it('does nothing when the setting is off', () => {
+    const cam = new Camera();
+    cam.setViewport(1280, 720);
+    cam.autoZoomEnabled = false;
+    const base = cam.targetZoom;
+    cam.setAutoZoom(1.4);
+    settle(cam, 3);
+    expect(Math.abs(cam.zoom - base)).toBeLessThan(0.01);
+  });
+});

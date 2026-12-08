@@ -345,6 +345,25 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
                       .join(', ')}
                   </p>
                 )}
+                {(lastProgressionReward.levelRewards?.length ?? 0) > 0 && (
+                  <p className="text-xs font-bold text-amber-200">
+                    Recompensas de nivel: {lastProgressionReward.levelRewards!.join(' · ')}
+                  </p>
+                )}
+                {(lastProgressionReward.masteryUps?.length ?? 0) > 0 && (
+                  <p className="text-xs font-bold text-orange-200">
+                    Maestría:{' '}
+                    {lastProgressionReward.masteryUps!
+                      .map((m) => `${getSkinById(m.skinId).name} → ${m.tier === 'gold' ? 'Oro' : m.tier === 'silver' ? 'Plata' : 'Bronce'}`)
+                      .join(' · ')}
+                  </p>
+                )}
+                {(lastProgressionReward.newShinies?.length ?? 0) > 0 && (
+                  <p className="text-xs font-black text-fuchsia-300">
+                    ✨ ¡Variocolor desbloqueado! {lastProgressionReward.newShinies!.map((id) => getSkinById(id).name).join(', ')}
+                    <span className="font-bold text-slate-400"> (actívalo o quítalo en la Pokédex)</span>
+                  </p>
+                )}
                 {lastProgressionReward.newlyUnlockedAchievements.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {lastProgressionReward.newlyUnlockedAchievements.map((ach) => (

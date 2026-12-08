@@ -1,5 +1,6 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_COSMETICS } from '../../data/progression';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { POKEMON_SKINS } from '../../data/pokemonSkins';
+import { getEffectiveCosmetics, hasMasteryStar, isShinyActive, TrainerProfile } from '../../data/progression';
 import { getSchemeById } from '../../data/schemes';
 import { WeaponId, WEAPONS } from '../../data/weapons';
 import { GameEngine } from '../../engine/GameEngine';
@@ -45,6 +46,7 @@ export function MatchView() {
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
   const particleQuality = useGameStore((s) => s.particleQuality);
   const screenShake = useGameStore((s) => s.screenShake);
+  const cinematicCamera = useGameStore((s) => s.cinematicCamera);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
   const textScale = useGameStore((s) => s.textScale);
   const overheadMode = useGameStore((s) => s.overheadMode);
@@ -59,7 +61,8 @@ export function MatchView() {
 
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const mutedPlayerIds = useOnlineStore((s) => s.mutedPlayerIds);
-  const cosmetics = trainerProfile.cosmetics ?? DEFAULT_COSMETICS;
+  const cosmetics = useMemo(() => getEffectiveCosmetics(trainerProfile), [trainerProfile]);
+  const masteryLooks = useMemo(() => computeMasteryLooks(trainerProfile), [trainerProfile]);
 
   useEffect(() => {
     rendererRef.current?.setMutedPlayerIds(mutedPlayerIds);
@@ -68,22 +71,27 @@ export function MatchView() {
   useEffect(() => {
     if (engineRef.current) {
       engineRef.current.camera.shakeScale = screenShake;
+      engineRef.current.camera.autoZoomEnabled = cinematicCamera;
     }
     if (rendererRef.current) {
       rendererRef.current.colorblindMode = colorblindMode;
       rendererRef.current.overheadMode = overheadMode;
       rendererRef.current.tombstoneStyle = cosmetics.tombstoneStyle;
       rendererRef.current.shotTrailStyle = cosmetics.shotTrailStyle;
+      rendererRef.current.shinySkins = masteryLooks.shiny;
+      rendererRef.current.masteryStarSkins = masteryLooks.stars;
       rendererRef.current.speechBubbleScale =
         textScale === 'xlarge' ? 1.32 : textScale === 'large' ? 1.16 : 1.0;
       rendererRef.current.photoFilter = photoMode ? photoFilter : 'none';
     }
   }, [
     screenShake,
+    cinematicCamera,
     colorblindMode,
     overheadMode,
     cosmetics.tombstoneStyle,
     cosmetics.shotTrailStyle,
+    masteryLooks,
     textScale,
     photoMode,
     photoFilter,
@@ -220,7 +228,11 @@ export function MatchView() {
     });
 
     engine.camera.shakeScale = initStore.screenShake;
-    const initCos = initStore.trainerProfile.cosmetics ?? DEFAULT_COSMETICS;
+    engine.camera.autoZoomEnabled = initStore.cinematicCamera;
+    const initCos = getEffectiveCosmetics(initStore.trainerProfile);
+    const initLooks = computeMasteryLooks(initStore.trainerProfile);
+    renderer.shinySkins = initLooks.shiny;
+    renderer.masteryStarSkins = initLooks.stars;
     renderer.overheadMode = initStore.overheadMode;
     renderer.tombstoneStyle = initCos.tombstoneStyle;
     renderer.shotTrailStyle = initCos.shotTrailStyle;
@@ -930,4 +942,15 @@ export function MatchView() {
       </Suspense>
     </div>
   );
+}
+
+/** Which of the player's Poké-Worms show their shiny palette / mastery ★ in battle (cosmetic only). */
+function computeMasteryLooks(profile: TrainerProfile): { shiny: Set<string>; stars: Set<string> } {
+  const shiny = new Set<string>();
+  const stars = new Set<string>();
+  for (const skin of POKEMON_SKINS) {
+    if (isShinyActive(profile, skin.id)) shiny.add(skin.id);
+    if (hasMasteryStar(profile, skin.id)) stars.add(skin.id);
+  }
+  return { shiny, stars };
 }

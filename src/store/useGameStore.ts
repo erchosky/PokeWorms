@@ -42,6 +42,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   showFps: initialSettings.showFps,
   screenShake: initialSettings.screenShake,
   colorblindMode: initialSettings.colorblindMode,
+  cinematicCamera: initialSettings.cinematicCamera,
   textScale: initialSettings.textScale,
   uiScale: initialSettings.uiScale,
   chargeMode: initialSettings.chargeMode,

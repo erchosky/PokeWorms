@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Crosshair, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
 import { ROLE_META, POKEMON_SKINS } from '../data/pokemonSkins';
-import { getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
+import { getSkinUnlockLabel, getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
 import { resolveTutorialKey, TUTORIAL_STEPS } from '../data/tutorial';
 import { TYPE_META } from '../data/typeChart';
 import { TypeSpriteIcon } from './AssetIcons';
@@ -275,8 +275,8 @@ function RosterPeek() {
         ))}
       </div>
       <p className="text-[0.6875rem] font-bold">
-        Tienes {owned.length}/{POKEMON_SKINS.length}. Cada nivel desbloquea 2 más
-        {nextLocked ? ` (siguiente: ${nextLocked.name}, Nv ${getSkinUnlockLevel(nextLocked.id)})` : ''}. Míralos en la Pokédex.
+        Tienes {owned.length}/{POKEMON_SKINS.length}. Subir de nivel y completar logros te da más
+        {nextLocked ? ` (siguiente: ${nextLocked.name}, ${getSkinUnlockLabel(nextLocked.id)})` : ''}. Míralos en la Pokédex.
       </p>
     </div>
   );

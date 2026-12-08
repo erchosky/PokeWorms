@@ -28,6 +28,7 @@ import {
   ACHIEVEMENTS,
   computeLevelFromXp,
   getNextSkinUnlock,
+  getTrainerTitle,
   getUnlockedOfflineSkins,
 } from '../data/progression';
 import { hasCompletedTutorial } from '../data/tutorial';
@@ -270,11 +271,18 @@ export function MainMenu() {
                 </span>
               </div>
               <span className="text-[0.625rem] font-bold text-slate-400 truncate">
+                <span className="text-amber-300 font-black">{getTrainerTitle(lvInfo.level, language)}</span>
+                <span className="text-slate-600"> · </span>
                 {nextUnlock ? (
                   <>
                     <Lock className="inline w-2.5 h-2.5 -mt-0.5 mr-1 text-amber-300" aria-hidden="true" />
                     Nv {nextUnlock.level} {tr('menu.unlocks', language)}:{' '}
                     <span className="text-amber-200">{nextUnlockNames}</span>
+                    <span className="text-slate-500"> · {unlockedOfflineCount}/{POKEMON_SKINS.length}</span>
+                  </>
+                ) : unlockedOfflineCount < POKEMON_SKINS.length ? (
+                  <>
+                    🏆 {language === 'en' ? 'More Poké-Worms in Achievements' : 'Más Poké-Worms en Logros'}
                     <span className="text-slate-500"> · {unlockedOfflineCount}/{POKEMON_SKINS.length}</span>
                   </>
                 ) : (

@@ -35,6 +35,10 @@ export class CanvasRenderer {
   bgTimeOfDay: TimeOfDay = 'day';
   private lastTrailEmit = new Map<string, number>();
   teamColorMap = new Map<string, string>();
+  /** Poké-Worms with their shiny palette on (local player's own worms only; cosmetic). */
+  shinySkins: ReadonlySet<string> = new Set();
+  /** Poké-Worms at Silver mastery or above: a ★ after the name on the local player's own worms. */
+  masteryStarSkins: ReadonlySet<string> = new Set();
   private teamShapeMap = new Map<string, '▲' | '●' | '■' | '◆'>();
   skidEmitCooldown = new Map<string, number>();
   private mutedPlayerIds = new Set<string>();
@@ -470,7 +474,11 @@ export class CanvasRenderer {
       opts.time = t;
       opts.teamColor = this.teamColorMap.get(worm.teamId) ?? '#FACC15';
       opts.teamShape = this.colorblindMode ? this.teamShapeMap.get(worm.teamId) : undefined;
-      opts.name = worm.name;
+      const isOwnWorm = engine.localPlayerId
+        ? worm.ownerPlayerId === engine.localPlayerId
+        : engine.teamById.get(worm.teamId)?.controller === 'human';
+      opts.shiny = isOwnWorm && this.shinySkins.has(worm.skinId);
+      opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
       opts.ownerName = worm.ownerName;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);

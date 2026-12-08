@@ -18,6 +18,16 @@ export class Camera {
   shakeOffsetY: number = 0;
   shakeScale: number = 1.0;
 
+  /**
+   * Cinematic multiplier on top of the player's own zoom (targetZoom): close-up when a turn starts,
+   * a bit closer while aiming, a bit wider while a shot flies. Eased slowly so it reads as a camera
+   * move, never a cut. Any manual zoom (wheel / pinch / keys) suspends it until the next turn.
+   */
+  autoZoomEnabled: boolean = true;
+  autoZoom: number = 1;
+  autoZoomTarget: number = 1;
+  private userZoomedThisTurn: boolean = false;
+
   static readonly DEFAULT_ZOOM = 0.92;
   static readonly MIN_ZOOM = 0.55;
   static readonly MAX_ZOOM = 1.4;
@@ -102,7 +112,36 @@ export class Camera {
     this.targetY = wy;
   }
 
+  /** Desired cinematic factor for the current moment (ignored when disabled or the player zoomed by hand). */
+  setAutoZoom(factor: number): void {
+    this.autoZoomTarget = this.autoZoomEnabled && !this.userZoomedThisTurn ? factor : 1;
+  }
+
+  /** Called when a new turn starts: the cinematic camera may take over again. */
+  resetTurnZoomOverride(): void {
+    this.userZoomedThisTurn = false;
+  }
+
+  /**
+   * Close-up strength tuned per screen: small screens (landscape phones, split view) show worms
+   * tiniest, so the turn close-up is stronger but the aiming zoom gentler to keep the battlefield
+   * readable; big monitors already zoom in through viewScale.
+   */
+  cinematicFactors(): { intro: number; aim: number; flight: number; ko: number } {
+    const small = this.viewScale < 0.85 || this.viewportHeight < 480;
+    return small
+      ? { intro: 1.45, aim: 1.06, flight: 0.94, ko: 1.12 }
+      : { intro: 1.35, aim: 1.12, flight: 0.95, ko: 1.15 };
+  }
+
   adjustZoom(delta: number): void {
+    // Respect the player: freeze the cinematic factor where it is, folded into their own zoom
+    if (!this.userZoomedThisTurn && this.autoZoom !== 1) {
+      this.targetZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoom * this.autoZoom));
+    }
+    this.userZoomedThisTurn = true;
+    this.autoZoom = 1;
+    this.autoZoomTarget = 1;
     this.targetZoom = Math.max(
       this.minZoom,
       Math.min(this.maxZoom, this.targetZoom + delta * this.viewScale),
@@ -133,7 +172,11 @@ export class Camera {
     }
     this.x += stepX;
     this.y += stepY;
-    this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-8 * dt));
+    if (!this.autoZoomEnabled) this.autoZoomTarget = 1;
+    this.autoZoom += (this.autoZoomTarget - this.autoZoom) * (1 - Math.exp(-3.2 * dt));
+    if (Math.abs(this.autoZoomTarget - this.autoZoom) < 0.0005) this.autoZoom = this.autoZoomTarget;
+    const goalZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoom * this.autoZoom));
+    this.zoom += (goalZoom - this.zoom) * (1 - Math.exp(-8 * dt));
     this.clampPosition();
 
     if (this.shakeTimer > 0) {

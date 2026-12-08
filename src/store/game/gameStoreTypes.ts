@@ -64,6 +64,8 @@ export interface GameStoreState {
   showFps: boolean;
   screenShake: number;
   colorblindMode: boolean;
+  /** Close-up on each turn start and slightly closer while aiming (off = fixed zoom). */
+  cinematicCamera: boolean;
   textScale: TextScaleOption;
   uiScale: number;
   chargeMode: ChargeModeOption;
@@ -98,6 +100,8 @@ export interface GameStoreState {
   claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; leveledUp: boolean };
   setUnlockAllOfflineOverride: (enabled: boolean) => void;
   setCosmetics: (patch: Partial<CosmeticPreferences>) => void;
+  /** Turn an earned shiny palette on/off for one Poké-Worm. */
+  setShinyEnabled: (skinId: string, enabled: boolean) => void;
   saveTeamPreset: (name: string, teamIdx: number) => void;
   loadTeamPreset: (presetId: string, teamIdx: number) => void;
   deleteTeamPreset: (presetId: string) => void;
@@ -149,6 +153,7 @@ export interface GameStoreState {
   setShowFps: (show: boolean) => void;
   setScreenShake: (scale: number) => void;
   setColorblindMode: (enabled: boolean) => void;
+  setCinematicCamera: (enabled: boolean) => void;
   setTextScale: (scale: TextScaleOption) => void;
   setUiScale: (scale: number) => void;
   setChargeMode: (mode: ChargeModeOption) => void;

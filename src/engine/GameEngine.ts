@@ -1093,6 +1093,7 @@ export class GameEngine {
 
   private updateCameraFocus(dt: number): void {
     const a = this.renderAlpha;
+    this.updateCinematicZoom();
     if (this.activeDyingWormId) {
       const dying = this.wormById.get(this.activeDyingWormId);
       if (dying) this.camera.follow(dying.prevX + (dying.x - dying.prevX) * a, dying.prevY + (dying.y - dying.prevY) * a);
@@ -1119,6 +1120,28 @@ export class GameEngine {
       }
     }
     this.camera.update(dt);
+  }
+
+  /** Picks the cinematic zoom factor for the current phase (presentation only, never simulation). */
+  private cinematicLastPhase: string = '';
+
+  private updateCinematicZoom(): void {
+    const cam = this.camera;
+    const phaseNow = this.turnMachine.phase;
+    // New turn (also on online clients, where phase changes arrive from the server)
+    if (phaseNow === 'TURN_INTRO' && this.cinematicLastPhase !== 'TURN_INTRO') cam.resetTurnZoomOverride();
+    this.cinematicLastPhase = phaseNow;
+    if (this.config.demoMode || this.killCamTimer > 0) {
+      cam.setAutoZoom(1);
+      return;
+    }
+    const f = cam.cinematicFactors();
+    const phase = this.turnMachine.phase;
+    if (this.activeDyingWormId) cam.setAutoZoom(f.ko);
+    else if (this.projectiles.length > 0 || this.hyperBeam?.active) cam.setAutoZoom(f.flight);
+    else if (phase === 'TURN_INTRO') cam.setAutoZoom(f.intro);
+    else if (phase === 'PLAYER_CONTROL' || phase === 'CHARGING') cam.setAutoZoom(f.aim);
+    else cam.setAutoZoom(1);
   }
 
   pushLog(msg: string): void {

@@ -74,6 +74,8 @@ interface WormPreviewCanvasProps {
   celebrating?: boolean;
   animate?: boolean;
   className?: string;
+  /** Show the shiny (variocolor) palette. */
+  shiny?: boolean;
 }
 
 /**
@@ -86,6 +88,7 @@ export function WormPreviewCanvas({
   celebrating = false,
   animate = true,
   className = '',
+  shiny = false,
 }: WormPreviewCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -130,6 +133,7 @@ export function WormPreviewCanvas({
         time: animate ? t : 0,
         scale: size / 56,
         showOverhead: false,
+        shiny,
       });
 
       ctx.restore();
@@ -163,7 +167,7 @@ export function WormPreviewCanvas({
       unsubTick?.();
       unsubSprite();
     };
-  }, [skinId, size, celebrating, animate]);
+  }, [skinId, size, celebrating, animate, shiny]);
 
   return (
     <canvas

@@ -1,15 +1,22 @@
 import { memo, useMemo, useState } from 'react';
 import { Award, CheckCircle2, ChevronDown, Lock, Medal, Sparkles, Trophy, Unlock } from 'lucide-react';
-import { POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
+import { getSkinById, POKEMON_SKINS, PokemonSkinId } from '../data/pokemonSkins';
 import {
   ACHIEVEMENT_CATEGORIES,
+  ACHIEVEMENT_SKIN_REWARDS,
   AchievementCategory,
   AchievementDef,
   ACHIEVEMENTS,
   computeLevelFromXp,
+  getLevelRewardLabels,
   getNextSkinUnlock,
+  getRewardLevels,
   getSkinUnlockLevel,
+  getTrainerTitle,
   getUnlockedOfflineSkins,
+  LAST_SKIN_LEVEL,
+  LEVEL_UNLOCK_SKINS,
+  STARTER_UNLOCKED_SKINS,
   TIERED_ACHIEVEMENTS,
   TrainerProfile,
 } from '../data/progression';
@@ -62,7 +69,7 @@ export const AchievementsModal = memo(function AchievementsModal({
           <div className="flex items-center justify-between text-xs font-black">
             <span className="inline-flex items-center gap-1.5 text-amber-300">
               <Sparkles className="w-4 h-4" aria-hidden="true" />
-              Entrenador Nivel {lvInfo.level}
+              Entrenador Nivel {lvInfo.level} · {getTrainerTitle(lvInfo.level)}
             </span>
             <span className="text-slate-300 tabular-nums">
               {lvInfo.currentLevelXp} / {lvInfo.nextLevelXp} XP
@@ -75,8 +82,8 @@ export const AchievementsModal = memo(function AchievementsModal({
             />
           </div>
           <p className="text-[0.6875rem] text-slate-400">
-            Ganas XP jugando partidas, completando logros y reclamando misiones. Cada nivel desbloquea 2
-            Poké-Worms nuevos.
+            Ganas XP jugando partidas, completando logros y reclamando misiones. Los niveles dan Poké-Worms
+            (hasta el Nivel {LAST_SKIN_LEVEL}), títulos y estilos; algunos logros regalan un Poké-Worm concreto.
           </p>
         </div>
 
@@ -85,7 +92,7 @@ export const AchievementsModal = memo(function AchievementsModal({
           {(
             [
               { id: 'achievements', label: 'Logros', icon: <Trophy className="w-4 h-4" aria-hidden="true" />, sub: `${doneCount}/${ACHIEVEMENTS.length}` },
-              { id: 'unlocks', label: 'Poké-Worms', icon: <Unlock className="w-4 h-4" aria-hidden="true" />, sub: `${unlockedSkinsCount}/${POKEMON_SKINS.length}` },
+              { id: 'unlocks', label: 'Recompensas', icon: <Unlock className="w-4 h-4" aria-hidden="true" />, sub: `${unlockedSkinsCount}/${POKEMON_SKINS.length}` },
               { id: 'medals', label: 'Medallas', icon: <Medal className="w-4 h-4" aria-hidden="true" />, sub: `${TIERED_ACHIEVEMENTS.length}` },
             ] as const
           ).map((t) => (
@@ -226,6 +233,7 @@ function AchievementsTab({ profile, unlocked }: { profile: TrainerProfile; unloc
 
 function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boolean; profile: TrainerProfile }) {
   const prog = !done && def.progress ? def.progress(profile) : null;
+  const giftSkin = ACHIEVEMENT_SKIN_REWARDS[def.id];
   return (
     <div
       className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${
@@ -247,6 +255,18 @@ function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boo
           </span>
         </div>
         <p className="text-[0.6875rem] text-slate-400 mt-0.5 leading-snug">{def.description}</p>
+        {giftSkin && (
+          <div
+            className={`mt-1 inline-flex items-center gap-1 pr-2 rounded-lg border text-[0.6875rem] font-black ${
+              done ? 'bg-sky-500/15 border-sky-400/50 text-sky-200' : 'bg-slate-950/70 border-slate-700 text-slate-300'
+            }`}
+          >
+            <span className={done ? '' : 'grayscale opacity-60'}>
+              <WormPreviewCanvas skinId={giftSkin} size={24} animate={false} />
+            </span>
+            🎁 {done ? 'Te regaló a' : 'Regala a'} {getSkinById(giftSkin).name}
+          </div>
+        )}
         {prog && (
           <div className="mt-1 flex items-center gap-2">
             <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -265,70 +285,120 @@ function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boo
   );
 }
 
+function SkinChip({ id, has }: { id: PokemonSkinId; has: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 pr-2 rounded-lg border text-[0.6875rem] font-black ${
+        has ? 'bg-slate-800 border-slate-600 text-white' : 'bg-slate-900 border-slate-800 text-slate-500'
+      }`}
+    >
+      <span className={has ? '' : 'grayscale opacity-50'}>
+        <WormPreviewCanvas skinId={id} size={26} animate={false} />
+      </span>
+      {getSkinById(id).name}
+      {!has && <Lock className="w-3 h-3" aria-hidden="true" />}
+    </span>
+  );
+}
+
 function UnlocksTab({ profile }: { profile: TrainerProfile }) {
   const unlockedSet = getUnlockedOfflineSkins(profile);
   const next = getNextSkinUnlock(profile);
-  const byLevel = new Map<number, PokemonSkinId[]>();
-  for (const skin of POKEMON_SKINS) {
-    const lv = getSkinUnlockLevel(skin.id);
-    byLevel.set(lv, [...(byLevel.get(lv) ?? []), skin.id]);
-  }
-  const levels = [...byLevel.keys()].sort((a, b) => a - b);
+  const doneAch = new Set(profile.unlockedAchievements);
+  const rewardLevels = getRewardLevels();
+  const nextRewardLevel = rewardLevels.find((lv) => lv > profile.level) ?? null;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <p className="text-[0.6875rem] text-slate-400">
-        Empiezas con {byLevel.get(1)?.length ?? 0} Poké-Worms y desbloqueas 2 nuevos por cada nivel de Entrenador.
-        {next ? ` Siguiente desbloqueo: Nivel ${next.level}.` : ' ¡Ya los tienes todos!'} En Online siempre están todos
-        disponibles.
+        Empiezas con {STARTER_UNLOCKED_SKINS.length} Poké-Worms. Del Nivel 2 al {LAST_SKIN_LEVEL} llegan {LEVEL_UNLOCK_SKINS.length} más
+        (2 por nivel) y otros {Object.keys(ACHIEVEMENT_SKIN_REWARDS).length} te los regalan logros concretos. Después,
+        cada pocos niveles ganas títulos y estilos. En Online siempre están todos disponibles.
+        {next ? ` Siguiente Poké-Worm por nivel: Nivel ${next.level}.` : ''}
       </p>
-      <div className="space-y-1.5">
-        {levels.map((lv) => {
-          const ids = byLevel.get(lv) ?? [];
-          const reached = profile.level >= lv || ids.every((id) => unlockedSet.has(id));
-          const isNext = next?.level === lv;
-          return (
-            <div
-              key={lv}
-              className={`flex items-center gap-3 p-2 rounded-xl border ${
-                isNext
-                  ? 'bg-amber-500/10 border-amber-400/70'
-                  : reached
-                    ? 'bg-slate-900/70 border-slate-800'
-                    : 'bg-slate-950/60 border-slate-800/70'
-              }`}
-            >
-              <span
-                className={`w-14 shrink-0 text-center px-1.5 py-1 rounded-lg text-[0.6875rem] font-black ${
-                  reached ? 'bg-emerald-500 text-slate-950' : isNext ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+
+      <section className="space-y-1.5">
+        <h3 className="text-xs font-black text-amber-300">🏆 Poké-Worms que regalan los logros</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {Object.entries(ACHIEVEMENT_SKIN_REWARDS).map(([achId, skinId]) => {
+            const ach = ACHIEVEMENTS.find((a) => a.id === achId);
+            const has = unlockedSet.has(skinId);
+            return (
+              <div
+                key={achId}
+                className={`flex items-center gap-2 p-1.5 rounded-xl border ${
+                  has ? 'bg-emerald-950/30 border-emerald-600/50' : 'bg-slate-950/60 border-slate-800'
                 }`}
               >
-                {lv === 1 ? 'Inicio' : `Nv ${lv}`}
-              </span>
-              <div className="flex flex-wrap gap-1.5 min-w-0">
-                {ids.map((id) => {
-                  const skin = POKEMON_SKINS.find((s) => s.id === id)!;
-                  const has = unlockedSet.has(id);
-                  return (
+                <SkinChip id={skinId} has={has} />
+                <span className="min-w-0 text-[0.6875rem] leading-tight">
+                  <span className={`block font-black truncate ${doneAch.has(achId) ? 'text-emerald-300' : 'text-slate-200'}`}>
+                    {ach?.title ?? achId}
+                  </span>
+                  <span className="block text-slate-500 truncate">{ach?.description}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="space-y-1.5">
+        <h3 className="text-xs font-black text-amber-300">⭐ Camino del Entrenador</h3>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-3 p-2 rounded-xl border bg-slate-900/70 border-slate-800">
+            <span className="w-14 shrink-0 text-center px-1.5 py-1 rounded-lg text-[0.6875rem] font-black bg-emerald-500 text-slate-950">
+              Inicio
+            </span>
+            <div className="flex flex-wrap gap-1.5 min-w-0">
+              {STARTER_UNLOCKED_SKINS.map((id) => (
+                <SkinChip key={id} id={id} has />
+              ))}
+            </div>
+          </div>
+          {rewardLevels.map((lv) => {
+            const skins = LEVEL_UNLOCK_SKINS.filter((id) => getSkinUnlockLevel(id) === lv);
+            const others = getLevelRewardLabels(lv).filter((l) => !l.startsWith('Poké-Worms:'));
+            const reached = profile.level >= lv || profile.unlockAllOfflineOverride;
+            const isNext = nextRewardLevel === lv;
+            return (
+              <div
+                key={lv}
+                className={`flex items-center gap-3 p-2 rounded-xl border ${
+                  isNext
+                    ? 'bg-amber-500/10 border-amber-400/70'
+                    : reached
+                      ? 'bg-slate-900/70 border-slate-800'
+                      : 'bg-slate-950/60 border-slate-800/70'
+                }`}
+              >
+                <span
+                  className={`w-14 shrink-0 text-center px-1.5 py-1 rounded-lg text-[0.6875rem] font-black ${
+                    reached ? 'bg-emerald-500 text-slate-950' : isNext ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  Nv {lv}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {skins.map((id) => (
+                    <SkinChip key={id} id={id} has={unlockedSet.has(id)} />
+                  ))}
+                  {others.map((label) => (
                     <span
-                      key={id}
-                      className={`inline-flex items-center gap-1 pr-2 rounded-lg border text-[0.6875rem] font-black ${
-                        has ? 'bg-slate-800 border-slate-600 text-white' : 'bg-slate-900 border-slate-800 text-slate-500'
+                      key={label}
+                      className={`px-2 py-1 rounded-lg border text-[0.6875rem] font-black ${
+                        reached ? 'bg-slate-800 border-slate-600 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-500'
                       }`}
                     >
-                      <span className={has ? '' : 'grayscale opacity-50'}>
-                        <WormPreviewCanvas skinId={id} size={26} animate={false} />
-                      </span>
-                      {skin.name}
-                      {!has && <Lock className="w-3 h-3" aria-hidden="true" />}
+                      {label}
                     </span>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
