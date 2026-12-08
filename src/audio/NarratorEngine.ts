@@ -92,6 +92,8 @@ export const GAMEMASTER_VOICE_RATE = 0.86;
  */
 export class NarratorEngine {
   private enabled: boolean = true;
+  /** Temporarily silenced by the game itself (e.g. the tutorial), independent of the user setting. */
+  private suppressed: boolean = false;
   private volume: number = 0.82;
   private ctx: AudioContext | null = null;
   private output: GainNode | null = null;
@@ -207,8 +209,14 @@ export class NarratorEngine {
     return promise;
   }
 
+  /** The tutorial has its own guide card: Gloomworm stays quiet (voice and subtitle) while it runs. */
+  setSuppressed(suppressed: boolean): void {
+    this.suppressed = suppressed;
+    if (suppressed) this.stop();
+  }
+
   play(cue: NarratorCueId, opts?: { force?: boolean }): boolean {
-    if (!this.enabled) return false;
+    if (!this.enabled || this.suppressed) return false;
     if (typeof window === 'undefined') return false;
     if (typeof document !== 'undefined' && document.hidden) return false;
 

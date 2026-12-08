@@ -15,6 +15,7 @@ import { assetLoader } from '../../renderer/AssetLoader';
 import { spriteLoader } from '../../renderer/SpriteLoader';
 import { qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
 import { musicSequencer } from '../../audio/MusicSequencer';
+import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
 import { useShotReplayStore } from '../../store/useShotReplayStore';
@@ -131,6 +132,7 @@ export function MatchView() {
     let lastSavedTurn = -1;
     const isTutorial = Boolean(activeMatchConfig.tutorial);
     let tutorialDirector: TutorialDirector | null = null;
+    narratorEngine.setSuppressed(isTutorial);
     const renderer = new CanvasRenderer();
     const initStore = useGameStore.getState();
     renderer.particles.setQuality(initStore.particleQuality);
@@ -753,6 +755,7 @@ export function MatchView() {
       }
       detachAllListeners();
       tutorialDirector?.dispose();
+      if (isTutorial) narratorEngine.setSuppressed(false);
     };
   }, [activeMatchConfig, matchRunId, setHud, finishMatch]);
 

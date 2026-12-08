@@ -19,9 +19,13 @@ export function createMatchResultActions(
       // In online matches (localPlayerId provided), ONLY match teams containing localPlayerId.
       // Spectators & non-duelist tournament observers have NO team and MUST NOT earn Red Team XP/wins!
       const isOnlineSession = typeof localPlayerId === 'string' && localPlayerId.length > 0;
+      // Offline: the first human team. None at all = spectator mode (CPU vs CPU): nobody earns anything,
+      // otherwise watching two CPUs would farm wins, XP and achievement Poké-Worms.
       const humanTeam = isOnlineSession
         ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
-        : (cfg?.teams.find((t) => t.controller === 'human') ?? cfg?.teams[0]);
+        : cfg?.teams.find((t) => t.controller === 'human');
+      // Same-device multiplayer: no single player owns the result (see applyMatchProgression)
+      const isFriendly = !isOnlineSession && (cfg?.teams.filter((t) => t.controller === 'human').length ?? 0) >= 2;
 
       saveBalanceTelemetry(summary);
 
@@ -38,20 +42,22 @@ export function createMatchResultActions(
         const humanDmg =
           summary.teamStats.find((ts) => ts.teamId === humanTeam.id)?.totalDamageDealt ?? 0;
 
-        const missionOutcome = recordMissionMatchResult({
-          won,
-          playerTypes,
-          combosTriggered: summary.combosTriggered ?? 0,
-          enemiesDrowned: enemyDrownings,
-          wormsEvolved: summary.wormsEvolved ?? 0,
-          isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
-          dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
-          turnsPlayed: summary.totalTurns,
-          totalDamage: humanDmg,
-          biome: cfg?.biome,
-          topography: cfg?.topography,
-          seed: cfg?.seed,
-        });
+        const missionOutcome: ReturnType<typeof recordMissionMatchResult> = isFriendly
+          ? { newlyCompleted: [] }
+          : recordMissionMatchResult({
+              won,
+              playerTypes,
+              combosTriggered: summary.combosTriggered ?? 0,
+              enemiesDrowned: enemyDrownings,
+              wormsEvolved: summary.wormsEvolved ?? 0,
+              isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
+              dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
+              turnsPlayed: summary.totalTurns,
+              totalDamage: humanDmg,
+              biome: cfg?.biome,
+              topography: cfg?.topography,
+              seed: cfg?.seed,
+            });
 
         if (missionOutcome.dailyScore !== undefined) {
           enrichedSummary = { ...summary, dailyScore: missionOutcome.dailyScore };
@@ -69,7 +75,7 @@ export function createMatchResultActions(
         // Play tailored outcome sting + Spanish narrator + progression chimes!
         const outcome = enrichedSummary.isDraw
           ? 'draw'
-          : enrichedSummary.winnerTeamId === humanTeam.id
+          : isFriendly || enrichedSummary.winnerTeamId === humanTeam.id
             ? 'victory'
             : 'defeat';
         soundEngine.playMatchOutcome(outcome);
@@ -80,6 +86,9 @@ export function createMatchResultActions(
         } else if (enrichedSummary.isDailyChallenge && outcome === 'victory') {
           window.setTimeout(() => soundEngine.playDailyDone(), 1600);
         }
+      } else if (!humanTeam && !isOnlineSession && !cfg?.tutorial && !cfg?.demoMode) {
+        // Spectator mode: someone still won, celebrate it (no progression)
+        soundEngine.playMatchOutcome(summary.isDraw ? 'draw' : 'victory');
       }
 
       set({

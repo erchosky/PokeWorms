@@ -207,7 +207,18 @@ export interface PokemonSkinDef {
   tagline: string;
 }
 
-export const TEAM_BUDGET_1V1 = 14; // 4 worms budget in 1v1 (~3.5 avg)
+/** Average cost a team can afford per Poké-Worm (2-5 points each). */
+export const TEAM_BUDGET_PER_WORM = 3.5;
+
+/** Points a team of `size` Poké-Worms may spend: 11 for 3, 14 for 4... */
+export function teamBudget(size: number): number {
+  return Math.round(Math.max(1, size) * TEAM_BUDGET_PER_WORM);
+}
+
+/** Total cost of a team's members (unknown ids count as 0). */
+export function teamCost(members: readonly { skinId: PokemonSkinId }[]): number {
+  return members.reduce((sum, m) => sum + (POKEMON_SKIN_MAP[m.skinId]?.cost ?? 0), 0);
+}
 
 export const POKEMON_SKINS: readonly PokemonSkinDef[] = [
   // ===================== ORIGINAL 10 (REBALANCED WITH ARCHETYPES & WEIGHT) =====================

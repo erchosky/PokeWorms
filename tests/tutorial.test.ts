@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   createTutorialConfig,
+  getTutorialSteps,
+  remapTutorialStep,
   pickTutorialCast,
   isTutorialStepComplete,
   TUTORIAL_GRENADE_RADIUS,
@@ -65,13 +67,14 @@ function setup() {
 
 describe('Tutorial steps', () => {
   it('is short: a handful of steps, each one cleared by an action or a short info beat', () => {
-    // 10 at most: the two weapon lessons (quick swap + targeted weapon) are worth the extra beats
-    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(10);
+    // 9 at most (8 on touch / pad): one info beat, everything else is played
+    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(9);
+    expect(TUTORIAL_STEPS.filter((s) => s.autoAdvanceMs).length).toBeLessThanOrEqual(1);
     for (const s of TUTORIAL_STEPS) {
       expect(s.hintPc.length).toBeLessThan(70);
       expect(s.hintTouch.length).toBeLessThan(70);
       if (s.hintPad) expect(s.hintPad.length).toBeLessThan(70);
-      if (s.autoAdvanceMs) expect(s.autoAdvanceMs).toBeLessThanOrEqual(7000);
+      if (s.autoAdvanceMs) expect(s.autoAdvanceMs).toBeLessThanOrEqual(4000);
     }
     expect(TUTORIAL_STEPS.at(-1)?.id).toBe('finisher');
   });
@@ -183,6 +186,45 @@ describe('Tutorial engine mode', () => {
     expect(team.selectedWeapon).toBe('super_pokeball');
     expect(team.ammo.super_pokeball).toBe(Infinity);
     expect(team.ammo.flamethrower).toBe(0);
+  });
+
+  it('only teaches the quick swap with a keyboard and a 1-9 key for the Flamethrower', () => {
+    const ids = (d: Parameters<typeof getTutorialSteps>[0]) => getTutorialSteps(d).map((s) => s.id);
+    expect(ids({ touch: false, pad: false, flamethrowerSlotKey: 1 })).toContain('quickswap');
+    // Touch / pad: switching opens the arsenal, which the next step already teaches
+    expect(ids({ touch: true, pad: false, flamethrowerSlotKey: 1 })).not.toContain('quickswap');
+    expect(ids({ touch: false, pad: true, flamethrowerSlotKey: 1 })).not.toContain('quickswap');
+    // No digit: there would be no key to show
+    expect(ids({ touch: false, pad: false, flamethrowerSlotKey: null })).not.toContain('quickswap');
+    expect(ids({ touch: true, pad: false, flamethrowerSlotKey: null }).at(-1)).toBe('finisher');
+  });
+
+  it('keeps the player\'s place when a pad is plugged in or unplugged mid-tutorial', () => {
+    const keyboard = getTutorialSteps({ touch: false, pad: false, flamethrowerSlotKey: 1 });
+    const pad = getTutorialSteps({ touch: false, pad: true, flamethrowerSlotKey: 1 });
+    const at = (list: typeof keyboard, id: string) => list.findIndex((s) => s.id === id);
+    // Same step, new position
+    expect(remapTutorialStep(keyboard, pad, at(keyboard, 'grenade'))).toEqual({ index: at(pad, 'grenade'), removed: false });
+    expect(remapTutorialStep(pad, keyboard, at(pad, 'grenade'))).toEqual({ index: at(keyboard, 'grenade'), removed: false });
+    // On the quick swap when the pad arrives: the step that follows it takes its place
+    const r = remapTutorialStep(keyboard, pad, at(keyboard, 'quickswap'));
+    expect(r.removed).toBe(true);
+    expect(pad[r.index].id).toBe(keyboard[at(keyboard, 'quickswap') + 1].id);
+  });
+
+  it('hides the type badge on the Grenade and Thunder steps (both would read "×0.6 POCO")', () => {
+    expect(step('thunder').hideMatchup).toBe(true);
+    expect(step('grenade').hideMatchup).toBe(true);
+    expect(step('quickswap').hideMatchup).toBeFalsy();
+  });
+
+  it('keeps the guided tutorial free of worm quips (they covered the dummy)', () => {
+    const { engine, player } = setup();
+    engine.spawnSpeechBubble(player, '¡Hola!');
+    expect(engine.speechBubbles.length).toBe(0);
+    const regular = new GameEngine({ ...createTutorialConfig(), tutorial: false });
+    regular.spawnSpeechBubble(regular.worms[0], '¡Hola!');
+    expect(regular.speechBubbles.length).toBe(1);
   });
 
   it('leaves regular matches untouched', () => {

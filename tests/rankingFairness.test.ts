@@ -20,6 +20,43 @@ async function withStore(fn: (store: AccountStore, ids: [string, string]) => Pro
 }
 
 describe('Ranked fairness & safety nets', () => {
+  it('the daily inactivity sweep charges each idle week once (-10 ELO), not again every day', async () => {
+    await withStore(async (store, [red]) => {
+      const DAY = 24 * 60 * 60_000;
+      const start = Date.UTC(2026, 0, 1);
+      store.stmt('UPDATE accounts SET elo_1v1 = 1700, elo_4v4 = 1400, last_seen_at = ? WHERE id = ?').run(start, red);
+      const eloAt: Record<number, number> = {};
+      for (let day = 1; day <= 60; day++) {
+        store.applyInactivityDecaySweep(start + day * DAY);
+        eloAt[day] = (store.stmt('SELECT elo_1v1 FROM accounts WHERE id = ?').get(red) as { elo_1v1: number }).elo_1v1;
+      }
+      expect(eloAt[27]).toBe(1700); // grace period + first incomplete week
+      expect(eloAt[28]).toBe(1690);
+      expect(eloAt[35]).toBe(1680);
+      expect(eloAt[42]).toBe(1670);
+      expect(eloAt[60]).toBe(1650);
+      // Below 1500 is never touched
+      const elo4 = (store.stmt('SELECT elo_4v4 FROM accounts WHERE id = ?').get(red) as { elo_4v4: number }).elo_4v4;
+      expect(elo4).toBe(1400);
+    });
+  });
+
+  it('a player who comes back starts a fresh grace period after a sweep', async () => {
+    await withStore(async (store, [red]) => {
+      const DAY = 24 * 60 * 60_000;
+      const start = Date.UTC(2026, 0, 1);
+      store.stmt('UPDATE accounts SET elo_1v1 = 1700, last_seen_at = ? WHERE id = ?').run(start, red);
+      store.applyInactivityDecaySweep(start + 30 * DAY); // -10
+      // Plays again on day 31, then disappears: the next charge is 28 days later
+      store.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(start + 31 * DAY, red);
+      for (let day = 32; day <= 58; day++) store.applyInactivityDecaySweep(start + day * DAY);
+      const elo = () => (store.stmt('SELECT elo_1v1 FROM accounts WHERE id = ?').get(red) as { elo_1v1: number }).elo_1v1;
+      expect(elo()).toBe(1690);
+      store.applyInactivityDecaySweep(start + 59 * DAY);
+      expect(elo()).toBe(1680);
+    });
+  });
+
   it('never takes ELO from a player who lost to an opponent covered by the CPU', async () => {
     await withStore(async (store, [red, blue]) => {
       const deltas = store.recordRankedMatch(

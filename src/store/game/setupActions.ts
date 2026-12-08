@@ -1,7 +1,8 @@
-import { POKEMON_SKINS } from '../../data/pokemonSkins';
+import { POKEMON_SKINS, teamBudget, teamCost } from '../../data/pokemonSkins';
+import { getUnlockedOfflineSkins } from '../../data/progression';
 import { getSchemeById } from '../../data/schemes';
 import { GameStoreState, StoreSet } from './gameStoreTypes';
-import { TEAM_PALETTE, buildRandomMembers } from './matchConfigFactory';
+import { TEAM_PALETTE, buildRandomMembers, skinsIn } from './matchConfigFactory';
 
 /** Custom match setup: teams, members, map, rules and schemes. */
 export function createSetupActions(
@@ -21,7 +22,7 @@ export function createSetupActions(
             name: defaultNames[idx] ?? `Equipo ${idx + 1}`,
             color: TEAM_PALETTE[idx % TEAM_PALETTE.length],
             controller: 'ai_trainer',
-            members: buildRandomMembers(teamSize, idx * 2),
+            members: buildRandomMembers(teamSize, getUnlockedOfflineSkins(s.trainerProfile)),
           });
         }
         return {
@@ -35,10 +36,20 @@ export function createSetupActions(
     setTeamSize: (size) =>
       set((s) => {
         const clamped = Math.max(2, Math.min(5, size));
-        const teams = s.setupConfig.teams.map((t, tIdx) => {
+        // New slots get an unlocked Poké-Worm the team can still afford (cheapest if none fits)
+        const available = skinsIn(getUnlockedOfflineSkins(s.trainerProfile));
+        const teams = s.setupConfig.teams.map((t) => {
           const members = [...t.members];
           while (members.length < clamped) {
-            const skin = POKEMON_SKINS[(members.length + tIdx * 3) % POKEMON_SKINS.length];
+            const used = new Set(members.map((m) => m.skinId));
+            const room = teamBudget(clamped) - teamCost(members) - (clamped - members.length - 1) * 2;
+            const fresh = available.filter((sk) => !used.has(sk.id));
+            const candidates = fresh.length > 0 ? fresh : available;
+            const affordable = candidates.filter((sk) => sk.cost <= room);
+            const skin =
+              affordable.length > 0
+                ? affordable[Math.floor(Math.random() * affordable.length)]
+                : [...candidates].sort((a, b) => a.cost - b.cost)[0];
             members.push({ name: skin.name, skinId: skin.id });
           }
           return { ...t, members: members.slice(0, clamped) };
@@ -87,7 +98,7 @@ export function createSetupActions(
       set((s) => {
         const teams = s.setupConfig.teams.map((t, i) =>
           i === teamIdx
-            ? { ...t, members: buildRandomMembers(t.members.length, teamIdx) }
+            ? { ...t, members: buildRandomMembers(t.members.length, getUnlockedOfflineSkins(s.trainerProfile)) }
             : t,
         );
         return { setupConfig: { ...s.setupConfig, teams } };

@@ -430,6 +430,7 @@ export class CanvasRenderer {
       if (
         showAim &&
         !engine.config.demoMode &&
+        !engine.hideMatchupHints &&
         activeWorm &&
         activeTeam &&
         activeTeam.controller === 'human' &&

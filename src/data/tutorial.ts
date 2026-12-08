@@ -13,7 +13,6 @@ export type TutorialStepId =
   | 'jump'
   | 'shoot'
   | 'types'
-  | 'roster'
   | 'quickswap'
   | 'arsenal'
   | 'grenade'
@@ -44,8 +43,8 @@ export interface TutorialStepDef {
   autoAdvanceMs?: number;
   /** Highlighted text for info beats. */
   emphasis?: boolean;
-  /** Shows the player's Poké-Worm collection (types & roles) under the hint. */
-  showRoster?: boolean;
+  /** Hides the "×1.75 SÚPER / ×0.6 POCO" badges over the dummy (steps that aren't about types). */
+  hideMatchup?: boolean;
 }
 
 export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
@@ -79,18 +78,10 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     emphasis: true,
   },
   {
-    id: 'roster',
-    hintPc: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
-    hintTouch: 'Tus Poké-Worms: cada uno tiene un tipo y un rol distinto',
-    autoAdvanceMs: 5500,
-    emphasis: true,
-    showRoster: true,
-  },
-  {
     id: 'quickswap',
+    // Keyboard only (see getTutorialSteps): on touch / pad switching opens the arsenal, the next step
     hintPc: 'El Agua apenas daña a Planta. Cambia rápido al Lanzallamas',
-    hintTouch: 'El Agua apenas daña a Planta. Toca tu arma y vuelve al Lanzallamas',
-    hintPad: 'El Agua apenas daña a Planta. Pulsa Y y vuelve al Lanzallamas',
+    hintTouch: 'El Agua apenas daña a Planta. Cambia rápido al Lanzallamas',
     keys: [{ weaponSlot: 'flamethrower' }],
     loadout: { weapons: ['flamethrower', 'hydro_pump'], select: 'hydro_pump' },
   },
@@ -108,6 +99,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hintTouch: 'Lánzala cerca del rival. Rebota antes de explotar (⏱ = mecha)',
     hintPad: 'Lánzala con A cerca del rival. Rebota antes de explotar',
     keys: [{ action: 'fire' }, { label: '1-5 mecha' }],
+    // Seed Bomb is Grass vs a Grass dummy ("×0.6 POCO"): not what this step is about
+    hideMatchup: true,
   },
   {
     id: 'thunder',
@@ -116,6 +109,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     hintPad: 'Trueno: mueve la mira con el stick sobre el rival y pulsa A',
     keys: [{ label: 'Clic' }],
     loadout: { weapons: ['thunder'], select: 'thunder' },
+    // Electric vs Grass reads "×0.6 POCO": true, but confusing right after the types lesson
+    hideMatchup: true,
   },
   {
     id: 'finisher',
@@ -128,6 +123,42 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     emphasis: true,
   },
 ];
+
+export interface TutorialDeviceContext {
+  touch: boolean;
+  pad: boolean;
+  /** 1-9 quick-select digit of the Flamethrower for this player (null = none). */
+  flamethrowerSlotKey: number | null;
+}
+
+/**
+ * The steps for this player's device. "Quick swap" only makes sense with a keyboard and a 1-9 digit
+ * for the Flamethrower: on touch and pad, switching weapon opens the arsenal, which the next step
+ * already teaches, and without a digit there would be no key to show.
+ */
+export function getTutorialSteps(device: TutorialDeviceContext): readonly TutorialStepDef[] {
+  return TUTORIAL_STEPS.filter(
+    (s) => s.id !== 'quickswap' || (!device.touch && !device.pad && device.flamethrowerSlotKey !== null),
+  );
+}
+
+/**
+ * Where the player stands after the step list changed mid-tutorial (a pad was plugged in, the window
+ * became narrow...): the same step if it's still in `next`, else the step that now takes its place.
+ */
+export function remapTutorialStep(
+  prev: readonly TutorialStepDef[],
+  next: readonly TutorialStepDef[],
+  index: number,
+): { index: number; removed: boolean } {
+  const id = prev[index]?.id;
+  const kept = next.findIndex((s) => s.id === id);
+  if (kept >= 0) return { index: kept, removed: false };
+  const order = (sid: TutorialStepId) => TUTORIAL_STEPS.findIndex((s) => s.id === sid);
+  const pos = id ? order(id) : Infinity;
+  const replacement = next.filter((s) => order(s.id) < pos).length;
+  return { index: Math.min(replacement, Math.max(0, next.length - 1)), removed: true };
+}
 
 /**
  * Text of a key chip for this player: their own binding for an action, or the 1-9 quick-select
@@ -172,7 +203,6 @@ export function isTutorialStepComplete(step: TutorialStepDef, ctx: TutorialProgr
     case 'shoot':
       return ev?.type === 'damage' && ev.wormId !== undefined && ev.wormId === ctx.dummyId;
     case 'types':
-    case 'roster':
       return ctx.elapsedMs >= (step.autoAdvanceMs ?? 0);
     case 'quickswap':
       return ctx.selectedWeapon === 'flamethrower';

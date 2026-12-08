@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Check, Crosshair, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
-import { ROLE_META, POKEMON_SKINS } from '../data/pokemonSkins';
-import { getSkinUnlockLabel, getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
-import { resolveTutorialKey, TUTORIAL_STEPS } from '../data/tutorial';
-import { TYPE_META } from '../data/typeChart';
-import { TypeSpriteIcon } from './AssetIcons';
-import { WormPreviewCanvas } from './WormPreviewCanvas';
+import { POKEMON_SKINS } from '../data/pokemonSkins';
+import { getUnlockedOfflineSkins } from '../data/progression';
+import { resolveTutorialKey } from '../data/tutorial';
+import { isGamepadConnected, TOUCH_UI_QUERIES } from './inputMode';
 import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
 
@@ -14,11 +12,7 @@ function useTouchHints(): boolean {
   const [touch, setTouch] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const queries = [
-      window.matchMedia('(pointer: coarse)'),
-      window.matchMedia('(max-width: 1023px)'),
-      window.matchMedia('(any-pointer: coarse) and (not (any-pointer: fine))'),
-    ];
+    const queries = TOUCH_UI_QUERIES.map((q) => window.matchMedia(q));
     const update = () => setTouch(queries.some((q) => q.matches));
     update();
     for (const q of queries) {
@@ -40,7 +34,7 @@ function useGamepadConnected(): boolean {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
-    const check = () => setConnected(navigator.getGamepads().some((p) => p && p.connected));
+    const check = () => setConnected(isGamepadConnected());
     check();
     window.addEventListener('gamepadconnected', check);
     window.addEventListener('gamepaddisconnected', check);
@@ -86,6 +80,7 @@ function GuidedTutorialOverlay() {
   const stepIndex = useTutorialStore((s) => s.stepIndex);
   const cleared = useTutorialStore((s) => s.stepJustCleared);
   const finished = useTutorialStore((s) => s.finished);
+  const steps = useTutorialStore((s) => s.steps);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const startQuickMatch = useGameStore((s) => s.startQuickMatch);
   const restartSameSeed = useGameStore((s) => s.restartSameSeed);
@@ -95,8 +90,8 @@ function GuidedTutorialOverlay() {
   const touch = useTouchHints();
   const pad = useGamepadConnected();
 
-  const step = TUTORIAL_STEPS[Math.min(stepIndex, TUTORIAL_STEPS.length - 1)];
-  const total = TUTORIAL_STEPS.length;
+  const step = steps[Math.min(stepIndex, steps.length - 1)];
+  const total = steps.length;
 
   if (finished) {
     return (
@@ -116,6 +111,7 @@ function GuidedTutorialOverlay() {
             Ya sabes moverte, disparar, elegir el arma por tipo y cambiarla al vuelo. Las cajas, el
             clima y los combos los irás descubriendo jugando.
           </p>
+          <RosterLine />
           {!touch && (
             <p className="text-xs text-slate-400">
               Truco: las teclas <kbd className="px-1 rounded bg-slate-800 text-slate-200 font-black">1-9</kbd> cambian de arma y{' '}
@@ -188,7 +184,7 @@ function GuidedTutorialOverlay() {
               Tutorial {Math.min(stepIndex + 1, total)}/{total}
             </span>
             <div className="flex items-center gap-1" aria-hidden="true">
-              {TUTORIAL_STEPS.map((s, i) => (
+              {steps.map((s, i) => (
                 <span
                   key={s.id}
                   className={`w-1.5 h-1.5 rounded-full ${
@@ -226,7 +222,6 @@ function GuidedTutorialOverlay() {
           ) : (
             <>
               <p className="text-base short:text-[0.8125rem] font-black leading-tight">{hint}</p>
-              {step.showRoster && <RosterPeek />}
               {keyChips.length > 0 && (
                 <span className="inline-flex items-center gap-1">
                   {keyChips.map((k, i) => (
@@ -247,37 +242,14 @@ function GuidedTutorialOverlay() {
   );
 }
 
-/** Roster beat: a peek at the player's own collection with each worm's type and role. */
-function RosterPeek() {
+/** End-card line about the collection (it used to be a mid-tutorial beat: too much to read there). */
+function RosterLine() {
   const profile = useGameStore((s) => s.trainerProfile);
-  const unlocked = getUnlockedOfflineSkins(profile);
-  const owned = POKEMON_SKINS.filter((sk) => unlocked.has(sk.id));
-  const shown = owned.slice(0, 6);
-  const nextLocked = POKEMON_SKINS.filter((sk) => !unlocked.has(sk.id))
-    .sort((a, b) => getSkinUnlockLevel(a.id) - getSkinUnlockLevel(b.id))[0];
+  const owned = getUnlockedOfflineSkins(profile).size;
   return (
-    <div className="w-full mt-1 space-y-1">
-      <div className="pointer-events-auto flex gap-1.5 overflow-x-auto custom-scroll pb-0.5">
-        {shown.map((sk) => (
-          <div
-            key={sk.id}
-            className="shrink-0 w-[4.5rem] flex flex-col items-center rounded-xl bg-slate-950/85 border border-slate-800 px-1 py-1 text-white"
-          >
-            <WormPreviewCanvas skinId={sk.id} size={34} animate={false} />
-            <span className="text-[0.5625rem] font-black truncate w-full text-center">{sk.name}</span>
-            <span className="inline-flex items-center gap-0.5 text-[0.5rem] font-black" style={{ color: TYPE_META[sk.type].color }}>
-              <TypeSpriteIcon type={sk.type} size={10} className="w-2.5 h-2.5" /> {TYPE_META[sk.type].label}
-            </span>
-            <span className="text-[0.5rem] font-bold text-slate-400">
-              {ROLE_META[sk.role].emoji} {ROLE_META[sk.role].label}
-            </span>
-          </div>
-        ))}
-      </div>
-      <p className="text-[0.6875rem] font-bold">
-        Tienes {owned.length}/{POKEMON_SKINS.length}. Subir de nivel y completar logros te da más
-        {nextLocked ? ` (siguiente: ${nextLocked.name}, ${getSkinUnlockLabel(nextLocked.id)})` : ''}. Míralos en la Pokédex.
-      </p>
-    </div>
+    <p className="text-xs text-slate-300">
+      Tienes <span className="font-black text-amber-300">{owned}/{POKEMON_SKINS.length}</span> Poké-Worms, cada
+      uno con su tipo y su rol. Míralos en la Pokédex; subiendo de nivel desbloqueas más.
+    </p>
   );
 }

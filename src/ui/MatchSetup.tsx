@@ -6,6 +6,7 @@ import {
   Dices,
   Lock,
   Map as MapIcon,
+  TriangleAlert,
   Shuffle,
   Swords,
   Trash2,
@@ -21,7 +22,8 @@ import {
   PokemonRole,
   PokemonSkinId,
   ROLE_META,
-  TEAM_BUDGET_1V1,
+  teamBudget,
+  teamCost,
 } from '../data/pokemonSkins';
 import { getSkinUnlockHint, getSkinUnlockLabel, getUnlockedOfflineSkins } from '../data/progression';
 import {
@@ -39,6 +41,7 @@ import {
   TEAM_PALETTE,
   useGameStore,
 } from '../store/useGameStore';
+import { getSetupIssues } from '../store/game/matchConfigFactory';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
@@ -104,6 +107,8 @@ export function MatchSetup() {
   };
 
   const allCpu = setupConfig.teams.every((t) => t.controller !== 'human');
+  const setupIssues = getSetupIssues(setupConfig, unlockedOffline);
+  const canStart = setupIssues.length === 0;
 
   const activeTeam =
     setupConfig.teams[selectedSlot.teamIdx] ?? setupConfig.teams[0];
@@ -156,16 +161,34 @@ export function MatchSetup() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              autoFullscreenOnTouch();
-              startConfiguredMatch();
-            }}
-            className="inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 font-black text-lg comic-border cursor-pointer transition-transform duration-150 hover:scale-[1.03] active:scale-[0.97]"
-          >
-            <Swords className="w-5 h-5" /> ¡A COMBATIR!
-          </button>
+          <div className="flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              disabled={!canStart}
+              onClick={() => {
+                if (!canStart) return;
+                autoFullscreenOnTouch();
+                startConfiguredMatch();
+              }}
+              aria-describedby={canStart ? undefined : 'setup-issues'}
+              className={`inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl font-black text-lg comic-border transition-transform duration-150 ${
+                canStart
+                  ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 cursor-pointer hover:scale-[1.03] active:scale-[0.97]'
+                  : 'bg-slate-700 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <Swords className="w-5 h-5" /> ¡A COMBATIR!
+            </button>
+            {!canStart && (
+              <ul id="setup-issues" role="alert" className="text-right text-[0.6875rem] font-bold text-rose-300 space-y-0.5">
+                {setupIssues.map((issue) => (
+                  <li key={`${issue.teamIdx}-${issue.kind}`} className="inline-flex items-center gap-1">
+                    <TriangleAlert className="w-3 h-3 shrink-0" aria-hidden="true" /> {issue.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
 
         {/* Main 2-column layout */}
@@ -290,14 +313,14 @@ export function MatchSetup() {
                     </select>
                   </div>
 
-                  {/* Team budget indicator */}
+                  {/* Team budget indicator (the budget grows with the team size) */}
                   <div className="flex items-center justify-between text-[0.625rem] font-bold text-slate-400">
                     <span>
                       Coste del equipo:{' '}
-                      <strong className="text-amber-300">
-                        {team.members.reduce((sum, m) => sum + getSkinById(m.skinId).cost, 0)}
+                      <strong className={teamCost(team.members) > teamBudget(team.members.length) ? 'text-rose-400' : 'text-amber-300'}>
+                        {teamCost(team.members)}
                       </strong>{' '}
-                      / {TEAM_BUDGET_1V1} pts
+                      / {teamBudget(team.members.length)} pts
                     </span>
                     <span>Objeto equipado</span>
                   </div>
@@ -623,7 +646,7 @@ export function MatchSetup() {
                       </span>
                       <div className="flex items-center gap-1 mt-0.5">
                         <span
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[0.5625rem] font-black uppercase"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5625rem] font-black uppercase"
                           style={{
                             backgroundColor: tMeta.color,
                             color: tMeta.textColor,
