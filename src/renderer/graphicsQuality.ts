@@ -21,7 +21,7 @@ interface QualityProfile {
 }
 
 const PROFILES: Record<GraphicsQuality, QualityProfile> = {
-  high: { maxDpr: 3, maxPixels: 3840 * 2160, menuDpr: 2, menuFps: 30 },
+  high: { maxDpr: 3, maxPixels: 3840 * 2160, menuDpr: 1.5, menuFps: 30 },
   medium: { maxDpr: 1.5, maxPixels: 2560 * 1440, menuDpr: 1.25, menuFps: 30 },
   low: { maxDpr: 0.8, maxPixels: 1366 * 768, menuDpr: 0.75, menuFps: 20 },
 };

@@ -835,39 +835,56 @@ export class WormRenderer {
     ctx.stroke();
   }
 
+  /** Fade alpha of a speech bubble (0 = invisible). */
+  static speechBubbleAlpha(bubble: SpeechBubbleEntity): number {
+    const fadeIn = Math.min(1, (bubble.maxLife - bubble.life) * 8);
+    const fadeOut = Math.min(1, bubble.life * 3.5);
+    return Math.max(0, Math.min(fadeIn, fadeOut));
+  }
+
+  /**
+   * Screen-space placement of a speech bubble above its anchor, kept inside the viewport.
+   * Returns the bubble's centre and size, or null if it can't be baked.
+   */
+  static layoutSpeechBubble(
+    bubble: SpeechBubbleEntity,
+    anchorX: number,
+    anchorY: number,
+    textScale: number,
+    viewportW: number,
+    viewportH: number,
+  ): { x: number; y: number; w: number; h: number } | null {
+    const cached = getOrBakeSpeechBubble(bubble.text, bubble.color, textScale);
+    if (!cached) return null;
+    const marginX = cached.w * 0.5 + 10;
+    const x = Math.max(marginX, Math.min(viewportW - marginX, anchorX));
+    const y = WormRenderer.clampSpeechBubbleY(anchorY - cached.h * 0.55, cached.h, viewportH);
+    return { x, y, w: cached.w, h: cached.h };
+  }
+
+  /** Keeps a bubble centre between the top HUD and the bottom HUD. */
+  static clampSpeechBubbleY(y: number, h: number, viewportH: number): number {
+    return Math.max(h * 0.5 + 58, Math.min(viewportH - h * 0.5 - 86, y));
+  }
+
+  /** Draws a speech bubble centred at (centerX, centerY) in screen space. */
   static drawSpeechBubble(
     ctx: CanvasRenderingContext2D,
     bubble: SpeechBubbleEntity,
-    drawX?: number,
-    drawY?: number,
+    centerX: number,
+    centerY: number,
     textScale: number = 1,
-    viewportW?: number,
-    viewportH?: number,
   ): void {
-    const fadeIn = Math.min(1, (bubble.maxLife - bubble.life) * 8);
-    const fadeOut = Math.min(1, bubble.life * 3.5);
-    const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+    const alpha = WormRenderer.speechBubbleAlpha(bubble);
     if (alpha <= 0.02) return;
 
     const cached = getOrBakeSpeechBubble(bubble.text, bubble.color, textScale);
     if (!cached) return;
 
     const pop = 0.88 + Math.min(1, (bubble.maxLife - bubble.life) * 10) * 0.12;
-    let bx = drawX ?? bubble.x;
-    let by = drawY ?? bubble.y;
-    if (viewportW !== undefined && viewportH !== undefined) {
-      // Screen-space rendering: snap to pixel grid and keep inside visible viewport!
-      by -= cached.h * 0.55;
-      const marginX = cached.w * 0.5 + 10;
-      bx = Math.max(marginX, Math.min(viewportW - marginX, bx));
-      by = Math.max(cached.h * 0.5 + 58, Math.min(viewportH - cached.h * 0.5 - 86, by));
-    } else {
-      by -= 78 + cached.h * 0.35;
-    }
-
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(Math.round(bx), Math.round(by));
+    ctx.translate(Math.round(centerX), Math.round(centerY));
     if (pop < 0.999) ctx.scale(pop, pop);
     ctx.drawImage(cached.canvas, -cached.w * 0.5, -cached.h * 0.5, cached.w, cached.h);
     ctx.restore();

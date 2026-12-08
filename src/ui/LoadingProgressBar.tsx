@@ -19,15 +19,16 @@ export const LoadingProgressBar: React.FC = () => {
   const language = useGameStore((s) => s.language);
   const [ratio, setRatio] = useState<number>(() => computeAssetRatio());
 
+  // One interval for the whole load (depending on `ratio` would tear it down and recreate it every tick)
   useEffect(() => {
-    if (ratio >= 1) return;
+    if (computeAssetRatio() >= 1) return;
     const id = window.setInterval(() => {
       const next = computeAssetRatio();
       setRatio(next);
       if (next >= 1) window.clearInterval(id);
     }, 140);
     return () => window.clearInterval(id);
-  }, [ratio]);
+  }, []);
 
   if (ratio >= 0.99) return null;
 
