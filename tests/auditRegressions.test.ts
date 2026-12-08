@@ -124,6 +124,13 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     r1.onMessage('session_identity', () => {});
     r1.onMessage('state_sync', () => {});
     r1.onMessage('engine_events', () => {});
+    // Listen BEFORE anyone else joins: the "2 players + 1 spectator" lobby_state can arrive within
+    // milliseconds of P2's join, and a listener added afterwards would miss it (flaky when fast).
+    const lobbySnapP = waitForMsg<LobbySnapshot>(
+      r1,
+      'lobby_state',
+      (s) => s.players.length === 2 && (s.spectatorsCount ?? 0) === 1,
+    );
 
     // Spectator joins lobby FIRST — must NOT block Player 2 from joining 1v1!
     const rSpec = await sdkSpec.joinById(r1.roomId, {
@@ -147,11 +154,7 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     r2.onMessage('state_sync', () => {});
     r2.onMessage('engine_events', () => {});
 
-    const lobbySnap = await waitForMsg<LobbySnapshot>(
-      r1,
-      'lobby_state',
-      (s) => s.players.length === 2 && (s.spectatorsCount ?? 0) === 1,
-    );
+    const lobbySnap = await lobbySnapP;
     expect(lobbySnap.players.length).toBe(2);
     expect(lobbySnap.spectatorsCount).toBe(1);
 
