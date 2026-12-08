@@ -12,11 +12,15 @@ import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import {
   FIRE_REACTION_QUIPS,
   LAST_WORDS_QUIPS,
+  LOW_HP_TURN_QUIPS,
   MISS_RETORT_REPLIES,
   MISSED_SHOT_QUIPS,
   pickBanterConversation,
   pickRivalryQuip,
   SPECIES_TURN_QUIPS,
+  STATUS_AILMENT_QUIPS,
+  SUDDEN_DEATH_QUIPS,
+  VICTORY_TAUNT_QUIPS,
 } from '../../data/wormDialogues';
 import { CombatResolver } from '../CombatResolver';
 import { SuddenDeathManager } from '../SuddenDeathManager';
@@ -153,47 +157,76 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
         isEnemyTurn: team.controller !== 'human' || Boolean(worm.botControlled),
       });
 
-      // Turn-start dialogue: 2-worm back-and-forth conversations, type rivalries, or non-repeating species quips!
+      // Turn-start dialogue: status rage, low-HP desperation, 2-worm banter, type rivalries, or species quips!
       engine.stats.onNewTurn();
-      if (!engine.config.demoMode && engine.dialogueRng.chance(0.82)) {
-        const nearestEnemy = engine.worms
-          .filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId)
-          .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
-        const nearestAlly = engine.worms
-          .filter((w) => w.alive && w.hp > 0 && w.teamId === worm.teamId && w.id !== worm.id)
-          .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
+      if (!engine.config.demoMode && engine.dialogueRng.chance(0.86)) {
+        const ailment: 'burn' | 'poison' | 'paralyze' | null =
+          worm.status.burnTurns > 0
+            ? 'burn'
+            : worm.status.poisonTurns > 0
+              ? 'poison'
+              : worm.status.paralyzeTurns > 0
+                ? 'paralyze'
+                : null;
 
-        const useConversation = (nearestEnemy || nearestAlly) && engine.dialogueRng.chance(0.46);
-        if (useConversation) {
-          const talkToAlly = Boolean(nearestAlly && (!nearestEnemy || engine.dialogueRng.chance(0.24)));
-          const partner = talkToAlly ? nearestAlly! : nearestEnemy!;
-          const exchange = pickBanterConversation(
-            worm.skinId,
-            worm.type,
-            partner.skinId,
-            partner.type,
-            talkToAlly,
-            () => engine.dialogueRng.next(),
+        if (ailment && engine.dialogueRng.chance(0.58)) {
+          const ailmentColor =
+            ailment === 'burn' ? '#FB923C' : ailment === 'poison' ? '#C084FC' : '#FACC15';
+          engine.scheduleSpeechReply(
+            worm.id,
+            engine.dialogueRng.pick(STATUS_AILMENT_QUIPS[ailment]),
+            TURN_START_DIALOGUE_DELAY,
+            2.4,
+            ailmentColor,
           );
-          // Start talking once the turn-intro banner has cleared so bubbles never overlap it
-          engine.scheduleSpeechReply(worm.id, exchange.lineA, TURN_START_DIALOGUE_DELAY, 2.5);
-          engine.scheduleSpeechReply(partner.id, exchange.lineB, TURN_START_DIALOGUE_DELAY + 1.45, 2.5);
+        } else if (worm.hp > 0 && worm.hp <= 30 && engine.dialogueRng.chance(0.45)) {
+          engine.scheduleSpeechReply(
+            worm.id,
+            engine.dialogueRng.pick(LOW_HP_TURN_QUIPS),
+            TURN_START_DIALOGUE_DELAY,
+            2.4,
+            '#F87171',
+          );
         } else {
-          const rivalLine =
-            nearestEnemy && engine.dialogueRng.chance(0.36)
-              ? pickRivalryQuip(worm.type, nearestEnemy.type, () => engine.dialogueRng.next())
-              : null;
-          if (rivalLine) {
-            engine.scheduleSpeechReply(worm.id, rivalLine, TURN_START_DIALOGUE_DELAY, 2.4);
+          const nearestEnemy = engine.worms
+            .filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId)
+            .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
+          const nearestAlly = engine.worms
+            .filter((w) => w.alive && w.hp > 0 && w.teamId === worm.teamId && w.id !== worm.id)
+            .sort((a, b) => Math.hypot(a.x - worm.x, a.y - worm.y) - Math.hypot(b.x - worm.x, b.y - worm.y))[0];
+
+          const useConversation = (nearestEnemy || nearestAlly) && engine.dialogueRng.chance(0.46);
+          if (useConversation) {
+            const talkToAlly = Boolean(nearestAlly && (!nearestEnemy || engine.dialogueRng.chance(0.24)));
+            const partner = talkToAlly ? nearestAlly! : nearestEnemy!;
+            const exchange = pickBanterConversation(
+              worm.skinId,
+              worm.type,
+              partner.skinId,
+              partner.type,
+              talkToAlly,
+              () => engine.dialogueRng.next(),
+            );
+            // Start talking once the turn-intro banner has cleared so bubbles never overlap it
+            engine.scheduleSpeechReply(worm.id, exchange.lineA, TURN_START_DIALOGUE_DELAY, 2.5);
+            engine.scheduleSpeechReply(partner.id, exchange.lineB, TURN_START_DIALOGUE_DELAY + 1.45, 2.5);
           } else {
-            const quips = SPECIES_TURN_QUIPS[worm.skinId] ?? SPECIES_TURN_QUIPS.charizorm;
-            const prevLine = engine.lastQuipBySkin.get(worm.skinId);
-            let picked = engine.dialogueRng.pick(quips);
-            if (picked === prevLine && quips.length > 1) {
-              picked = quips[(quips.indexOf(picked) + 1) % quips.length];
+            const rivalLine =
+              nearestEnemy && engine.dialogueRng.chance(0.36)
+                ? pickRivalryQuip(worm.type, nearestEnemy.type, () => engine.dialogueRng.next())
+                : null;
+            if (rivalLine) {
+              engine.scheduleSpeechReply(worm.id, rivalLine, TURN_START_DIALOGUE_DELAY, 2.4);
+            } else {
+              const quips = SPECIES_TURN_QUIPS[worm.skinId] ?? SPECIES_TURN_QUIPS.charizorm;
+              const prevLine = engine.lastQuipBySkin.get(worm.skinId);
+              let picked = engine.dialogueRng.pick(quips);
+              if (picked === prevLine && quips.length > 1) {
+                picked = quips[(quips.indexOf(picked) + 1) % quips.length];
+              }
+              engine.lastQuipBySkin.set(worm.skinId, picked);
+              engine.scheduleSpeechReply(worm.id, picked, TURN_START_DIALOGUE_DELAY, 2.4);
             }
-            engine.lastQuipBySkin.set(worm.skinId, picked);
-            engine.scheduleSpeechReply(worm.id, picked, TURN_START_DIALOGUE_DELAY, 2.4);
           }
         }
       }
@@ -377,6 +410,13 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       engine.bannerColor = '#EF4444';
       engine.pushLog(`¡MUERTE SÚBITA (${sdLabel})! Los supervivientes pierden energía cada ronda.`);
       engine.emitEvent({ type: 'sudden_death', text: engine.suddenDeathVariant });
+      if (!engine.config.demoMode) {
+        const alive = engine.worms.filter((w) => w.alive && w.hp > 0);
+        if (alive.length > 0) {
+          const speaker = engine.dialogueRng.pick(alive);
+          engine.spawnSpeechBubble(speaker, engine.dialogueRng.pick(SUDDEN_DEATH_QUIPS), 2.5, '#EF4444');
+        }
+      }
     }
     // Advance variant effects & HP attrition ONCE per full round (fair for 2, 3, and 4 teams!)
     const curRound = engine.turnMachine.roundCount;
@@ -448,8 +488,21 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       isDailyChallenge: engine.config.isDailyChallenge,
       dailyDateKey: engine.config.dailyDateKey,
     };
+    const winners: WormEntity[] = [];
     for (const w of engine.worms) {
-      if (w.alive && w.hp > 0) w.animState = 'victory';
+      if (w.alive && w.hp > 0) {
+        w.animState = 'victory';
+        winners.push(w);
+      }
+    }
+    if (!engine.config.demoMode && winners.length > 0 && !engine.matchSummary.isDraw) {
+      const champ = engine.dialogueRng.pick(winners);
+      engine.spawnSpeechBubble(
+        champ,
+        engine.dialogueRng.pick(VICTORY_TAUNT_QUIPS),
+        4.0,
+        engine.matchSummary.winnerColor ?? '#FACC15',
+      );
     }
     engine.bannerText = engine.matchSummary.isDraw
       ? '¡EMPATE EXPLOSIVO!'

@@ -75,7 +75,8 @@ function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeball'): C
   if (typeof document === 'undefined') return null;
   const scale = getUiBakeScale();
   const label = name.slice(0, 8);
-  const cacheKey = `${label}|${style}|${scale}`;
+  const tombImg = style === 'pokeball' ? assetLoader.getWormFx('tombstone') : null;
+  const cacheKey = `${label}|${style}|${tombImg ? 1 : 0}|${scale}`;
   const hit = tombstoneCache.get(cacheKey);
   if (hit) {
     // True LRU promotion on hit
@@ -88,7 +89,7 @@ function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeball'): C
     if (first) tombstoneCache.delete(first);
   }
   const cw = 64;
-  const ch = 48;
+  const ch = 52;
   const c = document.createElement('canvas');
   c.width = Math.ceil(cw * scale);
   c.height = Math.ceil(ch * scale);
@@ -96,7 +97,25 @@ function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeball'): C
   if (!g) return null;
   g.scale(scale, scale);
 
-  g.translate(cw * 0.5, 31);
+  g.translate(cw * 0.5, 35);
+  if (tombImg) {
+    // High-res carved mossy Pokéball gravestone sprite!
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    const drawSize = 36;
+    g.drawImage(tombImg, -drawSize * 0.5, 13 - drawSize, drawSize, drawSize);
+    g.font = '800 8.5px ui-rounded, system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = '#F8FAFC';
+    g.strokeStyle = OUTLINE;
+    g.lineWidth = 2.6;
+    g.strokeText(label, 0, -24);
+    g.fillText(label, 0, -24);
+    const entry: CachedUiBitmap = { canvas: c, w: cw, h: ch };
+    tombstoneCache.set(cacheKey, entry);
+    return entry;
+  }
+
   g.fillStyle = style === 'crown' ? '#92400E' : style === 'crystal' ? '#1E3A8A' : '#475569';
   g.strokeStyle = OUTLINE;
   g.lineWidth = 2.2;
@@ -866,14 +885,29 @@ export class WormRenderer {
     if (scale !== 1) ctx.scale(scale, scale);
 
     if (status.burnTurns > 0) {
-      for (let i = 0; i < 4; i++) {
-        const ang = t * 5.2 + i * 1.6;
-        const fx = Math.cos(ang) * 16;
-        const fy = 6 - ((t * 32 + i * 9) % 28);
-        ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#FDE047';
-        ctx.beginPath();
-        ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+      const burnImg = assetLoader.getWormFx('status_burn');
+      if (burnImg) {
+        const prevAlpha = ctx.globalAlpha;
+        for (let i = 0; i < 3; i++) {
+          const cycle = (t * 1.45 + i * 0.333) % 1;
+          const ang = t * 4.4 + i * 2.1;
+          const fx = Math.cos(ang) * 15;
+          const fy = 9 - cycle * 28;
+          const sz = (13 - cycle * 4) * (0.9 + Math.sin(t * 16 + i) * 0.1);
+          ctx.globalAlpha = prevAlpha * Math.sin(cycle * Math.PI);
+          ctx.drawImage(burnImg, fx - sz * 0.5, fy - sz * 0.5, sz, sz);
+        }
+        ctx.globalAlpha = prevAlpha;
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const ang = t * 5.2 + i * 1.6;
+          const fx = Math.cos(ang) * 16;
+          const fy = 6 - ((t * 32 + i * 9) % 28);
+          ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#FDE047';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     if (status.poisonTurns > 0) {
@@ -918,10 +952,10 @@ export class WormRenderer {
         ctx.save();
         ctx.translate(x, y + 4);
         ctx.rotate(angle);
-        ctx.drawImage(sprite.canvas, -32, -31, sprite.w, sprite.h);
+        ctx.drawImage(sprite.canvas, -32, -35, sprite.w, sprite.h);
         ctx.restore();
       } else {
-        ctx.drawImage(sprite.canvas, x - 32, y - 27, sprite.w, sprite.h);
+        ctx.drawImage(sprite.canvas, x - 32, y - 31, sprite.w, sprite.h);
       }
       return;
     }

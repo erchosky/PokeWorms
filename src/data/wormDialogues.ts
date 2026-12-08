@@ -364,6 +364,10 @@ export const MISSED_SHOT_QUIPS: readonly string[] = [
   '¡Ni pagándote aciertas una, pedazo de tolai!',
   '¡Joder, qué puntería: te tiras al suelo y fallas el planeta!',
   '¡Bravo, campeón! Has matado a tres mosquitos y cero enemigos!',
+  '¡Pero cómo coño se puede ser tan malo sin hacerlo aposta, tronco?!',
+  '¡A ese tiro le pones un marco y lo cuelgas en el Museo del Cringe!',
+  '¡Ni tirando piedras a un lago das en el agua, pedazo de besugo!',
+  '¡Si jugaras con los pies todavía tendrías excusa, manco de mierda!',
 ];
 
 export const HURT_QUIPS: readonly string[] = [
@@ -383,6 +387,10 @@ export const HURT_QUIPS: readonly string[] = [
   '¡Me cago en tus muelas, ahora te voy a perseguir toda la partida!',
   '¡Hostia puta, casi me sacas el alma del cuerpo, psicópata!',
   '¡No he oído la campana, cabrón, ven aquí que te parto los piños!',
+  '¡Me cago en tu padre, en tu bazooka y en el viento que te parió!',
+  '¡¿Pero qué te he hecho yo, pedazo de malnacido?! ¡Pega a otro!',
+  '¡Me has dejao más doblao que la espalda de un currela de la obra!',
+  '¡Ojalá se te desconecte el Wi-Fi en el último turno, rata inmunda!',
 ];
 
 export const FRIENDLY_FIRE_QUIPS: readonly string[] = [
@@ -398,6 +406,8 @@ export const FRIENDLY_FIRE_QUIPS: readonly string[] = [
   '¡Tío, entre los enemigos y tú no sé quién es más cabrón!',
   '¡Te juro por Arceus que como me vuelvas a dar te hago un Cartman!',
   '¡Enhorabuena, fenómeno, MVP del equipo contrario!',
+  '¡Te voy a denunciar por accidente laboral, pedazo de zoquete!',
+  '¡Que el enemigo está AL OTRO LADO, tonto de los cojones!',
 ];
 
 export const FLYING_PANIC_QUIPS: readonly string[] = [
@@ -428,6 +438,8 @@ export const LAST_WORDS_QUIPS: readonly string[] = [
   '¡Dile a mi entrenador... que es un puto explotador sin alma...!',
   '¡Ni un mísero Revivir lleváis, ratas de alcantarilla...!',
   '¡Palmo como Kenny, todos los putos turnos igual...!',
+  '¡Que conste en acta que he muerto rodeado de completos inútiles...!',
+  '¡Me llevo vuestro karma a la tumba, banda de sinvergüenzas...!',
 ];
 
 export const VICTORY_TAUNT_QUIPS: readonly string[] = [
@@ -780,6 +792,42 @@ const SPECIES_CONVERSATIONS: Partial<Record<`${PokemonSkinId}_vs_${PokemonSkinId
       lineB: '¡Muévete del camino, gordo de mierda, que tapas media pantalla!',
     },
   ],
+  gengworm_vs_mewtworm: [
+    {
+      lineA: '¡Tanto laboratorio pa que un fantasma te cague encima, calvo!',
+      lineB: '¡Cállate, globo morado, que te mando al limbo de un pestañeo!',
+    },
+  ],
+  gyaraworm_vs_charizorm: [
+    {
+      lineA: '¡¿Cómo coño eres tipo Fuego y no te derrites de vergüenza?!',
+      lineB: '¡Dice el gusano de agua que palma con una pila de mando, payaso!',
+    },
+  ],
+  tyranworm_vs_machworm: [
+    {
+      lineA: '¡Ni se te ocurra acercar esos cuatro brazos de ciclao, cabrón!',
+      lineB: '¡×4 de Lucha, pedrusco! ¡Te voy a dejar hecho arena de gato!',
+    },
+  ],
+  metaworm_vs_charizorm: [
+    {
+      lineA: '¡Mis cuatro cerebros predicen que vas a fallar este tiro, lagarto!',
+      lineB: '¡Pues a ver si predicen cómo te derrito esa chapa, tostadora!',
+    },
+  ],
+  blaziworm_vs_blastworm: [
+    {
+      lineA: '¡A ver si esa concha aguanta una patada de pollo cabreado!',
+      lineB: '¡Un chorrazo y te mando directo al menú del KFC, plumífero!',
+    },
+  ],
+  gardeworm_vs_gengworm: [
+    {
+      lineA: '¡Quítame esa sonrisa de psicópata de delante, bicho asqueroso!',
+      lineB: '¡Bú, princesita! ¡A ver si el agujero negro frena mi Bola Sombra!',
+    },
+  ],
 };
 
 /**
@@ -944,6 +992,22 @@ export const GENERAL_RIVAL_CONVERSATIONS: readonly BanterExchange[] = [
     lineA: '¡Tu entrenador tiene cara de pagar el alquiler con tarjetas de Pokémon!',
     lineB: '¡Y el tuyo de perder contra el primer cazabichos de Ruta 2, payaso!',
   },
+  {
+    lineA: '¡Tío, como falles este disparo te echo del grupo de WhatsApp!',
+    lineB: '¡Cierra la boca, bocazas, que ahora te tragas el misil entero!',
+  },
+  {
+    lineA: '¡Oye, ¿sabes que tu cara da más pena que un lunes lloviendo?!',
+    lineB: '¡Y tu puntería más pena que el Wi-Fi de Renfe, gilipollas!',
+  },
+  {
+    lineA: '¡Me das tanto asco que ni con una Master Ball te tocaba!',
+    lineB: '¡Pues prepárate que te voy a tocar la cara con un bazooka!',
+  },
+  {
+    lineA: '¡Eh tronco, ¿tú naciste así de manco o fuiste a cursillos?!',
+    lineB: '¡Voy a hacer un cursillo de hundirte en el mar ahora mismo, pringao!',
+  },
 ];
 
 /**
@@ -981,6 +1045,14 @@ export const ALLY_BANTER_CONVERSATIONS: readonly BanterExchange[] = [
   {
     lineA: '¡Oye, si muero en este turno, dime que me vengarás!',
     lineB: '¡Depende de si me dejas tus bayas en herencia, pringao!',
+  },
+  {
+    lineA: '¡Colega, creo que los de enfrente están tilteadísimos!',
+    lineB: '¡De puta madre, remátalos ahora que están temblando, máquina!',
+  },
+  {
+    lineA: '¡Oye, ¿tú también cobras en negro del Profesor Oak?!',
+    lineB: '¡Shhh, cállate que como se entere Hacienda nos embarga el mapa!',
   },
 ];
 
@@ -1049,6 +1121,70 @@ export const COMBO_QUIPS: readonly string[] = [
   '¡Eso no sale ni en la Pokédex del chocho de Oak!',
   '¡Dos elementos y cero dignidad en el equipo rival!',
   '¡MENUDO HOSTIÓN ELEMENTAL, RECOGED LOS CACHOS!',
+];
+
+export const CRATE_PICKUP_QUIPS: Record<'medkit' | 'ammo' | 'berry', readonly string[]> = {
+  medkit: [
+    '¡BOTIQUÍN PA LA SACA! ¡A llorar a la Seguridad Social, pringaos!',
+    '¡Chute de morfina Pokémon, ya estoy como un toro, cabrones!',
+    '¡El que se fue a Sevilla perdió su botiquín, panda de tolais!',
+    '¡Curadito y con ganas de partir caras, os jodéis!',
+    '¡Me acabo de ahorrar cuatro horas de cola con la enfermera Joy!',
+  ],
+  ammo: [
+    '¡ARMA NUEVA! ¡Id preparando el culo que viene curva, chavales!',
+    '¡Menudo pepino me acaba de caer del cielo, a correr cabrones!',
+    '¡Pólvora gratis sin pasar por Hacienda, hoy cobráis doble!',
+    '¡Hostia qué juguetito! ¡RESPETAD MI AUTORIDAD ARMADA!',
+    '¡Papá Noel me ha traído destrucción masiva pa vuestras jetas!',
+  ],
+  berry: [
+    '¡Bayas de estraperlo, ya estoy fino filipino, payasos!',
+    '¡Mío, muertos de hambre! ¡Ni las migas os dejo!',
+    '¡A comer fruta y a reventar gusanos, dieta mediterránea!',
+    '¡Quita de ahí, gorrón, que estas bayas tienen mi nombre!',
+  ],
+};
+
+export const LOW_HP_TURN_QUIPS: readonly string[] = [
+  '¡NO HE OÍDO LA CAMPANA, CABRONES, SIGO EN PIE!',
+  '¡Estoy a un estornudo de palmar, pero a uno me llevo por delante!',
+  '¡Me queda menos vida que ganas de currar un lunes, joder!',
+  '¡Un soplido más y acabo como Kenny, así que voy a lo loco!',
+  '¡Con esta mierda de HP todavía os meto un susto, fantasmas!',
+  '¡Estoy tieso, cojo y cabreado: la peor combinación pa vosotros!',
+  '¡Ni la enfermera Joy me coge el teléfono ya, a morir matando!',
+];
+
+export const STATUS_AILMENT_QUIPS: Record<'burn' | 'poison' | 'paralyze', readonly string[]> = {
+  burn: [
+    '¡QUE ME ARDE EL CULO, HOSTIA PUTA, TIRAD AGUA!',
+    '¡Estoy más quemao que la moto de un hippie, cabrones!',
+    '¡Me estoy haciendo a la plancha, hijo de puta, apágame!',
+    '¡Huelo a torreznos y no me hace ni puta gracia!',
+    '¡Fuego en el ojete y cero extintores, vaya mierda de mapa!',
+  ],
+  poison: [
+    '¡Joder qué veneno, ni el garrafón de las fiestas de mi pueblo!',
+    '¡Esto pica más que un kebab de 3 pavos a las cinco de la mañana!',
+    '¡Voy a potar encima de todo tu equipo, cerdo de mierda!',
+    '¡Me habéis envenenao, ratas de alcantarilla sin honor!',
+  ],
+  paralyze: [
+    '¡NO SIENTO LAS PIERNAS, JODER, QUÉ CALAMBRAZO!',
+    '¡Estoy más tieso que una mojama, puto calambre de mierda!',
+    '¡Me tiembla hasta el alma, cabrones, no puedo ni andar!',
+    '¡Puto tipo Eléctrico, me has dejao bailando la Macarena!',
+  ],
+};
+
+export const SUDDEN_DEATH_QUIPS: readonly string[] = [
+  '¡MUERTE SÚBITA! ¡SE ACABÓ EL CACHONDEO, A CORRER TODOS!',
+  '¡QUE SUBE EL AGUA, CABRONES, SÁLVESE QUIEN PUEDA!',
+  '¡ME CAGO EN TODO, QUE NOS AHOGAMOS COMO RATAS!',
+  '¡Ahora sí que va a arder Troya, panda de cagones!',
+  '¡El último que llegue arriba es un Magikarp sin derechos!',
+  '¡Pánico total: ni el Titanic se hundía tan rápido, joder!',
 ];
 
 export const TICKER_FRIENDLY_TEMPLATES: readonly string[] = [

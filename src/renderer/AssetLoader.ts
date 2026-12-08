@@ -28,6 +28,10 @@ export type FxSpriteId =
   | 'teleport_spark'
   | 'smoke_puff';
 
+export type BackgroundLayerId = 'sky' | 'hills_far' | 'hills_mid';
+
+export type WormFxSpriteId = 'tombstone' | 'status_burn';
+
 export type ActiveHeldItemId = Exclude<HeldItemId, 'none'>;
 
 export interface DecodedPixelTile {
@@ -64,6 +68,16 @@ const SVG_HELD_ITEMS = new Set<string>([
 ]);
 
 const SVG_WEAPONS = new Set<string>(['rock_girder']);
+
+/** Parallax background layers currently shipped on disk (avoids speculative 404s for pending biomes). */
+const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId>>> = {
+  kanto_meadow: new Set<BackgroundLayerId>(['sky', 'hills_far', 'hills_mid']),
+  cinnabar_volcano: new Set<BackgroundLayerId>(['sky']),
+  lavender_tower: new Set<BackgroundLayerId>(['sky', 'hills_mid']),
+  cerulean_caverns: new Set<BackgroundLayerId>(['hills_far']),
+};
+
+const AVAILABLE_WORM_FX = new Set<WormFxSpriteId>(['tombstone', 'status_burn']);
 
 const TERRAIN_TILE_SIZE = 256;
 const TERRAIN_CRUST_WIDTH = 512;
@@ -277,6 +291,22 @@ class AssetLoaderImpl {
     );
   }
 
+  getBiomeBackgroundLayer(biomeId: BiomeId, layer: BackgroundLayerId): HTMLImageElement | null {
+    if (!AVAILABLE_BG_LAYERS[biomeId]?.has(layer)) return null;
+    return this.requestImage(
+      `bg:${biomeId}:${layer}`,
+      `sprites/backgrounds/${biomeId}/${layer}.webp`,
+    );
+  }
+
+  getWormFx(fxId: WormFxSpriteId): HTMLImageElement | null {
+    if (!AVAILABLE_WORM_FX.has(fxId)) return null;
+    return this.requestImage(
+      `worm_fx:${fxId}`,
+      `sprites/worms_fx/${fxId}.webp`,
+    );
+  }
+
   getLoadProgress(): { loaded: number; total: number; ratio: number } {
     const loaded = this.images.size;
     const pending = this.loading.size;
@@ -334,8 +364,11 @@ class AssetLoaderImpl {
 
   preloadMatchAssets(biomeId: BiomeId): void {
     if (typeof Image === 'undefined') return;
-    // Prioritize active biome terrain textures FIRST so they never compete with 40+ weapon/crate fetches!
+    // Prioritize active biome terrain textures & parallax backgrounds FIRST!
     this.getBiomeTextures(biomeId);
+    this.getBiomeBackgroundLayer(biomeId, 'sky');
+    this.getBiomeBackgroundLayer(biomeId, 'hills_far');
+    this.getBiomeBackgroundLayer(biomeId, 'hills_mid');
     const fluidKind = biomeId === 'lavender_tower' ? 'acid' : 'water';
     this.getFluidFrame(fluidKind, 0);
     this.getFluidFrame(fluidKind, 1);
@@ -374,6 +407,8 @@ class AssetLoaderImpl {
         'smoke_puff',
       ];
       for (const fx of fxList) this.getFx(fx);
+      this.getWormFx('tombstone');
+      this.getWormFx('status_burn');
 
       const coreWeapons: WeaponId[] = [
         'flamethrower',
