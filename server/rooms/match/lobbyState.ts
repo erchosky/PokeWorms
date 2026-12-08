@@ -7,7 +7,15 @@ import {
   OnlineTeamIndex,
   SurrenderVoteState,
 } from '../../../src/net/protocol';
-import { firstEmptyTeamSlot, isCustomMode, roomModeLabel, teamSlotsFor } from '../../../src/net/onlineTeams';
+import {
+  firstEmptyTeamSlot,
+  humanCountsBySlot,
+  isCustomMode,
+  occupiedCustomSlots,
+  roomModeLabel,
+  sanitizeCustomBots,
+  teamSlotsFor,
+} from '../../../src/net/onlineTeams';
 import { presenceRegistry } from '../../presenceRegistry';
 import { roomRegistry } from '../../roomRegistry';
 import { maxPerTeamFor, maxPlayersFor, randomSeed } from './roomShared';
@@ -47,6 +55,7 @@ export function pickJoinTeamIndex(
 ): OnlineTeamIndex {
   const mode = matchRoom.settings.mode;
   const cap = maxPerTeamFor(mode);
+  if (isCustomMode(mode)) return pickCustomJoinSlot(matchRoom, requested);
   const counts = teamCounts(matchRoom);
   if (
     typeof requested === 'number' &&
@@ -57,17 +66,43 @@ export function pickJoinTeamIndex(
   ) {
     return requested;
   }
-  if (isCustomMode(mode)) {
-    const empty = firstEmptyTeamSlot(mode, counts.keys());
-    if (empty !== null) return empty;
-    // Every slot taken: the smallest team that still has room
-    let best = 0;
-    for (let i = 0; i < teamSlotsFor(mode); i++) {
-      if ((counts.get(i) ?? 0) < (counts.get(best) ?? 0)) best = i;
-    }
-    return best;
-  }
   return (counts.get(0) ?? 0) <= (counts.get(1) ?? 0) ? 0 : 1;
+}
+
+/** Custom rooms: a slot nobody (human or bot) uses; bots never block a human (they make room). */
+function pickCustomJoinSlot(matchRoom: PokeMatchRoom, requested?: OnlineTeamIndex): OnlineTeamIndex {
+  const humans = customHumanCounts(matchRoom);
+  const bots = matchRoom.settings.customBots ?? [];
+  const cap = maxPerTeamFor('custom');
+  if (
+    typeof requested === 'number' &&
+    Number.isInteger(requested) &&
+    requested >= 0 &&
+    requested < teamSlotsFor('custom') &&
+    humans[requested] < cap
+  ) {
+    return requested;
+  }
+  const empty = firstEmptyTeamSlot('custom', occupiedCustomSlots(humans, bots));
+  if (empty !== null) return empty;
+  let best = 0;
+  for (let i = 0; i < humans.length; i++) if (humans[i] < humans[best]) best = i;
+  return best;
+}
+
+/** Humans per custom team slot (connected or reconnecting: their place is kept). */
+export function customHumanCounts(matchRoom: PokeMatchRoom): number[] {
+  return humanCountsBySlot(Array.from(matchRoom.players.values(), (p) => p.teamIndex));
+}
+
+/**
+ * Re-validates the custom bot layout after anything that moves humans: a human taking a place in
+ * a full team pushes one bot out; outside custom rooms there are never lobby bots.
+ */
+export function normalizeCustomBots(matchRoom: PokeMatchRoom): void {
+  matchRoom.settings.customBots = isCustomMode(matchRoom.settings.mode)
+    ? sanitizeCustomBots(matchRoom.settings.customBots, customHumanCounts(matchRoom))
+    : [];
 }
 
 export function teamCounts(matchRoom: PokeMatchRoom): Map<OnlineTeamIndex, number> {
@@ -107,6 +142,7 @@ export function rebalanceTeamsForMode(matchRoom: PokeMatchRoom): void {
     p.ready = false;
     counts.set(target, (counts.get(target) ?? 0) + 1);
   }
+  normalizeCustomBots(matchRoom);
 }
 
 export function validateCanStart(matchRoom: PokeMatchRoom): string | null {
@@ -115,8 +151,10 @@ export function validateCanStart(matchRoom: PokeMatchRoom): string | null {
 
   const distinctTeams = new Set(connected.map((p) => p.teamIndex)).size;
   if (isCustomMode(matchRoom.settings.mode)) {
-    if (distinctTeams < 2 && !matchRoom.settings.fillWithBots) {
-      return 'Hacen falta al menos 2 equipos: que alguien vaya solo o activa "Equipo CPU".';
+    const humans = humanCountsBySlot(connected.map((p) => p.teamIndex));
+    const bots = sanitizeCustomBots(matchRoom.settings.customBots, humans);
+    if (occupiedCustomSlots(humans, bots).length < 2) {
+      return 'Hacen falta al menos 2 equipos: que alguien vaya solo o añade bots.';
     }
     return null;
   }

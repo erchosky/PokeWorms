@@ -74,6 +74,8 @@ export interface LobbySettings {
   wormsPerPlayer?: number;
   /** Custom rooms: every team gets as many worms as the largest one. */
   balanceTeams?: boolean;
+  /** Custom rooms: CPU players per team slot (see onlineTeams.ts). Replaces fillWithBots there. */
+  customBots?: number[];
 }
 
 export interface OnlineChatMessage {
@@ -494,6 +496,7 @@ export interface ClientUpdateSettingsMessage {
   legendaryEventEnabled?: boolean;
   wormsPerPlayer?: number;
   balanceTeams?: boolean;
+  customBots?: number[];
 }
 
 export type ServerEngineEventPayload = EngineEvent;

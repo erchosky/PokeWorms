@@ -368,6 +368,7 @@ export function onJoin(
 
   matchRoom.players.set(playerId, info);
   matchRoom.sessionToPlayerId.set(client.sessionId, playerId);
+  lobbySys.normalizeCustomBots(matchRoom);
   presenceRegistry.setStatus(
     playerId,
     'in_lobby',

@@ -304,6 +304,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
             myPlayerId={playerId}
             playerPings={playerPings}
             onSwitchTeam={switchTeam}
+            onSetBots={canEdit ? (customBots) => updateSettings({ customBots }) : undefined}
             onKick={
               isHost && !lobby.isMatchedRoom && lobby.phase === 'lobby'
                 ? (p) => setPendingKick({ playerId: p.playerId, name: p.name })
@@ -476,10 +477,10 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
               />
             )}
 
+            {!isCustom && (
             <label className="flex items-center justify-between min-h-11 px-2.5 rounded-xl bg-slate-800/70 border border-slate-700 cursor-pointer">
               <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
-                <Bot className="w-4 h-4 text-sky-400" aria-hidden="true" />{' '}
-                {isCustom ? 'Equipo CPU' : 'Rellenar huecos con Bots'}
+                <Bot className="w-4 h-4 text-sky-400" aria-hidden="true" /> Rellenar huecos con Bots
               </span>
               <input
                 type="checkbox"
@@ -491,6 +492,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                 className="w-5 h-5 accent-emerald-400"
               />
             </label>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <label className="flex items-center justify-between gap-1 min-h-11 px-2 rounded-xl bg-slate-800/70 border border-slate-700 cursor-pointer text-[0.6875rem] font-bold text-amber-200">

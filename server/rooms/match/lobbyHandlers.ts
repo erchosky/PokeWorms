@@ -4,6 +4,7 @@ import {
   firstEmptyTeamSlot,
   isRoomMode,
   isValidTeamIndex,
+  sanitizeCustomBots,
   sanitizeWormsPerPlayer,
 } from '../../../src/net/onlineTeams';
 import { isReservedDisplayName } from '../../security/roomSecurity';
@@ -59,8 +60,11 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
       const others = Array.from(matchRoom.players.values())
         .filter((p) => p.playerId !== player.playerId)
         .map((p) => p.teamIndex);
-      if (!others.includes(player.teamIndex)) return; // already alone
-      const empty = firstEmptyTeamSlot(mode, others);
+      const bots = matchRoom.settings.customBots ?? [];
+      if (!others.includes(player.teamIndex) && !(bots[player.teamIndex] > 0)) return; // already alone
+      // Bot-only teams count as taken: "solo" means a team of your own
+      const taken = [...others, ...bots.flatMap((n, slot) => (n > 0 ? [slot] : []))];
+      const empty = firstEmptyTeamSlot(mode, taken);
       if (empty === null) {
         client.send('room_error', { message: 'No quedan equipos libres para ir solo.' });
         return;
@@ -78,6 +82,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     }
     player.teamIndex = targetTeam;
     player.ready = false;
+    lobbySys.normalizeCustomBots(matchRoom); // a full team of bots makes room for the human
     lobbySys.broadcastLobbyState(matchRoom);
   });
 
@@ -127,7 +132,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
         const wasCustom = matchRoom.settings.mode === 'custom';
         matchRoom.settings.mode = msg.mode;
         matchRoom.maxClients = nextMax + MAX_SPECTATORS;
-        // Bots fill empty slots in 1v1/4v4; in custom the same switch means "add a CPU team"
+        // Bots fill empty slots in 1v1/4v4; custom rooms place them per team (customBots)
         if (msg.mode === 'custom' || wasCustom) {
           matchRoom.settings.fillWithBots = msg.mode !== 'custom';
         }
@@ -179,6 +184,9 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     }
     if (typeof msg.balanceTeams === 'boolean') {
       matchRoom.settings.balanceTeams = msg.balanceTeams;
+    }
+    if (msg.customBots !== undefined && matchRoom.settings.mode === 'custom') {
+      matchRoom.settings.customBots = sanitizeCustomBots(msg.customBots, lobbySys.customHumanCounts(matchRoom));
     }
 
     lobbySys.syncRegistry(matchRoom);

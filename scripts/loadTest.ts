@@ -5,7 +5,7 @@
  *   npm run loadtest -- --players 200 --per-room 5 --worms 5 --seconds 120
  *
  * The server runs in a child process (its own event loop, like production) on a throwaway data dir.
- * Every room is a custom match (one solo team per player + a CPU team). Idle players are taken over
+ * Every room is a custom match (one solo team per player + a CPU team placed by the host). Idle players are taken over
  * by the AI after two AFK turns, so the server ends up running AI for every worm: a worst case.
  *
  * Reports, server side: event-loop delay (shared by every room), tick cost, CPU, memory.
@@ -150,7 +150,8 @@ async function main() {
       const host = await sdk().create('poke_match', {
         mode: 'custom',
         turnTime: 15,
-        fillWithBots: true,
+        // One CPU team in the last slot (players take the first ones), like a host adding a CPU rival
+        customBots: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
         wormsPerPlayer: WORMS,
         guestToken: guests[0].guestToken,
         name: `R${r}P0`,
