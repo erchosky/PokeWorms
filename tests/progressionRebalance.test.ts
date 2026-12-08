@@ -224,4 +224,33 @@ describe('Gloomworm, the Game Master', () => {
     expect(heard).toEqual(['first_blood']);
     vi.unstubAllGlobals();
   });
+
+  it('does not resume a pending voice download after narrator suppression', async () => {
+    const { NarratorEngine } = await import('../src/audio/NarratorEngine');
+    vi.stubGlobal('window', {});
+    try {
+      const narrator = new NarratorEngine();
+      const createBufferSource = vi.fn();
+      const context = {
+        createGain: () => ({ gain: { value: 0 }, connect: vi.fn() }),
+        createBufferSource,
+      } as unknown as AudioContext;
+      narrator.attachContext(context, {} as AudioNode);
+
+      let finishDownload!: (buffer: AudioBuffer) => void;
+      const audio = new Promise<AudioBuffer>((resolve) => { finishDownload = resolve; });
+      const loadCue = vi.spyOn(narrator as unknown as { loadCue(): Promise<AudioBuffer> }, 'loadCue');
+      loadCue.mockReturnValue(audio);
+
+      expect(narrator.play('battle_start', { force: true })).toBe(true);
+      narrator.setSuppressed(true);
+      narrator.setSuppressed(false);
+      finishDownload({} as AudioBuffer);
+      await audio;
+
+      expect(createBufferSource).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

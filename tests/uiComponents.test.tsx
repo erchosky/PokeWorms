@@ -6,6 +6,8 @@ import { ConfirmDialog } from '../src/ui/ModalDialog';
 import { WeaponSpriteIcon } from '../src/ui/AssetIcons';
 import { WeaponArsenal } from '../src/ui/WeaponArsenal';
 import { GameHUD } from '../src/ui/GameHUD';
+import { GamemasterOverlay } from '../src/ui/GamemasterOverlay';
+import { narratorEngine } from '../src/audio/NarratorEngine';
 import { GameEngine } from '../src/engine/GameEngine';
 import { createInitialAmmo } from '../src/data/weapons';
 import { useGameStore } from '../src/store/useGameStore';
@@ -52,6 +54,23 @@ afterEach(() => {
 });
 
 describe('UI Components (jsdom)', () => {
+  it('removes the Game Master caption after it fades out', () => {
+    vi.useFakeTimers();
+    try {
+      const el = mount(<GamemasterOverlay />);
+      act(() => { narratorEngine.play('battle_start', { force: true }); });
+      expect(el.querySelector('[role="status"]')).not.toBeNull();
+
+      act(() => { vi.advanceTimersByTime(7000); });
+      expect(el.querySelector('[role="status"]')?.classList.contains('opacity-0')).toBe(true);
+
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(el.querySelector('[role="status"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders utility weapon glyphs without requesting missing sprites', () => {
     const el = mount(
       <>

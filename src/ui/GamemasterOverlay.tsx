@@ -40,14 +40,14 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
   }, [language]);
 
   useEffect(() => {
-    if (!line || line.fading) return undefined;
-    const id = line.id;
-    const fadeId = window.setTimeout(() => setLine((l) => (l && l.id === id ? { ...l, fading: true } : l)), line.duration);
-    const clearId = window.setTimeout(() => setLine((l) => (l && l.id === id ? null : l)), line.duration + 450);
-    return () => {
-      window.clearTimeout(fadeId);
-      window.clearTimeout(clearId);
-    };
+    if (!line) return undefined;
+    const timer = window.setTimeout(() => {
+      setLine((current) => {
+        if (current !== line) return current;
+        return line.fading ? null : { ...line, fading: true };
+      });
+    }, line.fading ? 500 : line.duration);
+    return () => window.clearTimeout(timer);
   }, [line]);
 
   if (!line || !narratorEnabled || pauseOpen || inTutorial) return null;
