@@ -122,17 +122,81 @@ export const STARTER_UNLOCKED_SKINS: readonly PokemonSkinId[] = [
   'jigglyworm',
 ];
 
+/**
+ * Poké-Worms unlocked by Trainer Level (offline), in order: 2 per level from Level 2 to LAST_SKIN_LEVEL.
+ * The rest of the roster is earned through specific achievements (ACHIEVEMENT_SKIN_REWARDS).
+ */
+export const LEVEL_UNLOCK_SKINS: readonly PokemonSkinId[] = [
+  'arcaworm',
+  'ludicoworm',
+  'gloomworm',
+  'corvikworm',
+  'flygaworm',
+  'sceptiworm',
+  'typhworm',
+  'amphaworm',
+  'gardeworm',
+  'blaziworm',
+  'torterworm',
+  'cerulworm',
+  'serpeworm',
+  'sylveworm',
+  'gompworm',
+  'celeworm',
+];
+
+/** Each of these achievements gifts one specific Poké-Worm (shown on the achievement card). */
+export const ACHIEVEMENT_SKIN_REWARDS: Readonly<Record<string, PokemonSkinId>> = {
+  drown_5_total: 'gyaraworm',
+  super_effective_10: 'alakaworm',
+  combo_master: 'chandelworm',
+  sniper_60: 'greniworm',
+  kos_25: 'scizoworm',
+  daily_winner: 'togeworm',
+  tombstone_kill: 'mimiworm',
+  demolition_man: 'tyranworm',
+  last_stand: 'incineworm',
+  flawless_team: 'metaworm',
+  beat_elite: 'lucaworm',
+  big_battle: 'zapworm',
+  wins_30: 'rayquaworm',
+  beat_champion: 'mewtworm',
+};
+
+const SKIN_TO_ACHIEVEMENT: ReadonlyMap<PokemonSkinId, string> = new Map(
+  Object.entries(ACHIEVEMENT_SKIN_REWARDS).map(([achId, skinId]) => [skinId, achId]),
+);
+
 const UNLOCK_ORDER: readonly PokemonSkinId[] = [
   ...STARTER_UNLOCKED_SKINS,
+  ...LEVEL_UNLOCK_SKINS,
   ...POKEMON_SKINS.map((s) => s.id).filter(
-    (id) => !STARTER_UNLOCKED_SKINS.includes(id),
+    (id) => !STARTER_UNLOCKED_SKINS.includes(id) && !LEVEL_UNLOCK_SKINS.includes(id),
   ),
 ];
+
+/** Pre-rebalance rule (12 starters + 2 per level in roster order). Only used to grandfather old saves. */
+const LEGACY_UNLOCK_ORDER: readonly PokemonSkinId[] = [
+  ...STARTER_UNLOCKED_SKINS,
+  ...POKEMON_SKINS.map((s) => s.id).filter((id) => !STARTER_UNLOCKED_SKINS.includes(id)),
+];
+
+function legacySkinsForLevel(level: number): PokemonSkinId[] {
+  const count = Math.min(
+    LEGACY_UNLOCK_ORDER.length,
+    STARTER_UNLOCKED_SKINS.length + Math.max(0, level - 1) * 2,
+  );
+  return LEGACY_UNLOCK_ORDER.slice(0, count);
+}
 
 export interface CreatureMasteryEntry {
   matches: number;
   kos: number;
   damage: number;
+  /** Matches won with this Poké-Worm on your team. */
+  wins?: number;
+  /** Best single-shot damage dealt by this Poké-Worm. */
+  bestShot?: number;
 }
 
 export type MasteryTier = 'none' | 'bronze' | 'silver' | 'gold';
@@ -149,6 +213,153 @@ export function getMasteryTier(entry?: CreatureMasteryEntry): {
   if (score >= 180) return { tier: 'silver', labelEs: 'Plata · Veterano', labelEn: 'Silver · Veteran', score, nextScore: 450 };
   if (score >= 50) return { tier: 'bronze', labelEs: 'Bronce · Aprendiz', labelEn: 'Bronze · Adept', score, nextScore: 180 };
   return { tier: 'none', labelEs: 'Novato', labelEn: 'Rookie', score, nextScore: 50 };
+}
+
+const MASTERY_RANK: Record<MasteryTier, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
+
+/** From this Trainer Level on («Amuleto Iris») shinies only need Silver mastery instead of Gold. */
+export const SHINY_CHARM_LEVEL = 30;
+
+/** Mastery tier that unlocks a creature's shiny palette for this profile. */
+export function shinyRequiredTier(profile: TrainerProfile): MasteryTier {
+  return profile.level >= SHINY_CHARM_LEVEL ? 'silver' : 'gold';
+}
+
+/** Shiny (variocolor) palette unlocked for this Poké-Worm? Purely cosmetic, never affects gameplay. */
+export function isShinyUnlocked(profile: TrainerProfile, skinId: PokemonSkinId): boolean {
+  const tier = getMasteryTier(profile.creatureMastery?.[skinId]).tier;
+  return MASTERY_RANK[tier] >= MASTERY_RANK[shinyRequiredTier(profile)];
+}
+
+/** Shiny palette unlocked AND switched on (it starts on as soon as it is earned). */
+export function isShinyActive(profile: TrainerProfile, skinId: PokemonSkinId): boolean {
+  return isShinyUnlocked(profile, skinId) && !(profile.shinyDisabled ?? []).includes(skinId);
+}
+
+/** Silver mastery shows a ★ next to the Poké-Worm's name in battle. */
+export function hasMasteryStar(profile: TrainerProfile, skinId: PokemonSkinId): boolean {
+  return MASTERY_RANK[getMasteryTier(profile.creatureMastery?.[skinId]).tier] >= MASTERY_RANK.silver;
+}
+
+/** Short text of what each mastery tier gives, for the Pokédex. */
+export function masteryRewardText(tier: MasteryTier, profile: TrainerProfile, language: 'es' | 'en' = 'es'): string {
+  const shinyTier = shinyRequiredTier(profile);
+  const es: Record<MasteryTier, string> = {
+    none: '',
+    bronze: 'Medalla Bronce en la Pokédex',
+    silver: shinyTier === 'silver' ? '★ junto a su nombre en combate + variocolor' : '★ junto a su nombre en combate',
+    gold: shinyTier === 'gold' ? 'Variocolor (shiny)' : 'Marco dorado en la Pokédex',
+  };
+  const en: Record<MasteryTier, string> = {
+    none: '',
+    bronze: 'Bronze medal in the Pokédex',
+    silver: shinyTier === 'silver' ? '★ next to its name in battle + shiny colours' : '★ next to its name in battle',
+    gold: shinyTier === 'gold' ? 'Shiny colours' : 'Gold frame in the Pokédex',
+  };
+  return (language === 'en' ? en : es)[tier];
+}
+
+// ==================== TRAINER LEVEL REWARDS (code-only, no new art) ====================
+
+/** Titles earned by Trainer Level (the highest reached is shown next to your level). */
+export const TRAINER_TITLES: readonly { level: number; es: string; en: string }[] = [
+  { level: 1, es: 'Novato de Ruta', en: 'Route Rookie' },
+  { level: 3, es: 'Cazabichos', en: 'Bug Catcher' },
+  { level: 6, es: 'Domagusanos', en: 'Worm Tamer' },
+  { level: 9, es: 'Artillero de Gimnasio', en: 'Gym Gunner' },
+  { level: 12, es: 'Terror de los Magikarp', en: 'Magikarp Menace' },
+  { level: 15, es: 'Entrenador Explosivo', en: 'Explosive Trainer' },
+  { level: 18, es: 'Demoledor de Kanto', en: 'Kanto Wrecker' },
+  { level: 21, es: 'Profesor de Cráteres', en: 'Crater Professor' },
+  { level: 24, es: 'As del Viento Cruzado', en: 'Crosswind Ace' },
+  { level: 27, es: 'Alto Mando Gusano', en: 'Worm Elite Four' },
+  { level: 30, es: 'Portador del Amuleto Iris', en: 'Iris Charm Bearer' },
+  { level: 35, es: 'Pesadilla de la Liga', en: 'League Nightmare' },
+  { level: 40, es: 'Campeón Sin Brazos', en: 'Armless Champion' },
+  { level: 45, es: 'Mito de la Hierba Alta', en: 'Tall Grass Legend' },
+  { level: 50, es: 'Leyenda Pokéworm', en: 'Pokéworm Legend' },
+];
+
+export function getTrainerTitle(level: number, language: 'es' | 'en' = 'es'): string {
+  let best = TRAINER_TITLES[0];
+  for (const t of TRAINER_TITLES) if (level >= t.level) best = t;
+  return language === 'en' ? best.en : best.es;
+}
+
+/** Trainer Level needed for each cosmetic (level-1 options are always free). */
+export const COSMETIC_UNLOCK_LEVELS: {
+  tombstoneStyle: Record<CosmeticPreferences['tombstoneStyle'], number>;
+  shotTrailStyle: Record<CosmeticPreferences['shotTrailStyle'], number>;
+  trainerBanner: Record<CosmeticPreferences['trainerBanner'], number>;
+} = {
+  tombstoneStyle: { pokeball: 1, crystal: 4, crown: 16, skull: 22 },
+  shotTrailStyle: { classic: 1, ember: 7, plasma: 13, rainbow: 26 },
+  trainerBanner: { kanto: 1, volcano: 10, glacier: 19, ghost: 33 },
+};
+
+const COSMETIC_LABELS: Record<string, string> = {
+  crystal: 'Lápida de Cristal',
+  crown: 'Lápida Corona',
+  skull: 'Lápida Calavera',
+  ember: 'Estela de Ascuas',
+  plasma: 'Estela de Plasma',
+  rainbow: 'Estela Arcoíris',
+  volcano: 'Estandarte Volcán',
+  glacier: 'Estandarte Glaciar',
+  ghost: 'Estandarte Torre',
+};
+
+export function isCosmeticUnlocked<K extends keyof CosmeticPreferences>(
+  profile: TrainerProfile,
+  slot: K,
+  value: CosmeticPreferences[K],
+): boolean {
+  const table = COSMETIC_UNLOCK_LEVELS[slot] as Record<string, number>;
+  return profile.unlockAllOfflineOverride || profile.level >= (table[value as string] ?? 1);
+}
+
+/** Saved cosmetics with any option above the profile's level swapped for the free default. */
+export function getEffectiveCosmetics(profile: TrainerProfile): CosmeticPreferences {
+  const chosen = { ...DEFAULT_COSMETICS, ...(profile.cosmetics ?? {}) };
+  return {
+    tombstoneStyle: isCosmeticUnlocked(profile, 'tombstoneStyle', chosen.tombstoneStyle)
+      ? chosen.tombstoneStyle
+      : DEFAULT_COSMETICS.tombstoneStyle,
+    shotTrailStyle: isCosmeticUnlocked(profile, 'shotTrailStyle', chosen.shotTrailStyle)
+      ? chosen.shotTrailStyle
+      : DEFAULT_COSMETICS.shotTrailStyle,
+    trainerBanner: isCosmeticUnlocked(profile, 'trainerBanner', chosen.trainerBanner)
+      ? chosen.trainerBanner
+      : DEFAULT_COSMETICS.trainerBanner,
+  };
+}
+
+/** Human-readable rewards for reaching exactly this Trainer Level (Spanish UI). */
+export function getLevelRewardLabels(level: number): string[] {
+  const out: string[] = [];
+  const skins = LEVEL_UNLOCK_SKINS.filter((id) => getSkinUnlockLevel(id) === level);
+  if (skins.length > 0) {
+    out.push(`Poké-Worms: ${skins.map((id) => POKEMON_SKINS.find((s) => s.id === id)?.name ?? id).join(' y ')}`);
+  }
+  const title = TRAINER_TITLES.find((t) => t.level === level && level > 1);
+  if (title) out.push(`Título «${title.es}»`);
+  for (const slot of Object.keys(COSMETIC_UNLOCK_LEVELS) as (keyof CosmeticPreferences)[]) {
+    const table = COSMETIC_UNLOCK_LEVELS[slot] as Record<string, number>;
+    for (const [value, lv] of Object.entries(table)) {
+      if (lv === level && lv > 1) out.push(COSMETIC_LABELS[value] ?? value);
+    }
+  }
+  if (level === SHINY_CHARM_LEVEL) out.push('Amuleto Iris: variocolor con maestría Plata');
+  return out;
+}
+
+/** Every Trainer Level that grants something, in order (for the rewards track UI). */
+export function getRewardLevels(maxLevel: number = 50): number[] {
+  const out: number[] = [];
+  for (let lv = 2; lv <= maxLevel; lv++) {
+    if (getLevelRewardLabels(lv).length > 0) out.push(lv);
+  }
+  return out;
 }
 
 export interface CosmeticPreferences {
@@ -203,6 +414,10 @@ export interface TrainerProfile {
   missionsClaimed?: number;
   biomesPlayed?: string[];
   weaponsUsed?: string[];
+  /** Poké-Worms unlocked under the old "2 per level" rule; kept so nobody loses a creature. */
+  legacyUnlockedSkins?: string[];
+  /** Shinies the player switched off (they start on as soon as they are earned). */
+  shinyDisabled?: string[];
 }
 
 export const DEFAULT_COSMETICS: CosmeticPreferences = {
@@ -232,9 +447,13 @@ const DEFAULT_PROFILE: TrainerProfile = {
   missionsClaimed: 0,
   biomesPlayed: [],
   weaponsUsed: [],
+  legacyUnlockedSkins: [],
+  shinyDisabled: [],
 };
 
 const PROFILE_STORAGE_KEY = 'pokeworms_trainer_profile_v2';
+/** v3: unlock rebalance (level + achievement unlocks, legacy grandfathering, shinies). */
+const PROFILE_SCHEMA_VERSION = 3;
 
 export function xpRequiredForLevel(level: number): number {
   const lv = Math.max(1, Math.floor(level));
@@ -271,9 +490,9 @@ export function computeLevelFromXp(xp: number): {
 export function loadTrainerProfile(): TrainerProfile {
   return loadWithMigration<TrainerProfile>({
     key: PROFILE_STORAGE_KEY,
-    currentVersion: 2,
+    currentVersion: PROFILE_SCHEMA_VERSION,
     defaultValue: { ...DEFAULT_PROFILE, unlockedAchievements: [] },
-    migrate: (raw) => {
+    migrate: (raw, fromVersion) => {
       const obj = (raw && typeof raw === 'object' ? raw : {}) as Partial<TrainerProfile>;
       const xp = Math.max(0, Number(obj.xp) || 0);
       return {
@@ -295,19 +514,29 @@ export function loadTrainerProfile(): TrainerProfile {
         savedTeamPresets: Array.isArray(obj.savedTeamPresets) ? obj.savedTeamPresets : [],
         biomesPlayed: Array.isArray(obj.biomesPlayed) ? obj.biomesPlayed.filter((x) => typeof x === 'string') : [],
         weaponsUsed: Array.isArray(obj.weaponsUsed) ? obj.weaponsUsed.filter((x) => typeof x === 'string') : [],
+        // v3 rebalance: saves from before keep every Poké-Worm the old "2 per level" rule had given them
+        legacyUnlockedSkins:
+          fromVersion < 3
+            ? legacySkinsForLevel(computeLevelFromXp(xp).level)
+            : Array.isArray(obj.legacyUnlockedSkins)
+              ? obj.legacyUnlockedSkins.filter((x) => typeof x === 'string')
+              : [],
+        shinyDisabled: Array.isArray(obj.shinyDisabled) ? obj.shinyDisabled.filter((x) => typeof x === 'string') : [],
       };
     },
   });
 }
 
 export function saveTrainerProfile(profile: TrainerProfile): void {
-  saveVersioned(PROFILE_STORAGE_KEY, 2, profile);
+  saveVersioned(PROFILE_STORAGE_KEY, PROFILE_SCHEMA_VERSION, profile);
 }
 
 /**
  * Returns the set of unlocked skin IDs for offline mode:
- * - Starts with 12 iconic starters at Level 1
- * - Unlocks +2 new Poké-Worms every Trainer Level (all 40 by Level 15)
+ * - 12 iconic starters at Level 1
+ * - +2 Poké-Worms per Trainer Level from Level 2 to LAST_SKIN_LEVEL (LEVEL_UNLOCK_SKINS)
+ * - 14 more, each gifted by one specific achievement (ACHIEVEMENT_SKIN_REWARDS)
+ * - Anything an older save already had (legacyUnlockedSkins) stays unlocked
  * - In Online / Training mode, caller should treat ALL 40 skins as unlocked.
  */
 export function getUnlockedOfflineSkins(profile?: TrainerProfile): Set<PokemonSkinId> {
@@ -315,34 +544,73 @@ export function getUnlockedOfflineSkins(profile?: TrainerProfile): Set<PokemonSk
   if (p.unlockAllOfflineOverride) {
     return new Set(UNLOCK_ORDER);
   }
-  const count = Math.min(
-    UNLOCK_ORDER.length,
-    STARTER_UNLOCKED_SKINS.length + Math.max(0, p.level - 1) * 2,
-  );
-  return new Set(UNLOCK_ORDER.slice(0, count));
+  const out = new Set<PokemonSkinId>(STARTER_UNLOCKED_SKINS);
+  for (const id of LEVEL_UNLOCK_SKINS) {
+    if (p.level >= getSkinUnlockLevel(id)) out.add(id);
+  }
+  const done = new Set(p.unlockedAchievements);
+  for (const [achId, skinId] of Object.entries(ACHIEVEMENT_SKIN_REWARDS)) {
+    if (done.has(achId)) out.add(skinId);
+  }
+  const valid = new Set<string>(UNLOCK_ORDER);
+  for (const id of p.legacyUnlockedSkins ?? []) {
+    if (valid.has(id)) out.add(id as PokemonSkinId);
+  }
+  return out;
 }
 
 /** Offline Poké-Worms unlocked per trainer level after the starters. */
 export const SKINS_PER_LEVEL = 2;
 
-/** Trainer level at which a Poké-Worm becomes available offline (starters = level 1). */
+/** Last Trainer Level that gives Poké-Worms (the level track ends here). */
+export const LAST_SKIN_LEVEL = 1 + Math.ceil(LEVEL_UNLOCK_SKINS.length / SKINS_PER_LEVEL);
+
+/**
+ * Trainer level at which a Poké-Worm becomes available offline (starters = level 1).
+ * Achievement rewards return a level past the cap so they sort last; show getSkinUnlockLabel() instead.
+ */
 export function getSkinUnlockLevel(skinId: PokemonSkinId): number {
-  const idx = UNLOCK_ORDER.indexOf(skinId);
-  if (idx < 0) return 1;
-  if (idx < STARTER_UNLOCKED_SKINS.length) return 1;
-  return 1 + Math.ceil((idx - STARTER_UNLOCKED_SKINS.length + 1) / SKINS_PER_LEVEL);
+  if (STARTER_UNLOCKED_SKINS.includes(skinId)) return 1;
+  const idx = LEVEL_UNLOCK_SKINS.indexOf(skinId);
+  if (idx >= 0) return 2 + Math.floor(idx / SKINS_PER_LEVEL);
+  return 99;
 }
 
-/** The next batch of offline unlocks for this profile (null once the whole roster is unlocked). */
+/** Achievement that gifts this Poké-Worm, if any. */
+export function getSkinUnlockAchievement(skinId: PokemonSkinId): AchievementDef | null {
+  const achId = SKIN_TO_ACHIEVEMENT.get(skinId);
+  return achId ? (ACHIEVEMENTS.find((a) => a.id === achId) ?? null) : null;
+}
+
+/** Short lock badge text: "Nv 4" or "🏆 Logro". */
+export function getSkinUnlockLabel(skinId: PokemonSkinId): string {
+  return getSkinUnlockAchievement(skinId) ? '🏆 Logro' : `Nv ${getSkinUnlockLevel(skinId)}`;
+}
+
+/** Full sentence explaining how to unlock a Poké-Worm offline. */
+export function getSkinUnlockHint(skinId: PokemonSkinId): string {
+  const ach = getSkinUnlockAchievement(skinId);
+  if (ach) return `Se desbloquea con el logro «${ach.title}»: ${ach.description}`;
+  return `Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skinId)} de Entrenador`;
+}
+
+/** The next batch of level-track unlocks for this profile (null once that track is complete). */
 export function getNextSkinUnlock(
   profile?: TrainerProfile,
 ): { level: number; skins: PokemonSkinId[] } | null {
   const p = profile ?? loadTrainerProfile();
   const unlocked = getUnlockedOfflineSkins(p);
-  const locked = UNLOCK_ORDER.filter((id) => !unlocked.has(id));
+  const locked = LEVEL_UNLOCK_SKINS.filter((id) => !unlocked.has(id));
   if (locked.length === 0) return null;
   const level = getSkinUnlockLevel(locked[0]);
+  if (level > LAST_SKIN_LEVEL) return null;
   return { level, skins: locked.filter((id) => getSkinUnlockLevel(id) === level) };
+}
+
+function newlyAdded(before: Set<PokemonSkinId>, after: Set<PokemonSkinId>): PokemonSkinId[] {
+  const out: PokemonSkinId[] = [];
+  for (const id of after) if (!before.has(id)) out.push(id);
+  return out;
 }
 
 export function grantTrainerXp(
@@ -368,14 +636,15 @@ export function grantTrainerXp(
  */
 export function unlockLiveAchievement(
   id: string,
-): { unlocked: AchievementDef; profile: TrainerProfile } | null {
+): { unlocked: AchievementDef; profile: TrainerProfile; newlyUnlockedSkins: PokemonSkinId[] } | null {
   const def = ACHIEVEMENTS.find((a) => a.id === id);
   if (!def) return null;
   const profile = loadTrainerProfile();
   if (profile.unlockedAchievements.includes(id)) return null;
+  const before = getUnlockedOfflineSkins(profile);
   profile.unlockedAchievements = [...profile.unlockedAchievements, id];
   const res = grantTrainerXp(def.xpReward, profile);
-  return { unlocked: def, profile: res.profile };
+  return { unlocked: def, profile: res.profile, newlyUnlockedSkins: newlyAdded(before, getUnlockedOfflineSkins(res.profile)) };
 }
 
 export interface MatchProgressionReward {
@@ -384,6 +653,12 @@ export interface MatchProgressionReward {
   newLevel: number;
   newlyUnlockedAchievements: AchievementDef[];
   newlyUnlockedSkins: PokemonSkinId[];
+  /** Rewards from every Trainer Level crossed this match (titles, cosmetics, Amuleto Iris...). */
+  levelRewards?: string[];
+  /** Poké-Worms whose shiny palette was earned this match. */
+  newShinies?: PokemonSkinId[];
+  /** Poké-Worms that reached a new mastery tier this match. */
+  masteryUps?: { skinId: PokemonSkinId; tier: MasteryTier }[];
   profile: TrainerProfile;
 }
 
@@ -441,8 +716,8 @@ export function evaluateProfileAchievements(profile: TrainerProfile): {
   newlyUnlockedSkins: PokemonSkinId[];
 } {
   let cur: TrainerProfile = { ...profile, unlockedAchievements: [...profile.unlockedAchievements] };
+  const before = getUnlockedOfflineSkins(cur);
   const newlyUnlocked: AchievementDef[] = [];
-  const newlyUnlockedSkins: PokemonSkinId[] = [];
   for (let pass = 0; pass < 6; pass++) {
     const cond = profileConditions(cur);
     const have = new Set(cur.unlockedAchievements);
@@ -452,9 +727,8 @@ export function evaluateProfileAchievements(profile: TrainerProfile): {
     newlyUnlocked.push(...batch);
     const res = grantTrainerXp(batch.reduce((acc, a) => acc + a.xpReward, 0), cur);
     cur = res.profile;
-    newlyUnlockedSkins.push(...res.newlyUnlockedSkins);
   }
-  return { profile: cur, newlyUnlocked, newlyUnlockedSkins };
+  return { profile: cur, newlyUnlocked, newlyUnlockedSkins: newlyAdded(before, getUnlockedOfflineSkins(cur)) };
 }
 
 const ELITE_CONTROLLERS = new Set(['ai_lv4', 'ai_lv5', 'ai_champion']);
@@ -469,6 +743,11 @@ export function applyMatchProgression(params: {
 }): MatchProgressionReward {
   const { summary, humanTeamId, humanInitialWormCount, config, isOnline } = params;
   const profile = loadTrainerProfile();
+  const skinsBefore = getUnlockedOfflineSkins(profile);
+  const tiersBefore = new Map<string, MasteryTier>(
+    Object.entries(profile.creatureMastery ?? {}).map(([id, e]) => [id, getMasteryTier(e).tier]),
+  );
+  const shiniesBefore = new Set(POKEMON_SKINS.filter((s) => isShinyUnlocked(profile, s.id)).map((s) => s.id));
   const won = !summary.isDraw && summary.winnerTeamId === humanTeamId;
   const teamStat = summary.teamStats.find((t) => t.teamId === humanTeamId);
   const enemyDrownings = summary.teamStats
@@ -512,10 +791,16 @@ export function applyMatchProgression(params: {
     for (const [skinId, st] of Object.entries(summary.skinTelemetry)) {
       if (humanSkins.size > 0 && !humanSkins.has(skinId as PokemonSkinId)) continue;
       const prev = mastery[skinId] ?? { matches: 0, kos: 0, damage: 0 };
+      const shotThisMatch = Math.max(
+        0,
+        ...humanWorms.filter((w) => w.skinId === skinId).map((w) => Math.round(w.bestShot ?? 0)),
+      );
       mastery[skinId] = {
         matches: prev.matches + 1,
         kos: prev.kos + (st.kos ?? 0),
         damage: prev.damage + Math.round(st.damage ?? 0),
+        wins: (prev.wins ?? 0) + (won ? 1 : 0),
+        bestShot: Math.max(prev.bestShot ?? 0, shotThisMatch),
       };
     }
     profile.creatureMastery = mastery;
@@ -585,7 +870,6 @@ export function applyMatchProgression(params: {
 
   const prevLevel = profile.level;
   const res = grantTrainerXp(xpEarned, profile);
-  const newlyUnlockedSkins = [...res.newlyUnlockedSkins];
 
   // Totals, level and collection achievements depend on the post-XP profile
   const after = evaluateProfileAchievements(res.profile);
@@ -593,14 +877,33 @@ export function applyMatchProgression(params: {
     newlyUnlockedAchievements.push(def);
     xpEarned += def.xpReward;
   }
-  newlyUnlockedSkins.push(...after.newlyUnlockedSkins);
+
+  const finalProfile = after.profile;
+  const levelRewards: string[] = [];
+  for (let lv = prevLevel + 1; lv <= finalProfile.level; lv++) {
+    levelRewards.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('Poké-Worms:')));
+  }
+  const masteryUps: { skinId: PokemonSkinId; tier: MasteryTier }[] = [];
+  for (const [id, entry] of Object.entries(finalProfile.creatureMastery ?? {})) {
+    const tier = getMasteryTier(entry).tier;
+    if (MASTERY_RANK[tier] > MASTERY_RANK[tiersBefore.get(id) ?? 'none']) {
+      masteryUps.push({ skinId: id as PokemonSkinId, tier });
+    }
+  }
+  const newShinies = POKEMON_SKINS.filter((s) => !shiniesBefore.has(s.id) && isShinyUnlocked(finalProfile, s.id)).map(
+    (s) => s.id,
+  );
 
   return {
     xpEarned,
-    leveledUp: after.profile.level > prevLevel,
-    newLevel: after.profile.level,
+    leveledUp: finalProfile.level > prevLevel,
+    newLevel: finalProfile.level,
     newlyUnlockedAchievements,
-    newlyUnlockedSkins,
-    profile: after.profile,
+    // Diff against the start of the match so achievement-gifted Poké-Worms are reported too
+    newlyUnlockedSkins: newlyAdded(skinsBefore, getUnlockedOfflineSkins(finalProfile)),
+    levelRewards,
+    newShinies,
+    masteryUps,
+    profile: finalProfile,
   };
 }

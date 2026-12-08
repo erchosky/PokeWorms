@@ -19,7 +19,13 @@ import {
   Volume2,
 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
-import { DEFAULT_COSMETICS } from '../data/progression';
+import {
+  COSMETIC_UNLOCK_LEVELS,
+  CosmeticPreferences,
+  getEffectiveCosmetics,
+  isCosmeticUnlocked,
+  TrainerProfile,
+} from '../data/progression';
 import {
   formatKeyCode,
   KEY_ACTION_LABELS,
@@ -61,6 +67,8 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   const showFps = useGameStore((s) => s.showFps);
   const screenShake = useGameStore((s) => s.screenShake);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
+  const cinematicCamera = useGameStore((s) => s.cinematicCamera);
+  const setCinematicCamera = useGameStore((s) => s.setCinematicCamera);
   const textScale = useGameStore((s) => s.textScale);
   const uiScale = useGameStore((s) => s.uiScale);
   const chargeMode = useGameStore((s) => s.chargeMode);
@@ -111,7 +119,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
     'audio' | 'video' | 'controls' | 'accessibility' | 'cosmetics' | 'language' | 'combatLog'
   >('audio');
   const [rebindingAction, setRebindingAction] = useState<KeyAction | null>(null);
-  const cosmetics = { ...DEFAULT_COSMETICS, ...(trainerProfile.cosmetics ?? {}) };
+  const cosmetics = getEffectiveCosmetics(trainerProfile);
   const combatLog = hud?.combatLog ?? [];
 
   useMenuGamepadNav(open && !rebindingAction, onClose);
@@ -382,84 +390,48 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
 
         {tab === 'cosmetics' && (
           <div className="space-y-3 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-black text-white">{tr('cosmetics.tombstone', language)}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'pokeball', label: 'Pokéball' },
-                    { id: 'crystal', label: '💎 Cristal' },
-                    { id: 'crown', label: '👑 Corona' },
-                    { id: 'skull', label: '💀 Calavera' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setCosmetics({ tombstoneStyle: opt.id })}
-                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
-                      cosmetics.tombstoneStyle === opt.id
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-slate-700 text-slate-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
-              <span className="text-xs font-black text-white">{tr('cosmetics.trail', language)}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'classic', label: 'Clásica' },
-                    { id: 'rainbow', label: '🌈 Arcoíris' },
-                    { id: 'ember', label: '🔥 Ascuas' },
-                    { id: 'plasma', label: '⚡ Plasma' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setCosmetics({ shotTrailStyle: opt.id })}
-                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
-                      cosmetics.shotTrailStyle === opt.id
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-slate-700 text-slate-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
-              <span className="text-xs font-black text-white">{tr('cosmetics.banner', language)}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'kanto', label: '🌿 Kanto' },
-                    { id: 'volcano', label: '🌋 Volcán' },
-                    { id: 'glacier', label: '❄️ Glaciar' },
-                    { id: 'ghost', label: '👻 Torre' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setCosmetics({ trainerBanner: opt.id })}
-                    className={`px-3 py-1 rounded-xl text-xs font-black cursor-pointer ${
-                      cosmetics.trainerBanner === opt.id
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-slate-700 text-slate-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <p className="text-[0.6875rem] text-slate-400">
+              Los estilos con candado se desbloquean al subir de nivel de Entrenador (ahora: Nivel {trainerProfile.level}).
+            </p>
+            <CosmeticRow
+              label={tr('cosmetics.tombstone', language)}
+              slot="tombstoneStyle"
+              options={[
+                { id: 'pokeball', label: 'Pokéball' },
+                { id: 'crystal', label: '💎 Cristal' },
+                { id: 'crown', label: '👑 Corona' },
+                { id: 'skull', label: '💀 Calavera' },
+              ]}
+              selected={cosmetics.tombstoneStyle}
+              profile={trainerProfile}
+              onPick={(id) => setCosmetics({ tombstoneStyle: id })}
+            />
+            <CosmeticRow
+              label={tr('cosmetics.trail', language)}
+              slot="shotTrailStyle"
+              options={[
+                { id: 'classic', label: 'Clásica' },
+                { id: 'ember', label: '🔥 Ascuas' },
+                { id: 'plasma', label: '⚡ Plasma' },
+                { id: 'rainbow', label: '🌈 Arcoíris' },
+              ]}
+              selected={cosmetics.shotTrailStyle}
+              profile={trainerProfile}
+              onPick={(id) => setCosmetics({ shotTrailStyle: id })}
+            />
+            <CosmeticRow
+              label={tr('cosmetics.banner', language)}
+              slot="trainerBanner"
+              options={[
+                { id: 'kanto', label: '🌿 Kanto' },
+                { id: 'volcano', label: '🌋 Volcán' },
+                { id: 'glacier', label: '❄️ Glaciar' },
+                { id: 'ghost', label: '👻 Torre' },
+              ]}
+              selected={cosmetics.trainerBanner}
+              profile={trainerProfile}
+              onPick={(id) => setCosmetics({ trainerBanner: id })}
+            />
           </div>
         )}
 
@@ -524,6 +496,26 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                 onChange={(e) => setScreenShake(Number(e.target.value))}
                 className="w-full accent-amber-400 cursor-pointer"
               />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+              <div>
+                <p className="text-xs font-black text-white">Cámara cinematográfica</p>
+                <p className="text-[0.6875rem] text-slate-400">
+                  Primer plano del Poké-Worm al empezar cada turno y algo más cerca al apuntar. Apágala si te
+                  mareas o prefieres un zoom fijo (la rueda o el pellizco siguen funcionando).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCinematicCamera(!cinematicCamera)}
+                aria-pressed={cinematicCamera}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                  cinematicCamera ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {cinematicCamera ? 'ACTIVO' : 'OFF'}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
@@ -844,3 +836,52 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
     </ModalDialog>
   );
 });
+
+/** One cosmetic slot: options above the player's Trainer Level show a lock and the level needed. */
+function CosmeticRow<K extends keyof CosmeticPreferences>({
+  label,
+  slot,
+  options,
+  selected,
+  profile,
+  onPick,
+}: {
+  label: string;
+  slot: K;
+  options: readonly { id: CosmeticPreferences[K]; label: string }[];
+  selected: CosmeticPreferences[K];
+  profile: TrainerProfile;
+  onPick: (id: CosmeticPreferences[K]) => void;
+}) {
+  const levels = COSMETIC_UNLOCK_LEVELS[slot] as Record<string, number>;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 first:pt-0 border-t first:border-t-0 border-slate-700/70">
+      <span className="text-xs font-black text-white">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((opt) => {
+          const unlocked = isCosmeticUnlocked(profile, slot, opt.id);
+          const isSel = selected === opt.id;
+          return (
+            <button
+              key={String(opt.id)}
+              type="button"
+              disabled={!unlocked}
+              onClick={() => onPick(opt.id)}
+              title={unlocked ? undefined : `Se desbloquea en el Nivel ${levels[String(opt.id)]} de Entrenador`}
+              className={`px-3 py-1 rounded-xl text-xs font-black ${
+                isSel
+                  ? 'bg-amber-400 text-slate-950 cursor-pointer'
+                  : unlocked
+                    ? 'bg-slate-700 text-slate-300 cursor-pointer hover:bg-slate-600'
+                    : 'bg-slate-900 text-slate-500 border border-slate-700 cursor-not-allowed'
+              }`}
+            >
+              {opt.label}
+              {!unlocked && <span className="ml-1 text-amber-300/80">🔒 Nv {levels[String(opt.id)]}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

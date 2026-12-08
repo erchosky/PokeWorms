@@ -23,7 +23,7 @@ import {
   ROLE_META,
   TEAM_BUDGET_1V1,
 } from '../data/pokemonSkins';
-import { getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
+import { getSkinUnlockHint, getSkinUnlockLabel, getUnlockedOfflineSkins } from '../data/progression';
 import {
   CustomSchemeRecord,
   deleteCustomScheme,
@@ -600,7 +600,7 @@ export function MatchSetup() {
                       title={
                         isUnlocked
                           ? `${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
-                          : `Bloqueado: se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skin.id)} de Entrenador`
+                          : `Bloqueado. ${getSkinUnlockHint(skin.id)}`
                       }
                       className={`relative p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
                         !isUnlocked
@@ -614,7 +614,7 @@ export function MatchSetup() {
                         <RoleSpriteIcon role={skin.role} size={14} className="w-3.5 h-3.5" />
                         <span className="text-amber-300 inline-flex items-center gap-0.5">
                           {!isUnlocked && <Lock className="w-2.5 h-2.5 text-slate-400" aria-hidden="true" />}
-                          {isUnlocked ? `${skin.cost}pt` : `Nv ${getSkinUnlockLevel(skin.id)}`}
+                          {isUnlocked ? `${skin.cost}pt` : getSkinUnlockLabel(skin.id)}
                         </span>
                       </div>
                       <WormPreviewCanvas skinId={skin.id} size={46} animate={isCurrent} />

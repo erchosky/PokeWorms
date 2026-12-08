@@ -1,8 +1,18 @@
 import { memo, useMemo, useState } from 'react';
-import { Lock, Volume2 } from 'lucide-react';
+import { Lock, Sparkles, Volume2 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
 import { getSkinLore, POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
-import { getMasteryTier, getSkinUnlockLevel, getUnlockedOfflineSkins } from '../data/progression';
+import { POKEDEX_ENTRIES } from '../data/pokedexEntries';
+import {
+  getMasteryTier,
+  getSkinUnlockHint,
+  getSkinUnlockLabel,
+  getUnlockedOfflineSkins,
+  isShinyActive,
+  isShinyUnlocked,
+  masteryRewardText,
+  shinyRequiredTier,
+} from '../data/progression';
 import { tr } from '../i18n';
 import {
   ALL_TYPES,
@@ -29,6 +39,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
   const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
   const language = useGameStore((s) => s.language);
+  const setShinyEnabled = useGameStore((s) => s.setShinyEnabled);
   const telemetry = useMemo(() => (open ? loadBalanceTelemetry() : null), [open]);
   const unlockedOffline = useMemo(
     () => getUnlockedOfflineSkins(trainerProfile),
@@ -91,7 +102,17 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
             const winRate = st && st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : null;
             const isUnlocked = unlockedOffline.has(skin.id);
             const lore = getSkinLore(skin.id);
-            const mastery = getMasteryTier(trainerProfile.creatureMastery?.[skin.id]);
+            const dex = POKEDEX_ENTRIES[skin.id];
+            const mine = trainerProfile.creatureMastery?.[skin.id];
+            const mastery = getMasteryTier(mine);
+            const shinyUnlocked = isShinyUnlocked(trainerProfile, skin.id);
+            const shinyOn = isShinyActive(trainerProfile, skin.id);
+            const nextTier = mastery.tier === 'none' ? 'bronze' : mastery.tier === 'bronze' ? 'silver' : mastery.tier === 'silver' ? 'gold' : null;
+            const tierFloor = mastery.tier === 'gold' ? 450 : mastery.tier === 'silver' ? 180 : mastery.tier === 'bronze' ? 50 : 0;
+            const masteryPct = nextTier
+              ? Math.round(((mastery.score - tierFloor) / Math.max(1, mastery.nextScore - tierFloor)) * 100)
+              : 100;
+            const myWinRate = mine && mine.matches > 0 ? Math.round(((mine.wins ?? 0) / mine.matches) * 100) : null;
             const masteryCls =
               mastery.tier === 'gold'
                 ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
@@ -116,16 +137,16 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                   aria-label={`Escuchar grito de ${skin.name}`}
                   className="relative shrink-0 flex flex-col items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 p-1.5 border border-slate-700 hover:border-amber-400 cursor-pointer transition-colors group"
                 >
-                  <WormPreviewCanvas skinId={skin.id} size={72} />
+                  <WormPreviewCanvas skinId={skin.id} size={72} shiny={shinyOn} />
                   <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-950/85 text-sky-300 group-hover:text-amber-300">
                     <Volume2 className="w-3 h-3" aria-hidden="true" />
                   </span>
                   {!isUnlocked && (
                     <span
                       className="absolute top-1 right-1 px-1 py-0.5 rounded-md bg-slate-950/90 text-amber-300 inline-flex items-center gap-0.5 text-[0.625rem] font-black"
-                      title={`Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skin.id)} de Entrenador (en Online siempre disponible)`}
+                      title={`${getSkinUnlockHint(skin.id)} (en Online siempre disponible)`}
                     >
-                      <Lock className="w-3 h-3" aria-hidden="true" /> Nv {getSkinUnlockLevel(skin.id)}
+                      <Lock className="w-3 h-3" aria-hidden="true" /> {getSkinUnlockLabel(skin.id)}
                     </span>
                   )}
                 </button>
@@ -176,27 +197,89 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                     </span>
                   </div>
                   {isUnlocked ? (
-                    <div className="mt-1.5 text-[0.6875rem] bg-slate-950/70 rounded-lg px-2.5 py-1.5 border border-slate-700/60 space-y-0.5 text-slate-300">
-                      <div>
-                        <span className="font-black text-emerald-300">{tr('pokedex.loreHabitat', language)}:</span>{' '}
-                        {lore.habitat[language]}
-                        {' · '}
-                        <span className="font-black text-amber-300">{tr('pokedex.loreTrait', language)}:</span>{' '}
-                        {lore.character[language]}
-                      </div>
-                      <div className="italic text-slate-400">
-                        {lore.motto[language]}
-                      </div>
+                    <div className="mt-1.5 text-[0.6875rem] bg-slate-950/70 rounded-lg px-2.5 py-1.5 border border-slate-700/60 space-y-1 text-slate-300">
+                      <p className="leading-snug">
+                        <span className="font-black text-amber-300">📖 {language === 'en' ? 'Entry' : 'Entrada'}:</span>{' '}
+                        {dex.entry[language]}
+                      </p>
+                      <p className="leading-snug">
+                        <span className="font-black text-emerald-300">❤️</span> {dex.likes[language]}
+                        <span className="text-slate-600"> · </span>
+                        <span className="font-black text-rose-300">💢</span> {dex.hates[language]}
+                      </p>
+                      <p className="text-slate-400">
+                        <span className="font-black text-sky-300">{tr('pokedex.loreHabitat', language)}:</span>{' '}
+                        {lore.habitat[language]} · <span className="italic">{lore.motto[language]}</span>
+                      </p>
                     </div>
-                  ) : null}
-                  <div className="mt-1 flex items-center justify-end text-[0.65rem]">
-                    {st && st.matches > 0 ? (
-                      <span className="font-black text-sky-300 shrink-0 tabular-nums">
-                        {st.matches}P · {winRate}% WR · {st.kos} KO · Mejor tiro {st.bestShot}
-                      </span>
+                  ) : (
+                    <div className="mt-1.5 text-[0.6875rem] bg-slate-950/70 rounded-lg px-2.5 py-1.5 border border-dashed border-slate-700 text-slate-500">
+                      📖 {language === 'en' ? 'Entry locked.' : 'Entrada bloqueada.'} {getSkinUnlockHint(skin.id)}.
+                    </div>
+                  )}
+
+                  {/* Your own record with this Poké-Worm + mastery progress */}
+                  <div className="mt-1.5 rounded-lg px-2.5 py-1.5 bg-slate-900/80 border border-slate-700/70 space-y-1">
+                    {mine && mine.matches > 0 ? (
+                      <div className="grid grid-cols-5 gap-1 text-center">
+                        {[
+                          { k: language === 'en' ? 'Matches' : 'Partidas', v: mine.matches },
+                          { k: language === 'en' ? 'Wins' : 'Victorias', v: myWinRate !== null ? `${mine.wins ?? 0} (${myWinRate}%)` : '—' },
+                          { k: 'KOs', v: mine.kos },
+                          { k: language === 'en' ? 'Damage' : 'Daño', v: mine.damage.toLocaleString('es-ES') },
+                          { k: language === 'en' ? 'Best shot' : 'Mejor tiro', v: mine.bestShot ?? '—' },
+                        ].map((cell) => (
+                          <div key={cell.k} className="min-w-0">
+                            <div className="text-[0.75rem] font-black text-white tabular-nums truncate">{cell.v}</div>
+                            <div className="text-[0.5625rem] font-bold uppercase text-slate-500 truncate">{cell.k}</div>
+                          </div>
+                        ))}
+                      </div>
                     ) : (
-                      <span className="text-slate-500 shrink-0">Sin combates aún</span>
+                      <p className="text-[0.6875rem] text-slate-500">
+                        {language === 'en'
+                          ? 'You have not battled with it yet. Your stats will show here.'
+                          : 'Aún no has combatido con él. Aquí verás tus estadísticas.'}
+                      </p>
                     )}
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-orange-400 via-slate-200 to-amber-300" style={{ width: `${Math.max(0, Math.min(100, masteryPct))}%` }} />
+                      </div>
+                      <span className="text-[0.625rem] font-black text-slate-400 shrink-0">
+                        {nextTier
+                          ? `${language === 'en' ? 'Next' : 'Siguiente'}: ${masteryRewardText(nextTier, trainerProfile, language)}`
+                          : language === 'en' ? 'Mastery complete' : 'Maestría completa'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      {shinyUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setShinyEnabled(skin.id, !shinyOn)}
+                          aria-pressed={shinyOn}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.625rem] font-black border cursor-pointer ${
+                            shinyOn
+                              ? 'bg-fuchsia-500/25 border-fuchsia-400/70 text-fuchsia-200'
+                              : 'bg-slate-800 border-slate-600 text-slate-300 hover:border-fuchsia-400/60'
+                          }`}
+                        >
+                          <Sparkles className="w-3 h-3" aria-hidden="true" />
+                          {language === 'en' ? 'Shiny' : 'Variocolor'}: {shinyOn ? 'ON' : 'OFF'}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[0.625rem] font-bold text-slate-500">
+                          <Sparkles className="w-3 h-3" aria-hidden="true" />
+                          {language === 'en' ? 'Shiny at' : 'Variocolor con maestría'}{' '}
+                          {shinyRequiredTier(trainerProfile) === 'silver' ? (language === 'en' ? 'Silver' : 'Plata') : language === 'en' ? 'Gold' : 'Oro'}
+                        </span>
+                      )}
+                      {st && st.matches > 0 && (
+                        <span className="text-[0.5625rem] text-slate-500 tabular-nums truncate" title={language === 'en' ? 'All matches on this device, CPU included' : 'Todas las partidas de este dispositivo, CPU incluida'}>
+                          Global: {st.matches}P · {winRate}% WR
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

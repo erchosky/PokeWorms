@@ -26,6 +26,7 @@ export interface PersistedSettings {
   showFps: boolean;
   screenShake: number; // 0..1
   colorblindMode: boolean;
+  cinematicCamera: boolean;
   textScale: TextScaleOption;
   uiScale: number; // 0.85..1.3
   chargeMode: ChargeModeOption;
@@ -74,6 +75,7 @@ export function defaultSettings(): PersistedSettings {
     showFps: false,
     screenShake: prefersReducedMotion() ? 0 : 1,
     colorblindMode: false,
+    cinematicCamera: !prefersReducedMotion(),
     textScale: 'normal',
     uiScale: 1.0,
     chargeMode: 'hold',
@@ -125,6 +127,8 @@ export function loadSettings(): PersistedSettings {
             ? Math.max(0, Math.min(1, parsed.screenShake))
             : defaults.screenShake,
         colorblindMode: Boolean(parsed.colorblindMode),
+        cinematicCamera:
+          typeof parsed.cinematicCamera === 'boolean' ? parsed.cinematicCamera : defaults.cinematicCamera,
         textScale:
           parsed.textScale === 'large' || parsed.textScale === 'xlarge'
             ? parsed.textScale
@@ -201,6 +205,7 @@ export function extractSettings(s: GameStoreState): PersistedSettings {
     showFps: s.showFps,
     screenShake: s.screenShake,
     colorblindMode: s.colorblindMode,
+    cinematicCamera: s.cinematicCamera,
     textScale: s.textScale,
     uiScale: s.uiScale,
     chargeMode: s.chargeMode,

@@ -10,13 +10,14 @@ import {
   unlockLiveAchievement,
 } from '../../data/progression';
 import { soundEngine } from '../../audio/SoundEngine';
+import { getSkinById, PokemonSkinId } from '../../data/pokemonSkins';
 import { GameStoreState, StoreSet, StoreGet } from './gameStoreTypes';
 
 /** Trainer profile: missions, cosmetics, team presets, live toasts and achievements. */
 export function createProfileActions(
   set: StoreSet,
   get: StoreGet,
-): Pick<GameStoreState, 'refreshTrainerProfile' | 'claimMission' | 'setUnlockAllOfflineOverride' | 'setCosmetics' | 'saveTeamPreset' | 'loadTeamPreset' | 'deleteTeamPreset' | 'pushLiveToast' | 'dismissLiveToast' | 'triggerLiveAchievement'> {
+): Pick<GameStoreState, 'refreshTrainerProfile' | 'claimMission' | 'setUnlockAllOfflineOverride' | 'setCosmetics' | 'setShinyEnabled' | 'saveTeamPreset' | 'loadTeamPreset' | 'deleteTeamPreset' | 'pushLiveToast' | 'dismissLiveToast' | 'triggerLiveAchievement'> {
   return {
     refreshTrainerProfile: () => set({ trainerProfile: loadTrainerProfile() }),
 
@@ -30,6 +31,7 @@ export function createProfileActions(
         for (const def of evald.newlyUnlocked) {
           get().pushLiveToast(`🏆 ${def.title}`, `${def.description} (+${def.xpReward} XP)`, '#FACC15');
         }
+        announceSkins(get, evald.newlyUnlockedSkins);
       }
       return { claimed: res.claimed, xpAwarded: res.xpAwarded, leveledUp: res.leveledUp };
     },
@@ -46,6 +48,16 @@ export function createProfileActions(
         ...cur,
         cosmetics: { ...DEFAULT_COSMETICS, ...(cur.cosmetics ?? {}), ...patch },
       };
+      saveTrainerProfile(next);
+      set({ trainerProfile: next });
+    },
+
+    setShinyEnabled: (skinId, enabled) => {
+      const cur = get().trainerProfile;
+      const off = new Set(cur.shinyDisabled ?? []);
+      if (enabled) off.delete(skinId);
+      else off.add(skinId);
+      const next: TrainerProfile = { ...cur, shinyDisabled: [...off] };
       saveTrainerProfile(next);
       set({ trainerProfile: next });
     },
@@ -125,6 +137,15 @@ export function createProfileActions(
         `${res.unlocked.description} (+${res.unlocked.xpReward} XP)`,
         '#FACC15',
       );
+      announceSkins(get, res.newlyUnlockedSkins);
     },
   };
+}
+
+/** Toast for Poké-Worms gifted outside the victory screen (live achievements, missions). */
+function announceSkins(get: StoreGet, skins: readonly PokemonSkinId[]): void {
+  if (skins.length === 0 || typeof window === 'undefined') return;
+  const names = skins.map((id) => getSkinById(id).name).join(', ');
+  // Shown after the achievement toast so both are readable
+  window.setTimeout(() => get().pushLiveToast('🎁 ¡Nuevo Poké-Worm!', `${names} se une a tu equipo`, '#38BDF8'), 3700);
 }

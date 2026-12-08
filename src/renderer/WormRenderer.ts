@@ -60,12 +60,44 @@ export interface WormDrawOptions {
   chargeRatio?: number;
   grounded?: boolean;
   vy?: number;
+  /** Shiny (variocolor) palette: cosmetic only, earned through creature mastery. */
+  shiny?: boolean;
 }
 
 const OUTLINE = '#141416';
 const BASE_SPRITE_DRAW_SIZE = 44;
 
 export class WormRenderer {
+  /** Two tiny twinkling stars around a shiny worm (cheap: a few paths, no allocations). */
+  static drawShinySparkles(ctx: CanvasRenderingContext2D, t: number, seedKey: string): void {
+    let seed = 0;
+    for (let i = 0; i < seedKey.length; i++) seed = (seed * 33 + seedKey.charCodeAt(i)) % 997;
+    const prevAlpha = ctx.globalAlpha;
+    ctx.fillStyle = '#FFF7C2';
+    for (let k = 0; k < 2; k++) {
+      const phase = (t * 0.9 + seed * 0.013 + k * 0.5) % 1;
+      const a = Math.sin(phase * Math.PI);
+      if (a < 0.15) continue;
+      const ang = seed + k * 2.4 + Math.floor(t * 0.9 + k * 0.5) * 1.7;
+      const px = Math.cos(ang) * 17;
+      const py = -6 + Math.sin(ang) * 15;
+      const r = 1.2 + a * 2.6;
+      ctx.globalAlpha = prevAlpha * a;
+      ctx.beginPath();
+      ctx.moveTo(px, py - r * 1.8);
+      ctx.lineTo(px + r * 0.45, py - r * 0.45);
+      ctx.lineTo(px + r * 1.8, py);
+      ctx.lineTo(px + r * 0.45, py + r * 0.45);
+      ctx.lineTo(px, py + r * 1.8);
+      ctx.lineTo(px - r * 0.45, py + r * 0.45);
+      ctx.lineTo(px - r * 1.8, py);
+      ctx.lineTo(px - r * 0.45, py - r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = prevAlpha;
+  }
+
   static drawWorm(ctx: CanvasRenderingContext2D, opts: WormDrawOptions): void {
     const skin = getSkinById(opts.skinId);
     const scale = opts.scale ?? 1;
@@ -339,7 +371,7 @@ export class WormRenderer {
       ctx.translate(0, -16);
     }
 
-    const sprite = spriteLoader.getSprite(opts.skinId);
+    const sprite = (opts.shiny ? spriteLoader.getShiny(opts.skinId) : null) ?? spriteLoader.getSprite(opts.skinId);
     const drawSize =
       BASE_SPRITE_DRAW_SIZE * (opts.skinId === 'snorworm' ? 1.08 : 1.0);
 
@@ -360,6 +392,10 @@ export class WormRenderer {
       }
     } else {
       WormRenderer.drawFallbackSilhouette(ctx, skin.visuals.bodyColor, skin.visuals.bellyColor);
+    }
+
+    if (opts.shiny && sprite && !isDying) {
+      WormRenderer.drawShinySparkles(ctx, t, opts.wormId ?? opts.skinId);
     }
 
     if (lowHp && !isFlying && !isDying) {

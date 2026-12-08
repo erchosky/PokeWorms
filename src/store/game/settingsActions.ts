@@ -8,7 +8,7 @@ import { applyUiScaleToDocument, defaultSettings, saveSettings, extractSettings 
 /** Persisted settings: audio, graphics, accessibility, touch controls, language and key bindings. */
 export function createSettingsActions(
   set: StoreSet,
-): Pick<GameStoreState, 'setSfxVolume' | 'setMusicVolume' | 'setMusicEnabled' | 'setNarratorEnabled' | 'setParticleQuality' | 'setShowFps' | 'setScreenShake' | 'setColorblindMode' | 'setTextScale' | 'setUiScale' | 'setChargeMode' | 'setOverheadMode' | 'setTouchScale' | 'setTouchOpacity' | 'setTouchOffsetY' | 'toggleFavoriteWeapon' | 'resetSettingsToDefaults' | 'setAdaptiveAi' | 'setLanguage' | 'setKeyBinding' | 'resetKeyBindings'> {
+): Pick<GameStoreState, 'setSfxVolume' | 'setMusicVolume' | 'setMusicEnabled' | 'setNarratorEnabled' | 'setParticleQuality' | 'setShowFps' | 'setScreenShake' | 'setColorblindMode' | 'setCinematicCamera' | 'setTextScale' | 'setUiScale' | 'setChargeMode' | 'setOverheadMode' | 'setTouchScale' | 'setTouchOpacity' | 'setTouchOffsetY' | 'toggleFavoriteWeapon' | 'resetSettingsToDefaults' | 'setAdaptiveAi' | 'setLanguage' | 'setKeyBinding' | 'resetKeyBindings'> {
   return {
     setSfxVolume: (v) => {
       soundEngine.setVolume(v);
@@ -60,6 +60,12 @@ export function createSettingsActions(
         const next = { ...s, screenShake: clamped };
         saveSettings(extractSettings(next));
         return { screenShake: clamped };
+      }),
+    setCinematicCamera: (cinematicCamera) =>
+      set((s) => {
+        const next = { ...s, cinematicCamera };
+        saveSettings(extractSettings(next));
+        return { cinematicCamera };
       }),
     setColorblindMode: (colorblindMode) =>
       set((s) => {
@@ -142,6 +148,7 @@ export function createSettingsActions(
         showFps: def.showFps,
         screenShake: def.screenShake,
         colorblindMode: def.colorblindMode,
+        cinematicCamera: def.cinematicCamera,
         textScale: def.textScale,
         uiScale: def.uiScale,
         chargeMode: def.chargeMode,
