@@ -9,8 +9,11 @@ import { GameHUD } from '../src/ui/GameHUD';
 import { GamemasterOverlay } from '../src/ui/GamemasterOverlay';
 import { narratorEngine } from '../src/audio/NarratorEngine';
 import { GameEngine } from '../src/engine/GameEngine';
+import { FIXED_DT } from '../src/engine/types';
+import { createPracticeConfig } from '../src/data/tutorial';
 import { createInitialAmmo } from '../src/data/weapons';
 import { useGameStore } from '../src/store/useGameStore';
+import { attachMatchInputHandlers } from '../src/ui/match/matchInputHandlers';
 
 // React 19 testing flag for act()
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +57,49 @@ afterEach(() => {
 });
 
 describe('UI Components (jsdom)', () => {
+  it('only fires a map-targeted weapon on a click released over the unpaused canvas', () => {
+    const el = mount(<canvas />);
+    const canvas = el.querySelector('canvas')!;
+    const engine = new GameEngine(createPracticeConfig());
+    for (let i = 0; i < 180 && engine.turnMachine.phase !== 'PLAYER_CONTROL'; i++) {
+      engine.tick(FIXED_DT);
+    }
+    engine.setTutorialLoadout(['thunder'], 'thunder');
+    const fire = vi.spyOn(engine, 'handleMapClick').mockReturnValue(true);
+    const dispose = attachMatchInputHandlers({
+      engine,
+      renderer: { hoverWorldX: null, hoverWorldY: null },
+      canvas,
+      isOnline: false,
+      onlineClient: null,
+      canControlNow: () => true,
+      sendOrSetInput: () => {},
+      getCanvasRect: () => canvas.getBoundingClientRect(),
+    });
+    const mouse = (target: EventTarget, name: string, clientX = 100) =>
+      target.dispatchEvent(new MouseEvent(name, { bubbles: true, clientX, clientY: 100 }));
+
+    try {
+      mouse(canvas, 'mousedown');
+      useGameStore.setState({ pauseOpen: true });
+      mouse(canvas, 'mouseup');
+      useGameStore.setState({ pauseOpen: false });
+      mouse(canvas, 'mousedown');
+      mouse(window, 'mousemove', 150);
+      mouse(canvas, 'mouseup', 150);
+      mouse(canvas, 'mousedown');
+      mouse(el, 'mouseup');
+      expect(fire).not.toHaveBeenCalled();
+
+      mouse(canvas, 'mousedown');
+      mouse(canvas, 'mouseup');
+      expect(fire).toHaveBeenCalledTimes(1);
+    } finally {
+      useGameStore.setState({ pauseOpen: false });
+      dispose();
+    }
+  });
+
   it('removes the Game Master caption after it fades out', () => {
     vi.useFakeTimers();
     try {
