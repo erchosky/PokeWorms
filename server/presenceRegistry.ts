@@ -5,7 +5,7 @@ import {
   PresenceStatus,
 } from '../src/net/protocol';
 import { PokemonSkinId } from '../src/data/pokemonSkins';
-import { roomModeLabel } from '../src/net/onlineTeams';
+import { roomModeLabel } from '../src/net/teams';
 
 interface PresenceRecord {
   status: PresenceStatus;

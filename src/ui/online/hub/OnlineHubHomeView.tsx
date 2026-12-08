@@ -24,7 +24,7 @@ import { useOnlineStore } from '../../../store/useOnlineStore';
 import { AccountTabPanel, FriendsTabPanel, RankingTabPanel } from '../../OnlineSocialPanels';
 import { formatRoomCode } from './hubFormat';
 import { TrainerChip, TrainerProfileModal } from './TrainerProfileModal';
-import { roomModeLabel } from '../../../net/onlineTeams';
+import { roomModeLabel } from '../../../net/teams';
 
 // ==================== VIEW 3: ONLINE HUB HOME ====================
 //

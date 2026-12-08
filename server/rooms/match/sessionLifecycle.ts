@@ -1,7 +1,7 @@
 import { AuthContext, Client, CloseCode } from '@colyseus/core';
 import { PokemonSkinId } from '../../../src/data/pokemonSkins';
 import { getRankTierForElo, LobbyPlayerInfo, OnlineTeamIndex, PROTOCOL_VERSION } from '../../../src/net/protocol';
-import { eloModeFor, onlineTeamId, roomModeLabel } from '../../../src/net/onlineTeams';
+import { eloModeFor, onlineTeamId, roomModeLabel } from '../../../src/net/teams';
 import { presenceRegistry } from '../../presenceRegistry';
 import { connectionGuard } from '../../security/ConnectionGuard';
 import { isReservedDisplayName, resolveRoomAuth } from '../../security/roomSecurity';
@@ -14,6 +14,7 @@ import {
   maxPlayersFor,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
+import * as customRoom from './customRoom';
 import * as lobbySys from './lobbyState';
 import * as matchSys from './matchLifecycle';
 
@@ -368,7 +369,7 @@ export function onJoin(
 
   matchRoom.players.set(playerId, info);
   matchRoom.sessionToPlayerId.set(client.sessionId, playerId);
-  lobbySys.normalizeCustomBots(matchRoom);
+  customRoom.normalizeCustomBots(matchRoom);
   presenceRegistry.setStatus(
     playerId,
     'in_lobby',

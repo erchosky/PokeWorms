@@ -3,8 +3,7 @@ import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LobbyPlayerInfo, LobbySnapshot } from '../src/net/protocol';
-import { LobbyTeamsBoard } from '../src/ui/online/hub/LobbyTeamsBoard';
-import { CustomRulesFields } from '../src/ui/online/hub/CustomRulesFields';
+import { CustomRulesFields, LobbyTeamsBoard } from '../src/ui/online/hub/teams';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

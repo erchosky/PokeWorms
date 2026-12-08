@@ -8,36 +8,18 @@ import { roomRegistry } from '../../roomRegistry';
 import { MAX_CARVE_HISTORY, MAX_SPECTATORS, maxPlayersFor, randomSeed } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
-import { buildCustomTeams, buildTwoSidedTeams, TeamBuildResult } from './teamBuilder';
+import { buildMatchTeams } from './teams';
 
 // ==================== AUTHORITATIVE MATCH LIFECYCLE ====================
 export function buildMatchConfig(matchRoom: PokeMatchRoom): MatchConfig {
   // Prune ghost players from previous matches before launching a rematch!
   lobbySys.pruneDisconnectedPlayers(matchRoom);
-  const connected = Array.from(matchRoom.players.values()).filter((p) => p.connected);
-  const activeBracketMatch = matchRoom.tournament.isActive() ? matchRoom.tournament.getCurrentMatch() : null;
-  const mode = matchRoom.settings.mode;
-
-  let built: TeamBuildResult;
-  if (activeBracketMatch) {
-    // Tournament duel: exactly the two bracket players, whatever their lobby team slot
-    built = buildTwoSidedTeams(
-      '1v1',
-      [
-        connected.filter((p) => p.playerId === activeBracketMatch.playerAId),
-        connected.filter((p) => p.playerId === activeBracketMatch.playerBId),
-      ],
-      matchRoom.settings.fillWithBots,
-    );
-  } else if (mode === 'custom') {
-    built = buildCustomTeams(connected, matchRoom.settings);
-  } else {
-    built = buildTwoSidedTeams(
-      mode,
-      [connected.filter((p) => p.teamIndex === 0), connected.filter((p) => p.teamIndex === 1)],
-      matchRoom.settings.fillWithBots,
-    );
-  }
+  const built = buildMatchTeams({
+    mode: matchRoom.settings.mode,
+    players: Array.from(matchRoom.players.values()).filter((p) => p.connected),
+    settings: matchRoom.settings,
+    duel: matchRoom.tournament.isActive() ? matchRoom.tournament.getCurrentMatch() : null,
+  });
   matchRoom.matchHadBots = built.hadBots;
 
   return {

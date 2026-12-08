@@ -86,7 +86,7 @@ export function sanitizePlayerName(raw: unknown, fallback: string): string {
   return sanitizeDisplayName(raw, fallback);
 }
 
-export { maxPerTeamFor, maxPlayersFor, teamSlotsFor } from '../../../src/net/onlineTeams';
+export { maxPerTeamFor, maxPlayersFor, teamSlotsFor } from '../../../src/net/teams';
 
 /** Map seeds stay in the 31-bit integer range the terrain generator was designed for. */
 export function sanitizeMapSeed(raw: unknown): number {

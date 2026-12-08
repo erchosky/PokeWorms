@@ -40,6 +40,9 @@ npm run build             # Build SPA producción -> dist/
 npm run build:server      # Bundle servidor -> dist-server/index.mjs
 ```
 
+## Online
+Estructura del multijugador, modos de sala (incluida la Personalizada) y capacidad medida: ver [`docs/ONLINE.md`](docs/ONLINE.md).
+
 ## Despliegue en producción
 - **Docker**: `docker compose up -d --build` (el servidor sirve automáticamente `dist/` + API + WebSockets en `127.0.0.1:2567` detrás de reverse proxy TLS).
 - **systemd / PM2**: plantillas en `deploy/pokeworms.service` y `ecosystem.config.cjs`.

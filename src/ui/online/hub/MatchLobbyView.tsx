@@ -22,7 +22,7 @@ import { HeldItemSpriteIcon } from '../../AssetIcons';
 import { MATCH_SCHEMES } from '../../../data/schemes';
 import { getLoadedOnlineClient } from '../../../net/onlineRuntime';
 import { OnlineRoomMode } from '../../../net/protocol';
-import { onlineTeamStyle, roomModeLabel } from '../../../net/onlineTeams';
+import { onlineTeamStyle, roomModeLabel } from '../../../net/teams';
 import { ConfirmDialog } from '../../ModalDialog';
 import { TournamentBracketPanel } from '../TournamentBracketPanel';
 import { useOnlineStore } from '../../../store/useOnlineStore';
@@ -31,8 +31,7 @@ import { InviteFriendsStrip } from '../../OnlineSocialPanels';
 import { QrCodeSvg } from '../../QrCodeSvg';
 import { formatRoomCode, buildInviteUrl } from './hubFormat';
 import { TrainerChip, TrainerProfileModal } from './TrainerProfileModal';
-import { CustomRulesFields } from './CustomRulesFields';
-import { LobbyTeamsBoard } from './LobbyTeamsBoard';
+import { CustomRulesFields, LobbyTeamsBoard } from './teams';
 
 // ==================== VIEW 1: MATCH LOBBY ====================
 

@@ -1,6 +1,6 @@
 import { matchMaker } from '@colyseus/core';
 import { LobbyPlayerInfo, OnlineTeamIndex } from '../../../src/net/protocol';
-import { isCustomMode, isQueueMode, onlineTeamId, onlineTeamName } from '../../../src/net/onlineTeams';
+import { isCustomMode, isQueueMode, onlineTeamId, onlineTeamName } from '../../../src/net/teams';
 import { roomRegistry } from '../../roomRegistry';
 import { MAX_SPECTATORS, maxPlayersFor, randomSeed } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';

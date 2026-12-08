@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { ChatChannel, QUICK_EMOTES, QuickEmoteId } from '../net/protocol';
 import { useOnlineStore } from '../store/useOnlineStore';
-import { onlineTeamStyle, roomModeLabel } from '../net/onlineTeams';
+import { onlineTeamStyle, roomModeLabel } from '../net/teams';
 
 export function PingBars({
   ms,

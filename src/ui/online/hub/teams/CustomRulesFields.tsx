@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Scale, Worm } from 'lucide-react';
-import { ClientUpdateSettingsMessage } from '../../../net/protocol';
-import { CUSTOM_MAX_WORMS_PER_PLAYER } from '../../../net/onlineTeams';
+import { ClientUpdateSettingsMessage } from '../../../../net/protocol';
+import { CUSTOM_MAX_WORMS_PER_PLAYER } from '../../../../net/teams';
 
 export interface CustomRulesFieldsProps {
   wormsPerPlayer: number;

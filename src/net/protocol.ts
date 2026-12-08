@@ -26,7 +26,7 @@ export const CURRENT_SEASON_NAME = 'Temporada 1 · Liga Kanto';
 
 /** Matchmaking / ranked / party queue modes (always two sides). */
 export type OnlineGameMode = '1v1' | '4v4';
-/** Room modes: the queue modes plus the private multi-team "custom" room (see onlineTeams.ts). */
+/** Room modes: the queue modes plus the private multi-team "custom" room (see src/net/teams). */
 export type OnlineRoomMode = OnlineGameMode | 'custom';
 export type OnlineQueueType = 'ranked' | 'casual';
 export type OnlineRoomPrivacy = 'private' | 'public';
@@ -74,7 +74,7 @@ export interface LobbySettings {
   wormsPerPlayer?: number;
   /** Custom rooms: every team gets as many worms as the largest one. */
   balanceTeams?: boolean;
-  /** Custom rooms: CPU players per team slot (see onlineTeams.ts). Replaces fillWithBots there. */
+  /** Custom rooms: CPU players per team slot (see src/net/teams). Replaces fillWithBots there. */
   customBots?: number[];
 }
 

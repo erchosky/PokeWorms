@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import { Crown, UserMinus } from 'lucide-react';
-import { POKEMON_SKINS } from '../../../data/pokemonSkins';
-import { LobbyPlayerInfo } from '../../../net/protocol';
-import { PingBars } from '../../OnlineMatchOverlay';
-import { WormPreviewCanvas } from '../../WormPreviewCanvas';
+import { POKEMON_SKINS } from '../../../../data/pokemonSkins';
+import { LobbyPlayerInfo } from '../../../../net/protocol';
+import { PingBars } from '../../../OnlineMatchOverlay';
+import { WormPreviewCanvas } from '../../../WormPreviewCanvas';
 
 export interface LobbyPlayerRowProps {
   player: LobbyPlayerInfo;
