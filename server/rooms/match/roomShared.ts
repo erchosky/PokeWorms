@@ -5,10 +5,10 @@ import { MATCH_SCHEMES } from '../../../src/data/schemes';
 import { WEAPONS } from '../../../src/data/weapons';
 import { MatchSchemeId } from '../../../src/engine/types';
 import {
-  OnlineGameMode,
   OnlineQueueType,
+  OnlineRoomMode,
   OnlineRoomPrivacy,
-  OnlineTeamSide,
+  OnlineTeamIndex,
   QUICK_EMOTES,
 } from '../../../src/net/protocol';
 import { ExpectedPlayerAssignment } from '../../MatchmakerService';
@@ -16,7 +16,7 @@ import { sanitizeDisplayName } from '../../security/textSanitizer';
 
 export interface MatchRoomCreateOptions {
   internalToken?: string;
-  mode?: OnlineGameMode;
+  mode?: OnlineRoomMode;
   queueType?: OnlineQueueType;
   privacy?: OnlineRoomPrivacy;
   roomCode?: string;
@@ -28,6 +28,8 @@ export interface MatchRoomCreateOptions {
   crateFrequency?: number;
   scheme?: MatchSchemeId;
   fillWithBots?: boolean;
+  wormsPerPlayer?: number;
+  balanceTeams?: boolean;
   autoStart?: boolean;
   isRankedMatch?: boolean;
   isMatchedRoom?: boolean;
@@ -41,7 +43,7 @@ export interface MatchRoomJoinOptions {
   playerId?: string;
   name?: string;
   skinId?: PokemonSkinId;
-  teamIndex?: OnlineTeamSide;
+  teamIndex?: OnlineTeamIndex;
   partyCode?: string;
   protocolVersion?: number;
   spectate?: boolean;
@@ -83,9 +85,7 @@ export function sanitizePlayerName(raw: unknown, fallback: string): string {
   return sanitizeDisplayName(raw, fallback);
 }
 
-export function maxPerTeamFor(mode: OnlineGameMode): number {
-  return mode === '1v1' ? 1 : 4;
-}
+export { maxPerTeamFor, maxPlayersFor, teamSlotsFor } from '../../../src/net/onlineTeams';
 
 /** Map seeds stay in the 31-bit integer range the terrain generator was designed for. */
 export function sanitizeMapSeed(raw: unknown): number {

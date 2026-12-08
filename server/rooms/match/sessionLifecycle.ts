@@ -1,6 +1,7 @@
 import { AuthContext, Client, CloseCode } from '@colyseus/core';
 import { PokemonSkinId } from '../../../src/data/pokemonSkins';
-import { getRankTierForElo, LobbyPlayerInfo, OnlineTeamSide, PROTOCOL_VERSION } from '../../../src/net/protocol';
+import { getRankTierForElo, LobbyPlayerInfo, OnlineTeamIndex, PROTOCOL_VERSION } from '../../../src/net/protocol';
+import { eloModeFor, onlineTeamId, roomModeLabel } from '../../../src/net/onlineTeams';
 import { presenceRegistry } from '../../presenceRegistry';
 import { connectionGuard } from '../../security/ConnectionGuard';
 import { isReservedDisplayName, resolveRoomAuth } from '../../security/roomSecurity';
@@ -10,7 +11,7 @@ import {
   MAX_SPECTATORS,
   sanitizeSkinId,
   sanitizePlayerName,
-  maxPerTeamFor,
+  maxPlayersFor,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
@@ -90,7 +91,7 @@ export function onAuth(
   }
 
   // Enforce explicit player capacity separately from spectator capacity so spectators NEVER steal player slots!
-  const playerCapacity = maxPerTeamFor(matchRoom.settings.mode) * 2;
+  const playerCapacity = maxPlayersFor(matchRoom.settings.mode);
   if (!matchRoom.players.has(playerId) && matchRoom.players.size >= playerCapacity) {
     connectionGuard.releaseConnection(resolved.ip);
     throw new Error('La sala está llena.');
@@ -133,7 +134,7 @@ export function onAuth(
     }
   }
 
-  const elo = accountStore.getPlayerElo(playerId, matchRoom.settings.mode);
+  const elo = accountStore.getPlayerElo(playerId, eloModeFor(matchRoom.settings.mode));
   return {
     playerId,
     isAccount: resolved.isAccount,
@@ -225,7 +226,7 @@ export function onJoin(
       presenceRegistry.setStatus(
         playerId,
         'in_match',
-        `Jugando ${matchRoom.settings.mode.toUpperCase()}`,
+        `Jugando ${roomModeLabel(matchRoom.settings.mode)}`,
         undefined,
         matchRoom.roomId,
       );
@@ -233,7 +234,7 @@ export function onJoin(
       presenceRegistry.setStatus(
         playerId,
         'in_lobby',
-        `En sala ${matchRoom.settings.mode.toUpperCase()}`,
+        lobbySys.roomStatusLabel(matchRoom),
         !matchRoom.isMatchedRoom
           ? {
               kind: 'room',
@@ -285,7 +286,7 @@ export function onJoin(
     matchRoom.participatingPlayerIds.add(playerId);
 
     // Hand over an unassigned bot worm on their assigned team AND mark team as human!
-    const teamId = assignment.teamIndex === 0 ? 'team_1' : 'team_2';
+    const teamId = onlineTeamId(assignment.teamIndex);
     const engineTeam = matchRoom.engine.teams.find((t) => t.id === teamId);
     if (engineTeam) {
       engineTeam.controller = 'human';
@@ -331,21 +332,9 @@ export function onJoin(
     return;
   }
 
-  const maxPerTeam = maxPerTeamFor(matchRoom.settings.mode);
-  let teamIndex: OnlineTeamSide;
-
-  if (assignment) {
-    teamIndex = assignment.teamIndex;
-  } else if (
-    (options.teamIndex === 0 || options.teamIndex === 1) &&
-    matchRoom.getTeamPlayers(options.teamIndex).length < maxPerTeam
-  ) {
-    teamIndex = options.teamIndex;
-  } else {
-    const count0 = matchRoom.getTeamPlayers(0).length;
-    const count1 = matchRoom.getTeamPlayers(1).length;
-    teamIndex = count0 <= count1 ? 0 : 1;
-  }
+  const teamIndex: OnlineTeamIndex = assignment
+    ? assignment.teamIndex
+    : lobbySys.pickJoinTeamIndex(matchRoom, options.teamIndex);
 
   const isHost = matchRoom.players.size === 0;
   if (isHost) {
@@ -382,7 +371,7 @@ export function onJoin(
   presenceRegistry.setStatus(
     playerId,
     'in_lobby',
-    `En sala ${matchRoom.settings.mode.toUpperCase()}`,
+    lobbySys.roomStatusLabel(matchRoom),
     !matchRoom.isMatchedRoom
       ? {
           kind: 'room',
@@ -466,7 +455,7 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
         !matchRoom.abandonedPlayerIds.has(playerId)
       ) {
         matchRoom.abandonedPlayerIds.add(playerId);
-        accountStore.applyAbandonPenalty(playerId, matchRoom.settings.mode);
+        accountStore.applyAbandonPenalty(playerId, eloModeFor(matchRoom.settings.mode));
       }
 
       lobbySys.pushThrottledJoinLeaveChat(matchRoom,
@@ -505,7 +494,7 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
               for (const pid of matchRoom.participatingPlayerIds) {
                 if (!matchRoom.abandonedPlayerIds.has(pid)) {
                   matchRoom.abandonedPlayerIds.add(pid);
-                  accountStore.applyAbandonPenalty(pid, matchRoom.settings.mode);
+                  accountStore.applyAbandonPenalty(pid, eloModeFor(matchRoom.settings.mode));
                 }
               }
             }
@@ -531,7 +520,7 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
     if (wasCountdown) {
       // Penalize dodging a matched Ranked countdown (both leave button AND closing tab!)
       if (matchRoom.isRankedMatch && matchRoom.isMatchedRoom) {
-        accountStore.applyAbandonPenalty(playerId, matchRoom.settings.mode);
+        accountStore.applyAbandonPenalty(playerId, eloModeFor(matchRoom.settings.mode));
       }
       lobbySys.cancelCountdown(matchRoom);
       // CRITICAL FIX: Never leave a matched room stranded in lobby forever when someone drops during countdown!

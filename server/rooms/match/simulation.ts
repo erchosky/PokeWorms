@@ -2,7 +2,7 @@ import { FIXED_DT } from '../../../src/engine/types';
 import { balanceTelemetryStore } from '../../balanceTelemetryStore';
 import { presenceRegistry } from '../../presenceRegistry';
 import { roomRegistry } from '../../roomRegistry';
-import { MAX_SPECTATORS, maxPerTeamFor } from './roomShared';
+import { MAX_SPECTATORS, maxPlayersFor } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
 import * as matchSys from './matchLifecycle';
@@ -179,7 +179,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
             if (prev) {
               matchRoom.settings.mode = prev.mode;
               matchRoom.settings.fillWithBots = prev.fillWithBots;
-              matchRoom.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+              matchRoom.maxClients = maxPlayersFor(prev.mode) + MAX_SPECTATORS;
             }
           } else {
             const nextMatch = matchRoom.tournament.getCurrentMatch();

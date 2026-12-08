@@ -1,10 +1,11 @@
 import {
   ActiveMatchInfo,
   GameInviteEntry,
-  OnlineGameMode,
+  OnlineRoomMode,
   PresenceStatus,
 } from '../src/net/protocol';
 import { PokemonSkinId } from '../src/data/pokemonSkins';
+import { roomModeLabel } from '../src/net/onlineTeams';
 
 interface PresenceRecord {
   status: PresenceStatus;
@@ -113,8 +114,8 @@ class PresenceRegistry {
       return {
         status: 'in_match',
         detail: active.aiCovering
-          ? `Partida ${active.mode.toUpperCase()} (CPU cubriendo)`
-          : `Jugando ${active.mode.toUpperCase()}`,
+          ? `Partida ${roomModeLabel(active.mode)} (CPU cubriendo)`
+          : `Jugando ${roomModeLabel(active.mode)}`,
       };
     }
     const rec = this.presenceByUserId.get(userId);
@@ -219,7 +220,7 @@ class PresenceRegistry {
     fromSkinId: PokemonSkinId;
     kind: 'party' | 'room';
     code: string;
-    mode: OnlineGameMode;
+    mode: OnlineRoomMode;
   }): GameInviteEntry {
     const now = Date.now();
     const list = this.invitesByTargetId.get(params.targetUserId) ?? [];

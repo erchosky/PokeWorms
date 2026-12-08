@@ -9,9 +9,9 @@ import {
   MapPingPayload,
   MatchRankingDelta,
   OnlineChatMessage,
-  OnlineGameMode,
+  OnlineRoomMode,
   OnlineRoomPrivacy,
-  OnlineTeamSide,
+  OnlineTeamIndex,
   QuickEmoteId,
   SurrenderVoteState,
   TerrainCarveOp,
@@ -19,6 +19,7 @@ import {
 import { ExpectedPlayerAssignment } from '../MatchmakerService';
 import { presenceRegistry } from '../presenceRegistry';
 import { roomRegistry } from '../roomRegistry';
+import { serverMetrics } from '../serverMetrics';
 import { connectionGuard } from '../security/ConnectionGuard';
 import { INTERNAL_MATCHMAKER_TOKEN, RoomMessageGuard } from '../security/roomSecurity';
 import { TournamentManager } from './TournamentManager';
@@ -29,9 +30,10 @@ import {
   VALID_TOPO_IDS,
   VALID_SCHEME_IDS,
   MAX_SPECTATORS,
-  maxPerTeamFor,
+  maxPlayersFor,
   sanitizeMapSeed,
 } from './match/roomShared';
+import { isRoomMode, onlineTeamColor, sanitizeWormsPerPlayer } from '../../src/net/onlineTeams';
 import * as connHandlers from './match/connectionHandlers';
 import * as lobbyHandlers from './match/lobbyHandlers';
 import * as postMatchHandlers from './match/postMatchHandlers';
@@ -41,6 +43,9 @@ import * as sessionSys from './match/sessionLifecycle';
 import * as lobbySys from './match/lobbyState';
 import * as matchSys from './match/matchLifecycle';
 import * as simSys from './match/simulation';
+
+/** A room that declines to be created/joined on purpose (shown to the player, never logged as a bug). */
+export class RoomRefusedError extends Error {}
 
 export class PokeMatchRoom extends Room {
   /**
@@ -76,20 +81,16 @@ export class PokeMatchRoom extends Room {
   private pingSeq = 1;
   rematchVotes = new Set<string>();
   stayAsTeamVotes = new Set<string>();
-  stayPartyInfoByTeam: Record<OnlineTeamSide, { partyRoomId: string; partyCode: string } | null> = {
-    0: null,
-    1: null,
-  };
-  stayPartyCreatingByTeam: Record<OnlineTeamSide, boolean> = { 0: false, 1: false };
-  surrenderVotes: Record<OnlineTeamSide, SurrenderVoteState | null> = { 0: null, 1: null };
-  surrenderTimers: Record<OnlineTeamSide, ReturnType<typeof setTimeout> | null> = {
-    0: null,
-    1: null,
-  };
+  /** Post-match "stay as a group" parties, keyed by lobby team index (two-sided rooms only). */
+  stayPartyInfoByTeam = new Map<OnlineTeamIndex, { partyRoomId: string; partyCode: string }>();
+  stayPartyCreatingByTeam = new Set<OnlineTeamIndex>();
+  /** Open surrender votes and their expiry timers, keyed by lobby team index. */
+  surrenderVotes = new Map<OnlineTeamIndex, SurrenderVoteState>();
+  surrenderTimers = new Map<OnlineTeamIndex, ReturnType<typeof setTimeout>>();
   endedBySurrender: boolean = false;
   matchExceptionCount: number = 0;
   lastFootstepBroadcastAt: number = 0;
-  surrenderedTeamIndex: OnlineTeamSide | null = null;
+  surrenderedTeamIndex: OnlineTeamIndex | null = null;
   /** Humans for whom the CPU actually played at least one turn this match (disconnect / AFK cover). */
   cpuCoveredPlayerIds = new Set<string>();
 
@@ -135,16 +136,27 @@ export class PokeMatchRoom extends Room {
     // SECURITY FIX: Only MatchmakerService (authenticated with INTERNAL_MATCHMAKER_TOKEN) may set
     // ranked/matched/autoStart/expectedAssignments flags! Untrusted clients can NEVER forge Ranked matches.
     const isInternalMatchmaker = options.internalToken === INTERNAL_MATCHMAKER_TOKEN;
-    const mode: OnlineGameMode = options.mode === '1v1' ? '1v1' : '4v4';
-    const privacy: OnlineRoomPrivacy = isInternalMatchmaker
-      ? 'private'
-      : options.privacy === 'public'
-        ? 'public'
-        : 'private';
+    // Overload guard: a saturated process refuses NEW rooms instead of slowing every live match.
+    // (Matchmade rooms are exempt: their players already waited in the queue.)
+    if (!isInternalMatchmaker && serverMetrics.isOverloaded()) {
+      throw new RoomRefusedError('El servidor está a tope ahora mismo. Inténtalo en unos segundos.');
+    }
+    // Custom (multi-team) rooms are a "with friends" feature: never matchmade, always private
+    const mode: OnlineRoomMode = isRoomMode(options.mode)
+      ? isInternalMatchmaker && options.mode === 'custom'
+        ? '4v4'
+        : options.mode
+      : '4v4';
+    const privacy: OnlineRoomPrivacy =
+      isInternalMatchmaker || mode === 'custom'
+        ? 'private'
+        : options.privacy === 'public'
+          ? 'public'
+          : 'private';
     const roomCode = roomRegistry.allocateMatchCode(this.roomId);
 
     // Reserve separate slots for up to MAX_SPECTATORS so spectators NEVER steal player slots!
-    this.maxClients = maxPerTeamFor(mode) * 2 + MAX_SPECTATORS;
+    this.maxClients = maxPlayersFor(mode) + MAX_SPECTATORS;
     this.autoStartRoom = isInternalMatchmaker && Boolean(options.autoStart);
     this.isMatchedRoom = isInternalMatchmaker && Boolean(options.isMatchedRoom || options.autoStart);
     this.isRankedMatch = isInternalMatchmaker && Boolean(options.isRankedMatch);
@@ -201,11 +213,15 @@ export class PokeMatchRoom extends Room {
           : 2,
       scheme: safeScheme,
       fillWithBots:
-        typeof options.fillWithBots === 'boolean' ? options.fillWithBots : !this.isRankedMatch,
+        typeof options.fillWithBots === 'boolean'
+          ? options.fillWithBots
+          : !this.isRankedMatch && mode !== 'custom',
       chessClockEnabled: this.isRankedMatch,
       chessClockSeconds: 180,
       chessClockIncrement: 8,
       legendaryEventEnabled: true,
+      wormsPerPlayer: sanitizeWormsPerPlayer(options.wormsPerPlayer),
+      balanceTeams: typeof options.balanceTeams === 'boolean' ? options.balanceTeams : true,
     };
 
     roomRegistry.registerKickHandler(this.roomId, {
@@ -330,6 +346,9 @@ export class PokeMatchRoom extends Room {
 
   override onUncaughtException(err: Error, methodName: string): void {
     if (methodName === 'onAuth') return;
+    const rootCause = (err as Error & { cause?: unknown }).cause;
+    // Expected refusal (e.g. overload guard): the client gets the message, nothing to log
+    if (rootCause instanceof RoomRefusedError || err instanceof RoomRefusedError) return;
     // Root cause (Colyseus wraps the original error) with a short stack for debugging — never raw client objects/tokens
     const cause = (err as Error & { cause?: unknown }).cause instanceof Error
       ? ((err as Error & { cause?: Error }).cause as Error)
@@ -341,8 +360,10 @@ export class PokeMatchRoom extends Room {
     roomRegistry.recordRoomError(this.roomId, methodName, cause);
 
     // Colyseus 0.18 reports simulation ticks as 'setTimestep' / 'setFixedTimestep' (old names kept for safety)
+    // onCreate failures are rethrown by Colyseus, which aborts the creation itself: disconnecting
+    // here would throw "cannot disconnect during onCreate()" and hide the real error from the client
+    if (methodName === 'onCreate') return;
     const isFatalLifecycle =
-      methodName === 'onCreate' ||
       methodName === 'onDispose' ||
       methodName === 'setTimestep' ||
       methodName === 'setFixedTimestep' ||
@@ -429,7 +450,7 @@ export class PokeMatchRoom extends Room {
       y: Math.round(wy),
       playerName: player.name,
       teamIndex: player.teamIndex,
-      color: player.teamIndex === 0 ? '#EF4444' : '#3B82F6',
+      color: onlineTeamColor(player.teamIndex),
       label,
       emoteId,
       timestamp: Date.now(),
@@ -516,7 +537,7 @@ export class PokeMatchRoom extends Room {
     return pid ? this.players.get(pid) : undefined;
   }
 
-  getTeamPlayers(teamIndex: OnlineTeamSide): LobbyPlayerInfo[] {
+  getTeamPlayers(teamIndex: OnlineTeamIndex): LobbyPlayerInfo[] {
     return Array.from(this.players.values()).filter((p) => p.teamIndex === teamIndex);
   }
 }

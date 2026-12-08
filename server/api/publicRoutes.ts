@@ -22,6 +22,7 @@ import {
   sendCompressedJson,
   getCachedLeaderboard,
 } from './apiHelpers';
+import { serverMetrics } from '../serverMetrics';
 
 /** Health, hub summary, room/party discovery and guest sessions. */
 export function mountPublicRoutes(app: Application): void {
@@ -36,6 +37,9 @@ export function mountPublicRoutes(app: Application): void {
     const showTelemetry =
       process.env.NODE_ENV !== 'production' || Boolean(process.env.VITEST) || adminOk;
     const tel = showTelemetry ? roomRegistry.getTickTelemetry() : undefined;
+    // Dev-only: load tests open a fresh window once every room is created
+    if (process.env.NODE_ENV !== 'production' && req.query.resetWindow === '1') serverMetrics.resetWindow();
+    const loop = showTelemetry ? serverMetrics.getTelemetry() : undefined;
     const mem = showTelemetry ? Math.round(process.memoryUsage().rss / (1024 * 1024)) : undefined;
     const payload: ServerHealthInfo = {
       ok: true,
@@ -51,6 +55,10 @@ export function mountPublicRoutes(app: Application): void {
       p95TickMs: tel?.p95TickMs,
       p99TickMs: tel?.p99TickMs,
       maxTickMs: tel?.maxTickMs,
+      loopDelayP50Ms: loop?.loopDelayP50Ms,
+      loopDelayP99Ms: loop?.loopDelayP99Ms,
+      loopDelayMaxMs: loop?.loopDelayMaxMs,
+      cpuPercent: loop?.cpuPercent,
       recentRoomErrors: adminOk || process.env.NODE_ENV !== 'production' ? roomRegistry.getRecentRoomErrors().slice(-30) : undefined,
       db: adminOk || process.env.NODE_ENV !== 'production' ? accountStore.getDbDiagnostics() : undefined,
     };

@@ -107,7 +107,8 @@ export function createMatchmakingActions(
       set({ busy: true, error: null, chatMessages: [] });
       try {
         const client = await ensureClient();
-        await client.createMatchRoom(mode, privacy, true);
+        // Custom rooms start as a pure free-for-all between friends (CPU team is opt-in)
+        await client.createMatchRoom(mode, privacy, mode !== 'custom');
         set({ busy: false, playerId: client.playerId });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'No se pudo crear la sala.';

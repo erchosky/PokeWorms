@@ -24,10 +24,16 @@ export const PROTOCOL_VERSION = 3;
 export const CURRENT_SEASON_ID = 'S1-2026';
 export const CURRENT_SEASON_NAME = 'Temporada 1 · Liga Kanto';
 
+/** Matchmaking / ranked / party queue modes (always two sides). */
 export type OnlineGameMode = '1v1' | '4v4';
+/** Room modes: the queue modes plus the private multi-team "custom" room (see onlineTeams.ts). */
+export type OnlineRoomMode = OnlineGameMode | 'custom';
 export type OnlineQueueType = 'ranked' | 'casual';
 export type OnlineRoomPrivacy = 'private' | 'public';
+/** Red (0) / Blue (1): only for two-sided features (ranked, matchmaking, parties, tournaments). */
 export type OnlineTeamSide = 0 | 1;
+/** Lobby team slot: 0..1 in 1v1/4v4, 0..CUSTOM_TEAM_SLOTS-1 in custom rooms. */
+export type OnlineTeamIndex = number;
 export type ChatChannel = 'all' | 'team';
 
 export interface LobbyPlayerInfo {
@@ -36,7 +42,7 @@ export interface LobbyPlayerInfo {
   name: string;
   skinId: PokemonSkinId;
   heldItem?: HeldItemId;
-  teamIndex: OnlineTeamSide;
+  teamIndex: OnlineTeamIndex;
   ready: boolean;
   isHost: boolean;
   connected: boolean;
@@ -48,7 +54,7 @@ export interface LobbyPlayerInfo {
 }
 
 export interface LobbySettings {
-  mode: OnlineGameMode;
+  mode: OnlineRoomMode;
   queueType?: OnlineQueueType;
   privacy: OnlineRoomPrivacy;
   roomCode: string;
@@ -64,13 +70,17 @@ export interface LobbySettings {
   chessClockSeconds?: number;
   chessClockIncrement?: number;
   legendaryEventEnabled?: boolean;
+  /** Custom rooms: worms each player brings (1-5; scaled down past CUSTOM_MAX_TOTAL_WORMS). */
+  wormsPerPlayer?: number;
+  /** Custom rooms: every team gets as many worms as the largest one. */
+  balanceTeams?: boolean;
 }
 
 export interface OnlineChatMessage {
   id: string;
   senderId?: string;
   senderName: string;
-  teamIndex: OnlineTeamSide | -1;
+  teamIndex: OnlineTeamIndex | -1;
   channel?: ChatChannel;
   text: string;
   timestamp: number;
@@ -78,7 +88,7 @@ export interface OnlineChatMessage {
 }
 
 export interface SurrenderVoteState {
-  teamIndex: OnlineTeamSide;
+  teamIndex: OnlineTeamIndex;
   votes: string[];
   required: number;
   expiresAt: number;
@@ -123,7 +133,7 @@ export interface LobbySnapshot {
   rematchVotes: string[];
   stayAsTeamVotes?: string[];
   surrenderVote?: SurrenderVoteState | null;
-  surrenderVotes?: Partial<Record<OnlineTeamSide, SurrenderVoteState>>;
+  surrenderVotes?: Partial<Record<OnlineTeamIndex, SurrenderVoteState>>;
 }
 
 export interface PartyMemberInfo {
@@ -175,7 +185,7 @@ export interface PartySnapshot {
 export interface PublicRoomListing {
   roomId: string;
   roomCode: string;
-  mode: OnlineGameMode;
+  mode: OnlineRoomMode;
   playersCount: number;
   maxPlayers: number;
   phase: 'lobby' | 'countdown' | 'playing' | 'finished';
@@ -197,6 +207,11 @@ export interface ServerHealthInfo {
   p95TickMs?: number;
   p99TickMs?: number;
   maxTickMs?: number;
+  /** Event-loop delay (shared by every room) and process CPU: the real "is the server lagging" signal. */
+  loopDelayP50Ms?: number;
+  loopDelayP99Ms?: number;
+  loopDelayMaxMs?: number;
+  cpuPercent?: number;
   /** Admin-only: last server room exceptions (method, message, short stack) for debugging */
   recentRoomErrors?: ReadonlyArray<{ ts: number; roomId: string; method: string; message: string; stack?: string }>;
   /** Admin-only: SQLite statements slow enough to stall room ticks */
@@ -416,7 +431,7 @@ export interface MapPingPayload {
   x: number;
   y: number;
   playerName: string;
-  teamIndex: OnlineTeamSide;
+  teamIndex: OnlineTeamIndex;
   color: string;
   label?: string;
   emoteId?: QuickEmoteId;
@@ -472,11 +487,13 @@ export interface ClientUpdateSettingsMessage {
   crateFrequency?: number;
   scheme?: MatchSchemeId;
   fillWithBots?: boolean;
-  mode?: OnlineGameMode;
+  mode?: OnlineRoomMode;
   chessClockEnabled?: boolean;
   chessClockSeconds?: number;
   chessClockIncrement?: number;
   legendaryEventEnabled?: boolean;
+  wormsPerPlayer?: number;
+  balanceTeams?: boolean;
 }
 
 export type ServerEngineEventPayload = EngineEvent;
@@ -590,7 +607,7 @@ export interface GameInviteEntry {
   fromSkinId: PokemonSkinId;
   kind: 'party' | 'room';
   code: string;
-  mode: OnlineGameMode;
+  mode: OnlineRoomMode;
   createdAt: number;
 }
 
@@ -641,8 +658,8 @@ export interface MatchRankingDelta {
 export interface ActiveMatchInfo {
   roomId: string;
   roomCode: string;
-  mode: OnlineGameMode;
-  teamIndex: OnlineTeamSide;
+  mode: OnlineRoomMode;
+  teamIndex: OnlineTeamIndex;
   aiCovering: boolean;
 }
 

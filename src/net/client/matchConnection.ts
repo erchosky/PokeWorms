@@ -5,9 +5,9 @@ import {
   MatchInitPayload,
   MatchRankingDelta,
   OnlineChatMessage,
-  OnlineGameMode,
+  OnlineRoomMode,
   OnlineRoomPrivacy,
-  OnlineTeamSide,
+  OnlineTeamIndex,
   TerrainCarveOp,
   WireStateSync,
 } from '../protocol';
@@ -26,6 +26,23 @@ function deliverTerrainOp(manager: OnlineClientManager, op: TerrainCarveOp, vers
   }
 }
 
+/** Applies one server state frame: its terrain ops and engine events first, then the state itself. */
+export function deliverStateSync(manager: OnlineClientManager, sync: WireStateSync): void {
+  if ('d' in sync && sync.d === 1) {
+    if (Array.isArray(sync.cv)) {
+      for (let i = 0; i < sync.cv.length; i++) {
+        deliverTerrainOp(manager, sync.cv[i], sync.tv);
+      }
+    }
+    if (Array.isArray(sync.ev)) {
+      for (let i = 0; i < sync.ev.length; i++) {
+        manager.matchHandlers.onEngineEvent?.(sync.ev[i]);
+      }
+    }
+  }
+  manager.matchHandlers.onStateSync?.(sync);
+}
+
 export function clearReconnectTimer(manager: OnlineClientManager): void {
   if (manager.reconnectTimer !== null) {
     window.clearTimeout(manager.reconnectTimer);
@@ -37,7 +54,7 @@ export function clearReconnectTimer(manager: OnlineClientManager): void {
 
 export async function createMatchRoom(
   manager: OnlineClientManager,
-  mode: OnlineGameMode,
+  mode: OnlineRoomMode,
   privacy: OnlineRoomPrivacy,
   fillWithBots: boolean = true,
 ): Promise<void> {
@@ -70,7 +87,7 @@ export async function joinMatchRoomByCode(manager: OnlineClientManager, code: st
 export async function joinMatchRoomById(
   manager: OnlineClientManager,
   roomId: string,
-  extra?: { teamIndex?: OnlineTeamSide; partyCode?: string; spectate?: boolean },
+  extra?: { teamIndex?: OnlineTeamIndex; partyCode?: string; spectate?: boolean },
   preservePartyOnFailure: boolean = false,
 ): Promise<void> {
   await httpApi.ensureGuestSessionIfNeeded(manager);
@@ -161,6 +178,7 @@ export async function leaveMatchRoom(manager: OnlineClientManager): Promise<void
   manager.lastMatchRoomId = null;
   manager.lastMatchInProgress = false;
   manager.pendingTerrainOps = [];
+  manager.statePlayout.reset();
   if (manager.aimFlushTimer !== null) {
     window.clearTimeout(manager.aimFlushTimer);
     manager.aimFlushTimer = null;
@@ -184,6 +202,7 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   // CRITICAL FIX: Disable Colyseus 15-retry automatic reconnect loop (which stalls ~56s because
   // server uses custom rejoin via joinById!) so our fast 1s silent reconnect triggers immediately!
   if (room.reconnection) room.reconnection.enabled = false;
+  manager.statePlayout.reset();
   manager.matchRoom = room;
   manager.lastMatchRoomId = room.roomId;
   startPingLoop(manager, room);
@@ -220,6 +239,8 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   });
 
   room.onMessage<MatchInitPayload>('match_init', (payload) => {
+    // Everything older than this (re)init is applied first, then timing restarts from scratch
+    manager.statePlayout.reset();
     manager.lastMatchInProgress = true;
     manager.pendingTerrainOps = [];
     manager.lifecycle.onMatchStarted?.(payload);
@@ -227,20 +248,15 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   });
 
   room.onMessage<WireStateSync>('state_sync', (sync) => {
-    // Terrain ops & engine events ride in the SAME frame as the state delta, applied before it
-    if ('d' in sync && sync.d === 1) {
-      if (Array.isArray(sync.cv)) {
-        for (let i = 0; i < sync.cv.length; i++) {
-          deliverTerrainOp(manager, sync.cv[i], sync.tv);
-        }
-      }
-      if (Array.isArray(sync.ev)) {
-        for (let i = 0; i < sync.ev.length; i++) {
-          manager.matchHandlers.onEngineEvent?.(sync.ev[i]);
-        }
-      }
+    if (!sync || typeof sync !== 'object') return;
+    // Held briefly by the playout buffer so jittery packets reach the engine at an even cadence
+    const tick = 'd' in sync && sync.d === 1 ? sync.tk : (sync as { tick?: number }).tick;
+    if (typeof tick === 'number' && Number.isFinite(tick)) {
+      manager.statePlayout.push(sync, tick);
+    } else {
+      manager.statePlayout.flush();
+      deliverStateSync(manager, sync);
     }
-    manager.matchHandlers.onStateSync?.(sync);
   });
 
   room.onMessage<MapPingPayload>('map_ping', (ping) => {

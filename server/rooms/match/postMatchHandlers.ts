@@ -1,7 +1,8 @@
 import { matchMaker } from '@colyseus/core';
-import { LobbyPlayerInfo, OnlineTeamSide } from '../../../src/net/protocol';
+import { LobbyPlayerInfo, OnlineTeamIndex } from '../../../src/net/protocol';
+import { isCustomMode, isQueueMode, onlineTeamId, onlineTeamName } from '../../../src/net/onlineTeams';
 import { roomRegistry } from '../../roomRegistry';
-import { MAX_SPECTATORS, maxPerTeamFor, randomSeed } from './roomShared';
+import { MAX_SPECTATORS, maxPlayersFor, randomSeed } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
 
@@ -48,7 +49,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
     if (prev) {
       matchRoom.settings.mode = prev.mode;
       matchRoom.settings.fillWithBots = prev.fillWithBots;
-      matchRoom.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
+      matchRoom.maxClients = maxPlayersFor(prev.mode) + MAX_SPECTATORS;
     }
     lobbySys.pushChat(matchRoom,
       undefined,
@@ -85,6 +86,9 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
   matchRoom.onMessage('stay_as_team', async (client) => {
     const player = matchRoom.getPlayerByClient(client);
     if (!player || matchRoom.phase !== 'finished') return;
+    // Parties queue for 1v1/4v4 matchmaking: there is no party equivalent of a custom room
+    const partyMode = matchRoom.settings.mode;
+    if (!isQueueMode(partyMode)) return;
     const ip = matchRoom.sessionIp.get(client.sessionId);
     if (!matchRoom.messageGuard.checkMessage(client, 'lobby_action', { ip, userId: player.playerId })) return;
     const side = player.teamIndex;
@@ -92,16 +96,16 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
     lobbySys.broadcastLobbyState(matchRoom);
 
     // If this team's post-match party already exists, immediately invite this 3rd/4th teammate too!
-    const existingParty = matchRoom.stayPartyInfoByTeam[side];
+    const existingParty = matchRoom.stayPartyInfoByTeam.get(side);
     if (existingParty) {
       client.send('stay_party_created', {
         partyRoomId: existingParty.partyRoomId,
         partyCode: existingParty.partyCode,
-        mode: matchRoom.settings.mode,
+        mode: partyMode,
       });
       return;
     }
-    if (matchRoom.stayPartyCreatingByTeam[side]) return;
+    if (matchRoom.stayPartyCreatingByTeam.has(side)) return;
 
     const teammates: LobbyPlayerInfo[] = [];
     let teamVoteCount = 0;
@@ -112,31 +116,31 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
       }
     }
     if (teamVoteCount >= Math.min(2, teammates.length)) {
-      matchRoom.stayPartyCreatingByTeam[side] = true;
+      matchRoom.stayPartyCreatingByTeam.add(side);
       try {
         const partyCache = await matchMaker.createRoom('party_lobby', {
-          mode: matchRoom.settings.mode,
+          mode: partyMode,
           queueType: matchRoom.settings.queueType ?? 'casual',
         });
         const partyCode =
           roomRegistry.getMatchCodeForRoom(partyCache.roomId) ??
           (partyCache.metadata?.partyCode as string | undefined) ??
           '';
-        matchRoom.stayPartyInfoByTeam[side] = { partyRoomId: partyCache.roomId, partyCode };
+        matchRoom.stayPartyInfoByTeam.set(side, { partyRoomId: partyCache.roomId, partyCode });
         for (const c of matchRoom.clients) {
           const p = matchRoom.getPlayerByClient(c);
           if (p && p.teamIndex === side && matchRoom.stayAsTeamVotes.has(p.playerId)) {
             c.send('stay_party_created', {
               partyRoomId: partyCache.roomId,
               partyCode,
-              mode: matchRoom.settings.mode,
+              mode: partyMode,
             });
           }
         }
       } catch (err) {
         console.error('[PokeMatchRoom] Error creando grupo post-partida:', err);
       } finally {
-        matchRoom.stayPartyCreatingByTeam[side] = false;
+        matchRoom.stayPartyCreatingByTeam.delete(side);
       }
     }
   });
@@ -149,7 +153,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
     if (!matchRoom.messageGuard.checkMessage(client, 'lobby_action', { ip, userId: player.playerId })) return;
 
     // In tournament matches, map side strictly to active bracket slot (never lobby teamIndex!)
-    let side: OnlineTeamSide = player.teamIndex;
+    let side: OnlineTeamIndex = player.teamIndex;
     if (matchRoom.tournament.isActive()) {
       if (!matchRoom.tournament.isActiveDuelist(player.playerId)) return;
       const cur = matchRoom.tournament.getCurrentMatch();
@@ -172,17 +176,18 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
       }
     }
     const required = Math.max(1, Math.ceil(eligibleHumans * 0.75));
-    let vote = matchRoom.surrenderVotes[side];
+    let vote = matchRoom.surrenderVotes.get(side);
 
     if (!vote) {
-      if (matchRoom.surrenderTimers[side]) clearTimeout(matchRoom.surrenderTimers[side]!);
+      const staleTimer = matchRoom.surrenderTimers.get(side);
+      if (staleTimer) clearTimeout(staleTimer);
       vote = {
         teamIndex: side,
         votes: [player.playerId],
         required,
         expiresAt: now + 20_000,
       };
-      matchRoom.surrenderVotes[side] = vote;
+      matchRoom.surrenderVotes.set(side, vote);
       lobbySys.pushChat(matchRoom,
         undefined,
         'Sistema',
@@ -192,15 +197,15 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
         undefined,
         'team',
       );
-      matchRoom.surrenderTimers[side] = setTimeout(() => {
+      matchRoom.surrenderTimers.set(side, setTimeout(() => {
         try {
-          matchRoom.surrenderVotes[side] = null;
-          matchRoom.surrenderTimers[side] = null;
+          matchRoom.surrenderVotes.delete(side);
+          matchRoom.surrenderTimers.delete(side);
           lobbySys.broadcastLobbyState(matchRoom);
         } catch {
           // ignore
         }
-      }, 20_000);
+      }, 20_000));
     } else {
       vote.required = required;
       if (!vote.votes.includes(player.playerId)) {
@@ -209,22 +214,25 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
     }
 
     if (vote.votes.length >= vote.required) {
-      const losingTeamId = side === 0 ? 'team_1' : 'team_2';
-      if (matchRoom.surrenderTimers[side]) {
-        clearTimeout(matchRoom.surrenderTimers[side]!);
-        matchRoom.surrenderTimers[side] = null;
-      }
-      matchRoom.surrenderVotes[side] = null;
-      matchRoom.endedBySurrender = true;
-      matchRoom.surrenderedTeamIndex = side;
+      const timer = matchRoom.surrenderTimers.get(side);
+      if (timer) clearTimeout(timer);
+      matchRoom.surrenderTimers.delete(side);
+      matchRoom.surrenderVotes.delete(side);
       lobbySys.pushChat(matchRoom,
         undefined,
         'Sistema',
         -1,
-        `🏳️ El ${side === 0 ? 'Equipo Rojo' : 'Equipo Azul'} se ha rendido.`,
+        `🏳️ El ${onlineTeamName(side)} se ha rendido.`,
         true,
       );
-      matchRoom.engine.forceTeamDefeat(losingTeamId);
+      if (isCustomMode(matchRoom.settings.mode)) {
+        // Free-for-all: the team is out, the rest keep fighting (the match ends only if 1 team is left)
+        matchRoom.engine.eliminateTeam(onlineTeamId(side));
+      } else {
+        matchRoom.endedBySurrender = true;
+        matchRoom.surrenderedTeamIndex = side;
+        matchRoom.engine.forceTeamDefeat(onlineTeamId(side));
+      }
     }
 
     lobbySys.broadcastLobbyState(matchRoom);

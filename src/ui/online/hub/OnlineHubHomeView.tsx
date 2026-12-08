@@ -7,6 +7,7 @@ import {
   Lock,
   Plus,
   RotateCcw,
+  Shuffle,
   Swords,
   Trophy,
   UserCircle2,
@@ -23,6 +24,7 @@ import { useOnlineStore } from '../../../store/useOnlineStore';
 import { AccountTabPanel, FriendsTabPanel, RankingTabPanel } from '../../OnlineSocialPanels';
 import { formatRoomCode } from './hubFormat';
 import { TrainerChip, TrainerProfileModal } from './TrainerProfileModal';
+import { roomModeLabel } from '../../../net/onlineTeams';
 
 // ==================== VIEW 3: ONLINE HUB HOME ====================
 //
@@ -323,7 +325,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
             <div className="text-xs sm:text-sm font-bold text-fuchsia-100 min-w-0">
               <strong className="text-amber-300">{invite.fromName}</strong> te invita a{' '}
               {invite.kind === 'party' ? 'su grupo' : 'su sala'}{' '}
-              <strong>{invite.mode.toUpperCase()}</strong>
+              <strong>{roomModeLabel(invite.mode)}</strong>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -455,10 +457,24 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                     <Users className="w-4 h-4" aria-hidden="true" /> Con amigos
                   </h2>
                   <p className="text-xs font-semibold text-slate-300 mt-0.5 short:hidden">
-                    Sala: partida privada sin ELO con mapa y reglas a tu gusto. Grupo: hasta 4
-                    colegas que buscan partida juntos en el mismo equipo.
+                    Personalizada: hasta 10, cada uno solo o en equipos de hasta 5. Sala: 1v1 o
+                    4v4 privada. Grupo: buscáis partida juntos en el mismo equipo.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  disabled={busy || !serverOnline}
+                  onClick={() => void createRoom('custom', 'private')}
+                  className="min-h-12 flex items-center justify-center gap-3 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-orange-400 to-rose-500 hover:from-amber-200 hover:via-orange-300 hover:to-rose-400 text-slate-950 comic-border-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Shuffle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <span className="flex flex-col items-start leading-tight">
+                    <span className="text-sm sm:text-base font-black">Personalizada con amigos</span>
+                    <span className="text-[0.625rem] font-extrabold opacity-85">
+                      Todos contra todos o equipos libres · por código
+                    </span>
+                  </span>
+                </button>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"

@@ -7,6 +7,7 @@ import { mountApiRoutes } from './apiRoutes';
 import { PartyRoom } from './rooms/PartyRoom';
 import { PokeMatchRoom } from './rooms/PokeMatchRoom';
 import { roomRegistry } from './roomRegistry';
+import { serverMetrics } from './serverMetrics';
 
 const PORT = Number(process.env.PORT || 2567);
 // When running behind a reverse proxy (TRUST_PROXY=true), bind loopback only by default
@@ -113,6 +114,7 @@ process.on('SIGTERM', () => beginGracefulDrain('SIGTERM'));
 process.on('SIGINT', () => beginGracefulDrain('SIGINT'));
 
 async function main() {
+  serverMetrics.start();
   await gameServer.listen(PORT, BIND_HOST);
   console.log(`\n🔥 PokéWorms Colyseus Server escuchando en http://${BIND_HOST}:${PORT}`);
   console.log(`   WebSocket:   ws://${BIND_HOST}:${PORT} (maxPayload: 8 KB)`);

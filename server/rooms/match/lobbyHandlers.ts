@@ -1,5 +1,11 @@
 import { getSchemeById } from '../../../src/data/schemes';
-import { ClientUpdateProfileMessage, ClientUpdateSettingsMessage, OnlineTeamSide } from '../../../src/net/protocol';
+import { ClientUpdateProfileMessage, ClientUpdateSettingsMessage, OnlineTeamIndex } from '../../../src/net/protocol';
+import {
+  firstEmptyTeamSlot,
+  isRoomMode,
+  isValidTeamIndex,
+  sanitizeWormsPerPlayer,
+} from '../../../src/net/onlineTeams';
 import { isReservedDisplayName } from '../../security/roomSecurity';
 import {
   VALID_BIOME_IDS,
@@ -10,6 +16,7 @@ import {
   sanitizeSkinId,
   sanitizePlayerName,
   maxPerTeamFor,
+  maxPlayersFor,
   sanitizeMapSeed,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
@@ -39,17 +46,33 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     lobbySys.broadcastLobbyState(matchRoom);
   });
 
-  matchRoom.onMessage<{ teamIndex?: OnlineTeamSide }>('switch_team', (client, msg) => {
+  // teamIndex: a slot to join, or 'solo' (custom rooms) for the first empty team
+  matchRoom.onMessage<{ teamIndex?: OnlineTeamIndex | 'solo' }>('switch_team', (client, msg) => {
     if (!msg || typeof msg !== 'object') return;
     const player = matchRoom.getPlayerByClient(client);
     if (!player || matchRoom.phase !== 'lobby' || matchRoom.isMatchedRoom) return;
     const ip = matchRoom.sessionIp.get(client.sessionId);
     if (!matchRoom.messageGuard.checkMessage(client, 'lobby_action', { ip, userId: player.playerId })) return;
-    const targetTeam: OnlineTeamSide = msg.teamIndex === 1 ? 1 : 0;
+    const mode = matchRoom.settings.mode;
+    let targetTeam: OnlineTeamIndex;
+    if (msg.teamIndex === 'solo') {
+      const others = Array.from(matchRoom.players.values())
+        .filter((p) => p.playerId !== player.playerId)
+        .map((p) => p.teamIndex);
+      if (!others.includes(player.teamIndex)) return; // already alone
+      const empty = firstEmptyTeamSlot(mode, others);
+      if (empty === null) {
+        client.send('room_error', { message: 'No quedan equipos libres para ir solo.' });
+        return;
+      }
+      targetTeam = empty;
+    } else if (isValidTeamIndex(mode, msg.teamIndex)) {
+      targetTeam = msg.teamIndex;
+    } else {
+      return;
+    }
     if (player.teamIndex === targetTeam) return;
-    const maxPerTeam = maxPerTeamFor(matchRoom.settings.mode);
-    const countInTarget = matchRoom.getTeamPlayers(targetTeam).length;
-    if (countInTarget >= maxPerTeam) {
+    if (matchRoom.getTeamPlayers(targetTeam).length >= maxPerTeamFor(mode)) {
       client.send('room_error', { message: 'Ese equipo ya está completo.' });
       return;
     }
@@ -92,16 +115,23 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     const ip = matchRoom.sessionIp.get(client.sessionId);
     if (!matchRoom.messageGuard.checkMessage(client, 'lobby_action', { ip })) return;
 
-    if (msg.mode && (msg.mode === '1v1' || msg.mode === '4v4') && msg.mode !== matchRoom.settings.mode) {
+    if (isRoomMode(msg.mode) && msg.mode !== matchRoom.settings.mode) {
+      const nextMax = maxPlayersFor(msg.mode);
       if (matchRoom.tournament.isActive()) {
         client.send('room_error', { message: 'No puedes cambiar el modo mientras haya un torneo en curso.' });
+      } else if (msg.mode === 'custom' && matchRoom.settings.privacy === 'public') {
+        client.send('room_error', { message: 'La partida personalizada es solo para salas privadas.' });
+      } else if (matchRoom.players.size > nextMax) {
+        client.send('room_error', { message: `Ese modo admite como mucho ${nextMax} jugadores.` });
       } else {
-        const nextMax = maxPerTeamFor(msg.mode) * 2;
-        if (matchRoom.players.size <= nextMax) {
-          matchRoom.settings.mode = msg.mode;
-          matchRoom.maxClients = nextMax + MAX_SPECTATORS;
-          lobbySys.rebalanceTeamsForMode(matchRoom);
+        const wasCustom = matchRoom.settings.mode === 'custom';
+        matchRoom.settings.mode = msg.mode;
+        matchRoom.maxClients = nextMax + MAX_SPECTATORS;
+        // Bots fill empty slots in 1v1/4v4; in custom the same switch means "add a CPU team"
+        if (msg.mode === 'custom' || wasCustom) {
+          matchRoom.settings.fillWithBots = msg.mode !== 'custom';
         }
+        lobbySys.rebalanceTeamsForMode(matchRoom);
       }
     }
     if (msg.biome && VALID_BIOME_IDS.has(msg.biome)) {
@@ -143,6 +173,12 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     }
     if (typeof msg.legendaryEventEnabled === 'boolean') {
       matchRoom.settings.legendaryEventEnabled = msg.legendaryEventEnabled;
+    }
+    if (msg.wormsPerPlayer !== undefined) {
+      matchRoom.settings.wormsPerPlayer = sanitizeWormsPerPlayer(msg.wormsPerPlayer);
+    }
+    if (typeof msg.balanceTeams === 'boolean') {
+      matchRoom.settings.balanceTeams = msg.balanceTeams;
     }
 
     lobbySys.syncRegistry(matchRoom);

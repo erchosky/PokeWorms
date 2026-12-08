@@ -10,6 +10,7 @@ import {
   LeaderboardEntry,
   MatchHistoryRecord,
   OnlineGameMode,
+  OnlineRoomMode,
   PROTOCOL_VERSION,
   PublicRoomListing,
   ServerHealthInfo,
@@ -274,7 +275,7 @@ export async function inviteFriend(
   friendId: string,
   kind: 'party' | 'room',
   code: string,
-  mode: OnlineGameMode,
+  mode: OnlineRoomMode,
 ): Promise<GameInviteEntry> {
   const res = await apiJson<{ invite: GameInviteEntry }>(manager, '/api/friends/invite', {
     method: 'POST',

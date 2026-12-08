@@ -350,6 +350,26 @@ export class GameEngine {
     this.turnMachine.transitionTo('VICTORY_CHECK');
   }
 
+  /**
+   * Multi-team surrender: knocks one team out without interrupting another team's turn.
+   * Only when it was that team's turn, or a single team is left, does the turn flow move on.
+   */
+  eliminateTeam(teamId: string): void {
+    const activeTeamId = this.getActiveTeam()?.id;
+    for (const w of this.worms) {
+      if (w.teamId === teamId && w.alive) {
+        w.alive = false;
+        w.hp = 0;
+        w.animState = 'ko';
+      }
+    }
+    if (activeTeamId === teamId || this.countSurvivingTeams() <= 1) {
+      this.turnMachine.transitionTo('VICTORY_CHECK');
+    } else {
+      hudSys.emitHudSnapshot(this, true);
+    }
+  }
+
   // ==================== TUTORIAL ====================
 
   /** Tutorial: gives the player infinite ammo of exactly these weapons and selects one of them. */
