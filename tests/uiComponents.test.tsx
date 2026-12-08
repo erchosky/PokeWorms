@@ -140,7 +140,7 @@ describe('UI Components (jsdom)', () => {
     expect(el.textContent).toContain('↓×0.6');
   });
 
-  it('renders GameHUD with Turn-1 controls bar, Repeat Last Shot button, and Photo Mode toolbar', () => {
+  it('renders GameHUD without a Turn-1 controls bar, with Repeat Last Shot button, and Photo Mode toolbar', () => {
     useGameStore.setState({
       photoMode: false,
       arsenalOpen: false,
@@ -195,8 +195,8 @@ describe('UI Components (jsdom)', () => {
       }),
     );
 
-    expect(el.textContent).toContain('Mover');
-    expect(el.textContent).toContain('Disparar');
+    // The first-turn controls strip is gone: it covered too much of the screen on phones
+    expect(el.textContent).not.toContain('Disparar');
     expect(el.textContent).toContain('Repetir');
 
     act(() => {

@@ -47,6 +47,8 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
   let stepStartedAt = performance.now();
   let stepStartX = engine.getActiveWorm()?.x ?? 0;
   let advancing = false;
+  /** Thunder step: the reticle + camera were set on the dummy for the current player turn. */
+  let thunderFramed = false;
   const timers: number[] = [];
 
   const later = (fn: () => void, ms: number) => {
@@ -60,12 +62,7 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     stepStartedAt = performance.now();
     stepStartX = engine.getActiveWorm()?.x ?? stepStartX;
     if (step.loadout) engine.setTutorialLoadout(step.loadout.weapons, step.loadout.select);
-    if (step.id === 'thunder' && dummy) {
-      // Start the Thunder reticle right above the dummy: on touch / pad, FIRE shows the reticle
-      // and a second FIRE drops the strike, so it must never start on the wrong side.
-      engine.targetCursorX = dummy.x;
-      engine.targetCursorY = Math.max(100, dummy.y - 60);
-    }
+    thunderFramed = false;
     engine.hideMatchupHints = Boolean(step.hideMatchup);
     if (step.dropShield) engine.tutorialEnemyShield = false;
     store.getState().setStep(index);
@@ -89,6 +86,31 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
       advancing = false;
       beginStep(stepIndex + 1);
     }, CLEARED_FLASH_MS);
+  };
+
+  /**
+   * Thunder step: once the player's turn is live, put the reticle right above the dummy and frame
+   * it on screen (the turn start resets both to the player's worm, and the dummy may sit off screen
+   * or under the weapon card). Redone each turn, in case the first strike missed.
+   */
+  const frameThunderTarget = () => {
+    if (steps[stepIndex]?.id !== 'thunder' || !dummy?.alive) return;
+    if (engine.turnMachine.phase !== 'PLAYER_CONTROL' || engine.isActiveWormAI()) {
+      thunderFramed = false;
+      return;
+    }
+    if (thunderFramed) return;
+    thunderFramed = true;
+    engine.targetCursorX = dummy.x;
+    engine.targetCursorY = Math.max(100, dummy.y - 60);
+    const worm = engine.getActiveWorm();
+    const cam = engine.camera;
+    const viewW = cam.viewportWidth / cam.zoom;
+    // Both worms when they fit comfortably, else the dummy (the one to click) in the middle
+    const fitsBoth = worm && Math.abs(dummy.x - worm.x) < viewW * 0.55;
+    const cx = fitsBoth ? (worm.x + dummy.x) / 2 : dummy.x;
+    const cy = fitsBoth ? (worm.y + dummy.y) / 2 - 40 : dummy.y - 40;
+    cam.jumpToWorldPoint(cx, cy);
   };
 
   const check = (event?: EngineEvent) => {
@@ -146,7 +168,10 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
 
   return {
     onEvent: (ev) => check(ev),
-    onFrame: () => check(),
+    onFrame: () => {
+      frameThunderTarget();
+      check();
+    },
     dispose: () => {
       for (const t of timers) window.clearTimeout(t);
       timers.length = 0;

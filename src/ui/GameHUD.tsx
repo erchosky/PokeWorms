@@ -27,7 +27,6 @@ import { useOnlineStore } from '../store/useOnlineStore';
 import { TYPE_META } from '../data/typeChart';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
-import { formatKeyCode } from '../engine/InputManager';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { tr } from '../i18n';
 import { PhotoFilterId } from '../renderer/CanvasRenderer';
@@ -333,8 +332,6 @@ export const GameHUD = memo(function GameHUD({
   const showFps = useGameStore((s) => s.showFps);
   const textScale = useGameStore((s) => s.textScale);
   const language = useGameStore((s) => s.language);
-  const keyBindings = useGameStore((s) => s.keyBindings);
-  const chargeMode = useGameStore((s) => s.chargeMode);
   const touchScale = useGameStore((s) => s.touchScale);
   const touchOpacity = useGameStore((s) => s.touchOpacity);
   const touchOffsetY = useGameStore((s) => s.touchOffsetY);
@@ -348,25 +345,13 @@ export const GameHUD = memo(function GameHUD({
   const [favWheelOpen, setFavWheelOpen] = useState(false);
   const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
   const turnCard = useTurnCard(hud);
-  // Tutorial: its own guide card replaces the turn portrait and the first-turn controls strip
+  // Tutorial: its own guide card replaces the turn portrait
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
-  const inGuidedTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial && !s.activeMatchConfig?.practice));
-  const [hasGamepad, setHasGamepad] = useState(false);
 
   useEffect(() => {
-    const checkPad = () => {
-      if (typeof navigator !== 'undefined' && navigator.getGamepads) {
-        setHasGamepad(Boolean(navigator.getGamepads().some((p) => p && p.connected)));
-      }
-    };
-    checkPad();
-    window.addEventListener('gamepadconnected', checkPad);
-    window.addEventListener('gamepaddisconnected', checkPad);
     const onToggleFav = () => setFavWheelOpen((v) => !v);
     window.addEventListener('pokeworms:toggle-favorites', onToggleFav);
     return () => {
-      window.removeEventListener('gamepadconnected', checkPad);
-      window.removeEventListener('gamepaddisconnected', checkPad);
       window.removeEventListener('pokeworms:toggle-favorites', onToggleFav);
     };
   }, []);
@@ -624,21 +609,6 @@ export const GameHUD = memo(function GameHUD({
                 </span>
               )}
             </button>
-          )}
-
-          {/* Device-aware First-Turn Quick Controls Helper */}
-          {hud.turnCount === 1 && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && !inGuidedTutorial && (
-            <div className="px-3 py-1 rounded-xl bg-amber-400/95 text-slate-950 text-[0.6875rem] font-black border-2 border-black shadow">
-              {showTouchControls
-                ? tr('hud.touchHint', language)
-                : hasGamepad
-                  ? tr('hud.gamepadHint', language)
-                  : chargeMode === 'toggle'
-                    ? tr('hud.toggleChargeHint', language)
-                    : language === 'en'
-                      ? `Controls: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Move · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Aim · ${formatKeyCode(keyBindings.fire)} Fire · 1-9 Weapons · Q Favorites`
-                      : `Controles: ${formatKeyCode(keyBindings.moveLeft)}/${formatKeyCode(keyBindings.moveRight)} Mover · ${formatKeyCode(keyBindings.aimUp)}/${formatKeyCode(keyBindings.aimDown)} Apuntar · ${formatKeyCode(keyBindings.fire)} Disparar · 1-9 Armas · Q Favoritas`}
-            </div>
           )}
 
           <div className="pointer-events-auto max-w-full flex flex-nowrap items-center justify-start gap-1.5 overflow-x-auto no-scrollbar *:shrink-0 *:whitespace-nowrap sm:flex-wrap sm:justify-center short:flex-nowrap short:justify-start">

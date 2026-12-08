@@ -74,6 +74,15 @@
     user-select: none;
   }
 
+  /*
+   * touch-action is not inherited across scroll containers (menus, modals and panels scroll), so
+   * the html rule above does not reach most buttons: set it on every control so no tap ever
+   * waits for a possible double-tap zoom.
+   */
+  :is(button, a[href], [role='button'], input, select, label, summary) {
+    touch-action: manipulation;
+  }
+
   :is(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline: 3px solid #facc15;
     outline-offset: 2px;
@@ -197,6 +206,28 @@
   }
 }
 
+/*
+ * Instant press feedback for every button (unlayered, so it beats the Tailwind utilities):
+ * - The pressed state applies at once: a `transition duration-150` must not ease the press in
+ *   (the release still animates with the button's own duration).
+ * - Buttons without their own `active:` style get a small, compositor-only squeeze so a tap is
+ *   visibly acknowledged the same frame, even when the action behind it takes a moment.
+ */
+:is(button, [role='button']):not(:disabled):active {
+  transition-duration: 0s;
+}
+
+:is(button, [role='button']):not(:disabled):not([class*='active:']):not(.game-btn):active {
+  scale: 0.97;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(button, [role='button']):not(:disabled):not([class*='active:']):not(.game-btn):active {
+    scale: none;
+    filter: brightness(0.9);
+  }
+}
+
 /* Hold-to-act game buttons: never select, never show callouts */
 .game-btn {
   touch-action: none;
@@ -217,10 +248,11 @@
   border: 0;
 }
 
+/* Entrances start partly visible and stay short: a screen opened by a tap must show up at once */
 @keyframes fade-in-up {
   from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.98);
+    opacity: 0.35;
+    transform: translateY(10px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -230,8 +262,8 @@
 
 @keyframes pop-in {
   from {
-    opacity: 0;
-    transform: scale(0.82);
+    opacity: 0.35;
+    transform: scale(0.9);
   }
   to {
     opacity: 1;
@@ -240,11 +272,11 @@
 }
 
 .animate-fade-in-up {
-  animation: fade-in-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fade-in-up 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-pop-in {
-  animation: pop-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pop-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

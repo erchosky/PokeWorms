@@ -173,6 +173,10 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   let isDragging = false;
   let lastMouseX = 0;
   let lastMouseY = 0;
+  // Thunder / Teleport: the target is set on release of a click (like a tap), so a drag still pans
+  let pendingTargetClick = false;
+  let mouseDownX = 0;
+  let mouseDownY = 0;
 
   // Touch devices fire "compatibility" mouse events after a tap: ignore them so a tap
   // never triggers the target click twice (teleport / thunder) or starts a ghost drag.
@@ -200,27 +204,23 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
 
     if (e.button !== 0) return;
 
-    const activeTeam = engine.getActiveTeam();
-    if (
-      activeTeam &&
-      canControlNow() &&
-      engine.turnMachine.phase === 'PLAYER_CONTROL' &&
-      getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
-    ) {
-      engine.usingKeyboardTarget = false;
-      if (isOnline && onlineClient) {
-        onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
-        return;
-      }
-      if (engine.handleMapClick(worldPt.x, worldPt.y, false)) {
-        return;
-      }
-    }
-
+    pendingTargetClick = isTargetClickTurn();
+    mouseDownX = e.clientX;
+    mouseDownY = e.clientY;
     isDragging = true;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
   };
+
+  function isTargetClickTurn(): boolean {
+    const activeTeam = engine.getActiveTeam();
+    return Boolean(
+      activeTeam &&
+        canControlNow() &&
+        engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+        getWeaponById(activeTeam.selectedWeapon).requiresTargetClick,
+    );
+  }
 
   const onMouseMove = (e: MouseEvent) => {
     if (isSyntheticMouse()) return;
@@ -234,6 +234,9 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       engine.usingKeyboardTarget = false;
     }
 
+    if (pendingTargetClick && Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY) > 8) {
+      pendingTargetClick = false;
+    }
     if (isDragging) {
       const dx = e.clientX - lastMouseX;
       const dy = e.clientY - lastMouseY;
@@ -246,8 +249,18 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     }
   };
 
-  const onMouseUp = () => {
+  const onMouseUp = (e: MouseEvent) => {
     isDragging = false;
+    if (!pendingTargetClick) return;
+    pendingTargetClick = false;
+    if (e.button !== 0 || isSyntheticMouse() || !isTargetClickTurn()) return;
+    const worldPt = engine.camera.screenToWorld(
+      e.clientX - getCanvasRect().left,
+      e.clientY - getCanvasRect().top,
+    );
+    engine.usingKeyboardTarget = false;
+    if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
+    else engine.handleMapClick(worldPt.x, worldPt.y, false);
   };
 
   const onWheel = (e: WheelEvent) => {

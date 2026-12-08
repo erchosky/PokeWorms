@@ -22,6 +22,10 @@ export const SAMPLE_FILES: Record<SampleKey, string> = {
 };
 
 export const CORE_PRELOAD_WAVS: readonly string[] = [
+  // UI feedback first: the very first tap creates the audio context and queues all of these
+  'ui_click',
+  'ui_click_b',
+  'ui_hover',
   'explosion_small',
   'explosion_small_b',
   'explosion_medium',
@@ -50,8 +54,6 @@ export const CORE_PRELOAD_WAVS: readonly string[] = [
   'healing',
   'crate_open',
   'crate_land',
-  'ui_click',
-  'ui_hover',
   'turn_player',
   'turn_enemy',
   'final_seconds',

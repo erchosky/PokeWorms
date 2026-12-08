@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
 import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
@@ -8,24 +8,25 @@ import { MainMenu } from './ui/MainMenu';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
 import { GamemasterOverlay } from './ui/GamemasterOverlay';
-import { PauseModal } from './ui/match/lazyMatchPanels';
+import { PauseModal, preloadMatchPanels } from './ui/match/lazyMatchPanels';
+import { lazyWithPreload } from './ui/lazyWithPreload';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { MatchView } from './ui/match/MatchView';
 
-const AchievementsModal = lazy(() =>
+const AchievementsModal = lazyWithPreload(() =>
   import('./ui/AchievementsModal').then((m) => ({ default: m.AchievementsModal })),
 );
 
-const MatchSetup = lazy(() =>
+const MatchSetup = lazyWithPreload(() =>
   import('./ui/MatchSetup').then((m) => ({ default: m.MatchSetup })),
 );
-const OnlineHub = lazy(() =>
+const OnlineHub = lazyWithPreload(() =>
   import('./ui/OnlineHub').then((m) => ({ default: m.OnlineHub })),
 );
-const VictoryScreen = lazy(() =>
+const VictoryScreen = lazyWithPreload(() =>
   import('./ui/VictoryScreen').then((m) => ({ default: m.VictoryScreen })),
 );
-const TypeChartModal = lazy(() =>
+const TypeChartModal = lazyWithPreload(() =>
   import('./ui/TypeChartModal').then((m) => ({ default: m.TypeChartModal })),
 );
 
@@ -96,11 +97,15 @@ export default function App() {
   // Preload lazy screens + online runtime during browser idle time
   useEffect(() => {
     const preload = () => {
-      void import('./ui/MatchSetup');
-      void import('./ui/OnlineHub');
+      // Menu buttons open these: warm them all so the first tap renders without suspending
+      void TypeChartModal.preload();
+      void PauseModal.preload();
+      void AchievementsModal.preload();
+      void MatchSetup.preload();
+      void OnlineHub.preload();
+      void VictoryScreen.preload();
+      preloadMatchPanels();
       void import('./net/onlineClient');
-      void import('./ui/VictoryScreen');
-      void import('./ui/TypeChartModal');
     };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
