@@ -1,0 +1,464 @@
+import { BiomeDef } from '../../data/biomes';
+import { GameEngine } from '../../engine/GameEngine';
+import { SURFACE_ZONE_META } from '../../engine/SurfaceZoneManager';
+import { CrateEntity, LastShotRecord, SurfaceZoneEntity, WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
+import { assetLoader } from '../AssetLoader';
+import { OUTLINE } from './rendererShared';
+
+export function drawSurfaceZone(
+  ctx: CanvasRenderingContext2D,
+  z: SurfaceZoneEntity,
+  t: number,
+): void {
+  const meta = SURFACE_ZONE_META[z.kind];
+  const zx = z.x;
+  const zy = z.y;
+  const pulse = 1 + Math.sin(t * 4.5 + zx * 0.05) * 0.06;
+
+  if (z.kind === 'smoke' || z.kind === 'steam') {
+    ctx.fillStyle = meta.color;
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const ox = zx + i * z.radius * 0.38;
+      const oy = zy + Math.sin(t * 2 + i * 1.7) * 6 - 10;
+      const r = z.radius * 0.56 * pulse;
+      ctx.moveTo(ox + r, oy);
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  } else if (z.kind === 'psychic') {
+    ctx.fillStyle = meta.color;
+    ctx.beginPath();
+    ctx.arc(zx, zy, z.radius * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = meta.stroke;
+    ctx.lineWidth = 2;
+    const ringR = z.radius * (0.85 + Math.sin(t * 3) * 0.1);
+    const baseA = t * 1.4;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a0 = baseA + (k * Math.PI) / 3;
+      ctx.moveTo(zx + Math.cos(a0) * ringR, zy + Math.sin(a0) * ringR);
+      ctx.arc(zx, zy, ringR, a0, a0 + Math.PI / 5);
+    }
+    ctx.stroke();
+  } else if (z.kind === 'bush') {
+    const h = z.grown ? z.radius * 0.65 : z.radius * 0.35;
+    ctx.fillStyle = z.grown ? 'rgba(22, 163, 74, 0.62)' : 'rgba(134, 239, 172, 0.45)';
+    ctx.strokeStyle = '#15803D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(zx - z.radius * 0.3, zy - h * 0.3, h * 0.55, 0, Math.PI * 2);
+    ctx.arc(zx, zy - h * 0.45, h * 0.7, 0, Math.PI * 2);
+    ctx.arc(zx + z.radius * 0.3, zy - h * 0.3, h * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = meta.color;
+    ctx.strokeStyle = meta.stroke;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(zx, zy + 2, z.radius * pulse, Math.max(12, z.radius * 0.32), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (z.kind === 'fire') {
+      for (let i = -2; i <= 2; i++) {
+        const fx = zx + i * (z.radius * 0.32);
+        const fh = 12 + Math.abs(Math.sin(t * 11 + i * 2.1)) * 12;
+        ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(fx - 5, zy + 2);
+        ctx.lineTo(fx, zy - fh);
+        ctx.lineTo(fx + 5, zy + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+}
+
+export function drawCrate(
+  ctx: CanvasRenderingContext2D,
+  crate: CrateEntity,
+  t: number,
+  drawX?: number,
+  drawY?: number,
+): void {
+  ctx.save();
+  ctx.translate(drawX ?? crate.x, drawY ?? crate.y);
+
+  if (crate.parachute) {
+    const sway = Math.sin(crate.bobPhase) * 0.14;
+    ctx.save();
+    ctx.rotate(sway);
+    const chuteImg = assetLoader.getCrate('parachute');
+    if (chuteImg) {
+      // Harness cords connecting crate corners to Pokéball parachute canopy tabs
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(-21, -28);
+      ctx.moveTo(-4, -8);
+      ctx.lineTo(-8, -26);
+      ctx.moveTo(4, -8);
+      ctx.lineTo(8, -26);
+      ctx.moveTo(10, -8);
+      ctx.lineTo(21, -28);
+      ctx.stroke();
+
+      ctx.drawImage(chuteImg, -27, -64, 54, 46);
+    } else {
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(-18, -32);
+      ctx.moveTo(10, -8);
+      ctx.lineTo(18, -32);
+      ctx.moveTo(0, -8);
+      ctx.lineTo(0, -34);
+      ctx.stroke();
+
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -30, 20, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else {
+    // Subtle grounded contact shadow so crates & mines anchor naturally on textured terrain
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 11, 13, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (crate.kind === 'mine') {
+    const blinkSpeed = crate.mineTriggered ? 24 : 3.6;
+    const lit = crate.mineTriggered
+      ? Math.sin(t * blinkSpeed) > -0.15
+      : crate.mineArmed && Math.sin(t * blinkSpeed) > 0.72;
+    const mineImg = assetLoader.getCrate(lit ? 'mine_triggered' : 'mine_idle');
+
+    if (mineImg) {
+      if (crate.mineTriggered) {
+        const warnR = 14 + Math.sin(t * 28) * 3;
+        ctx.strokeStyle = lit ? 'rgba(239, 68, 68, 0.75)' : 'rgba(253, 224, 71, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 2, warnR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Pixel-locked bottom-anchored mine sprite (zero shift between idle & triggered!)
+      const sz = 28;
+      ctx.drawImage(mineImg, -sz * 0.5, 11.5 - sz, sz, sz);
+    } else {
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(0, 2, 10, Math.PI, 0);
+      ctx.lineTo(10, 10);
+      ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = crate.mineTriggered
+        ? lit
+          ? '#EF4444'
+          : '#FEF08A'
+        : crate.mineArmed && lit
+          ? '#EF4444'
+          : '#7F1D1D';
+      ctx.beginPath();
+      ctx.arc(0, -2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (crate.kind === 'medkit') {
+    const spr = assetLoader.getCrate('medkit');
+    if (spr) {
+      const sz = 29;
+      ctx.drawImage(spr, -sz * 0.5, 12.5 - sz, sz, sz);
+    } else {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-3, -7, 6, 14);
+      ctx.fillRect(-7, -3, 14, 6);
+    }
+  } else if (crate.kind === 'berry') {
+    const spr = assetLoader.getCrate('berry');
+    if (spr) {
+      const pulse = 1 + Math.sin(t * 4.5 + crate.x * 0.1) * 0.04;
+      const sz = 27 * pulse;
+      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+    } else {
+      ctx.fillStyle = '#EC4899';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#4ADE80';
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 6, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDF2F8';
+      ctx.beginPath();
+      ctx.arc(-4, 1, 2.2, 0, Math.PI * 2);
+      ctx.arc(4, 1, 2.2, 0, Math.PI * 2);
+      ctx.arc(0, 5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (crate.kind === 'rare_weapon') {
+    const pulse = 1 + Math.sin(t * 5.5) * 0.06;
+    ctx.save();
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = '#7E22CE';
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-13, -12, 26, 23, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★', 0, 0);
+    ctx.restore();
+  } else if (crate.kind === 'weather') {
+    ctx.fillStyle = '#0284C7';
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-12, -11, 24, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('⚡', 0, 0);
+  } else if (crate.kind === 'held_item') {
+    ctx.fillStyle = '#0F766E';
+    ctx.strokeStyle = '#5EEAD4';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-12, -11, 24, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🎒', 0, 0);
+  } else if (crate.kind === 'trap') {
+    const spr = assetLoader.getCrate('ammo');
+    if (spr) {
+      const sz = 28;
+      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+    } else {
+      ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (Math.sin(t * 5) > 0.65) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+      ctx.beginPath();
+      ctx.arc(0, -1, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    const spr = assetLoader.getCrate('ammo');
+    if (spr) {
+      const sz = 28;
+      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+    } else {
+      ctx.fillStyle = '#D97706';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -9);
+      ctx.lineTo(10, 9);
+      ctx.moveTo(10, -9);
+      ctx.lineTo(-10, 9);
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+export function drawFluid(
+  ctx: CanvasRenderingContext2D,
+  biome: BiomeDef,
+  waterLevel: number,
+  t: number,
+  viewMinX: number,
+  viewMaxX: number,
+): void {
+  const startX = Math.max(-200, Math.floor(viewMinX / 28) * 28 - 28);
+  const endX = Math.min(WORLD_WIDTH + 200, Math.ceil(viewMaxX / 28) * 28 + 28);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(startX, WORLD_HEIGHT + 240);
+  ctx.lineTo(startX, waterLevel);
+  for (let x = startX; x <= endX; x += 28) {
+    const wave =
+      Math.sin(x * 0.018 + t * 3.2) * 5 +
+      Math.cos(x * 0.042 - t * 2.1) * 2.5;
+    ctx.lineTo(x, waterLevel + wave);
+  }
+  ctx.lineTo(endX, WORLD_HEIGHT + 240);
+  ctx.closePath();
+
+  ctx.fillStyle = biome.fluidColor;
+  ctx.fill();
+
+  // Animated custom Fluid Textures (Acid for Lavender Tower, Abyssal Blue Water for water biomes!)
+  const fluidKind: 'acid' | 'water' | null =
+    biome.id === 'lavender_tower'
+      ? 'acid'
+      : biome.isLavaLike
+        ? null
+        : 'water';
+  if (fluidKind) {
+    const f0 = assetLoader.getFluidFrame(fluidKind, 0);
+    const f1 = assetLoader.getFluidFrame(fluidKind, 1);
+    if (f0) {
+      ctx.save();
+      ctx.clip();
+      const tileW = 256;
+      const tileH = 74;
+      const scrollSpeed = fluidKind === 'acid' ? 18 : 34;
+      const scrollX = (t * scrollSpeed) % tileW;
+      const bobY = Math.sin(t * 2.6) * 3;
+      const blend = (Math.sin(t * 3.8) + 1) * 0.5;
+      const firstTileX = Math.floor((startX - tileW) / tileW) * tileW - scrollX;
+      for (let tx = firstTileX; tx < endX + tileW; tx += tileW) {
+        ctx.globalAlpha = 0.82;
+        ctx.drawImage(f0, tx, waterLevel - 10 + bobY, tileW + 1, tileH);
+        if (f1 && blend > 0.05) {
+          ctx.globalAlpha = blend * 0.72;
+          ctx.drawImage(f1, tx + 6, waterLevel - 10 - bobY * 0.7, tileW + 1, tileH);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // Glowing wave crest line (visible slice only!)
+  ctx.strokeStyle = biome.fluidSurface;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let x = startX; x <= endX; x += 28) {
+    const wave =
+      Math.sin(x * 0.018 + t * 3.2) * 5 +
+      Math.cos(x * 0.042 - t * 2.1) * 2.5;
+    if (x === startX) ctx.moveTo(x, waterLevel + wave);
+    else ctx.lineTo(x, waterLevel + wave);
+  }
+  ctx.stroke();
+
+  // Surface bubbles (single globalAlpha + frustum culled!)
+  ctx.fillStyle = biome.fluidHighlight;
+  ctx.globalAlpha = 0.55;
+  for (let i = 0; i < 18; i++) {
+    const bx = (i * 157 + t * (biome.isLavaLike ? 12 : 28)) % WORLD_WIDTH;
+    if (bx < startX || bx > endX) continue;
+    const by =
+      waterLevel + 14 + ((i * 43) % 55) + Math.sin(t * 4 + i) * 4;
+    const br = biome.isLavaLike ? 3 + Math.sin(t * 6 + i) * 2 : 2.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, Math.max(1, br), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+export function drawTerrainWeatherImpacts(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  viewMinX: number,
+  viewMaxX: number,
+  t: number,
+): void {
+  const isRain = engine.weather === 'rain';
+  ctx.save();
+  ctx.strokeStyle = isRain ? 'rgba(186, 230, 253, 0.65)' : 'rgba(240, 249, 255, 0.85)';
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.8)';
+  ctx.lineWidth = 1.3;
+  const span = Math.max(200, viewMaxX - viewMinX);
+  for (let i = 0; i < 14; i++) {
+    const phase = (t * 2.4 + i * 0.41) % 1;
+    const wx = Math.max(20, Math.min(WORLD_WIDTH - 20, viewMinX + ((i * 173 + Math.floor(t * 2) * 53) % span)));
+    const surfY = engine.terrain.findSurfaceY(wx, 40, engine.waterLevel - 8);
+    if (surfY === null) continue;
+    if (isRain) {
+      const rx = 2 + phase * 7;
+      ctx.globalAlpha = 1 - phase;
+      ctx.beginPath();
+      ctx.ellipse(wx, surfY, rx, rx * 0.36, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha = 0.65 + Math.sin(t * 6 + i) * 0.25;
+      ctx.fillRect(wx - 2, surfY - 2, 4, 2.5);
+    }
+  }
+  ctx.restore();
+}
+
+export function drawGhostShot(ctx: CanvasRenderingContext2D, shot: LastShotRecord): void {
+  // Draw dotted guide path without setLineDash (avoids slow canvas dash tessellation)
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
+  ctx.beginPath();
+  for (let i = 0; i < shot.points.length; i += 2) {
+    const p = shot.points[i];
+    ctx.moveTo(p.x + 2.2, p.y);
+    ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.58)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(shot.impactX, shot.impactY, 7.5, 0, Math.PI * 2);
+  ctx.stroke();
+  if (typeof shot.power === 'number') {
+    const pct = Math.round(shot.power * 100);
+    ctx.font = '800 10px ui-rounded, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
+    ctx.fillText(`Anterior ${pct}%`, shot.impactX, shot.impactY - 12);
+  }
+}

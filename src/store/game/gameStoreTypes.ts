@@ -1,0 +1,168 @@
+import { StoreApi } from 'zustand';
+import { BiomeId, TopographyId } from '../../data/biomes';
+import { HeldItemId } from '../../data/heldItems';
+import { MissionDef } from '../../data/missions';
+import { PokemonSkinId } from '../../data/pokemonSkins';
+import { CosmeticPreferences, MatchProgressionReward, TrainerProfile } from '../../data/progression';
+import { WeaponId } from '../../data/weapons';
+import { KeyAction, KeyBindings } from '../../engine/InputManager';
+import { SavedLocalMatch } from '../../engine/MatchPersistence';
+import {
+  ControllerType,
+  HudSnapshot,
+  MatchConfig,
+  MatchSchemeId,
+  MatchSummary,
+  SuddenDeathVariant,
+} from '../../engine/types';
+import { AppLanguage } from '../../i18n';
+import { PhotoFilterId } from '../../renderer/CanvasRenderer';
+import { GraphicsQuality } from '../../renderer/graphicsQuality';
+
+export type TextScaleOption = 'normal' | 'large' | 'xlarge';
+
+export type ChargeModeOption = 'hold' | 'toggle';
+
+export type OverheadModeOption = 'always' | 'aiming';
+
+export interface LiveToastNotice {
+  id: number;
+  title: string;
+  subtitle?: string;
+  color?: string;
+}
+
+export type AppScreen = 'menu' | 'setup' | 'online' | 'playing' | 'victory';
+
+export interface GameStoreState {
+  screen: AppScreen;
+  setupConfig: MatchConfig;
+  activeMatchConfig: MatchConfig | null;
+  pendingResumeSave: SavedLocalMatch | null;
+  matchRunId: number;
+  hud: HudSnapshot | null;
+  lastSummary: MatchSummary | null;
+  lastProgressionReward: MatchProgressionReward | null;
+  recentlyCompletedMissions: MissionDef[];
+  trainerProfile: TrainerProfile;
+
+  // Modals & modes
+  arsenalOpen: boolean;
+  typeChartOpen: boolean;
+  achievementsOpen: boolean;
+  pauseOpen: boolean;
+  settingsOpen: boolean;
+  photoMode: boolean;
+  photoFilter: PhotoFilterId;
+
+  // Audio, visuals & accessibility settings
+  sfxVolume: number;
+  musicVolume: number;
+  musicEnabled: boolean;
+  narratorEnabled: boolean;
+  particleQuality: GraphicsQuality;
+  showFps: boolean;
+  screenShake: number;
+  colorblindMode: boolean;
+  textScale: TextScaleOption;
+  uiScale: number;
+  chargeMode: ChargeModeOption;
+  overheadMode: OverheadModeOption;
+  touchScale: number;
+  touchOpacity: number;
+  touchOffsetY: number;
+  favoriteWeapons: WeaponId[];
+  liveToast: LiveToastNotice | null;
+  adaptiveAi: boolean;
+  language: AppLanguage;
+  keyBindings: KeyBindings;
+
+  // Actions
+  setScreen: (screen: AppScreen) => void;
+  startQuickMatch: () => void;
+  /** Opens the match setup prepared for local hotseat play (every team controlled by a human). */
+  openLocalMultiplayerSetup: () => void;
+  resumeSavedLocalMatch: () => boolean;
+  clearPendingResumeSave: () => void;
+  startDailyChallenge: () => void;
+  startTutorial: () => void;
+  startConfiguredMatch: () => void;
+  startOnlineMatch: (config: MatchConfig, initialHud: HudSnapshot) => void;
+  rematch: () => void;
+  restartSameSeed: () => void;
+  returnToMenu: () => void;
+
+  // Progression actions
+  refreshTrainerProfile: () => void;
+  claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; leveledUp: boolean };
+  setUnlockAllOfflineOverride: (enabled: boolean) => void;
+  setCosmetics: (patch: Partial<CosmeticPreferences>) => void;
+  saveTeamPreset: (name: string, teamIdx: number) => void;
+  loadTeamPreset: (presetId: string, teamIdx: number) => void;
+  deleteTeamPreset: (presetId: string) => void;
+  pushLiveToast: (title: string, subtitle?: string, color?: string) => void;
+  dismissLiveToast: () => void;
+  triggerLiveAchievement: (achievementId: string) => void;
+
+  // Setup mutations
+  setTeamCount: (count: number) => void;
+  setTeamSize: (size: number) => void;
+  updateTeam: (
+    teamIdx: number,
+    patch: Partial<{ name: string; color: string; controller: ControllerType }>,
+  ) => void;
+  setTeamMember: (
+    teamIdx: number,
+    memberIdx: number,
+    patch: Partial<{ name: string; skinId: PokemonSkinId; heldItem: HeldItemId }>,
+  ) => void;
+  randomizeTeam: (teamIdx: number) => void;
+  setBiome: (biome: BiomeId) => void;
+  setTopography: (topography: TopographyId) => void;
+  setSeed: (seed: number) => void;
+  setTurnTime: (seconds: number) => void;
+  setSuddenDeathTurn: (turn: number) => void;
+  setSuddenDeathVariant: (variant: SuddenDeathVariant | undefined) => void;
+  setCrateFrequency: (freq: number) => void;
+  applyScheme: (scheme: MatchSchemeId) => void;
+  setLegendaryEventEnabled: (enabled: boolean) => void;
+  setWeatherEnabled: (enabled: boolean) => void;
+
+  // Live HUD & modals
+  setHud: (snapshot: HudSnapshot) => void;
+  finishMatch: (summary: MatchSummary, localPlayerId?: string | null) => void;
+  setArsenalOpen: (open: boolean) => void;
+  setTypeChartOpen: (open: boolean) => void;
+  setAchievementsOpen: (open: boolean) => void;
+  setPauseOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean) => void;
+  setPhotoMode: (enabled: boolean) => void;
+  setPhotoFilter: (filter: PhotoFilterId) => void;
+
+  // Audio, visuals & accessibility settings setters
+  setSfxVolume: (v: number) => void;
+  setMusicVolume: (v: number) => void;
+  setMusicEnabled: (enabled: boolean) => void;
+  setNarratorEnabled: (enabled: boolean) => void;
+  setParticleQuality: (q: GraphicsQuality) => void;
+  setShowFps: (show: boolean) => void;
+  setScreenShake: (scale: number) => void;
+  setColorblindMode: (enabled: boolean) => void;
+  setTextScale: (scale: TextScaleOption) => void;
+  setUiScale: (scale: number) => void;
+  setChargeMode: (mode: ChargeModeOption) => void;
+  setOverheadMode: (mode: OverheadModeOption) => void;
+  setTouchScale: (scale: number) => void;
+  setTouchOpacity: (opacity: number) => void;
+  setTouchOffsetY: (offset: number) => void;
+  toggleFavoriteWeapon: (weaponId: WeaponId) => void;
+  resetSettingsToDefaults: () => void;
+  setAdaptiveAi: (enabled: boolean) => void;
+  setLanguage: (lang: AppLanguage) => void;
+  setKeyBinding: (action: KeyAction, code: string) => void;
+  resetKeyBindings: () => void;
+}
+
+export type StoreSet = StoreApi<GameStoreState>['setState'];
+
+export type StoreGet = StoreApi<GameStoreState>['getState'];

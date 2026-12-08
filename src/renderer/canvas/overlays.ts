@@ -1,0 +1,269 @@
+import { WeatherId } from '../../data/weather';
+import { GameEngine } from '../../engine/GameEngine';
+import { WORLD_WIDTH, WORM_HALF_H, WORM_HALF_W } from '../../engine/types';
+import type { CanvasRenderer } from '../CanvasRenderer';
+
+export function drawWeatherOverlay(
+  ctx: CanvasRenderingContext2D,
+  weather: WeatherId,
+  wind: number,
+  vw: number,
+  vh: number,
+  t: number,
+): void {
+  ctx.save();
+  if (weather === 'rain') {
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+    ctx.lineWidth = 1.4;
+    const slant = wind * 0.14;
+    ctx.beginPath();
+    for (let i = 0; i < 65; i++) {
+      const x = ((i * 97 + t * (280 + slant * 4)) % (vw + 80)) - 40;
+      const y = ((i * 61 + t * 560) % (vh + 40)) - 20;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + slant * 0.45, y + 18);
+    }
+    ctx.stroke();
+  // Batch all hail drops into ONE single path fill (48x fewer draw calls!)
+  } else if (weather === 'hail') {
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.beginPath();
+    for (let i = 0; i < 48; i++) {
+      const x = ((i * 113 + t * (120 + wind * 0.8)) % (vw + 40)) - 20;
+      const y = ((i * 73 + t * 340) % (vh + 30)) - 15;
+      ctx.moveTo(x + 2.4, y);
+      ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  } else if (weather === 'sandstorm') {
+    // Batched streaming sand streaks + lower edge haze (1 fill call instead of 48 + no Math.sin!)
+    ctx.fillStyle = 'rgba(217, 119, 6, 0.14)';
+    ctx.fillRect(0, vh * 0.76, vw, vh * 0.24);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.48)';
+    ctx.beginPath();
+    for (let i = 0; i < 36; i++) {
+      const x = ((i * 107 + t * 440) % (vw + 40)) - 20;
+      const y = ((i * 67 + ((i & 3) * 19)) % vh);
+      ctx.rect(x, y, 6, 2);
+    }
+    ctx.fill();
+  } else if (weather === 'fog') {
+    // Two lightweight drifting fog bands instead of 4 overlapping large ellipses
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+    for (let b = 0; b < 2; b++) {
+      const bw = vw * 0.72;
+      const bx = (((b * 520 + t * (16 + b * 7)) % (vw + bw)) + (vw + bw)) % (vw + bw) - bw;
+      const by = vh * (0.24 + b * 0.36);
+      ctx.beginPath();
+      ctx.ellipse(bx + bw * 0.5, by, bw * 0.5, vh * 0.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (weather === 'sun') {
+    // Upper-corner solar glow instead of full-screen fillRect
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.12)';
+    ctx.beginPath();
+    ctx.arc(vw * 0.88, vh * 0.1, Math.min(vw, vh) * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (weather === 'gale') {
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+    ctx.lineWidth = 1.6;
+    const dir = wind >= 0 ? 1 : -1;
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const x = ((((i * 173 + t * 520 * dir) % (vw + 120)) + (vw + 120)) % (vw + 120)) - 60;
+      const y = (i * 47) % vh;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + dir * 48, y + Math.sin(t * 4 + i) * 4);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawTargetOverlay(
+  canvasRenderer: CanvasRenderer,
+  ctx: CanvasRenderingContext2D,
+  weaponId: string,
+  wx: number,
+  wy: number,
+  engine: GameEngine,
+  t: number,
+): void {
+  ctx.save();
+  ctx.translate(wx, wy);
+  const pulse = 1 + Math.sin(t * 10) * 0.1;
+
+  if (weaponId === 'thunder') {
+    const activeTeam = engine.getActiveTeam();
+    const dir = activeTeam?.airstrikeDirection ?? 1;
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      ctx.moveTo(i * 45 - dir * 120, -260);
+      ctx.lineTo(i * 45, 0);
+    }
+    ctx.stroke();
+
+    const arrow = dir === 1 ? 'TRUENO ↘' : '↙ TRUENO';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.fillRect(-44, -40, 88, 18);
+    ctx.font = '900 12px ui-rounded, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillText(arrow, 0, -27);
+  } else if (weaponId === 'teleport') {
+    // Cache area check when pointer moves < 3px
+    if (
+      Math.abs(wx - canvasRenderer.lastTeleCheckX) >= 3 ||
+      Math.abs(wy - canvasRenderer.lastTeleCheckY) >= 3
+    ) {
+      canvasRenderer.lastTeleCheckX = wx;
+      canvasRenderer.lastTeleCheckY = wy;
+      const activeId = engine.activeWormId;
+      const overlapsWorm = engine.worms.some(
+        (w) =>
+          w.alive &&
+          w.hp > 0 &&
+          w.id !== activeId &&
+          Math.hypot(w.x - wx, w.y - wy) < WORM_HALF_W * 2 + 4,
+      );
+      canvasRenderer.lastTeleValid =
+        !overlapsWorm &&
+        wy < engine.waterLevel - 22 &&
+        engine.terrain.isAreaClear(wx, wy, 10, 14);
+    }
+    const valid = canvasRenderer.lastTeleValid;
+    ctx.strokeStyle = valid ? '#4ADE80' : '#EF4444';
+    ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (weaponId === 'rock_girder') {
+    const cos = Math.cos(engine.girderAngle);
+    const sin = Math.sin(engine.girderAngle);
+    const halfLen = 46 + WORM_HALF_W + 4;
+    const halfThick = 8 + WORM_HALF_H + 4;
+    const overlapsWorm = engine.worms.some((w) => {
+      if (!w.alive || w.hp <= 0) return false;
+      const dx = w.x - wx;
+      const dy = w.y - wy;
+      return Math.abs(dx * cos + dy * sin) <= halfLen && Math.abs(-dx * sin + dy * cos) <= halfThick;
+    });
+    const valid = !overlapsWorm && wy < engine.waterLevel - 16 && wy > 40;
+    ctx.save();
+    ctx.rotate(engine.girderAngle);
+    ctx.fillStyle = valid ? 'rgba(148, 163, 184, 0.45)' : 'rgba(239, 68, 68, 0.35)';
+    ctx.strokeStyle = valid ? '#E2E8F0' : '#EF4444';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-46, -8, 92, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = '800 11px ui-rounded, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = valid ? '#E2E8F0' : '#FCA5A5';
+    ctx.fillText('VIGA (, / . rotar · Clic colocar)', 0, -24);
+  }
+  ctx.restore();
+}
+
+export function drawAimBlastPreview(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  worm: { x: number; y: number; facing: 1 | -1; aimAngle: number },
+  blastRadius: number,
+  t: number,
+): void {
+  const worldAngle = worm.facing === 1 ? -worm.aimAngle : Math.PI + worm.aimAngle;
+  const dx = Math.cos(worldAngle);
+  const dy = Math.sin(worldAngle);
+  let hitX: number | null = null;
+  let hitY: number | null = null;
+  for (let d = 24; d <= 440; d += 8) {
+    const px = worm.x + dx * d;
+    const py = worm.y - 4 + dy * d;
+    if (px < 0 || px > WORLD_WIDTH || py > engine.waterLevel || engine.terrain.isSolid(px, py)) {
+      hitX = px;
+      hitY = py;
+      break;
+    }
+  }
+  if (hitX === null || hitY === null) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+  ctx.lineWidth = 1.6;
+  const pulse = 1 + Math.sin(t * 7) * 0.04;
+  ctx.beginPath();
+  ctx.arc(hitX, hitY, blastRadius * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawOffscreenWormArrows(
+  canvasRenderer: CanvasRenderer,
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  vw: number,
+  vh: number,
+  cam: GameEngine['camera'],
+): void {
+  const margin = 30;
+  const minSx = margin;
+  const maxSx = vw - margin;
+  const minSy = 66;
+  const maxSy = vh - 76;
+  ctx.save();
+  for (let i = 0; i < engine.worms.length; i++) {
+    const w = engine.worms[i];
+    if (!w.alive || w.hp <= 0) continue;
+    const sx = vw * 0.5 + (w.x - cam.x) * cam.zoom;
+    const sy = vh * 0.5 + (w.y - cam.y) * cam.zoom;
+    if (sx >= 16 && sx <= vw - 16 && sy >= 46 && sy <= vh - 56) continue;
+    const clampedX = Math.max(minSx, Math.min(maxSx, sx));
+    const clampedY = Math.max(minSy, Math.min(maxSy, sy));
+    const angle = Math.atan2(sy - clampedY, sx - clampedX);
+    const distMeters = Math.max(1, Math.round(Math.hypot(w.x - cam.x, w.y - cam.y) / 24));
+    const color = canvasRenderer.teamColorMap.get(w.teamId) ?? '#FACC15';
+
+    ctx.save();
+    ctx.translate(clampedX, clampedY);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(19, 0);
+    ctx.lineTo(11, -5.5);
+    ctx.lineTo(11, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.font = '900 9px ui-rounded, system-ui, sans-serif';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${distMeters}m`, 0, 0.5);
+    ctx.restore();
+  }
+  ctx.restore();
+}

@@ -1,0 +1,393 @@
+import { getWeaponById, WEAPONS } from '../../data/weapons';
+import { GameEngine } from '../../engine/GameEngine';
+import { isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
+import { InputState } from '../../engine/types';
+import { getLoadedOnlineClient } from '../../net/onlineRuntime';
+import { CanvasRenderer } from '../../renderer/CanvasRenderer';
+import { musicSequencer } from '../../audio/MusicSequencer';
+import { soundEngine } from '../../audio/SoundEngine';
+import { useGameStore } from '../../store/useGameStore';
+
+/** Everything the match input handlers need from MatchView's match-session effect. */
+export interface MatchInputDeps {
+  engine: GameEngine;
+  renderer: CanvasRenderer;
+  canvas: HTMLCanvasElement;
+  isOnline: boolean;
+  onlineClient: ReturnType<typeof getLoadedOnlineClient>;
+  canControlNow: () => boolean;
+  sendOrSetInput: (patch: Partial<InputState>) => void;
+  /** Latest canvas client rect (kept fresh by MatchView's resize handling). */
+  getCanvasRect: () => DOMRect;
+}
+
+/**
+ * Keyboard, mouse, wheel and touch controls for a running match (camera pan/zoom, aiming,
+ * firing, targeting, shortcuts). Registers the listeners and returns a function removing them.
+ */
+export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
+  const { engine, renderer, canvas, isOnline, onlineClient, canControlNow, sendOrSetInput, getCanvasRect } =
+    deps;
+
+  let audioUnlockedOnce = false;
+  const ensureAudioUnlocked = () => {
+    if (!audioUnlockedOnce) {
+      audioUnlockedOnce = true;
+      soundEngine.unlock();
+      musicSequencer.notifyUserGesture();
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (isEditableEventTarget(e.target)) {
+      if (e.key === 'Escape') {
+        (e.target as HTMLElement).blur();
+      }
+      return;
+    }
+
+    ensureAudioUnlocked();
+    const store = useGameStore.getState();
+    const bindings = store.keyBindings;
+    const modalOpen = store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
+
+    if (e.key === 'Escape') {
+      if (store.photoMode) {
+        store.setPhotoMode(false);
+      } else if (store.arsenalOpen) {
+        store.setArsenalOpen(false);
+      } else if (store.typeChartOpen) {
+        store.setTypeChartOpen(false);
+      } else {
+        store.setPauseOpen(!store.pauseOpen);
+      }
+      return;
+    }
+
+    if (matchesActionKey(e.code, 'photoMode', bindings) && !isOnline && !modalOpen) {
+      e.preventDefault();
+      if (!e.repeat) store.setPhotoMode(!store.photoMode);
+      return;
+    }
+
+    if (store.photoMode) return;
+
+    if (matchesActionKey(e.code, 'arsenal', bindings)) {
+      if (store.pauseOpen || store.typeChartOpen) return;
+      e.preventDefault();
+      if (store.arsenalOpen) store.setArsenalOpen(false);
+      else if (canControlNow()) store.setArsenalOpen(true);
+      return;
+    }
+
+    if (modalOpen) return;
+
+    const code = e.code;
+    const activeTeamNow = engine.getActiveTeam();
+    if (activeTeamNow?.selectedWeapon === 'rock_girder') {
+      if (code === 'BracketLeft' || code === 'Comma') {
+        e.preventDefault();
+        engine.rotateGirder(-Math.PI / 12);
+        return;
+      }
+      if (code === 'BracketRight' || code === 'Period') {
+        e.preventDefault();
+        engine.rotateGirder(Math.PI / 12);
+        return;
+      }
+    }
+
+    if (matchesActionKey(code, 'moveLeft', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ left: true });
+    } else if (matchesActionKey(code, 'moveRight', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ right: true });
+    } else if (matchesActionKey(code, 'aimUp', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ up: true });
+    } else if (matchesActionKey(code, 'aimDown', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ down: true });
+    } else if (matchesActionKey(code, 'fire', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (store.chargeMode === 'toggle' && engine.turnMachine.phase === 'CHARGING') {
+          sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+        } else {
+          sendOrSetInput({ fireJustPressed: true, fireHeld: true });
+        }
+      }
+    } else if (matchesActionKey(code, 'jumpForward', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ jumpForward: true });
+    } else if (matchesActionKey(code, 'jumpBack', bindings)) {
+      e.preventDefault();
+      if (!e.repeat) sendOrSetInput({ jumpBack: true });
+    } else if (matchesActionKey(code, 'centerCamera', bindings)) {
+      engine.centerCameraOnActiveWorm();
+    } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
+      if (!e.repeat) engine.repeatLastShot();
+    } else if (code === 'KeyQ' && canControlNow()) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent('pokeworms:toggle-favorites'));
+    } else if (/^Digit[1-9]$/.test(code)) {
+      if (canControlNow()) {
+        const num = Number(code.slice(5));
+        const selDef = activeTeamNow ? getWeaponById(activeTeamNow.selectedWeapon) : null;
+        if (selDef?.configurableFuse && num <= 5) {
+          if (isOnline && onlineClient) onlineClient.sendSetFuse(num);
+          else engine.setGrenadeFuse(num, false);
+        } else {
+          // Keys 1-9 quick-select weapons (favorites first, then standard arsenal)
+          const favs = store.favoriteWeapons;
+          const orderedIds = [
+            ...favs,
+            ...WEAPONS.map((w) => w.id).filter((id) => !favs.includes(id)),
+          ];
+          const pickedId = orderedIds[num - 1];
+          if (pickedId) {
+            if (isOnline && onlineClient) onlineClient.sendSelectWeapon(pickedId);
+            else engine.selectWeapon(pickedId, false);
+          }
+        }
+      }
+    }
+  };
+
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (isEditableEventTarget(e.target)) return;
+    const storeUp = useGameStore.getState();
+    const bindings = storeUp.keyBindings;
+    const code = e.code;
+    if (matchesActionKey(code, 'moveLeft', bindings)) {
+      sendOrSetInput({ left: false });
+    } else if (matchesActionKey(code, 'moveRight', bindings)) {
+      sendOrSetInput({ right: false });
+    } else if (matchesActionKey(code, 'aimUp', bindings)) {
+      sendOrSetInput({ up: false });
+    } else if (matchesActionKey(code, 'aimDown', bindings)) {
+      sendOrSetInput({ down: false });
+    } else if (matchesActionKey(code, 'fire', bindings)) {
+      if (storeUp.chargeMode !== 'toggle') {
+        sendOrSetInput({ fireHeld: false, fireJustReleased: true });
+      }
+    }
+  };
+
+  let isDragging = false;
+  let lastMouseX = 0;
+  let lastMouseY = 0;
+
+  // Touch devices fire "compatibility" mouse events after a tap: ignore them so a tap
+  // never triggers the target click twice (teleport / thunder) or starts a ghost drag.
+  let lastTouchAt = -Infinity;
+  const isSyntheticMouse = () => performance.now() - lastTouchAt < 800;
+
+  const onMouseDown = (e: MouseEvent) => {
+    if (isSyntheticMouse()) return;
+    ensureAudioUnlocked();
+
+    const store = useGameStore.getState();
+    if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+
+    const worldPt = engine.camera.screenToWorld(
+      e.clientX - getCanvasRect().left,
+      e.clientY - getCanvasRect().top,
+    );
+
+    // Middle click or Alt+Click drops a tactical teammate ping in Online matches!
+    if (isOnline && onlineClient && (e.button === 1 || (e.button === 0 && e.altKey))) {
+      e.preventDefault();
+      onlineClient.sendMapPing(worldPt.x, worldPt.y);
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    const activeTeam = engine.getActiveTeam();
+    if (
+      activeTeam &&
+      canControlNow() &&
+      engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+      getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
+    ) {
+      engine.usingKeyboardTarget = false;
+      if (isOnline && onlineClient) {
+        onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
+        return;
+      }
+      if (engine.handleMapClick(worldPt.x, worldPt.y, false)) {
+        return;
+      }
+    }
+
+    isDragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  };
+
+  const onMouseMove = (e: MouseEvent) => {
+    if (isSyntheticMouse()) return;
+    const worldPt = engine.camera.screenToWorld(
+      e.clientX - getCanvasRect().left,
+      e.clientY - getCanvasRect().top,
+    );
+    renderer.hoverWorldX = worldPt.x;
+    renderer.hoverWorldY = worldPt.y;
+    if (engine.usingKeyboardTarget && !isDragging) {
+      engine.usingKeyboardTarget = false;
+    }
+
+    if (isDragging) {
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      engine.camera.panByScreenDelta(dx, dy);
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    } else if (e.shiftKey && canControlNow()) {
+      engine.aimTowardWorldPoint(worldPt.x, worldPt.y);
+      if (isOnline && onlineClient) onlineClient.sendAim(worldPt.x, worldPt.y);
+    }
+  };
+
+  const onMouseUp = () => {
+    isDragging = false;
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    engine.camera.adjustZoom(e.deltaY < 0 ? 0.1 : -0.1);
+  };
+
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    const store = useGameStore.getState();
+    if (store.pauseOpen || store.typeChartOpen) return;
+    if (canControlNow()) {
+      store.setArsenalOpen(!store.arsenalOpen);
+    }
+  };
+
+  // Touch camera pan (1 finger), tap targeting (Thunder/Teleport), & pinch-zoom (2 fingers)
+  let touchPanning = false;
+  let touchMovedDist = 0;
+  let lastTouchX = 0;
+  let lastTouchY = 0;
+  let lastPinchDist = 0;
+
+  const onTouchStart = (e: TouchEvent) => {
+    lastTouchAt = performance.now();
+    ensureAudioUnlocked();
+    const store = useGameStore.getState();
+    if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+    if (e.touches.length === 1) {
+      touchPanning = true;
+      touchMovedDist = 0;
+      lastTouchX = e.touches[0].clientX;
+      lastTouchY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+      touchPanning = false;
+      lastPinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY,
+      );
+    }
+  };
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (e.touches.length === 1 && touchPanning) {
+      const tx = e.touches[0].clientX;
+      const ty = e.touches[0].clientY;
+      const dx = tx - lastTouchX;
+      const dy = ty - lastTouchY;
+      touchMovedDist += Math.hypot(dx, dy);
+      engine.camera.panByScreenDelta(dx, dy);
+      lastTouchX = tx;
+      lastTouchY = ty;
+      e.preventDefault();
+    } else if (e.touches.length === 2) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY,
+      );
+      if (lastPinchDist > 0) {
+        const delta = (dist - lastPinchDist) * 0.004;
+        engine.camera.adjustZoom(delta);
+      }
+      lastPinchDist = dist;
+      e.preventDefault();
+    }
+  };
+
+  const onTouchCancel = () => {
+    lastTouchAt = performance.now();
+    touchPanning = false;
+    lastPinchDist = 0;
+  };
+
+  const onTouchEnd = (e: TouchEvent) => {
+    lastTouchAt = performance.now();
+    if (touchPanning && touchMovedDist < 12 && e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      const activeTeam = engine.getActiveTeam();
+      if (
+        activeTeam &&
+        canControlNow() &&
+        engine.turnMachine.phase === 'PLAYER_CONTROL' &&
+        getWeaponById(activeTeam.selectedWeapon).requiresTargetClick
+      ) {
+        const worldPt = engine.camera.screenToWorld(
+          t.clientX - getCanvasRect().left,
+          t.clientY - getCanvasRect().top,
+        );
+        engine.usingKeyboardTarget = false;
+        if (isOnline && onlineClient) onlineClient.sendMapClick(worldPt.x, worldPt.y, engine.girderAngle);
+        else engine.handleMapClick(worldPt.x, worldPt.y, false);
+      }
+    }
+    if (e.touches.length === 0) {
+      touchPanning = false;
+      lastPinchDist = 0;
+    } else if (e.touches.length === 1) {
+      // Pinch ended with one finger still down: keep panning from it without jumping
+      touchPanning = true;
+      touchMovedDist = 999;
+      lastTouchX = e.touches[0].clientX;
+      lastTouchY = e.touches[0].clientY;
+      lastPinchDist = 0;
+    }
+  };
+
+  const onDblClick = () => {
+    engine.centerCameraOnActiveWorm();
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('mousedown', onMouseDown);
+  canvas.addEventListener('dblclick', onDblClick);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('contextmenu', onContextMenu);
+  canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+  canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
+
+  return () => {
+  window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('keyup', onKeyUp);
+  canvas.removeEventListener('mousedown', onMouseDown);
+  canvas.removeEventListener('dblclick', onDblClick);
+  window.removeEventListener('mousemove', onMouseMove);
+  window.removeEventListener('mouseup', onMouseUp);
+  canvas.removeEventListener('wheel', onWheel);
+  canvas.removeEventListener('contextmenu', onContextMenu);
+  canvas.removeEventListener('touchstart', onTouchStart);
+  canvas.removeEventListener('touchmove', onTouchMove);
+  canvas.removeEventListener('touchend', onTouchEnd);
+  canvas.removeEventListener('touchcancel', onTouchCancel);
+  };
+}
