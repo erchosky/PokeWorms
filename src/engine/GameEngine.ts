@@ -64,6 +64,7 @@ export interface EngineListeners {
   onTerrainChunkDetached?: (chunk: FallingTerrainChunk) => void;
   onTerrainChunkLanded?: (chunk: FallingTerrainChunk, rewelded: boolean) => void;
   onTerrainChunkWelded?: (op: Extract<TerrainCarveOp, { kind: 'weld' }>) => void;
+  onTerrainGirderStamped?: (op: Extract<TerrainCarveOp, { kind: 'girder' }>) => void;
 }
 
 

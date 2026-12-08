@@ -10,7 +10,8 @@ import * as rankingSys from './ranking';
 
 /**
  * Wall-clock driven fixed-step accumulator: timer jitter or a short event-loop stall no longer slows
- * (or speeds up) match time. Catch-up is capped at 4 steps per frame so a long stall can't spiral.
+ * (or speeds up) match time. Catch-up is capped at 2 steps per frame (the leftover is kept, up to
+ * 1.5 steps) so a long stall is absorbed over the next frames instead of freezing every room.
  */
 export function onSimulationFrame(matchRoom: PokeMatchRoom, deltaMs: number): void {
   if (matchRoom.phase !== 'playing' || !matchRoom.engine) {
@@ -23,7 +24,6 @@ export function onSimulationFrame(matchRoom: PokeMatchRoom, deltaMs: number): vo
       ? Math.min(deltaMs, 250) / 1000
       : FIXED_DT;
   matchRoom.simAccumulator += dtSec;
-  // Cap catch-up ticks to 2 per frame so a single 6ms spike never cascades into a 24ms multi-room freeze!
   let steps = 0;
   while (matchRoom.simAccumulator >= FIXED_DT - 1e-6 && steps < 2) {
     matchRoom.simAccumulator -= FIXED_DT;
@@ -102,34 +102,9 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
     }
 
     if (curPhase === 'MATCH_OVER') {
-      const finalEvents = matchRoom.pendingEvents;
-      matchRoom.pendingEvents = [];
-      const finalCarves = matchRoom.pendingCarves;
-      matchRoom.pendingCarves = [];
-      if (finalCarves.length > 0) {
-        for (const op of finalCarves) {
-          if (op.kind === 'circle') {
-            matchRoom.broadcast('terrain_carved', {
-              cx: op.cx,
-              cy: op.cy,
-              radius: op.radius,
-              v: matchRoom.engine.terrainVersion,
-            });
-          } else if (op.kind === 'beam') {
-            matchRoom.broadcast('terrain_beam_carved', {
-              x0: op.x0,
-              y0: op.y0,
-              x1: op.x1,
-              y1: op.y1,
-              radius: op.radius,
-              v: matchRoom.engine.terrainVersion,
-            });
-          }
-        }
-      }
-      if (finalEvents.length > 0) {
-        matchRoom.broadcast('engine_events', finalEvents);
-      }
+      // Flush the last events + terrain ops (any kind, welds and girders included) in the same
+      // bundled delta used during play, before the final full snapshot below.
+      matchSys.broadcastDeltaSnapshot(matchRoom);
       lobbySys.clearSurrenderTimers(matchRoom);
       matchRoom.phase = 'finished';
       matchRoom.autoDispose = true;

@@ -63,9 +63,11 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
         'd' in sync && sync.d === 1
           ? sync.tv
           : (sync as { terrainVersion?: number }).terrainVersion;
+      // Every server terrain bump arrives as an op bundled BEFORE this state, so any gap means
+      // ops were missed (e.g. queued while unmounted): ask for an incremental terrain resync.
       if (
         typeof serverTv === 'number' &&
-        serverTv > engine.terrainVersion + 1 &&
+        serverTv > engine.terrainVersion &&
         !resyncInFlight &&
         Date.now() - lastResyncRequestAt > 1500
       ) {
@@ -94,7 +96,7 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
           : engine.terrainVersion;
       if (document.hidden) {
         if (hiddenTerrain.dirtyRects.length < 160) {
-          hiddenTerrain.dirtyRects.push({ rect, scorch: op.kind !== 'weld' });
+          hiddenTerrain.dirtyRects.push({ rect, scorch: op.kind === 'circle' || op.kind === 'beam' });
         } else {
           hiddenTerrain.needsFullRebuild = true;
         }

@@ -313,9 +313,14 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
       }
     },
     onTerrainGirderStamped: (cx, cy, angleRad) => {
-      const rect = engine.terrain.stampGirder(Math.round(cx), Math.round(cy), 46, 8, angleRad);
+      const gx = Math.round(cx);
+      const gy = Math.round(cy);
+      const rect = engine.terrain.stampGirder(gx, gy, 46, 8, angleRad);
       engine.terrainVersion++;
       engine.listeners.onTerrainRegionDirty?.(rect, false);
+      // Online: every terrain version bump must reach clients as an op, or their mask (and the
+      // reconnect carve-history slice, which maps one op per version) drifts out of sync.
+      engine.listeners.onTerrainGirderStamped?.({ kind: 'girder', cx: gx, cy: gy, a: angleRad });
     },
     onWeaponFired: (weaponId, worm, team, power) => {
       engine.lastFiredWeaponId = weaponId;

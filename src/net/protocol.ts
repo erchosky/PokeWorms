@@ -20,7 +20,7 @@ import {
   WormEntity,
 } from '../engine/types';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const CURRENT_SEASON_ID = 'S1-2026';
 export const CURRENT_SEASON_NAME = 'Temporada 1 · Liga Kanto';
 
@@ -206,7 +206,9 @@ export interface ServerHealthInfo {
 export type TerrainCarveOp =
   | { kind: 'circle'; cx: number; cy: number; radius: number; isFire?: boolean }
   | { kind: 'beam'; x0: number; y0: number; x1: number; y1: number; radius: number; isFire?: boolean }
-  | { kind: 'weld'; x: number; y: number; w: number; h: number; rle: number[] };
+  | { kind: 'weld'; x: number; y: number; w: number; h: number; rle: number[] }
+  /** Rock Girder stamp: replayed with the same stampGirder call (also adds its terrain anchor). */
+  | { kind: 'girder'; cx: number; cy: number; a: number };
 
 export interface CompactFallingChunk {
   id: string;
