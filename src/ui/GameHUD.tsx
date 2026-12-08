@@ -1,4 +1,4 @@
-import { memo, RefObject, useEffect, useState } from 'react';
+import { memo, RefObject, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Backpack,
   BookOpen,
   Camera,
+  ChevronsUp,
   Crosshair,
   Download,
   Flame,
@@ -15,7 +16,6 @@ import {
   Megaphone,
   Minimize2,
   Pause,
-  RotateCcw,
   Star,
   Wind,
   X,
@@ -59,6 +59,77 @@ function holdHandlers(
     onLostPointerCapture: release,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   };
+}
+
+/** Minimum time a center banner stays readable, even if the engine clears it sooner. */
+const MIN_BANNER_MS = 2300;
+
+/**
+ * Keeps the engine's center banner ("Turno de X", "¡RETIRADA!", crates...) on screen for at
+ * least MIN_BANNER_MS and fades it out, so quick phase changes never flash text unreadably.
+ */
+function useStickyBanner(text: string | null | undefined, color: string | undefined) {
+  const [banner, setBanner] = useState<{ text: string; color?: string; key: number; fading: boolean } | null>(null);
+  const shownAtRef = useRef(0);
+  const keyRef = useRef(0);
+  useEffect(() => {
+    if (text) {
+      keyRef.current += 1;
+      shownAtRef.current = performance.now();
+      setBanner({ text, color, key: keyRef.current, fading: false });
+      return undefined;
+    }
+    const remaining = Math.max(0, MIN_BANNER_MS - (performance.now() - shownAtRef.current));
+    const fadeId = window.setTimeout(() => setBanner((b) => (b ? { ...b, fading: true } : b)), remaining);
+    const clearId = window.setTimeout(() => setBanner(null), remaining + 500);
+    return () => {
+      window.clearTimeout(fadeId);
+      window.clearTimeout(clearId);
+    };
+  }, [text, color]);
+  return banner;
+}
+
+/** Max gap between two taps for a back-flip (the single tap waits this long before jumping). */
+const DOUBLE_TAP_MS = 240;
+
+/**
+ * One Jump button for touch: tap = jump forward, double tap = back-flip (high jump backwards).
+ * The forward jump waits a moment to see whether a second tap is coming.
+ */
+function TouchJumpButton({ onTouchInput }: { onTouchInput: (patch: Partial<InputState>) => void }) {
+  const pendingRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (pendingRef.current !== null) window.clearTimeout(pendingRef.current);
+    },
+    [],
+  );
+  return (
+    <button
+      type="button"
+      aria-label="Saltar (doble toque: salto mortal hacia atrás)"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (pendingRef.current !== null) {
+          window.clearTimeout(pendingRef.current);
+          pendingRef.current = null;
+          onTouchInput({ jumpBack: true });
+          return;
+        }
+        pendingRef.current = window.setTimeout(() => {
+          pendingRef.current = null;
+          onTouchInput({ jumpForward: true });
+        }, DOUBLE_TAP_MS);
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      className="game-btn w-[4rem] h-[4rem] short:w-[3.5rem] short:h-[3.5rem] flex flex-col items-center justify-center rounded-full bg-sky-600 active:bg-sky-400 active:scale-95 text-white font-black text-xs comic-border-sm transition-transform"
+    >
+      <ChevronsUp className="w-6 h-6" aria-hidden="true" />
+      Saltar
+      <span className="text-[0.5rem] font-bold text-sky-100/80 leading-none">×2 mortal</span>
+    </button>
+  );
 }
 
 interface GameHUDProps {
@@ -121,6 +192,7 @@ export const GameHUD = memo(function GameHUD({
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
   const [favWheelOpen, setFavWheelOpen] = useState(false);
+  const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
   const [hasGamepad, setHasGamepad] = useState(false);
 
   useEffect(() => {
@@ -341,7 +413,7 @@ export const GameHUD = memo(function GameHUD({
           )}
         </div>
 
-        {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina+Evo) */}
+        {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina) */}
         <div className="flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
           {hud.tickerText && (
             <div className="w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
@@ -395,7 +467,7 @@ export const GameHUD = memo(function GameHUD({
               <span className="text-sky-200">{weatherDef.name} ({hud.weatherTurnsLeft}t)</span>
             </span>
 
-            {/* Grouped Chip 2: Active Worm + Type Icon + Role Icon + Stamina + Evo */}
+            {/* Grouped Chip 2: Active Worm + Type Icon + Role Icon + Stamina */}
             <span
               className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-slate-950/92 border border-slate-700 text-[0.65rem] font-black text-white"
               title={`${hud.activeWormPassiveName}: ${hud.activeWormPassiveDesc} · Peso: ${hud.activeWormWeight}`}
@@ -403,20 +475,12 @@ export const GameHUD = memo(function GameHUD({
               <TypeSpriteIcon type={hud.activeWormType} size={14} className="w-3.5 h-3.5" />
               <RoleSpriteIcon role={hud.activeWormRole ?? 'hybrid'} size={14} className="w-3.5 h-3.5" />
               <span className="truncate max-w-[8.5rem]">
-                {hud.activeWormEvolved ? '★ ' : ''}
                 {hud.activeWormName}
               </span>
               {!isHumanTurn && <span className="text-slate-400">(CPU)</span>}
               <span className="text-slate-600">|</span>
               <span className="text-sky-300 tabular-nums" title="Estamina restante">
                 STM {hud.activeWormStamina}/{hud.activeWormMaxStamina}
-              </span>
-              <span className="text-slate-600">|</span>
-              <span
-                className={hud.activeWormEvolved ? 'text-amber-300' : 'text-purple-300'}
-                title="Barra de Evolución"
-              >
-                {hud.activeWormEvolved ? 'EVO' : `${hud.activeWormEvolutionCharge}%`}
               </span>
             </span>
 
@@ -498,13 +562,18 @@ export const GameHUD = memo(function GameHUD({
             ★ KILL-CAM · CÁMARA LENTA ★
           </div>
         )}
-        {hud.bannerText && (
-          <div className="max-w-[92vw] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center">
+        {banner && (
+          <div
+            key={banner.key}
+            className={`animate-pop-in max-w-[92vw] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center transition-opacity duration-500 ${
+              banner.fading ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
             <p
               className="text-base sm:text-2xl short:text-lg font-black tracking-wide comic-outline-sm"
-              style={{ color: hud.bannerColor }}
+              style={{ color: banner.color }}
             >
-              {hud.bannerText}
+              {banner.text}
             </p>
           </div>
         )}
@@ -522,51 +591,57 @@ export const GameHUD = memo(function GameHUD({
               transformOrigin: 'bottom center',
             }}
           >
-            {/* Movement + aim: 2x2 pad on narrow portrait phones, single row elsewhere */}
-            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center sm:gap-2 short:flex short:gap-1.5">
-              <button
-                type="button"
-                aria-label="Mover izquierda"
-                {...holdHandlers(onTouchInput, 'left')}
-                className="game-btn min-w-[3rem] min-h-[3rem] short:min-w-[2.75rem] short:min-h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-white comic-border-sm"
-              >
-                <ArrowLeft className="w-6 h-6" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Mover derecha"
-                {...holdHandlers(onTouchInput, 'right')}
-                className="game-btn min-w-[3rem] min-h-[3rem] short:min-w-[2.75rem] short:min-h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-white comic-border-sm"
-              >
-                <ArrowRight className="w-6 h-6" aria-hidden="true" />
-              </button>
+            {/* Movement + aim: inverted-T pad (like keyboard arrows). Amber = walk, sky = aim */}
+            <div className="grid grid-cols-3 grid-rows-2 gap-1.5 short:gap-1" role="group" aria-label="Mover y apuntar">
               <button
                 type="button"
                 aria-label="Subir mira"
                 {...holdHandlers(onTouchInput, 'up')}
-                className="game-btn min-w-[3rem] min-h-[3rem] short:min-w-[2.75rem] short:min-h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-white comic-border-sm max-sm:order-first"
+                className="game-btn col-start-2 row-start-1 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex flex-col items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
               >
                 <ArrowUp className="w-6 h-6" aria-hidden="true" />
               </button>
               <button
                 type="button"
+                aria-label="Mover izquierda"
+                {...holdHandlers(onTouchInput, 'left')}
+                className="game-btn col-start-1 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
+              >
+                <ArrowLeft className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
                 aria-label="Bajar mira"
                 {...holdHandlers(onTouchInput, 'down')}
-                className="game-btn min-w-[3rem] min-h-[3rem] short:min-w-[2.75rem] short:min-h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-white comic-border-sm max-sm:order-first"
+                className="game-btn col-start-2 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
               >
                 <ArrowDown className="w-6 h-6" aria-hidden="true" />
               </button>
+              <button
+                type="button"
+                aria-label="Mover derecha"
+                {...holdHandlers(onTouchInput, 'right')}
+                className="game-btn col-start-3 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
+              >
+                <ArrowRight className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <span className="col-start-1 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-amber-300/90 pointer-events-none">
+                Mover
+              </span>
+              <span className="col-start-3 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-sky-300/90 pointer-events-none">
+                Apuntar
+              </span>
             </div>
 
-            {/* Actions: Girder rotate buttons when Rock Girder selected + FIRE / Jumps */}
-            <div className="grid grid-cols-[auto_auto] gap-1.5 sm:flex sm:items-center sm:gap-2 short:gap-1.5">
+            {/* Actions: girder rotation (only with Rock Girder) + single Jump button + big FIRE */}
+            <div className="flex items-end gap-1.5 sm:gap-2 short:gap-1.5">
               {hud.selectedWeapon === 'rock_girder' && onRotateGirder && (
-                <>
+                <div className="flex flex-col gap-1.5 short:gap-1">
                   <button
                     type="button"
                     onClick={() => onRotateGirder(-Math.PI / 12)}
                     aria-label="Rotar viga a la izquierda"
-                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                    className="game-btn min-h-[2.75rem] short:min-h-[2.5rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
                   >
                     ⟲ Viga
                   </button>
@@ -574,33 +649,16 @@ export const GameHUD = memo(function GameHUD({
                     type="button"
                     onClick={() => onRotateGirder(Math.PI / 12)}
                     aria-label="Rotar viga a la derecha"
-                    className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
+                    className="game-btn min-h-[2.75rem] short:min-h-[2.5rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
                   >
                     Viga ⟳
                   </button>
-                </>
+                </div>
               )}
+              <TouchJumpButton onTouchInput={onTouchInput} />
               <button
                 type="button"
-                onClick={() => onTouchInput({ jumpBack: true })}
-                onContextMenu={(e) => e.preventDefault()}
-                aria-label="Salto mortal hacia atrás"
-                className="game-btn min-h-[3rem] short:min-h-[2.75rem] inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-indigo-600 active:bg-indigo-400 text-white font-black text-xs comic-border-sm"
-                title="Salto mortal atrás"
-              >
-                <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                <span className="tiny:hidden">Mortal</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onTouchInput({ jumpForward: true })}
-                onContextMenu={(e) => e.preventDefault()}
-                className="game-btn min-h-[3rem] short:min-h-[2.75rem] px-3.5 rounded-xl bg-sky-600 active:bg-sky-400 text-white font-black text-xs comic-border-sm"
-              >
-                Salto
-              </button>
-              <button
-                type="button"
+                aria-label="Fuego: mantén para cargar y suelta para disparar"
                 onPointerDown={(e) => {
                   try {
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -616,8 +674,9 @@ export const GameHUD = memo(function GameHUD({
                   onTouchInput({ cancelCharge: true })
                 }
                 onContextMenu={(e) => e.preventDefault()}
-                className="game-btn col-start-2 row-start-1 row-span-2 min-h-[3rem] min-w-[4.75rem] short:min-h-[2.75rem] sm:min-w-0 px-5 rounded-xl bg-rose-600 active:bg-rose-400 text-white font-black text-sm comic-border-sm"
+                className="game-btn w-[5.25rem] h-[5.25rem] short:w-[4.75rem] short:h-[4.75rem] flex flex-col items-center justify-center rounded-full bg-rose-600 active:bg-rose-400 active:scale-95 text-white font-black text-base comic-border shadow-[0_0_18px_rgba(244,63,94,0.55)] transition-transform"
               >
+                <Crosshair className="w-6 h-6" aria-hidden="true" />
                 FUEGO
               </button>
             </div>
@@ -713,8 +772,13 @@ export const GameHUD = memo(function GameHUD({
           <div className="pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
             {/* Compact Weapon Pill + Right-Click Arsenal Button */}
             <div className="flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0">
-              <div
-                className="w-9 h-9 rounded-lg border-2 border-black/70 shrink-0 flex items-center justify-center p-0.5"
+              <button
+                type="button"
+                onClick={() => setArsenalOpen(true)}
+                disabled={!isHumanTurn}
+                aria-label={`${weapon.name}: toca para cambiar de arma`}
+                title="Cambiar de arma"
+                className="w-9 h-9 pointer-coarse:w-11 pointer-coarse:h-11 rounded-lg border-2 border-black/70 shrink-0 flex items-center justify-center p-0.5 cursor-pointer disabled:cursor-default hover:ring-2 hover:ring-amber-300 active:scale-95 transition-transform"
                 style={{
                   background: `radial-gradient(circle at 50% 50%, ${weaponType.color}66 0%, rgba(15, 23, 42, 0.92) 86%)`,
                   color: weaponType.textColor,
@@ -726,13 +790,18 @@ export const GameHUD = memo(function GameHUD({
                   size={32}
                   className="w-8 h-8"
                 />
-              </div>
+              </button>
 
               <div className="min-w-0 sm:min-w-[6rem] flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-black text-xs sm:text-sm text-white truncate">
+                  <button
+                    type="button"
+                    onClick={() => setArsenalOpen(true)}
+                    disabled={!isHumanTurn}
+                    className="font-black text-xs sm:text-sm text-white truncate cursor-pointer disabled:cursor-default hover:text-amber-200 text-left"
+                  >
                     {weapon.name}
-                  </span>
+                  </button>
                   <span className="shrink-0 text-xs font-black text-amber-300">
                     {ammoCount === Infinity ? '∞' : `×${ammoCount}`}
                   </span>
@@ -770,8 +839,8 @@ export const GameHUD = memo(function GameHUD({
                     {hud.airstrikeDirection === 1 ? 'Derecha →' : '← Izquierda'}
                   </button>
                 ) : (
-                  <p className="text-[0.625rem] text-slate-300 font-bold leading-tight pointer-coarse:hidden">
-                    Clic Der. / Tab: Armas
+                  <p className="text-[0.625rem] text-slate-300 font-bold leading-tight">
+                    {showTouchControls ? 'Toca el arma para cambiar' : 'Clic Der. / Tab: cambiar'}
                   </p>
                 )}
               </div>
@@ -830,11 +899,11 @@ export const GameHUD = memo(function GameHUD({
                 type="button"
                 onClick={() => setArsenalOpen(true)}
                 disabled={!isHumanTurn}
-                aria-label="Abrir Arsenal de Armas"
+                aria-label="Coger otra arma (abrir arsenal)"
                 className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
                 title="Abrir Arsenal (Clic Derecho o Tab)"
               >
-                <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Armas
+                <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Coger otra arma
               </button>
             </div>
 

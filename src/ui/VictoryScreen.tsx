@@ -10,6 +10,7 @@ import { WormRenderer } from '../renderer/WormRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { WeaponSpriteIcon } from './AssetIcons';
+import { MatchStatsPanel } from './MatchStatsPanel';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 interface VictoryScreenProps {
@@ -24,6 +25,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const recentlyCompletedMissions = useGameStore((s) => s.recentlyCompletedMissions);
   const lastProgressionReward = useGameStore((s) => s.lastProgressionReward);
   const language = useGameStore((s) => s.language);
+  const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const [exportingClip, setExportingClip] = useState(false);
   const [skipAnim, setSkipAnim] = useState(false);
@@ -258,7 +260,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
               : `¡VICTORIA DE ${summary.winnerTeamName?.toUpperCase()}!`}
           </h1>
 
-          {/* Highlights: Daily Score, Elemental Combos, Evolutions & Newly Completed Missions */}
+          {/* Highlights: Daily Score, Elemental Combos & Newly Completed Missions */}
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             {summary.isDailyChallenge && summary.dailyScore !== undefined && (
               <span className="px-3 py-1 rounded-full bg-fuchsia-600 text-white text-xs font-black comic-border-sm">
@@ -268,11 +270,6 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
             {(summary.combosTriggered ?? 0) > 0 && (
               <span className="px-3 py-1 rounded-full bg-sky-600 text-white text-xs font-black comic-border-sm">
                 ⚡ {summary.combosTriggered} Combos Elementales
-              </span>
-            )}
-            {(summary.wormsEvolved ?? 0) > 0 && (
-              <span className="px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-black comic-border-sm">
-                ⭐ {summary.wormsEvolved} Evoluciones
               </span>
             )}
           </div>
@@ -558,54 +555,8 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
           </div>
         </div>
 
-        {/* Detailed Team Stats Table */}
-        <div className="bg-slate-900/90 rounded-2xl comic-border overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-800/90 text-xs uppercase text-slate-200 font-black">
-                <tr>
-                  <th className="px-4 py-3">Equipo</th>
-                  <th className="px-3 py-3 text-center">Vivos</th>
-                  <th className="px-3 py-3 text-center">Daño Total</th>
-                  <th className="px-3 py-3 text-center">Súper Eficaces</th>
-                  <th className="px-3 py-3 text-center">KOs</th>
-                  <th className="px-3 py-3 text-center">Chapuzones</th>
-                  <th className="px-4 py-3 text-right">Terreno Volado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {summary.teamStats.map((st) => (
-                  <tr key={st.teamId} className="hover:bg-slate-800/40">
-                    <td
-                      className="px-4 py-3 font-black"
-                      style={{ color: st.color }}
-                    >
-                      {st.teamName}
-                    </td>
-                    <td className="px-3 py-3 text-center font-bold text-emerald-300">
-                      {st.aliveWorms}
-                    </td>
-                    <td className="px-3 py-3 text-center font-black text-white">
-                      {st.totalDamageDealt}
-                    </td>
-                    <td className="px-3 py-3 text-center font-bold text-amber-300">
-                      {st.superEffectiveHits}
-                    </td>
-                    <td className="px-3 py-3 text-center font-bold text-rose-300">
-                      {st.kos}
-                    </td>
-                    <td className="px-3 py-3 text-center font-bold text-sky-300">
-                      {st.drownings}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-slate-200 tabular-nums">
-                      {st.terrainDestroyed.toLocaleString('es-ES')} px
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {/* Team stats (button to expand, filter players / CPU) */}
+        <MatchStatsPanel summary={summary} config={activeMatchConfig} localPlayerId={inOnlineMatch ? playerId : undefined} />
 
         {/* Navigation Buttons */}
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2 pb-4">

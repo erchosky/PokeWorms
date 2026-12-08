@@ -118,10 +118,21 @@ export class Camera {
     }
   }
 
+  /** World px/s cap for the follow pan: long jumps read as a pan, never as a cut. */
+  static readonly MAX_PAN_SPEED = 1900;
+
   update(dt: number): void {
-    const smooth = 1 - Math.exp(-6.5 * dt);
-    this.x += (this.targetX - this.x) * smooth;
-    this.y += (this.targetY - this.y) * smooth;
+    const smooth = 1 - Math.exp(-4.2 * dt);
+    let stepX = (this.targetX - this.x) * smooth;
+    let stepY = (this.targetY - this.y) * smooth;
+    const maxStep = Camera.MAX_PAN_SPEED * dt;
+    const stepLen = Math.hypot(stepX, stepY);
+    if (stepLen > maxStep && stepLen > 0) {
+      stepX *= maxStep / stepLen;
+      stepY *= maxStep / stepLen;
+    }
+    this.x += stepX;
+    this.y += stepY;
     this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-8 * dt));
     this.clampPosition();
 

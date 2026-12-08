@@ -1,6 +1,13 @@
-import { Maximize2, Smartphone } from 'lucide-react';
+import { Maximize2, PlusSquare, Smartphone } from 'lucide-react';
 import { useState } from 'react';
-import { enterFullscreenLandscape, isFullscreenSupported } from './fullscreen';
+import { AddToHomeScreenGuide } from './AddToHomeScreenGuide';
+import {
+  enterFullscreenLandscape,
+  isFullscreenSupported,
+  isIosBrowser,
+  isStandaloneDisplay,
+} from './fullscreen';
+import { FullscreenTip } from './FullscreenTip';
 import { usePhonePortrait } from './orientation';
 
 /**
@@ -10,6 +17,8 @@ import { usePhonePortrait } from './orientation';
 export function RotateDeviceOverlay() {
   const portrait = usePhonePortrait();
   const [canFullscreen] = useState(() => isFullscreenSupported());
+  const ios = isIosBrowser() && !isStandaloneDisplay();
+  const [guideOpen, setGuideOpen] = useState(false);
 
   if (!portrait) return null;
 
@@ -42,6 +51,26 @@ export function RotateDeviceOverlay() {
           Si no gira, desactiva el bloqueo de rotación del móvil.
         </p>
       </div>
+      {ios ? (
+        <div className="max-w-xs w-full space-y-2 rounded-2xl bg-slate-900 border border-sky-500/60 p-3">
+          <p className="text-sm font-bold text-slate-200">
+            Si quieres mejorar tu experiencia de juego, <span className="text-sky-300">añádelo a tu pantalla de inicio</span>{' '}
+            para que no te salga la barra de arriba.
+          </p>
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-sky-400 active:bg-sky-300 text-slate-950 font-black text-sm comic-border cursor-pointer"
+          >
+            <PlusSquare className="w-4 h-4" aria-hidden="true" /> Añadir a pantalla de inicio
+          </button>
+        </div>
+      ) : (
+        <div className="max-w-sm w-full">
+          <FullscreenTip compact />
+        </div>
+      )}
+      {guideOpen && <AddToHomeScreenGuide onClose={() => setGuideOpen(false)} />}
       {canFullscreen && (
         <button
           type="button"

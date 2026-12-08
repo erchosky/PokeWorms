@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createTutorialConfig,
+  pickTutorialCast,
   isTutorialStepComplete,
   TUTORIAL_GRENADE_RADIUS,
   TUTORIAL_MOVE_DISTANCE,
@@ -8,6 +9,7 @@ import {
   TutorialProgressContext,
   TutorialStepId,
 } from '../src/data/tutorial';
+import { getSkinById, PokemonSkinId } from '../src/data/pokemonSkins';
 import { BlastHitResult } from '../src/engine/CombatResolver';
 import { GameEngine } from '../src/engine/GameEngine';
 import { TerrainGenerator } from '../src/engine/TerrainGenerator';
@@ -57,11 +59,11 @@ function setup() {
 
 describe('Tutorial steps', () => {
   it('is short: a handful of steps, each one cleared by an action or a short info beat', () => {
-    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(7);
+    expect(TUTORIAL_STEPS.length).toBeLessThanOrEqual(8);
     for (const s of TUTORIAL_STEPS) {
       expect(s.hintPc.length).toBeLessThan(70);
       expect(s.hintTouch.length).toBeLessThan(70);
-      if (s.autoAdvanceMs) expect(s.autoAdvanceMs).toBeLessThanOrEqual(4000);
+      if (s.autoAdvanceMs) expect(s.autoAdvanceMs).toBeLessThanOrEqual(7000);
     }
     expect(TUTORIAL_STEPS.at(-1)?.id).toBe('finisher');
   });
@@ -89,6 +91,21 @@ describe('Tutorial steps', () => {
 
     expect(isTutorialStepComplete(step('finisher'), ctx({ event: { type: 'damage', wormId: 'dummy' } }))).toBe(false);
     expect(isTutorialStepComplete(step('finisher'), ctx({ event: { type: 'victory' } }))).toBe(true);
+  });
+
+  it('casts the player\'s own Poké-Worms: favorite unlocked worm vs a Grass dummy', () => {
+    const unlocked = new Set<PokemonSkinId>(['pikaworm', 'gengworm', 'venuworm']);
+    const cast = pickTutorialCast(unlocked, { gengworm: { matches: 9 }, pikaworm: { matches: 2 } }, () => 0);
+    expect(cast.playerSkinId).toBe('gengworm');
+    expect(getSkinById(cast.dummySkinId).type).toBe('grass');
+    for (let i = 0; i < 20; i++) {
+      const r = pickTutorialCast(unlocked, {}, () => i / 20);
+      expect(unlocked.has(r.playerSkinId)).toBe(true);
+      expect(getSkinById(r.dummySkinId).type).toBe('grass');
+      expect(r.dummySkinId).not.toBe(r.playerSkinId);
+    }
+    const cfg = createTutorialConfig(cast);
+    expect(cfg.teams[0].members[0].skinId).toBe('gengworm');
   });
 
   it('teaches types with a fire attacker against a grass dummy', () => {

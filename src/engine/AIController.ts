@@ -82,19 +82,32 @@ export interface SerializedAIState {
   plannedForWormId: string | null;
   plannedTurn: number;
   clickFailedCount: number;
+  /** teamId -> weapons this CPU team chose recently (newest first). */
+  weaponHistory?: Record<string, WeaponId[]>;
 }
+
+/** How many of its own recent picks a CPU team remembers to keep its arsenal varied. */
+const WEAPON_MEMORY = 3;
 
 export class AIController {
   private plan: AIPlan | null = null;
   private plannedForWormId: string | null = null;
   private plannedTurn: number = -1;
   private clickFailedCount: number = 0;
+  private weaponHistory = new Map<string, WeaponId[]>();
 
   reset(): void {
     this.plan = null;
     this.plannedForWormId = null;
     this.plannedTurn = -1;
     this.clickFailedCount = 0;
+    this.weaponHistory.clear();
+  }
+
+  private rememberWeapon(teamId: string, weaponId: WeaponId | undefined): void {
+    if (!weaponId) return;
+    const prev = this.weaponHistory.get(teamId) ?? [];
+    this.weaponHistory.set(teamId, [weaponId, ...prev].slice(0, WEAPON_MEMORY));
   }
 
   exportState(): SerializedAIState {
@@ -110,6 +123,9 @@ export class AIController {
       plannedForWormId: this.plannedForWormId,
       plannedTurn: this.plannedTurn,
       clickFailedCount: this.clickFailedCount,
+      weaponHistory: Object.fromEntries(
+        [...this.weaponHistory.entries()].map(([k, v]) => [k, [...v]]),
+      ),
     };
   }
 
@@ -129,6 +145,10 @@ export class AIController {
     this.plannedForWormId = saved.plannedForWormId ?? null;
     this.plannedTurn = typeof saved.plannedTurn === 'number' ? saved.plannedTurn : -1;
     this.clickFailedCount = Number(saved.clickFailedCount) || 0;
+    this.weaponHistory.clear();
+    for (const [teamId, list] of Object.entries(saved.weaponHistory ?? {})) {
+      if (Array.isArray(list)) this.weaponHistory.set(teamId, list.slice(0, WEAPON_MEMORY));
+    }
   }
 
   /**
@@ -365,6 +385,8 @@ export class AIController {
     isCharging: boolean;
     crates?: readonly CrateEntity[];
     surfaceZones?: SurfaceZoneManager;
+    /** Weapon an enemy fired last turn: copying it every time looks robotic. */
+    lastEnemyWeaponId?: WeaponId;
   }): AIActionCommand {
     const {
       dt,
@@ -381,6 +403,7 @@ export class AIController {
       isCharging,
       crates = [],
       surfaceZones,
+      lastEnemyWeaponId,
     } = params;
 
     const cmd: AIActionCommand = { input: emptyInput() };
@@ -488,13 +511,25 @@ export class AIController {
         rng,
         disallowTeleport: this.clickFailedCount > 0,
         surfaceZones,
+        lastEnemyWeaponId,
+        recentOwnWeapons: this.weaponHistory.get(team.id) ?? [],
       });
       Object.assign(plan, solved);
+      if (solved.stage === 'aiming') this.rememberWeapon(team.id, solved.weaponId);
       // Human-like visible thinking & occasional weapon double-take before locking final weapon!
       if (solved.stage === 'aiming' && !solved.targetClickPoint) {
+        // The "hesitation" preview is a different weapon of its own arsenal (never just mirrors yours)
+        const previewPool = WEAPONS.filter(
+          (w) =>
+            w.id !== plan.weaponId &&
+            w.id !== lastEnemyWeaponId &&
+            w.baseDamage > 0 &&
+            w.unlockTurn <= team.turnsTaken &&
+            (team.ammo[w.id] === Infinity || (team.ammo[w.id] ?? 0) > 0),
+        );
         const altPreview =
-          plan.weaponId !== 'flamethrower' && rng.chance(0.45)
-            ? ('flamethrower' as WeaponId)
+          previewPool.length > 0 && rng.chance(0.35)
+            ? previewPool[Math.floor(rng.range(0, previewPool.length - 0.001))].id
             : plan.weaponId;
         plan.previewWeaponId = altPreview;
         plan.stage = 'thinking';
@@ -591,8 +626,12 @@ export class AIController {
     rng: PRNG;
     disallowTeleport: boolean;
     surfaceZones?: SurfaceZoneManager;
+    lastEnemyWeaponId?: WeaponId;
+    recentOwnWeapons?: readonly WeaponId[];
   }): Partial<AIPlan> {
     const {
+      lastEnemyWeaponId,
+      recentOwnWeapons = [],
       controller,
       worm,
       team,
@@ -795,12 +834,44 @@ export class AIController {
       }
     }
 
+    // 1d) Thunder airstrike (Lv3+) when 2+ enemies are bunched up: hits them all from above
+    if (level >= 3 && hasWeapon('thunder') && !disallowTeleport && enemies.length >= 2) {
+      let best: { x: number; y: number; count: number; hp: number } | null = null;
+      for (const e of enemies) {
+        const group = enemies.filter((o) => Math.abs(o.x - e.x) <= 95 && Math.abs(o.y - e.y) <= 120);
+        const allyNear = allies.some((a) => Math.abs(a.x - e.x) <= 110) || Math.abs(worm.x - e.x) <= 110;
+        if (group.length >= 2 && !allyNear) {
+          const cx = group.reduce((acc, o) => acc + o.x, 0) / group.length;
+          const hp = group.reduce((acc, o) => acc + o.hp, 0);
+          if (!best || group.length > best.count || (group.length === best.count && hp < best.hp)) {
+            best = { x: cx, y: e.y, count: group.length, hp };
+          }
+        }
+      }
+      if (best && rng.chance(personality === 'tactician' ? 0.75 : 0.5)) {
+        const dir: 1 | -1 = best.x >= worm.x ? 1 : -1;
+        return {
+          weaponId: 'thunder',
+          personality,
+          targetWormId: enemies[0].id,
+          desiredFacing: dir,
+          desiredAimAngle: 0,
+          desiredPower: 0.5,
+          targetClickPoint: { x: best.x + rng.range(-angleSpreadDeg, angleSpreadDeg), y: best.y },
+          airstrikeDir: dir,
+          retreatDir: (-dir) as -1 | 1,
+          stage: 'aiming',
+          stageTimer: 1.0,
+        };
+      }
+    }
+
     // 2) Evaluate ballistic shots from CURRENT exact worm position
     const ballisticCandidates: WeaponId[] = (
       level <= 1
-        ? (['flamethrower', 'seed_bomb', 'hydro_pump'] as WeaponId[])
+        ? (['flamethrower', 'seed_bomb', 'hydro_pump', 'sludge_bomb'] as WeaponId[])
         : level === 2
-          ? (['flamethrower', 'seed_bomb', 'hydro_pump', 'shadow_ball', 'sludge_bomb'] as WeaponId[])
+          ? (['flamethrower', 'seed_bomb', 'hydro_pump', 'shadow_ball', 'sludge_bomb', 'draco_meteor'] as WeaponId[])
           : ([
               'flamethrower',
               'hydro_pump',
@@ -823,6 +894,7 @@ export class AIController {
     }
 
     let bestShot: BestShot | null = null;
+    let runnerUp: BestShot | null = null;
     // Sort enemies by proximity, low HP, and GRUDGE/REVENGE preference (AI remembers who hurt it!)
     const prioritizedEnemies = [...enemies]
       .sort((a, b) => {
@@ -857,7 +929,7 @@ export class AIController {
 
       // Rank candidate weapons by expected effectiveness so best weapons are tried first (faster early-out!)
       const sortedWeapons =
-        ballisticCandidates.length > 4
+        ballisticCandidates.length > 5
           ? [...ballisticCandidates]
               .sort((wa, wb) => {
                 const da = getWeaponById(wa);
@@ -866,7 +938,7 @@ export class AIController {
                 const eb = db.baseDamage * getTypeEffectiveness(db.type, enemy.type).multiplier;
                 return eb - ea;
               })
-              .slice(0, 4)
+              .slice(0, 5)
           : ballisticCandidates;
 
       for (const weaponId of sortedWeapons) {
@@ -928,12 +1000,35 @@ export class AIController {
           }
         }
         if (dist < 130 && wDef.blastRadius > 55) score -= 60;
-        if (wDef.initialAmmo !== Infinity && eff.multiplier <= 1.0 && nearbyEnemies === 0) {
+        const lethal = wDef.baseDamage * eff.multiplier * weatherMod >= enemy.hp;
+        if (wDef.initialAmmo !== Infinity && eff.multiplier <= 1.0 && nearbyEnemies === 0 && !lethal) {
           score -= 8;
+        }
+        // Smarter type play from Lv3: lean on super-effective weapons, avoid resisted ones
+        if (level >= 3) {
+          if (eff.multiplier >= 1.5) score += 14;
+          else if (eff.multiplier < 1) score -= 12;
+        }
+        // Variety: don't just copy the weapon the enemy used last turn, nor spam its own last pick
+        if (!lethal) {
+          if (weaponId === lastEnemyWeaponId) score -= 16;
+          if (recentOwnWeapons[0] === weaponId) score -= 12;
+          else if (recentOwnWeapons.includes(weaponId)) score -= 5;
         }
 
         if (!bestShot || score > bestShot.score) {
+          if (bestShot && bestShot.weaponId !== weaponId) runnerUp = bestShot;
           bestShot = {
+            score,
+            weaponId,
+            enemy,
+            facing: solved.facing,
+            localAngle: solved.localAngle,
+            power: solved.power,
+            grenadeFuse: wDef.configurableFuse ? solved.fuse : undefined,
+          };
+        } else if (weaponId !== bestShot.weaponId && (!runnerUp || score > runnerUp.score)) {
+          runnerUp = {
             score,
             weaponId,
             enemy,
@@ -944,6 +1039,18 @@ export class AIController {
           };
         }
       }
+    }
+
+    // Two almost equally good options: sometimes take the other one (less predictable, never worse)
+    if (
+      bestShot &&
+      runnerUp &&
+      level <= 4 &&
+      bestShot.score < 120 &&
+      runnerUp.score >= bestShot.score * 0.9 &&
+      rng.chance(0.3)
+    ) {
+      bestShot = runnerUp;
     }
 
     // 3) Anti-stupidity crater escape

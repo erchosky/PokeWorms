@@ -1077,6 +1077,17 @@ export class OnlineClientManager {
   async reportBalanceTelemetry(payload: {
     weapons?: Record<string, { shots: number; totalDamage: number; kos: number }>;
     skins?: Record<string, { picks: number; wins: number; kos: number }>;
+    /** What the player just did (registered accounts only) so the server owner can follow it. */
+    activity?: {
+      mode: string;
+      outcome: 'win' | 'loss' | 'draw';
+      turns: number;
+      damage: number;
+      kos: number;
+      biome?: string;
+      team: string[];
+      opponent?: string;
+    };
   }): Promise<void> {
     try {
       await this.ensureGuestSessionIfNeeded();

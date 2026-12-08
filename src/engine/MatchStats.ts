@@ -93,6 +93,8 @@ export interface SerializedMatchStats {
   playerDamageDealt: Record<string, number>;
   playerKos: Record<string, number>;
   weaponTelemetry: Record<string, WeaponTelemetryEntry>;
+  teamWeaponUses?: Record<string, Record<string, number>>;
+  wormShots?: Record<string, number>;
   bestShot: BestShotRecord | null;
   finalKillShot: BestShotRecord | null;
   humanMovedThisMatch: boolean;
@@ -111,6 +113,9 @@ export class MatchStats {
   private playerDamageDealt = new Map<string, number>();
   private playerKos = new Map<string, number>();
   private weaponTelemetry = new Map<WeaponId, WeaponTelemetryEntry>();
+  /** teamId -> weaponId -> shots fired (lets the victory screen and achievements tell teams apart). */
+  private teamWeaponUses = new Map<string, Map<string, number>>();
+  private wormShots = new Map<string, number>();
 
   bestShot: BestShotRecord | null = null;
   finalKillShot: BestShotRecord | null = null;
@@ -129,6 +134,8 @@ export class MatchStats {
     this.playerDamageDealt.clear();
     this.playerKos.clear();
     this.weaponTelemetry.clear();
+    this.teamWeaponUses.clear();
+    this.wormShots.clear();
     this.bestShot = null;
     this.finalKillShot = null;
     this.humanMovedThisMatch = false;
@@ -164,8 +171,13 @@ export class MatchStats {
     for (const [k, v] of this.playerKos.entries()) playerKos[k] = v;
     const weaponTelemetry: Record<string, WeaponTelemetryEntry> = {};
     for (const [k, v] of this.weaponTelemetry.entries()) weaponTelemetry[k] = { ...v };
+    const teamWeaponUses: Record<string, Record<string, number>> = {};
+    for (const [tid, m] of this.teamWeaponUses.entries()) teamWeaponUses[tid] = Object.fromEntries(m);
+    const wormShots: Record<string, number> = Object.fromEntries(this.wormShots);
     return {
       teamCounters,
+      teamWeaponUses,
+      wormShots,
       wormDamageDealt,
       wormKos,
       wormBestShot,
@@ -213,6 +225,12 @@ export class MatchStats {
     for (const [k, v] of Object.entries(saved.weaponTelemetry ?? {})) {
       this.weaponTelemetry.set(k as WeaponId, { ...v });
     }
+    this.teamWeaponUses.clear();
+    for (const [tid, uses] of Object.entries(saved.teamWeaponUses ?? {})) {
+      this.teamWeaponUses.set(tid, new Map(Object.entries(uses ?? {})));
+    }
+    this.wormShots.clear();
+    for (const [k, v] of Object.entries(saved.wormShots ?? {})) this.wormShots.set(k, Number(v) || 0);
     this.bestShot = saved.bestShot ? { ...saved.bestShot } : null;
     this.finalKillShot = saved.finalKillShot ? { ...saved.finalKillShot } : null;
     this.humanMovedThisMatch = Boolean(saved.humanMovedThisMatch);
@@ -245,10 +263,16 @@ export class MatchStats {
     this.drownedThisTurn = 0;
   }
 
-  recordWeaponUse(weaponId: WeaponId): void {
+  recordWeaponUse(weaponId: WeaponId, teamId?: string, wormId?: string): void {
     const entry = this.weaponTelemetry.get(weaponId) ?? { uses: 0, totalDamage: 0, kos: 0 };
     entry.uses += 1;
     this.weaponTelemetry.set(weaponId, entry);
+    if (teamId) {
+      const m = this.teamWeaponUses.get(teamId) ?? new Map<string, number>();
+      m.set(weaponId, (m.get(weaponId) ?? 0) + 1);
+      this.teamWeaponUses.set(teamId, m);
+    }
+    if (wormId) this.wormShots.set(wormId, (this.wormShots.get(wormId) ?? 0) + 1);
   }
 
   recordShotHighlight(record: BestShotRecord, isFinalKill: boolean = false): void {
@@ -525,6 +549,21 @@ export class MatchStats {
       skinTelemetry[w.skinId] = existing;
     }
 
+    const teamWeaponUses: Record<string, Record<string, number>> = {};
+    for (const t of teams) teamWeaponUses[t.id] = Object.fromEntries(this.teamWeaponUses.get(t.id) ?? []);
+    const wormStats = worms.map((w) => ({
+      wormId: w.id,
+      name: w.name,
+      skinId: w.skinId,
+      teamId: w.teamId,
+      alive: w.alive && w.hp > 0,
+      hpLeft: w.alive ? Math.max(0, Math.round(w.hp)) : 0,
+      damageDealt: Math.round(this.wormDamageDealt.get(w.id) ?? 0),
+      kos: this.wormKos.get(w.id) ?? 0,
+      shots: this.wormShots.get(w.id) ?? 0,
+      bestShot: Math.round(this.wormBestShot.get(w.id) ?? 0),
+    }));
+
     return {
       winnerTeamId: winner?.id ?? null,
       winnerTeamName: winner?.name ?? null,
@@ -538,6 +577,8 @@ export class MatchStats {
       bestShot: this.bestShot,
       finalKillShot: this.finalKillShot,
       weaponTelemetry: weaponTelemetryObj,
+      teamWeaponUses,
+      wormStats,
       skinTelemetry,
       humanMovedThisMatch: this.humanMovedThisMatch,
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,

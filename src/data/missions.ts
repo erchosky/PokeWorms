@@ -148,14 +148,14 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       kind: 'drown_enemy',
     },
     {
-      id: `weekly_evo_${getWeekKey(date)}`,
-      title: 'Mega Evolución',
-      description: 'Evoluciona 3 worms en mitad de combate esta semana',
+      id: `weekly_damage_${getWeekKey(date)}`,
+      title: 'Lluvia de Golpes',
+      description: 'Inflige 1.000 de daño en total esta semana',
       cadence: 'weekly',
-      target: 3,
+      target: 1000,
       xpReward: 400,
       rewardLabel: '+400 XP',
-      kind: 'evolve_worm',
+      kind: 'deal_damage',
     },
   ];
 }
@@ -277,6 +277,8 @@ export function recordMissionMatchResult(params: {
       delta = params.enemiesDrowned;
     } else if (m.kind === 'evolve_worm') {
       delta = params.wormsEvolved;
+    } else if (m.kind === 'deal_damage') {
+      delta = Math.max(0, Math.round(params.totalDamage ?? 0));
     } else if (m.kind === 'win_daily' && params.won && params.isDailyChallenge) {
       delta = 1;
     }

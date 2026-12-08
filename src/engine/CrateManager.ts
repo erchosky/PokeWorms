@@ -121,9 +121,8 @@ export class CrateManager {
     if (crate.kind === 'berry') {
       worm.hp = Math.min(worm.maxHp, worm.hp + 20);
       worm.stamina = worm.maxStamina;
-      worm.evolutionCharge = Math.min(100, worm.evolutionCharge + 25);
       cb.emitFloatingText(worm.x, worm.y - 26, '+20 HP · Baya Zidra', '#F472B6', 1.1);
-      cb.pushLog(`${worm.name} comió una Baya Zidra (+20 HP, estamina y +25% Evolución).`);
+      cb.pushLog(`${worm.name} comió una Baya Zidra (+20 HP y estamina recuperada).`);
       return;
     }
 

@@ -177,9 +177,14 @@ function getCachedLeaderboard(
 }
 
 export function mountApiRoutes(app: Application): void {
+  balanceTelemetryStore.attachPersistence(
+    () => accountStore.readMeta('balance_telemetry_v1'),
+    (json) => accountStore.writeMeta('balance_telemetry_v1', json),
+  );
+
   // Ensure Colyseus's built-in CORS preflight headers ALSO allow X-Protocol-Version!
   matchMaker.controller.DEFAULT_CORS_HEADERS['Access-Control-Allow-Headers'] =
-    'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Protocol-Version';
+    'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Protocol-Version, X-Admin-Key';
   (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)['Access-Control-Expose-Headers'] =
     'X-Server-Protocol-Version, ETag';
 
@@ -231,7 +236,7 @@ export function mountApiRoutes(app: Application): void {
         callback(new Error('Origen CORS no permitido.'));
       },
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Protocol-Version'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Protocol-Version', 'X-Admin-Key'],
       exposedHeaders: ['X-Server-Protocol-Version', 'ETag'],
     }),
   );
@@ -1051,6 +1056,16 @@ export function mountApiRoutes(app: Application): void {
     const body = (req.body ?? {}) as {
       weapons?: Record<string, { shots?: number; totalDamage?: number; kos?: number }>;
       skins?: Record<string, { picks?: number; wins?: number; kos?: number }>;
+      activity?: {
+        mode?: unknown;
+        outcome?: unknown;
+        turns?: unknown;
+        damage?: unknown;
+        kos?: unknown;
+        biome?: unknown;
+        team?: unknown[];
+        opponent?: unknown;
+      };
     };
     let acceptedMetrics = 0;
     if (body.weapons && typeof body.weapons === 'object' && !Array.isArray(body.weapons)) {
@@ -1090,6 +1105,27 @@ export function mountApiRoutes(app: Application): void {
       return;
     }
     balanceTelemetryStore.matchesReported++;
+    balanceTelemetryStore.markDirty();
+    // Per-player activity (registered accounts only), so the server owner can follow what friends play
+    if (acc && body.activity && typeof body.activity === 'object' && !Array.isArray(body.activity)) {
+      const a = body.activity;
+      const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+      const num = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+      try {
+        accountStore.recordActivity(acc.id, 'offline_match', {
+          mode: str(a.mode, 24),
+          outcome: a.outcome === 'win' || a.outcome === 'loss' || a.outcome === 'draw' ? a.outcome : undefined,
+          turns: num(a.turns, 500),
+          damage: num(a.damage, 20000),
+          kos: num(a.kos, 50),
+          biome: str(a.biome, 32),
+          team: Array.isArray(a.team) ? a.team.filter((x): x is string => VALID_TELEMETRY_SKINS.has(String(x))).slice(0, 5) : [],
+          opponent: str(a.opponent, 24),
+        });
+      } catch {
+        // Activity log is best-effort
+      }
+    }
     res.status(202).json({ ok: true });
   });
 
@@ -1134,6 +1170,38 @@ export function mountApiRoutes(app: Application): void {
       balance: balanceTelemetryStore.getSnapshot(),
       clientErrors: recentClientErrors.slice(-50),
     });
+  });
+
+  app.get('/api/admin/players', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ players: accountStore.adminListAccounts(Number(req.query.limit) || 200) });
+  });
+
+  app.get('/api/admin/activity', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const username = typeof req.query.username === 'string' ? req.query.username : undefined;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ activity: accountStore.adminListActivity(Number(req.query.limit) || 100, username) });
+  });
+
+  // Owner helps a friend who lost password AND recovery code: issue a fresh one-time code
+  app.post('/api/admin/recovery-code', async (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const { username } = (req.body ?? {}) as { username?: string };
+    try {
+      const result = await accountStore.adminIssueRecoveryCode(String(username ?? ''));
+      securityLogger.log(
+        'ADMIN_ACTION',
+        'warn',
+        { action: 'issue_recovery_code', username: result.username },
+        { ip: getClientIp(req) },
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'No se pudo generar el código.' });
+    }
   });
 
   app.get('/api/admin/security-logs', (req, res) => {

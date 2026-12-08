@@ -1529,14 +1529,9 @@ const OnlineHubHomeView = memo(function OnlineHubHomeView() {
             >
               <ArrowLeft className="w-5 h-5" aria-hidden="true" />
             </button>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white comic-outline">
-                MULTIJUGADOR <span className="text-amber-300">ONLINE</span>
-              </h1>
-              <p className="text-xs font-bold text-slate-300">
-                1vs1 · 4vs4 · Ranked ELO & Casual · Amigos, QR y Reconexión
-              </p>
-            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-white comic-outline">
+              MULTIJUGADOR <span className="text-amber-300">ONLINE</span>
+            </h1>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">

@@ -13,7 +13,6 @@ import { BIOME_WEATHER_POOL, getWeatherById, WeatherId } from '../data/weather';
 import {
   AIM_PANIC_QUIPS,
   COMBO_QUIPS,
-  EVOLUTION_QUIPS,
   FIRE_REACTION_QUIPS,
   FLYING_PANIC_QUIPS,
   formatTemplate,
@@ -526,7 +525,7 @@ export class GameEngine {
         this.lastFiredWeaponId = weaponId;
         this.lastFiredPower = power;
         this.lastFiredWormId = worm.id;
-        this.stats.recordWeaponUse(weaponId);
+        this.stats.recordWeaponUse(weaponId, team.id, worm.id);
         this.replayRecorder.record({
           type: 'fire',
           wormId: worm.id,
@@ -859,6 +858,13 @@ export class GameEngine {
       }
       this.turnMachine.cancelChargingToControl();
     }
+  }
+
+  /** Last weapon fired by a worm of another team (lets the CPU avoid mirroring the player). */
+  private lastEnemyWeaponFor(teamId: string): WeaponId | undefined {
+    if (!this.lastFiredWeaponId || !this.lastFiredWormId) return undefined;
+    const shooter = this.worms.find((w) => w.id === this.lastFiredWormId);
+    return shooter && shooter.teamId !== teamId ? this.lastFiredWeaponId : undefined;
   }
 
   selectWeapon(weaponId: WeaponId, fromAI: boolean = false): boolean {
@@ -1481,6 +1487,7 @@ export class GameEngine {
           isCharging: activeWorm.isCharging,
           crates: this.crates,
           surfaceZones: this.surfaceZones,
+          lastEnemyWeaponId: this.lastEnemyWeaponFor(activeTeam.id),
         });
         if (aiCmd.selectWeapon) this.selectWeapon(aiCmd.selectWeapon, true);
         if (aiCmd.setGrenadeFuse) this.setGrenadeFuse(aiCmd.setGrenadeFuse, true);
@@ -1760,20 +1767,6 @@ export class GameEngine {
           this.emitFloatingText(worm.x, worm.y - 58, `+${heal} HP Sol`, '#FACC15', 0.85);
         }
 
-        // Ghost near tombstone gains +12 Evolution Charge ("Alma Cargada")
-        if (worm.type === 'ghost') {
-          const nearTomb = this.worms.some(
-            (w) =>
-              !w.alive &&
-              w.tombstoneX !== undefined &&
-              w.tombstoneY !== undefined &&
-              Math.hypot(w.tombstoneX - worm.x, w.tombstoneY - worm.y) <= 95,
-          );
-          if (nearTomb) {
-            this.grantEvolutionCharge(worm, 12);
-            this.emitFloatingText(worm.x, worm.y - 48, '👻 Alma Cargada', '#C084FC', 0.9);
-          }
-        }
       }
     } else if (phase === 'PLAYER_CONTROL') {
       this.bannerText = null;
@@ -2045,8 +2038,8 @@ export class GameEngine {
     color?: string,
   ): void {
     const team = this.teamById.get(worm.teamId);
-    // Keep speech bubbles readable a bit longer so players enjoy every line
-    const finalDur = duration + 1.65;
+    // Keep speech bubbles on screen long enough to actually read them (scales with text length)
+    const finalDur = Math.max(duration + 2.4, 2.2 + text.length * 0.07);
     this.speechBubbles = this.speechBubbles.filter((b) => b.wormId !== worm.id);
     this.speechBubbles.push({
       id: this.nextId('bubble'),
@@ -2885,11 +2878,7 @@ export class GameEngine {
         }
       }
 
-      // Evolution Bar (⭐) & Team Legendary Bar charge!
-      if (attacker && attacker.alive) {
-        const evoGain = Math.round(hit.damage * 1.15) + (target.hp <= 0 ? 25 : 0);
-        this.grantEvolutionCharge(attacker, evoGain);
-      }
+      // Team Legendary Bar charge!
       const isNoRng = Boolean(this.config.disableRng || getSchemeById(this.config.scheme).disableRng);
       if (!isNoRng && this.config.legendaryEventEnabled !== false) {
         const aTeam = this.teams.find((t) => t.id === attackerTeamId);
@@ -3626,15 +3615,14 @@ export class GameEngine {
             if (berryHadStatus) {
               this.emitEvent({ type: 'status_cure', x: worm.x, y: worm.y, wormId: worm.id });
             }
-            this.grantEvolutionCharge(worm, 30);
             this.emitFloatingText(
               worm.x,
               worm.y - 32,
-              `🍓 +${heal} HP · +30% Evo`,
+              `🍓 +${heal} HP · Estados curados`,
               '#EC4899',
               1.15,
             );
-            this.pushLog(`${worm.name} devoró una Caja de Bayas (+${heal} HP, limpio y +30% ⭐)!`);
+            this.pushLog(`${worm.name} devoró una Caja de Bayas (+${heal} HP y estados curados)!`);
           } else if (crate.kind === 'ammo' && team && crate.rewardWeaponId) {
             const wDef = getWeaponById(crate.rewardWeaponId);
             if (team.ammo[wDef.id] !== Infinity) {
@@ -3890,43 +3878,8 @@ export class GameEngine {
     this.hudDirty = true;
   }
 
-  private grantEvolutionCharge(worm: WormEntity, amount: number): void {
-    if (!worm.alive || worm.evolved || amount <= 0) return;
-    worm.evolutionCharge = Math.min(100, (worm.evolutionCharge ?? 0) + amount);
-    if (worm.evolutionCharge >= 100) {
-      this.evolveWorm(worm);
-    }
-  }
-
-  private evolveWorm(worm: WormEntity): void {
-    if (worm.evolved || !worm.alive) return;
-    const skin = getSkinById(worm.skinId);
-    worm.evolved = true;
-    worm.evolutionCharge = 100;
-    worm.maxHp += 25;
-    worm.hp = Math.min(worm.maxHp, worm.hp + 25);
-    this.wormsEvolved += 1;
-    this.emitFloatingText(
-      worm.x,
-      worm.y - 44,
-      `⭐ ¡${skin.evolvedName.toUpperCase()}!`,
-      '#FACC15',
-      1.4,
-    );
-    this.pushLog(`⭐ ¡${worm.name} evolucionó a ${skin.evolvedName}! (+25 HP, +peso, +15% daño)`);
-    this.emitEvent({
-      type: 'evolution',
-      x: worm.x,
-      y: worm.y,
-      wormId: worm.id,
-      skinId: worm.skinId,
-      color: '#FACC15',
-    });
-    if (!this.config.demoMode) {
-      this.spawnSpeechBubble(worm, this.dialogueRng.pick(EVOLUTION_QUIPS), 2.2, '#FACC15');
-    }
-    this.hudDirty = true;
-  }
+  // Mid-match evolution was removed: worms keep the (always false) `evolved` fields only for
+  // save/online snapshot compatibility.
 
   private chargeLegendaryBar(team: TeamState, amount: number): void {
     if (team.legendaryTriggered || amount <= 0) return;

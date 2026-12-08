@@ -7,6 +7,7 @@ import {
 import { soundEngine } from '../audio/SoundEngine';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineEvent } from '../engine/types';
+import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
 
 /** Pause between a cleared step and the next hint, so the "✓" is readable. */
@@ -59,6 +60,7 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     advancing = true;
     if (step.id === 'finisher') {
       markTutorialCompleted();
+      useGameStore.getState().triggerLiveAchievement('tutorial_done');
       later(() => store.getState().finish(), FINISH_DELAY_MS);
       return;
     }

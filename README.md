@@ -1,6 +1,6 @@
 # PokéWorms
 
-Juego de artillería táctica 2D por turnos con terreno destructible píxel a píxel, 40 Poké-Worms, tabla de tipos elemental, clima dinámico, objetos equipables, evolución en combate, modo Foto, repeticiones deterministas y multijugador online autoritativo (Colyseus).
+Juego de artillería táctica 2D por turnos con terreno destructible píxel a píxel, 42 Poké-Worms, tabla de tipos elemental, clima dinámico, objetos equipables, modo Foto, repeticiones deterministas y multijugador online autoritativo (Colyseus).
 
 ## Requisitos
 - Node.js `>= 22.13.0`

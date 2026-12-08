@@ -28,6 +28,7 @@ import { MapPingPayload } from './net/protocol';
 import { CanvasRenderer } from './renderer/CanvasRenderer';
 import { assetLoader } from './renderer/AssetLoader';
 import { spriteLoader } from './renderer/SpriteLoader';
+import { qualityProfile, targetDprFor } from './renderer/graphicsQuality';
 import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
@@ -420,7 +421,31 @@ function MatchView() {
                 const prev = skins[sid] ?? { picks: 0, wins: 0, kos: 0 };
                 skins[sid] = { picks: prev.picks + 1, wins: prev.wins + (st.won ? 1 : 0), kos: prev.kos + st.kos };
               }
-              void client.reportBalanceTelemetry({ weapons, skins });
+              const humanTeam = activeMatchConfig.teams.find((t) => t.controller === 'human');
+              const humanStat = summary.teamStats.find((t) => t.teamId === humanTeam?.id);
+              const humanCount = activeMatchConfig.teams.filter((t) => t.controller === 'human').length;
+              const cpu = activeMatchConfig.teams.find((t) => t.controller !== 'human');
+              const activity = humanTeam
+                ? {
+                    mode: activeMatchConfig.isDailyChallenge
+                      ? 'daily'
+                      : humanCount >= 2
+                        ? 'local_multiplayer'
+                        : 'vs_cpu',
+                    outcome: (summary.isDraw
+                      ? 'draw'
+                      : summary.winnerTeamId === humanTeam.id
+                        ? 'win'
+                        : 'loss') as 'win' | 'loss' | 'draw',
+                    turns: summary.totalTurns,
+                    damage: Math.round(humanStat?.totalDamageDealt ?? 0),
+                    kos: humanStat?.kos ?? 0,
+                    biome: activeMatchConfig.biome,
+                    team: humanTeam.members.map((m) => m.skinId),
+                    opponent: humanCount >= 2 ? 'local' : cpu?.controller,
+                  }
+                : undefined;
+              void client.reportBalanceTelemetry({ weapons, skins, activity });
             }
           }
           victoryTimeoutRef.current = window.setTimeout(() => {
@@ -441,11 +466,19 @@ function MatchView() {
         }
         // Live mid-match achievement toasts (offline / human matches)
         if (!activeMatchConfig.tutorial && !activeMatchConfig.demoMode && !useOnlineStore.getState().inOnlineMatch) {
-          const st = useGameStore.getState();
-          if (ev.type === 'evolution') st.triggerLiveAchievement('mega_evolve');
-          else if (ev.type === 'girder_place') st.triggerLiveAchievement('girder_builder');
-          else if (ev.type === 'holy_choir') st.triggerLiveAchievement('holy_pokeball');
-          else if (ev.type === 'hyper_beam_fire') st.triggerLiveAchievement('hyper_beam_blast');
+          const liveId =
+            ev.type === 'girder_place'
+              ? 'girder_builder'
+              : ev.type === 'holy_choir'
+                ? 'holy_pokeball'
+                : ev.type === 'hyper_beam_fire'
+                  ? 'hyper_beam_blast'
+                  : null;
+          // Only the player's own shots unlock achievements (never the CPU's).
+          // These events only happen mid-match, after the engine below is initialized.
+          if (liveId && engine.getActiveTeam()?.controller === 'human') {
+            useGameStore.getState().triggerLiveAchievement(liveId);
+          }
         }
       },
       onTerrainRegionDirty: (rect, applyScorch) => {
@@ -654,26 +687,34 @@ function MatchView() {
     const initial = measureCanvas();
     let logicalW = initial.w;
     let logicalH = initial.h;
-    // Native Retina/HiDPI crispness (up to 2.0x DPR matching HTML menus; backs off only if sustained FPS < 40)
-    const targetHighDpr = Math.min(2, window.devicePixelRatio || 1);
-    let dynamicDprCap = useGameStore.getState().particleQuality === 'low' ? 1.0 : targetHighDpr;
-    let dpr = Math.min(dynamicDprCap, window.devicePixelRatio || 1);
+    // Resolution follows the graphics preset: High = native Retina/4K, Medium = 1.5x, Low = below 1x.
+    // It only backs off if FPS stays under 40, and climbs back when the device keeps up.
+    const qualityTargetDpr = () =>
+      targetDprFor(useGameStore.getState().particleQuality, window.devicePixelRatio || 1);
+    let appliedQuality = useGameStore.getState().particleQuality;
+    let targetHighDpr = qualityTargetDpr();
+    let dynamicDprCap = targetHighDpr;
+    let dpr = dynamicDprCap;
     let canvasRect = initial.rect;
     const computeMinimapVisible = (w: number, h: number) => w >= 640 && h > 520;
     let minimapVisible = computeMinimapVisible(logicalW, logicalH);
     let cachedMinimapCtx: CanvasRenderingContext2D | null = null;
     let minimapAccum = 0;
-    // Hard cap on backing-store pixels (iOS Safari kills canvases above ~16.7M px / memory budget)
-    const MAX_CANVAS_PIXELS = 3840 * 2160;
 
     const resize = (renderNow: boolean = true) => {
       const m = measureCanvas();
       logicalW = m.w;
       logicalH = m.h;
       const qual = useGameStore.getState().particleQuality;
-      const maxDpr = qual === 'low' ? 1.0 : dynamicDprCap;
-      dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
-      const pixelBudgetDpr = Math.sqrt(MAX_CANVAS_PIXELS / (logicalW * logicalH));
+      targetHighDpr = qualityTargetDpr();
+      if (qual !== appliedQuality) {
+        // Preset changed in Settings: start again from the new preset's resolution
+        appliedQuality = qual;
+        dynamicDprCap = targetHighDpr;
+      }
+      dpr = Math.min(dynamicDprCap, targetHighDpr);
+      // Hard cap on backing-store pixels (4K max; iOS Safari kills canvases above ~16.7M px)
+      const pixelBudgetDpr = Math.sqrt(qualityProfile(qual).maxPixels / (logicalW * logicalH));
       dpr = Math.max(0.5, Math.min(dpr, pixelBudgetDpr));
       const nextW = Math.round(logicalW * dpr);
       const nextH = Math.round(logicalH * dpr);
@@ -705,6 +746,9 @@ function MatchView() {
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(canvas);
+    const unsubQuality = useGameStore.subscribe((st, prev) => {
+      if (st.particleQuality !== prev.particleQuality) scheduleResize();
+    });
 
     // Prevent stuck keys AND safely cancel charging on blur/tab switch (never auto-fire online!)
     const handleWindowBlur = () => {
@@ -1068,6 +1112,7 @@ function MatchView() {
     const detachAllListeners = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
+      unsubQuality();
       window.removeEventListener('resize', scheduleResize);
       window.removeEventListener('orientationchange', scheduleResize);
       window.visualViewport?.removeEventListener('resize', scheduleResize);
@@ -1322,13 +1367,13 @@ function MatchView() {
             if (fpsRef.current) {
               fpsRef.current.textContent = `${fps} FPS`;
             }
-            const qual = useGameStore.getState().particleQuality;
-            // Monotonic backoff adaptive DPR (2.0 -> 1.5 -> 1.0 only if sustained FPS < 40)
-            if (fps < 40 && dynamicDprCap > 1.0) {
+            // Adaptive DPR backoff (x0.75 steps) only if FPS stays under 40, never below the Low floor
+            const dprFloor = Math.min(targetHighDpr, 0.75);
+            if (fps < 40 && dynamicDprCap > dprFloor + 0.01) {
               lowFpsStreak++;
               highFpsStreak = 0;
               if (lowFpsStreak >= 4) {
-                dynamicDprCap = dynamicDprCap > 1.5 ? 1.5 : 1.0;
+                dynamicDprCap = Math.max(dprFloor, Math.round(dynamicDprCap * 0.75 * 100) / 100);
                 dprDownscaleCount++;
                 const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
                 dprUpscaleAllowedAt = performance.now() + backoffMs;
@@ -1337,7 +1382,6 @@ function MatchView() {
               }
             } else if (
               fps >= 58 &&
-              qual !== 'low' &&
               dynamicDprCap < targetHighDpr &&
               dprDownscaleCount < 3 &&
               performance.now() >= dprUpscaleAllowedAt
