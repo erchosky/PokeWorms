@@ -209,7 +209,7 @@ export class PokeMatchRoom extends Room {
       isMatchInProgress: () => this.phase === 'playing' && this.engine !== null,
       notifyDraining: () => {
         if (this.phase === 'countdown') lobbySys.cancelCountdown(this);
-        lobbySys.pushChat(this, 
+        lobbySys.pushChat(this,
           undefined,
           'Sistema',
           -1,
@@ -249,7 +249,7 @@ export class PokeMatchRoom extends Room {
           this.isRankedMatch = false;
           this.settings.queueType = 'casual';
           if (wasRanked) {
-            lobbySys.pushChat(this, 
+            lobbySys.pushChat(this,
               undefined,
               'Sistema',
               -1,
@@ -328,7 +328,7 @@ export class PokeMatchRoom extends Room {
         console.error(
           `[PokeMatchRoom ${this.roomId}] Voiding match after message exception: ${problem ?? 'too many exceptions'}`,
         );
-        matchSys.abortMatchAfterError(this, 
+        matchSys.abortMatchAfterError(this,
           'La partida se ha anulado por un error interno del servidor (no cuenta para el ranking).',
           false,
         );
@@ -369,7 +369,7 @@ export class PokeMatchRoom extends Room {
     this.afkTimeouts.delete(player.playerId);
     this.engine.setPlayerBotOverride(player.playerId, false, false);
     this.turnHadHumanInput = true;
-    lobbySys.pushChat(this, 
+    lobbySys.pushChat(this,
       undefined,
       'Sistema',
       -1,

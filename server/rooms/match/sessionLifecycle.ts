@@ -317,7 +317,7 @@ export function onJoin(
       teamIndex: info.teamIndex,
       aiCovering: false,
     });
-    lobbySys.pushChat(matchRoom, 
+    lobbySys.pushChat(matchRoom,
       undefined,
       'Sistema',
       -1,
@@ -469,13 +469,13 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
         accountStore.applyAbandonPenalty(playerId, matchRoom.settings.mode);
       }
 
-      lobbySys.pushThrottledJoinLeaveChat(matchRoom, 
+      lobbySys.pushThrottledJoinLeaveChat(matchRoom,
         playerId,
         `🤖 ${player.name} abandonó el combate (la CPU cubre sus turnos).`,
       );
     } else {
       presenceRegistry.setActiveMatchAiCovering(playerId, true);
-      lobbySys.pushThrottledJoinLeaveChat(matchRoom, 
+      lobbySys.pushThrottledJoinLeaveChat(matchRoom,
         playerId,
         `⚡ ${player.name} se desconectó — la CPU cubre sus turnos hasta que reconecte.`,
       );

@@ -91,7 +91,7 @@ export async function fetchActiveMatch(manager: OnlineClientManager): Promise<Ac
   await ensureGuestSessionIfNeeded(manager);
   if (!manager.authToken && !manager.guestSession) return null;
   try {
-    const data = await apiJson<{ activeMatch: ActiveMatchInfo | null }>(manager, 
+    const data = await apiJson<{ activeMatch: ActiveMatchInfo | null }>(manager,
       '/api/players/me/active-match',
     );
     return data.activeMatch ?? null;
@@ -243,7 +243,7 @@ export async function sendFriendRequest(
   manager: OnlineClientManager,
   target: string,
 ): Promise<{ autoAccepted?: boolean; targetName?: string; message?: string }> {
-  return apiJson<{ autoAccepted?: boolean; targetName?: string; message?: string }>(manager, 
+  return apiJson<{ autoAccepted?: boolean; targetName?: string; message?: string }>(manager,
     '/api/friends/request',
     {
       method: 'POST',
@@ -307,7 +307,7 @@ export async function fetchLeaderboard(
   manager: OnlineClientManager,
   mode: OnlineGameMode,
 ): Promise<LeaderboardEntry[]> {
-  const res = await apiJson<{ mode: OnlineGameMode; entries: LeaderboardEntry[] }>(manager, 
+  const res = await apiJson<{ mode: OnlineGameMode; entries: LeaderboardEntry[] }>(manager,
     `/api/leaderboard?mode=${mode}&limit=50`,
   );
   return res.entries ?? [];

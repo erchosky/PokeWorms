@@ -55,7 +55,10 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     gameServer = new Server({
       gracefullyShutdown: false,
       transport: new WebSocketTransport({ maxPayload: 4096 }),
-      express: (app) => mountApiRoutes(app),
+      express: (app) => {
+        mountApiRoutes(app, true);
+        app.get('/assets/test.js', (_req, res) => res.type('js').send('export {};'));
+      },
     });
     gameServer.define('poke_match', PokeMatchRoom);
     gameServer.define('party_lobby', PartyRoom);
@@ -265,6 +268,18 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     expect(res.status).toBe(204);
     const allowed = (res.headers.get('access-control-allow-headers') ?? '').toLowerCase();
     expect(allowed).toContain('x-protocol-version');
+  });
+
+  it('serves same-origin app assets on the listening port and keeps the API policy', async () => {
+    const origin = `http://localhost:${AUDIT_PORT}`;
+    const asset = await fetch(`${origin}/assets/test.js`, { headers: { Origin: origin } });
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toContain('javascript');
+    expect(asset.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+
+    const health = await fetch(`${origin}/api/health`, { headers: { Origin: origin } });
+    expect(health.status).toBe(200);
+    expect(health.headers.get('content-security-policy')).toContain("default-src 'none'");
   });
 
   it('0-HP active worm switches to a living teammate instead of skipping the whole team turn', () => {

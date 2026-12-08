@@ -34,7 +34,7 @@ export async function joinPartyByCode(manager: OnlineClientManager, code: string
   const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!clean) throw new Error('Introduce un código de grupo.');
   await httpApi.ensureGuestSessionIfNeeded(manager);
-  const data = await httpApi.apiJson<{ partyRoomId?: string }>(manager, 
+  const data = await httpApi.apiJson<{ partyRoomId?: string }>(manager,
     `/api/parties/by-code/${encodeURIComponent(clean)}`,
   );
   if (!data.partyRoomId) {
@@ -111,7 +111,7 @@ export function bindPartyRoom(manager: OnlineClientManager, room: Room): void {
     // Join the matched room FIRST before leaving party — if join fails, player stays in their party!
     const partyRef = manager.partyRoom;
     try {
-      await matchConn.joinMatchRoomById(manager, 
+      await matchConn.joinMatchRoomById(manager,
         payload.roomId,
         {
           teamIndex: payload.teamIndex,

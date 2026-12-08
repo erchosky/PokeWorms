@@ -76,7 +76,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
           const strikes = (matchRoom.afkTimeouts.get(afkId) ?? 0) + 1;
           matchRoom.afkTimeouts.set(afkId, strikes);
           if (strikes === 1) {
-            lobbySys.pushChat(matchRoom, 
+            lobbySys.pushChat(matchRoom,
               undefined,
               'Sistema',
               -1,
@@ -87,7 +87,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
             matchRoom.afkTakenOverIds.add(afkId);
             matchRoom.engine.setPlayerBotOverride(afkId, true);
             // Do NOT apply immediate -24 ELO here: if the player reclaims control before match end, no penalty!
-            lobbySys.pushChat(matchRoom, 
+            lobbySys.pushChat(matchRoom,
               undefined,
               'Sistema',
               -1,
@@ -181,7 +181,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
           if (tieReason) {
             const wName =
               winnerId === curMatch?.playerAId ? curMatch?.playerAName : curMatch?.playerBName;
-            lobbySys.pushChat(matchRoom, 
+            lobbySys.pushChat(matchRoom,
               undefined,
               'Sistema',
               -1,
@@ -191,7 +191,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
           }
           const nextBracket = matchRoom.tournament.recordWinner(winnerId);
           if (nextBracket?.championName) {
-            lobbySys.pushChat(matchRoom, 
+            lobbySys.pushChat(matchRoom,
               undefined,
               'Sistema',
               -1,
@@ -207,7 +207,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
           } else {
             const nextMatch = matchRoom.tournament.getCurrentMatch();
             if (nextMatch) {
-              lobbySys.pushChat(matchRoom, 
+              lobbySys.pushChat(matchRoom,
                 undefined,
                 'Sistema',
                 -1,

@@ -67,7 +67,7 @@ export function getCanonicalServerUrl(): string {
     ?.VITE_ONLINE_SERVER_URL;
   if (envUrl && envUrl.trim()) return envUrl.trim();
   if (typeof window !== 'undefined' && window.location?.hostname) {
-    if (isLocalDevHost(window.location.hostname)) {
+    if (import.meta.env.DEV && isLocalDevHost(window.location.hostname)) {
       const protocol = window.location.protocol === 'https:' ? 'https' : 'http';
       return `${protocol}://${window.location.hostname}:2567`;
     }
