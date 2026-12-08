@@ -1,33 +1,11 @@
 import { memo } from 'react';
 import { Bot, UserPlus } from 'lucide-react';
-import { LobbyPlayerInfo, LobbySnapshot, OnlineTeamIndex } from '../../../net/protocol';
-import { maxPerTeamFor, onlineTeamName, onlineTeamStyle } from '../../../net/onlineTeams';
-import { CustomTeamsBoard } from './CustomTeamsBoard';
+import { maxPerTeamFor, onlineTeamName, onlineTeamStyle } from '../../../../net/teams';
 import { LobbyPlayerRow } from './LobbyPlayerRow';
+import { kickFor, TeamsBoardProps } from './types';
 
-export interface LobbyTeamsBoardProps {
-  lobby: LobbySnapshot;
-  myPlayerId: string;
-  playerPings: Record<string, number>;
-  /** Kick handler, only passed when the viewer may kick (host, lobby phase). */
-  onKick?: (player: LobbyPlayerInfo) => void;
-  onSwitchTeam: (teamIndex: OnlineTeamIndex | 'solo') => void;
-  /** Custom rooms, host only: replaces the per-team bot layout. */
-  onSetBots?: (bots: number[]) => void;
-}
-
-/** Picks the right team layout for the room mode. */
-export const LobbyTeamsBoard = memo(function LobbyTeamsBoard(props: LobbyTeamsBoardProps) {
-  return props.lobby.settings.mode === 'custom' ? <CustomTeamsBoard {...props} /> : <TwoSidedTeamsBoard {...props} />;
-});
-
-function canKick(props: LobbyTeamsBoardProps, p: LobbyPlayerInfo) {
-  return props.onKick && p.playerId !== props.myPlayerId ? props.onKick : undefined;
-}
-
-// ==================== 1v1 / 4v4: RED vs BLUE ====================
-
-function TwoSidedTeamsBoard(props: LobbyTeamsBoardProps) {
+/** 1v1 / 4v4: Red vs Blue side by side, empty places shown as free slots or auto bots. */
+export const TwoSidedTeamsBoard = memo(function TwoSidedTeamsBoard(props: TeamsBoardProps) {
   const { lobby, myPlayerId, playerPings, onSwitchTeam } = props;
   const maxPerTeam = maxPerTeamFor(lobby.settings.mode);
   const me = lobby.players.find((p) => p.playerId === myPlayerId);
@@ -72,7 +50,7 @@ function TwoSidedTeamsBoard(props: LobbyTeamsBoardProps) {
                     player={slot}
                     isMe={slot.playerId === myPlayerId}
                     pingMs={playerPings[slot.playerId]}
-                    onKick={canKick(props, slot)}
+                    onKick={kickFor(props, slot)}
                   />
                 ) : (
                   <div
@@ -99,4 +77,4 @@ function TwoSidedTeamsBoard(props: LobbyTeamsBoardProps) {
       })}
     </div>
   );
-}
+});

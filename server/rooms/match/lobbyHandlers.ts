@@ -1,12 +1,6 @@
 import { getSchemeById } from '../../../src/data/schemes';
 import { ClientUpdateProfileMessage, ClientUpdateSettingsMessage, OnlineTeamIndex } from '../../../src/net/protocol';
-import {
-  firstEmptyTeamSlot,
-  isRoomMode,
-  isValidTeamIndex,
-  sanitizeCustomBots,
-  sanitizeWormsPerPlayer,
-} from '../../../src/net/onlineTeams';
+import { isCustomMode, isRoomMode, isValidTeamIndex } from '../../../src/net/teams';
 import { isReservedDisplayName } from '../../security/roomSecurity';
 import {
   VALID_BIOME_IDS,
@@ -21,6 +15,7 @@ import {
   sanitizeMapSeed,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
+import * as customRoom from './customRoom';
 import * as lobbySys from './lobbyState';
 
 /** Lobby: profile, teams, ready state, settings, start, host moderation, control reclaim. */
@@ -57,19 +52,14 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     const mode = matchRoom.settings.mode;
     let targetTeam: OnlineTeamIndex;
     if (msg.teamIndex === 'solo') {
-      const others = Array.from(matchRoom.players.values())
-        .filter((p) => p.playerId !== player.playerId)
-        .map((p) => p.teamIndex);
-      const bots = matchRoom.settings.customBots ?? [];
-      if (!others.includes(player.teamIndex) && !(bots[player.teamIndex] > 0)) return; // already alone
-      // Bot-only teams count as taken: "solo" means a team of your own
-      const taken = [...others, ...bots.flatMap((n, slot) => (n > 0 ? [slot] : []))];
-      const empty = firstEmptyTeamSlot(mode, taken);
-      if (empty === null) {
+      if (!isCustomMode(mode)) return;
+      const solo = customRoom.soloSlotFor(matchRoom, player);
+      if (solo.kind === 'already_alone') return;
+      if (solo.kind === 'no_free_slot') {
         client.send('room_error', { message: 'No quedan equipos libres para ir solo.' });
         return;
       }
-      targetTeam = empty;
+      targetTeam = solo.teamIndex;
     } else if (isValidTeamIndex(mode, msg.teamIndex)) {
       targetTeam = msg.teamIndex;
     } else {
@@ -82,7 +72,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     }
     player.teamIndex = targetTeam;
     player.ready = false;
-    lobbySys.normalizeCustomBots(matchRoom); // a full team of bots makes room for the human
+    customRoom.normalizeCustomBots(matchRoom); // a full team of bots makes room for the human
     lobbySys.broadcastLobbyState(matchRoom);
   });
 
@@ -179,15 +169,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
     if (typeof msg.legendaryEventEnabled === 'boolean') {
       matchRoom.settings.legendaryEventEnabled = msg.legendaryEventEnabled;
     }
-    if (msg.wormsPerPlayer !== undefined) {
-      matchRoom.settings.wormsPerPlayer = sanitizeWormsPerPlayer(msg.wormsPerPlayer);
-    }
-    if (typeof msg.balanceTeams === 'boolean') {
-      matchRoom.settings.balanceTeams = msg.balanceTeams;
-    }
-    if (msg.customBots !== undefined && matchRoom.settings.mode === 'custom') {
-      matchRoom.settings.customBots = sanitizeCustomBots(msg.customBots, lobbySys.customHumanCounts(matchRoom));
-    }
+    customRoom.applyCustomSettings(matchRoom, msg);
 
     lobbySys.syncRegistry(matchRoom);
     lobbySys.broadcastLobbyState(matchRoom);

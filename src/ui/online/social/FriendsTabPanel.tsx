@@ -4,7 +4,7 @@ import { getRankTierForElo } from '../../../net/protocol';
 import { useOnlineStore } from '../../../store/useOnlineStore';
 import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 import { PRESENCE_META } from './presenceMeta';
-import { roomModeLabel } from '../../../net/onlineTeams';
+import { roomModeLabel } from '../../../net/teams';
 
 export function FriendsTabPanel({
   onGoToAccount,

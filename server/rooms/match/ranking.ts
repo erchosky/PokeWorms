@@ -1,6 +1,6 @@
 import { GameEngine } from '../../../src/engine/GameEngine';
 import { LobbyPlayerInfo, OnlineTeamSide } from '../../../src/net/protocol';
-import { isQueueMode } from '../../../src/net/onlineTeams';
+import { isQueueMode } from '../../../src/net/teams';
 import { accountStore, RankedParticipantInput } from '../../storage/AccountStore';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 
