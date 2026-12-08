@@ -65,7 +65,16 @@ describe('Audio assets & routing integrity', () => {
   });
 
   it('every static SFX filename referenced in SoundEngine.ts exists on disk', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/audio/SoundEngine.ts'), 'utf8');
+    // SoundEngine delegates to its modules in src/audio/sound/, so scan them all.
+    const soundDir = resolve(process.cwd(), 'src/audio/sound');
+    const src = [
+      resolve(process.cwd(), 'src/audio/SoundEngine.ts'),
+      ...readdirSync(soundDir)
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => resolve(soundDir, f)),
+    ]
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
     // Match string literals passed to playWav('name', ...) and inside playVariantWav(['name', ...])
     const referenced = new Set<string>();
     const singleRegex = /[pP]layWav\(\s*'([a-z0-9_]+)'/g;

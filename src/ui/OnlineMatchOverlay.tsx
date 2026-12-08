@@ -50,7 +50,7 @@ export function PingBars({
   );
 }
 
-interface OnlineMatchOverlayProps {
+export interface OnlineMatchOverlayProps {
   isLocalPlayersTurn: boolean;
   activeWormName: string;
   activeWormOwnerName?: string;

@@ -1,0 +1,91 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: cerulean cavern biome events 1`] = `
+{
+  "carves": "c828e58",
+  "corruption": "null",
+  "eventCount": "302",
+  "events": "f932957e",
+  "final": "RETREAT|turn=12|alive=3",
+  "hud": "7499792d",
+  "mirror": "60f1de42",
+  "net": "52e53e5",
+  "restored": "3ecb65b2@3000",
+  "state": "3d5d45c",
+}
+`;
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: kanto islands classic human vs lv5 1`] = `
+{
+  "carves": "8e77ecfc",
+  "corruption": "null",
+  "eventCount": "275",
+  "events": "61eeb3c3",
+  "final": "CRATE_DROP|turn=14|alive=3",
+  "hud": "91d37354",
+  "mirror": "f57f8d4a",
+  "net": "22f32038",
+  "restored": "774d2cb4@3500",
+  "state": "8a0ac74",
+}
+`;
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: lavender fortress roper 1`] = `
+{
+  "carves": "d1d0dea6",
+  "corruption": "null",
+  "eventCount": "284",
+  "events": "a80c4a",
+  "final": "MATCH_OVER|turn=9|alive=2",
+  "hud": "b0c37130",
+  "mirror": "5de03985",
+  "net": "117187a9",
+  "restored": "c0c4ff01@3000",
+  "state": "e67449cf",
+}
+`;
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: seafoam floating super rain sudden death 1`] = `
+{
+  "carves": "ef872340",
+  "corruption": "null",
+  "eventCount": "292",
+  "events": "d0543bdf",
+  "final": "ACTION_ACTIVE|turn=13|alive=3",
+  "hud": "b8f4e3bb",
+  "mirror": "c5d60c98",
+  "net": "b847c616",
+  "restored": "25770b92@3500",
+  "state": "d33d6e5d",
+}
+`;
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: viridian twin towers competitive 1`] = `
+{
+  "carves": "69ad7bb2",
+  "corruption": "null",
+  "eventCount": "201",
+  "events": "c42f990a",
+  "final": "MATCH_OVER|turn=6|alive=1",
+  "hud": "702bae92",
+  "mirror": "f2cc0d68",
+  "net": "7c385d78",
+  "restored": "316dd7fd@3000",
+  "state": "cb0e33a6",
+}
+`;
+
+exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: volcano cavern chaos 4 teams 1`] = `
+{
+  "carves": "cb384e33",
+  "corruption": "null",
+  "eventCount": "92",
+  "events": "bc74eff9",
+  "final": "MATCH_OVER|turn=2|alive=1",
+  "hud": "69835b7f",
+  "mirror": "6afc5b07",
+  "net": "b382bb79",
+  "restored": "4f6fe854@3500",
+  "state": "4b27c6c8",
+}
+`;

@@ -10,7 +10,7 @@ import { tr } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { renderWeaponFallbackGlyph, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 
-interface WeaponArsenalProps {
+export interface WeaponArsenalProps {
   open: boolean;
   onClose: () => void;
   ammo: Record<WeaponId, number>;

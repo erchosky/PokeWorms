@@ -12,6 +12,8 @@ import {
 import { getSkinById, PokemonSkinId } from '../src/data/pokemonSkins';
 import { BlastHitResult } from '../src/engine/CombatResolver';
 import { GameEngine } from '../src/engine/GameEngine';
+import { applyHitToWorm } from '../src/engine/game/combat';
+import { drownWorm } from '../src/engine/game/wormSystem';
 import { TerrainGenerator } from '../src/engine/TerrainGenerator';
 import { TERRAIN_ROCK } from '../src/engine/TerrainMask';
 import { FIXED_DT, WormEntity } from '../src/engine/types';
@@ -30,9 +32,13 @@ function ctx(overrides: Partial<TutorialProgressContext> = {}): TutorialProgress
   };
 }
 
-interface EngineInternals {
-  applyHitToWorm: (hit: BlastHitResult, attacker: WormEntity | undefined, teamId: string | undefined) => void;
-  drownWorm: (worm: WormEntity, fromSuddenDeath: boolean) => void;
+/** Engine internals exercised directly through their systems (src/engine/game/*). */
+function engineInternals(engine: GameEngine) {
+  return {
+    applyHitToWorm: (hit: BlastHitResult, attacker: WormEntity | undefined, teamId: string | undefined) =>
+      applyHitToWorm(engine, hit, attacker, teamId),
+    drownWorm: (worm: WormEntity, fromSuddenDeath: boolean) => drownWorm(engine, worm, fromSuddenDeath),
+  };
 }
 
 function hit(wormId: string, damage: number): BlastHitResult {
@@ -51,7 +57,7 @@ function hit(wormId: string, damage: number): BlastHitResult {
 
 function setup() {
   const engine = new GameEngine(createTutorialConfig());
-  const internals = engine as unknown as EngineInternals;
+  const internals = engineInternals(engine);
   const player = engine.worms.find((w) => w.teamId === 'team_1')!;
   const dummy = engine.worms.find((w) => w.teamId === 'team_2')!;
   return { engine, internals, player, dummy };
@@ -180,7 +186,7 @@ describe('Tutorial engine mode', () => {
   it('leaves regular matches untouched', () => {
     const cfg = { ...createTutorialConfig(), tutorial: false };
     const engine = new GameEngine(cfg);
-    const internals = engine as unknown as EngineInternals;
+    const internals = engineInternals(engine);
     const dummy = engine.worms.find((w) => w.teamId === 'team_2')!;
     const player = engine.worms.find((w) => w.teamId === 'team_1')!;
     engine.setTutorialLoadout(['super_pokeball'], 'super_pokeball');

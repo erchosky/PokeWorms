@@ -32,7 +32,7 @@ import { useOnlineStore } from '../store/useOnlineStore';
 import { ModalDialog } from './ModalDialog';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 
-interface PauseModalProps {
+export interface PauseModalProps {
   open: boolean;
   onClose: () => void;
   inMatch?: boolean;

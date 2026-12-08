@@ -1,0 +1,235 @@
+import { Application } from 'express';
+import { OnlineGameMode } from '../../src/net/protocol';
+import { presenceRegistry } from '../presenceRegistry';
+import { roomRegistry } from '../roomRegistry';
+import { rateLimiter } from '../security/RateLimiter';
+import { securityLogger } from '../security/SecurityLogger';
+import { accountStore } from '../storage/AccountStore';
+import {
+  CODE_REGEX,
+  getClientIp,
+  extractBearerToken,
+  resolveAnyAuthenticatedPlayerId,
+  sendCompressedJson,
+  getCachedLeaderboard,
+} from './apiHelpers';
+
+/** Friends, direct invites, player reports and the public leaderboard. */
+export function mountSocialRoutes(app: Application): void {
+  // ==================== FRIENDS & DIRECT INVITES (RATE-LIMITED) ====================
+
+  app.get('/api/friends', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para ver tus amigos.' });
+      return;
+    }
+    presenceRegistry.heartbeat(acc.id);
+    const invites = presenceRegistry.getInvites(acc.id);
+    const overview = accountStore.getFriendsOverview(
+      acc.id,
+      (uid) => presenceRegistry.getStatus(uid),
+      invites,
+    );
+    res.json(overview);
+  });
+
+  app.post('/api/friends/request', (req, res) => {
+    const ip = getClientIp(req);
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para añadir amigos.' });
+      return;
+    }
+
+    const userMin = rateLimiter.consume(`freq:u:min:${acc.id}`, 5, 60_000);
+    const userHr = rateLimiter.consume(`freq:u:hr:${acc.id}`, 20, 60 * 60_000);
+    const ipMin = rateLimiter.consume(`freq:ip:min:${ip}`, 10, 60_000);
+    if (!userMin.allowed || !userHr.allowed || !ipMin.allowed) {
+      securityLogger.log(
+        'AUTH_RATE_LIMITED',
+        'warn',
+        { route: 'friends_request' },
+        { ip, userId: acc.id },
+      );
+      res.status(429).json({
+        error: 'Demasiadas solicitudes de amistad seguidas. Espera un momento.',
+      });
+      return;
+    }
+
+    try {
+      const { target } = (req.body ?? {}) as { target?: string };
+      const result = accountStore.sendFriendRequest(acc.id, target ?? '');
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'No se pudo procesar la solicitud.',
+      });
+    }
+  });
+
+  app.post('/api/friends/respond', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    try {
+      const { fromUserId, accept } = (req.body ?? {}) as {
+        fromUserId?: string;
+        accept?: boolean;
+      };
+      accountStore.respondFriendRequest(acc.id, fromUserId ?? '', Boolean(accept));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Error procesando solicitud.',
+      });
+    }
+  });
+
+  app.delete('/api/friends/:friendId', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    accountStore.removeFriend(acc.id, String(req.params.friendId || ''));
+    res.json({ ok: true });
+  });
+
+  app.post('/api/friends/invite', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión para invitar amigos.' });
+      return;
+    }
+
+    const rl = rateLimiter.consume(`finvite:${acc.id}`, 6, 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Demasiadas invitaciones seguidas. Espera ${rl.retryAfterSec}s.`,
+      });
+      return;
+    }
+
+    const { friendId, kind, code, mode } = (req.body ?? {}) as {
+      friendId?: string;
+      kind?: 'party' | 'room';
+      code?: string;
+      mode?: OnlineGameMode;
+    };
+    const cleanCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    if (!friendId || (kind !== 'party' && kind !== 'room') || !CODE_REGEX.test(cleanCode)) {
+      res.status(400).json({ error: 'Datos o formato de código de invitación inválidos.' });
+      return;
+    }
+
+    // Verify the invited party/room exists AND the inviter is actually inside it!
+    const exists =
+      kind === 'party'
+        ? Boolean(roomRegistry.resolvePartyCode(cleanCode))
+        : Boolean(roomRegistry.resolveMatchCode(cleanCode));
+    if (!exists) {
+      res.status(404).json({ error: 'La sala o grupo indicado ya no está activo.' });
+      return;
+    }
+    if (!presenceRegistry.isPlayerInJoinable(acc.id, kind, cleanCode)) {
+      res.status(403).json({
+        error: 'Solo puedes invitar a una sala o grupo en el que estés actualmente.',
+      });
+      return;
+    }
+
+    if (!accountStore.areFriends(acc.id, friendId)) {
+      res.status(403).json({
+        error: 'Solo puedes invitar a entrenadores de tu lista de amigos.',
+      });
+      return;
+    }
+
+    const invite = presenceRegistry.sendInvite({
+      targetUserId: friendId,
+      fromUserId: acc.id,
+      fromName: acc.displayName,
+      fromSkinId: acc.skinId,
+      kind,
+      code: cleanCode,
+      mode: mode === '1v1' ? '1v1' : '4v4',
+    });
+    res.json({ invite });
+  });
+
+  app.post('/api/friends/invites/:inviteId/dismiss', (req, res) => {
+    const acc = accountStore.authenticateToken(extractBearerToken(req));
+    if (!acc) {
+      res.status(401).json({ error: 'Inicia sesión primero.' });
+      return;
+    }
+    presenceRegistry.dismissInvite(acc.id, String(req.params.inviteId || ''));
+    res.json({ ok: true });
+  });
+
+  // ==================== PLAYER REPORTS ====================
+
+  app.post('/api/reports', (req, res) => {
+    const authedId = resolveAnyAuthenticatedPlayerId(req);
+    if (!authedId) {
+      res.status(401).json({ error: 'Token de sesión requerido para reportar.' });
+      return;
+    }
+    const rl = rateLimiter.consume(`report:${authedId}`, 5, 10 * 60_000);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Demasiados reportes seguidos. Espera un momento.' });
+      return;
+    }
+    const { targetName, targetPlayerId, reason, roomId } = (req.body ?? {}) as {
+      targetName?: string;
+      targetPlayerId?: string;
+      reason?: string;
+      roomId?: string;
+    };
+    if (!targetName || !reason) {
+      res.status(400).json({ error: 'Indica jugador y motivo del reporte.' });
+      return;
+    }
+    const ip = getClientIp(req);
+    accountStore.recordPlayerReport({
+      reporterId: authedId,
+      targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
+      targetName: String(targetName).slice(0, 32),
+      reason: String(reason).slice(0, 160),
+      roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
+      ip,
+    });
+    securityLogger.log(
+      'PLAYER_REPORT',
+      'info',
+      {
+        kind: 'player_report',
+        targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId.slice(0, 40) : undefined,
+        targetName: String(targetName).slice(0, 32),
+        reason: String(reason).slice(0, 160),
+        roomId: typeof roomId === 'string' ? roomId.slice(0, 40) : undefined,
+      },
+      { ip, userId: authedId },
+    );
+    res.json({ ok: true });
+  });
+
+  // ==================== RANKING / LEADERBOARD (NO userId / NO username!) ====================
+
+  app.get('/api/leaderboard', (req, res) => {
+    const ip = getClientIp(req);
+    if (!rateLimiter.consume(`lb:${ip}`, 90, 60_000).allowed) {
+      res.status(429).json({ error: 'Demasiadas consultas al ranking.' });
+      return;
+    }
+    const mode: OnlineGameMode = req.query.mode === '4v4' ? '4v4' : '1v1';
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    const viewer = accountStore.authenticateToken(extractBearerToken(req));
+    const entries = getCachedLeaderboard(mode, limit, viewer?.id);
+    sendCompressedJson(req, res, { mode, entries }, !viewer, Boolean(viewer));
+  });
+}
