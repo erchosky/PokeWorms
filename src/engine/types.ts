@@ -365,6 +365,8 @@ export interface CrateEntity {
   spawnedRound?: number;
   alive: boolean;
   bobPhase: number;
+  /** Landed somewhere dangerous (water's edge / map border): richer loot + Risky Loot XP. */
+  risky?: boolean;
 }
 
 export interface FallingTerrainChunk {
@@ -600,6 +602,8 @@ export interface MatchSummary {
   /** Per-worm breakdown for the end-of-match stats panel. */
   wormStats?: WormMatchStat[];
   skinTelemetry?: Record<string, { damage: number; kos: number; survived: boolean; won: boolean; bestShot: number }>;
+  /** Per held item carried at match end (crate pickups included): picks / wins / KOs for balance. */
+  heldItemTelemetry?: Record<string, { picks: number; wins: number; kos: number }>;
   humanMovedThisMatch?: boolean;
   maxDrownedInOneTurn?: number;
   tombstoneKills?: number;
@@ -630,6 +634,8 @@ export interface HudSnapshot {
   wind: number;
   waterLevel: number;
   suddenDeathActive: boolean;
+  /** Rounds left before Sudden Death (null/undefined when disabled or already active). */
+  suddenDeathInRounds?: number | null;
   suddenDeathVariant?: SuddenDeathVariant;
   timeOfDay?: TimeOfDay;
   activeTeamId: string;

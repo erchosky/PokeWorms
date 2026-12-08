@@ -1,5 +1,13 @@
 export interface SkillshotAward {
-  id: 'long_shot' | 'bank_shot' | 'double_ko' | 'triple_ko' | 'ring_out' | 'perfect_shot';
+  id:
+    | 'long_shot'
+    | 'bank_shot'
+    | 'double_ko'
+    | 'triple_ko'
+    | 'ring_out'
+    | 'perfect_shot'
+    | 'clutch_shot'
+    | 'risky_loot';
   labelEs: string;
   labelEn: string;
   xpBonus: number;
@@ -11,6 +19,7 @@ export interface SerializedSkillshots {
   awardedThisTurn: string[];
   totalBonusXp: number;
   awards: SkillshotAward[];
+  creditXp?: boolean;
 }
 
 /**
@@ -23,6 +32,11 @@ export class SkillshotTracker {
   private awardedThisTurn = new Set<string>();
   totalBonusXp: number = 0;
   readonly awards: SkillshotAward[] = [];
+  /**
+   * Whether awards earned this turn count towards the local player's Trainer XP. AI turns still get
+   * the callouts (they are fun to watch) but must never hand the human XP for beating them up.
+   */
+  private creditXp: boolean = true;
 
   exportState(): SerializedSkillshots {
     return {
@@ -30,6 +44,7 @@ export class SkillshotTracker {
       awardedThisTurn: Array.from(this.awardedThisTurn),
       totalBonusXp: this.totalBonusXp,
       awards: this.awards.map((a) => ({ ...a })),
+      creditXp: this.creditXp,
     };
   }
 
@@ -40,11 +55,39 @@ export class SkillshotTracker {
     this.totalBonusXp = Number.isFinite(saved.totalBonusXp) ? saved.totalBonusXp : 0;
     this.awards.length = 0;
     if (Array.isArray(saved.awards)) this.awards.push(...saved.awards.map((a) => ({ ...a })));
+    this.creditXp = saved.creditXp !== false;
   }
 
-  onTurnStart(): void {
+  onTurnStart(creditXp: boolean = true): void {
     this.turnKos = 0;
     this.awardedThisTurn.clear();
+    this.creditXp = creditXp;
+  }
+
+  /** Damaging an enemy while on the brink (low HP or standing at the water's edge). */
+  recordClutchShot(): SkillshotAward | null {
+    if (this.awardedThisTurn.has('clutch_shot')) return null;
+    this.awardedThisTurn.add('clutch_shot');
+    return this.commit({
+      id: 'clutch_shot',
+      labelEs: '🧊 ¡SANGRE FRÍA! +30 XP',
+      labelEn: '🧊 NERVES OF STEEL! +30 XP',
+      xpBonus: 30,
+      color: '#67E8F9',
+    });
+  }
+
+  /** Grabbing a crate that landed in a dangerous spot (water's edge or map border). */
+  recordRiskyLoot(): SkillshotAward | null {
+    if (this.awardedThisTurn.has('risky_loot')) return null;
+    this.awardedThisTurn.add('risky_loot');
+    return this.commit({
+      id: 'risky_loot',
+      labelEs: '💰 ¡BOTÍN ARRIESGADO! +25 XP',
+      labelEn: '💰 RISKY LOOT! +25 XP',
+      xpBonus: 25,
+      color: '#FBBF24',
+    });
   }
 
   recordPerfectShot(): SkillshotAward | null {
@@ -126,8 +169,13 @@ export class SkillshotTracker {
   }
 
   private commit(award: SkillshotAward): SkillshotAward {
-    this.totalBonusXp += award.xpBonus;
-    this.awards.push(award);
-    return award;
+    if (this.creditXp) {
+      this.totalBonusXp += award.xpBonus;
+      this.awards.push(award);
+      return award;
+    }
+    // Not the local player's turn: keep the callout but don't promise XP that won't be credited.
+    const stripXp = (label: string) => label.replace(/\s*·?\s*\+\d+ XP$/, '');
+    return { ...award, labelEs: stripXp(award.labelEs), labelEn: stripXp(award.labelEn), xpBonus: 0 };
   }
 }

@@ -284,6 +284,22 @@ export const GameHUD = memo(function GameHUD({
     (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING') &&
     secondsDisplay <= 5;
 
+  // Tension cues (only on the local human's turn): red edge pulse when time is running out, the
+  // active worm is close to fainting, or it is the team's last worm standing.
+  const humanTurn = hud.activeTeamController === 'human';
+  const activeTeamHud = hud.teams.find((tm) => tm.id === hud.activeTeamId);
+  const lastWormStanding = Boolean(activeTeamHud && activeTeamHud.aliveCount === 1 && hud.teams.length > 1);
+  const activeLowHp = hud.activeWormHp > 0 && hud.activeWormHp <= Math.max(20, hud.activeWormMaxHp * 0.25);
+  const tensionLevel = !humanTurn
+    ? 0
+    : timerUrgent
+      ? 2
+      : activeLowHp || lastWormStanding
+        ? 1
+        : 0;
+  const sdRounds = hud.suddenDeathInRounds;
+  const showSdWarning = !hud.suddenDeathActive && typeof sdRounds === 'number' && sdRounds >= 1 && sdRounds <= 3;
+
   const windAbs = Math.abs(hud.wind);
   const windPct = Math.min(100, windAbs);
   // Faster animated stripes for stronger wind
@@ -349,6 +365,17 @@ export const GameHUD = memo(function GameHUD({
 
   return (
     <div className={`pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}>
+      {tensionLevel > 0 && (
+        <div
+          aria-hidden="true"
+          data-testid="tension-vignette"
+          className={`pointer-events-none fixed inset-0 -z-10 motion-safe:animate-pulse ${
+            tensionLevel === 2
+              ? 'shadow-[inset_0_0_90px_rgba(244,63,94,0.55)]'
+              : 'shadow-[inset_0_0_70px_rgba(244,63,94,0.3)]'
+          }`}
+        />
+      )}
       {/* TOP BAR — Grouped Compact Chips + Auto-clearing Event Ticker */}
       <div className="flex items-start justify-between gap-2">
         {/* Left: Compact Action Icons */}
@@ -500,6 +527,21 @@ export const GameHUD = memo(function GameHUD({
             {hud.activeWormGrudgeTargetName && (
               <span className="px-2 py-0.5 rounded-xl bg-rose-950/90 border border-rose-500 text-[0.65rem] font-black text-rose-300">
                 Rencor vs {hud.activeWormGrudgeTargetName}
+              </span>
+            )}
+            {showSdWarning && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xl text-[0.65rem] font-black border border-black ${
+                  sdRounds === 1 ? 'bg-orange-500 text-slate-950 motion-safe:animate-pulse' : 'bg-amber-300 text-slate-950'
+                }`}
+                aria-live="polite"
+              >
+                ⏳ Muerte súbita {sdRounds === 1 ? 'la próxima ronda' : `en ${sdRounds} rondas`}
+              </span>
+            )}
+            {lastWormStanding && humanTurn && !hud.suddenDeathActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-rose-950/90 border border-rose-500 text-[0.65rem] font-black text-rose-200">
+                💀 Último en pie
               </span>
             )}
             {hud.suddenDeathActive && (

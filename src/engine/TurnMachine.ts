@@ -294,6 +294,12 @@ export class TurnMachine {
     }
   }
 
+  /** Rounds left before the configured Sudden Death kicks in (null when off or already active). */
+  roundsUntilSuddenDeath(): number | null {
+    if (this.suddenDeathActive || this.config.suddenDeathTurn <= 0) return null;
+    return Math.max(0, this.config.suddenDeathTurn - this.roundCount);
+  }
+
   private advanceToSuddenDeathOrVictory(): void {
     if (this.config.suddenDeathTurn === 0 && this.config.disableSafetySuddenDeath) {
       this.transitionTo('VICTORY_CHECK', 0);
