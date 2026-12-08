@@ -7,6 +7,7 @@ import { useOnlineStore } from './store/useOnlineStore';
 import { MainMenu } from './ui/MainMenu';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
+import { GamemasterOverlay } from './ui/GamemasterOverlay';
 import { PauseModal } from './ui/match/lazyMatchPanels';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { MatchView } from './ui/match/MatchView';
@@ -216,6 +217,7 @@ export default function App() {
         )}
 
         <ToastContainer />
+        <GamemasterOverlay />
         <RotateDeviceOverlay />
       </main>
     </ErrorBoundary>

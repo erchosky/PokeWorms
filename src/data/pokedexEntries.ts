@@ -340,8 +340,8 @@ export const POKEDEX_ENTRIES: Record<PokemonSkinId, PokedexEntry> = {
   },
   gloomworm: {
     entry: {
-      es: 'Huele tan mal que los rivales fallan el tiro por taparse la nariz, y eso que no tienen manos. Jura que es perfume de flor; nadie se ha acercado lo suficiente para discutírselo.',
-      en: 'Smells so bad rivals miss their shots holding their noses, despite having no hands. Swears it is flower perfume; nobody has got close enough to argue.',
+      es: 'El Maestro del Juego: organizó este torneo y comenta cada muerte desde las sombras. Huele tan mal que los rivales fallan por taparse la nariz, y eso que no tienen manos.',
+      en: 'The Game Master: it set up this tournament and comments on every death from the shadows. Smells so bad rivals miss while holding their noses, despite having no hands.',
     },
     likes: { es: 'Los olores fuertes, la puntería, las bandanas', en: 'Strong smells, aiming, bandanas' },
     hates: { es: 'Los Fuego, los ambientadores, los abrazos', en: 'Fire types, air fresheners, hugs' },

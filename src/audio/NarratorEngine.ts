@@ -161,8 +161,22 @@ const CUE_COOLDOWN_MS: Partial<Record<NarratorCueId, number>> = {
   weather_gale: 6000,
 };
 
+/** One narrator intervention, shown on screen as a line from Gloomworm, the Game Master. */
+export interface NarratorLineEvent {
+  cue: NarratorCueId;
+  priority: number;
+  at: number;
+}
+type NarratorLineListener = (event: NarratorLineEvent) => void;
+
 /**
- * Spanish stadium narrator player (`public/audio/voice/es/narr_*.mp3`):
+ * Pitch/tempo of the recorded voice: lowered so the lines sound like Gloomworm, the sinister
+ * Game Master, rather than a stadium announcer (Web Audio only, no new recordings needed).
+ */
+export const GAMEMASTER_VOICE_RATE = 0.86;
+
+/**
+ * Narrator player (`public/audio/voice/es/narr_*.mp3`), voiced as Gloomworm the Game Master:
  * - Priority-based interruption (e.g., Triple KO overrides "Tu turno").
  * - Per-cue anti-spam cooldowns so commentary feels exciting, never annoying.
  * - Automatically ducks background music gently while speaking.
@@ -178,6 +192,41 @@ export class NarratorEngine {
   private activePriority: number = 0;
   private lastPlayedAt = new Map<NarratorCueId, number>();
   private lastAnyPlayedAt: number = 0;
+  private lineListeners = new Set<NarratorLineListener>();
+  private voiceChainInput: AudioNode | null = null;
+
+  /** Subscribe to narrator interventions (the HUD shows Gloomworm's line for each one). */
+  onLine(listener: NarratorLineListener): () => void {
+    this.lineListeners.add(listener);
+    return () => {
+      this.lineListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Darker voice for the Game Master: a gentle low-pass takes the stadium brightness off and a
+   * low shelf adds weight. Built once per AudioContext; every browser with Web Audio supports it.
+   */
+  private getVoiceChain(): AudioNode | null {
+    if (this.voiceChainInput) return this.voiceChainInput;
+    if (!this.ctx || !this.output) return null;
+    try {
+      const lowpass = this.ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 3600;
+      lowpass.Q.value = 0.7;
+      const weight = this.ctx.createBiquadFilter();
+      weight.type = 'lowshelf';
+      weight.frequency.value = 220;
+      weight.gain.value = 4;
+      lowpass.connect(weight);
+      weight.connect(this.output);
+      this.voiceChainInput = lowpass;
+      return lowpass;
+    } catch {
+      return this.output;
+    }
+  }
 
   /**
    * Routes the narrator through Web Audio (called by SoundEngine once its context exists):
@@ -186,6 +235,7 @@ export class NarratorEngine {
   attachContext(ctx: AudioContext, destination: AudioNode): void {
     if (this.ctx === ctx) return;
     this.ctx = ctx;
+    this.voiceChainInput = null;
     this.output = ctx.createGain();
     this.output.gain.value = this.effectiveVolume();
     this.output.connect(destination);
@@ -249,8 +299,8 @@ export class NarratorEngine {
   }
 
   play(cue: NarratorCueId, opts?: { force?: boolean }): boolean {
-    if (!this.enabled || this.volume <= 0.01) return false;
-    if (typeof window === 'undefined' || !this.ctx || !this.output) return false;
+    if (!this.enabled) return false;
+    if (typeof window === 'undefined') return false;
     if (typeof document !== 'undefined' && document.hidden) return false;
 
     const now = performance.now();
@@ -269,6 +319,9 @@ export class NarratorEngine {
 
     this.lastPlayedAt.set(cue, now);
     this.lastAnyPlayedAt = now;
+    // Gloomworm's subtitle shows even when the voice is muted or audio is not unlocked yet
+    for (const listener of this.lineListeners) listener({ cue, priority: prio, at: now });
+    if (this.volume <= 0.01 || !this.ctx || !this.output) return true;
     const requestedAt = now;
     void this.loadCue(cue).then((buffer) => {
       // A line that arrives too late (slow network) would comment on something already over: skip it
@@ -280,7 +333,8 @@ export class NarratorEngine {
       }
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
-      src.connect(this.output);
+      src.playbackRate.value = GAMEMASTER_VOICE_RATE;
+      src.connect(this.getVoiceChain() ?? this.output);
       this.activeSource = src;
       this.activePriority = prio;
       musicSequencer.setDuckFactor(0.55);

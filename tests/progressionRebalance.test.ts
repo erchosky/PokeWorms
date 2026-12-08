@@ -197,3 +197,31 @@ describe('cinematic camera', () => {
     expect(Math.abs(cam.zoom - base)).toBeLessThan(0.01);
   });
 });
+
+describe('Gloomworm, the Game Master', () => {
+  it('has a line in both languages for every narrator cue and never repeats one twice in a row', async () => {
+    const { ALL_NARRATOR_CUES } = await import('../src/audio/NarratorEngine');
+    const { GAMEMASTER_LINES, pickGamemasterLine } = await import('../src/data/gamemasterLines');
+    for (const cue of ALL_NARRATOR_CUES) {
+      expect(GAMEMASTER_LINES[cue].es.length).toBeGreaterThan(0);
+      expect(GAMEMASTER_LINES[cue].en.length).toBeGreaterThan(0);
+    }
+    const seq = [0, 0, 0, 0].map(() => pickGamemasterLine('battle_start', 'es', () => 0));
+    for (let i = 1; i < seq.length; i++) expect(seq[i]).not.toBe(seq[i - 1]);
+  });
+
+  it('announces each intervention to listeners even without audio', async () => {
+    const { NarratorEngine } = await import('../src/audio/NarratorEngine');
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('performance', { now: () => 100000 });
+    const narrator = new NarratorEngine();
+    const heard: string[] = [];
+    const off = narrator.onLine((ev) => heard.push(ev.cue));
+    expect(narrator.play('first_blood')).toBe(true);
+    narrator.setEnabled(false);
+    expect(narrator.play('victory', { force: true })).toBe(false);
+    off();
+    expect(heard).toEqual(['first_blood']);
+    vi.unstubAllGlobals();
+  });
+});
