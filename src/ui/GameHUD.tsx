@@ -179,13 +179,14 @@ function TurnPortraitCard({ card }: { card: TurnCardData }) {
   const tMeta = TYPE_META[card.type];
   const rMeta = ROLE_META[card.role];
   const hpPct = Math.round((card.hp / card.maxHp) * 100);
-  // mb-[..vh] lifts the card into the upper third: the camera centres the active worm, so a centred card would hide it
+  // The camera centres the active worm, so a centred card would hide it: lifted into the upper third on
+  // normal screens; on short ones (landscape phones) the top is full of HUD, so it drops below the worm instead
   return (
     <div
       key={card.key}
       role="status"
       aria-live="polite"
-      className={`animate-pop-in max-w-[92vw] mb-[34vh] short:mb-[44vh] flex items-center gap-3 short:gap-2 pl-2 pr-5 py-2 short:py-1 short:pr-3 rounded-2xl bg-slate-950/95 comic-border transition-opacity duration-500 ${
+      className={`animate-pop-in max-w-[92vw] mb-[34vh] short:mb-0 short:mt-[38vh] flex items-center gap-3 short:gap-2 pl-2 pr-5 py-2 short:py-1 short:pr-3 rounded-2xl bg-slate-950/95 comic-border transition-opacity duration-500 ${
         card.fading ? 'opacity-0' : 'opacity-100'
       }`}
       style={{ boxShadow: `0 0 0 3px ${card.color}55, 0 10px 30px rgba(0,0,0,0.45)` }}

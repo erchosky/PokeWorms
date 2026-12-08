@@ -265,12 +265,12 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
             <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
               <div>
                 <p className="text-xs font-black text-white">
-                  🎙️ {language === 'en' ? 'Stadium Announcer (Spanish Voice)' : 'Narrador de Estadio (Voz ES)'}
+                  🎙️ {language === 'en' ? 'Game Master Gloomworm (Spanish voice)' : 'Maestro del Juego: Gloomworm'}
                 </p>
                 <p className="text-[0.6875rem] text-slate-400">
                   {language === 'en'
-                    ? '45 dynamic commentary lines for super-effective hits, KOs, weather, and sudden death.'
-                    : '45 frases dinámicas para golpes súper eficaces, bajas, clima y muerte súbita.'}
+                    ? 'Gloomworm, the Game Master, comments on KOs, weather, sudden death and more (voice + on-screen line).'
+                    : 'Gloomworm, el Maestro del Juego, comenta bajas, clima, muerte súbita y más (voz + frase en pantalla).'}
                 </p>
               </div>
               <button
