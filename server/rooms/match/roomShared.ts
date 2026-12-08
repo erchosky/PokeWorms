@@ -30,6 +30,7 @@ export interface MatchRoomCreateOptions {
   fillWithBots?: boolean;
   wormsPerPlayer?: number;
   balanceTeams?: boolean;
+  customBots?: number[];
   autoStart?: boolean;
   isRankedMatch?: boolean;
   isMatchedRoom?: boolean;

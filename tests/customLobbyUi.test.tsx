@@ -125,11 +125,48 @@ describe('Custom lobby UI', () => {
     expect(el.textContent).toContain('Tope de 30 gusanos');
   });
 
-  it('warns when everybody is on one team without a CPU team', () => {
+  it('warns when everybody is on one team and nobody added bots', () => {
     const el = mount(
       <LobbyTeamsBoard lobby={lobbyWith([p('Ana', 0), p('Bea', 0)])} myPlayerId="Ana" playerPings={{}} onSwitchTeam={() => {}} />,
     );
-    expect(el.textContent).toContain('activa «Equipo CPU»');
+    expect(el.textContent).toContain('Hace falta un rival');
+    expect(el.textContent).toContain('que el anfitrión añada bots');
+    // Guests never see bot controls
+    expect(el.textContent).not.toContain('Rellenar con bots');
+  });
+
+  it('host bot controls: fill, remove all, add CPU team, +/- per team', () => {
+    const onSetBots = vi.fn();
+    const bots = Array(10).fill(0);
+    bots[1] = 1; // one bot next to Bea
+    const el = mount(
+      <LobbyTeamsBoard
+        lobby={lobbyWith([p('Ana', 0, { isHost: true }), p('Bea', 1), p('Cris', 2), p('Dani', 2)], { customBots: bots })}
+        myPlayerId="Ana"
+        playerPings={{}}
+        onSwitchTeam={() => {}}
+        onSetBots={onSetBots}
+      />,
+    );
+    expect(el.textContent).toContain('1 bot');
+    expect(el.textContent).toContain('Bot CPU');
+    const btn = (label: string) =>
+      Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes(label) || b.getAttribute('aria-label')?.includes(label))!;
+
+    act(() => btn('Rellenar con bots').click());
+    expect(onSetBots).toHaveBeenLastCalledWith([1, 1, 0, 0, 0, 0, 0, 0, 0, 0]); // everyone up to 2
+
+    act(() => btn('Sin bots').click());
+    expect(onSetBots).toHaveBeenLastCalledWith(Array(10).fill(0));
+
+    act(() => btn('Añadir equipo CPU').click());
+    expect(onSetBots).toHaveBeenLastCalledWith([0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+
+    act(() => btn('Quitar un bot del Equipo Azul').click());
+    expect(onSetBots).toHaveBeenLastCalledWith(Array(10).fill(0));
+
+    act(() => btn('Añadir un bot al Equipo Rojo').click());
+    expect(onSetBots).toHaveBeenLastCalledWith([1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('keeps the classic Red vs Blue columns for 4v4', () => {

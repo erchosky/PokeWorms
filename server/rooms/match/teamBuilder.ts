@@ -4,9 +4,9 @@
  *
  * - 1v1:    each side is one player with 3 worms (or a 3-worm CPU side).
  * - 4v4:    one worm per player, CPU worms fill each side up to 4 when bots are on.
- * - custom: every occupied team slot becomes a team; each player brings `wormsPerPlayer` worms
- *           (optionally balanced so every team has as many worms as the largest), plus an optional
- *           CPU team. Teammates' worms are interleaved so turns rotate between the players.
+ * - custom: every occupied team slot becomes a team; each player (human or host-placed bot)
+ *           brings `wormsPerPlayer` worms, optionally balanced so every team has as many worms as
+ *           the largest. Teammates' worms are interleaved so turns rotate between the players.
  */
 import { POKEMON_SKINS, PokemonSkinId } from '../../../src/data/pokemonSkins';
 import { TeamConfig, TeamConfigMember } from '../../../src/engine/types';
@@ -14,9 +14,12 @@ import { LobbyPlayerInfo, LobbySettings, OnlineTeamIndex } from '../../../src/ne
 import {
   customWormsPerTeam,
   firstEmptyTeamSlot,
+  humanCountsBySlot,
+  occupiedCustomSlots,
   onlineTeamColor,
   onlineTeamId,
   onlineTeamName,
+  sanitizeCustomBots,
   sanitizeWormsPerPlayer,
 } from '../../../src/net/onlineTeams';
 
@@ -53,8 +56,9 @@ function skinIndex(id: PokemonSkinId): number {
 }
 
 /**
- * `wormCount` worms shared round-robin by `humans` (A1, B1, A2, B2, ...): the engine cycles a team's
- * worms in order, so teammates alternate turns. Each player's first worm is their chosen Poké-Worm
+ * `wormCount` worms shared round-robin by the team's controllers: its humans, then `botCount` CPU
+ * players (A1, B1, CPU1, A2, B2, CPU2, ...). The engine cycles a team's worms in order, so
+ * teammates (and their bots) alternate turns. Each human's first worm is their chosen Poké-Worm
  * named after them; extras get other species.
  */
 export function buildHumanMembers(
@@ -62,12 +66,21 @@ export function buildHumanMembers(
   wormCount: number,
   picker: SkinPicker,
   seedOffset: number,
+  botCount: number = 0,
 ): TeamConfigMember[] {
   const members: TeamConfigMember[] = [];
-  if (humans.length === 0) return members;
+  const controllers = humans.length + botCount;
+  if (controllers === 0) return members;
   const ownedSoFar = new Map<string, number>();
+  let botWorms = 0;
   for (let k = 0; k < wormCount; k++) {
-    const owner = humans[k % humans.length];
+    const c = k % controllers;
+    if (c >= humans.length) {
+      members.push(...buildBotMembers(1, picker, seedOffset + 17 + botWorms * 2));
+      botWorms++;
+      continue;
+    }
+    const owner = humans[c];
     const nth = ownedSoFar.get(owner.playerId) ?? 0;
     ownedSoFar.set(owner.playerId, nth + 1);
     const skinId =
@@ -148,10 +161,13 @@ export function buildTwoSidedTeams(
   return { teams, hadBots };
 }
 
-/** Custom room: any number of colored teams, solo players or groups, plus an optional CPU team. */
+/**
+ * Custom room: any number of colored teams. Each occupied slot (humans and/or bots placed by the
+ * host in `customBots`) becomes a team; a slot with only bots is a CPU team.
+ */
 export function buildCustomTeams(
   players: readonly TeamBuildPlayer[],
-  settings: Pick<LobbySettings, 'wormsPerPlayer' | 'balanceTeams' | 'fillWithBots'>,
+  settings: Pick<LobbySettings, 'wormsPerPlayer' | 'balanceTeams' | 'customBots'>,
 ): TeamBuildResult {
   const byTeam = new Map<OnlineTeamIndex, TeamBuildPlayer[]>();
   for (const p of players) {
@@ -159,28 +175,32 @@ export function buildCustomTeams(
     if (list) list.push(p);
     else byTeam.set(p.teamIndex, [p]);
   }
-  const groups = Array.from(byTeam.entries()).sort((a, b) => a[0] - b[0]);
-  const cpuSlot =
-    settings.fillWithBots || groups.length < 2 ? firstEmptyTeamSlot('custom', byTeam.keys()) : null;
+  const humanCounts = humanCountsBySlot(players.map((p) => p.teamIndex));
+  const bots = sanitizeCustomBots(settings.customBots, humanCounts);
+  let slots = occupiedCustomSlots(humanCounts, bots);
+  if (slots.length < 2) {
+    // Never hand the engine a single team (the lobby blocks this; keep the builder total)
+    const free = firstEmptyTeamSlot('custom', slots);
+    if (free !== null) {
+      bots[free] = Math.max(1, ...slots.map((i) => humanCounts[i] + bots[i]));
+      slots = occupiedCustomSlots(humanCounts, bots);
+    }
+  }
 
-  const sizes = groups.map(([, humans]) => humans.length);
-  if (cpuSlot !== null) sizes.push(1);
   const wormCounts = customWormsPerTeam(
-    sizes,
+    slots.map((i) => humanCounts[i] + bots[i]),
     sanitizeWormsPerPlayer(settings.wormsPerPlayer),
     settings.balanceTeams !== false,
   );
 
   const picker = new SkinPicker();
   for (const p of players) picker.claim(p.skinId);
-  const teams: TeamConfig[] = groups.map(([teamIndex, humans], i) => {
-    const members = buildHumanMembers(humans, wormCounts[i], picker, teamIndex * 5);
-    const name = humans.length === 1 ? `Equipo ${humans[0].name}` : onlineTeamName(teamIndex);
+  const teams: TeamConfig[] = slots.map((teamIndex, i) => {
+    const humans = byTeam.get(teamIndex) ?? [];
+    const members = buildHumanMembers(humans, wormCounts[i], picker, teamIndex * 5, bots[teamIndex]);
+    const name =
+      humans.length === 1 && bots[teamIndex] === 0 ? `Equipo ${humans[0].name}` : onlineTeamName(teamIndex);
     return makeTeam(onlineTeamId(teamIndex), name, onlineTeamColor(teamIndex), humans, members);
   });
-  if (cpuSlot !== null) {
-    const members = buildBotMembers(wormCounts[wormCounts.length - 1], picker, cpuSlot * 5);
-    teams.push(makeTeam(onlineTeamId(cpuSlot), 'Equipo CPU', onlineTeamColor(cpuSlot), [], members));
-  }
-  return { teams, hadBots: cpuSlot !== null };
+  return { teams, hadBots: bots.some((n) => n > 0) };
 }

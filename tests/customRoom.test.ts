@@ -7,7 +7,10 @@ import { GuestSessionResponse, LobbySnapshot, MatchInitPayload } from '../src/ne
 import {
   CUSTOM_MAX_TOTAL_WORMS,
   customWormsPerTeam,
+  evenOutWithBots,
   firstEmptyTeamSlot,
+  humanCountsBySlot,
+  sanitizeCustomBots,
   onlineTeamId,
   teamIndexFromId,
 } from '../src/net/onlineTeams';
@@ -59,7 +62,7 @@ describe('Custom room team rules (pure)', () => {
   it('three solo players get three teams of three worms they own', () => {
     const { teams, hadBots } = buildCustomTeams(
       [player('a', 0, 'charizorm'), player('b', 1, 'pikaworm'), player('c', 2, 'gengworm')],
-      { wormsPerPlayer: 3, balanceTeams: true, fillWithBots: false },
+      { wormsPerPlayer: 3, balanceTeams: true, customBots: [] },
     );
     expect(hadBots).toBe(false);
     expect(teams.map((t) => t.id)).toEqual(['team_1', 'team_2', 'team_3']);
@@ -83,7 +86,7 @@ describe('Custom room team rules (pure)', () => {
       player('d', 4),
       player('e', 4),
     ];
-    const { teams } = buildCustomTeams(players, { wormsPerPlayer: 3, balanceTeams: true, fillWithBots: false });
+    const { teams } = buildCustomTeams(players, { wormsPerPlayer: 3, balanceTeams: true, customBots: [] });
     expect(teams.map((t) => t.id)).toEqual(['team_1', 'team_5']);
     expect(teams[0].members).toHaveLength(9);
     expect(teams[1].members).toHaveLength(9);
@@ -91,13 +94,34 @@ describe('Custom room team rules (pure)', () => {
     expect(teams[1].members.slice(0, 3).map((m) => m.ownerPlayerId)).toEqual(['c', 'd', 'e']);
   });
 
-  it('adds a CPU team when asked (or when everyone is on one team)', () => {
-    const solo = buildCustomTeams([player('a', 0)], { wormsPerPlayer: 2, balanceTeams: true, fillWithBots: true });
-    expect(solo.hadBots).toBe(true);
-    expect(solo.teams).toHaveLength(2);
-    expect(solo.teams[1].controller).toBe('ai_trainer');
-    expect(solo.teams[1].members.every((m) => m.botControlled)).toBe(true);
-    expect(solo.teams[1].members).toHaveLength(2);
+  it('host-placed bots: CPU teams and bots mixed into human teams', () => {
+    // Ana alone + a 2-bot CPU team in slot 3 + one bot helping Bea's team
+    const { teams, hadBots } = buildCustomTeams([player('ana', 0), player('bea', 1)], {
+      wormsPerPlayer: 2,
+      balanceTeams: false,
+      customBots: [0, 1, 0, 2],
+    });
+    expect(hadBots).toBe(true);
+    expect(teams.map((t) => t.id)).toEqual(['team_1', 'team_2', 'team_4']);
+    expect(teams[0].members).toHaveLength(2);
+    // Bea + her bot alternate: Bea, CPU, Bea, CPU
+    expect(teams[1].members.map((m) => (m.botControlled ? 'cpu' : m.ownerPlayerId))).toEqual(['bea', 'cpu', 'bea', 'cpu']);
+    expect(teams[1].controller).toBe('human');
+    expect(teams[2].controller).toBe('ai_trainer');
+    expect(teams[2].name).toContain('(CPU)');
+    expect(teams[2].members).toHaveLength(4);
+    expect(teams[2].members.every((m) => m.botControlled)).toBe(true);
+  });
+
+  it('"fill with bots" evens every team out, and adds a CPU rival for a lone team', () => {
+    const humans = humanCountsBySlot([0, 0, 0, 1, 2]);
+    const filled = evenOutWithBots(humans);
+    expect(filled.slice(0, 3)).toEqual([0, 2, 2]);
+    const lone = evenOutWithBots(humanCountsBySlot([0, 0]));
+    expect(lone[0]).toBe(0);
+    expect(lone[1]).toBe(2);
+    // Never more than 5 per team, bots included
+    expect(sanitizeCustomBots([9, 9], humanCountsBySlot([0, 0, 0]))).toEqual([2, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('keeps the classic 1v1 / 4v4 shapes', () => {
@@ -114,7 +138,7 @@ describe('Custom room team rules (pure)', () => {
     const { teams } = buildCustomTeams([player('a', 0), player('b', 1), player('c', 2)], {
       wormsPerPlayer: 1,
       balanceTeams: true,
-      fillWithBots: false,
+      customBots: [],
     });
     const engine = new GameEngine({
       teams,
@@ -283,7 +307,7 @@ describe('Custom room over the network', () => {
     await Promise.all(rooms.map((r) => r.leave(true)));
   }, 30000);
 
-  it('refuses to start with everyone on one team unless a CPU team is enabled', async () => {
+  it('bots give full freedom: none, fill, CPU teams, and humans push bots out of full teams', async () => {
     rateLimiter.clearAll();
     const [g1, g2] = await Promise.all([issueGuest(), issueGuest()]);
     const a = await new Client(`ws://localhost:${TEST_PORT}`).create('poke_match', {
@@ -294,32 +318,50 @@ describe('Custom room over the network', () => {
     const first = waitFor<LobbySnapshot>(a, 'lobby_state');
     a.send('request_state');
     const lobby = await first;
+    expect(lobby.settings.customBots?.every((n) => n === 0)).toBe(true); // "jugar así" by default
     const roomId = roomRegistry.resolveMatchCode(lobby.roomCode)!;
     const both = waitFor<LobbySnapshot>(a, 'lobby_state', (s) => s.players.length === 2);
     const b = await new Client(`ws://localhost:${TEST_PORT}`).joinById(roomId, { guestToken: g2.guestToken, name: 'Bea' });
     const two = await both;
+    const anaTeam = two.players.find((p) => p.name === 'Ana')!.teamIndex;
+    const beaTeam = two.players.find((p) => p.name === 'Bea')!.teamIndex;
     const together = waitFor<LobbySnapshot>(a, 'lobby_state', (s) => new Set(s.players.map((p) => p.teamIndex)).size === 1);
-    b.send('switch_team', { teamIndex: two.players.find((p) => p.name === 'Ana')!.teamIndex });
+    b.send('switch_team', { teamIndex: anaTeam });
     await together;
 
     const refused = waitFor<{ message: string }>(a, 'room_error');
     a.send('start_match');
     expect((await refused).message).toMatch(/2 equipos/);
 
-    const cpuOn = waitFor<LobbySnapshot>(a, 'lobby_state', (s) => s.settings.fillWithBots);
-    a.send('update_settings', { fillWithBots: true, wormsPerPlayer: 2 });
+    // Only the host may place bots
+    b.send('update_settings', { customBots: [5, 5, 5] });
+    await new Promise((r) => setTimeout(r, 300));
+    const afterGuest = waitFor<LobbySnapshot>(a, 'lobby_state', () => true);
+    a.send('request_state');
+    expect((await afterGuest).settings.customBots?.every((n) => n === 0)).toBe(true);
+
+    // Host fills Bea's old slot with a full CPU team of 5 bots
+    const cpu = Array(10).fill(0);
+    cpu[beaTeam] = 5;
+    const cpuOn = waitFor<LobbySnapshot>(a, 'lobby_state', (s) => (s.settings.customBots?.[beaTeam] ?? 0) === 5);
+    a.send('update_settings', { customBots: cpu, wormsPerPlayer: 1 });
     await cpuOn;
+
+    // Bea goes back there: one bot makes room for her
+    const pushed = waitFor<LobbySnapshot>(a, 'lobby_state', (s) => (s.settings.customBots?.[beaTeam] ?? 0) === 4);
+    b.send('switch_team', { teamIndex: beaTeam });
+    await pushed;
+
     const init = waitFor<MatchInitPayload>(a, 'match_init');
     a.send('start_match');
     const cfg = (await init).config;
     expect(cfg.teams).toHaveLength(2);
-    expect(cfg.teams[0].members.map((m) => m.ownerPlayerId)).toEqual(
-      expect.arrayContaining([expect.any(String)]),
-    );
-    expect(cfg.teams[1].controller).toBe('ai_trainer');
-    // Balanced: the CPU team gets as many worms as the 2-player team (2 players x 2 worms)
-    expect(cfg.teams[0].members).toHaveLength(4);
-    expect(cfg.teams[1].members).toHaveLength(4);
+    const mixed = cfg.teams.find((t) => t.members.some((m) => m.ownerName === 'Bea'))!;
+    expect(mixed.members.filter((m) => m.botControlled)).toHaveLength(4);
+    expect(mixed.controller).toBe('human');
+    // Balanced: Ana's solo team gets as many worms as the 5-member mixed team
+    const solo = cfg.teams.find((t) => t !== mixed)!;
+    expect(solo.members).toHaveLength(5);
 
     await Promise.all([a.leave(true), b.leave(true)]);
   }, 20000);

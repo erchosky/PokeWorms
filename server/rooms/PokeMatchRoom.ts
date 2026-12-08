@@ -33,7 +33,12 @@ import {
   maxPlayersFor,
   sanitizeMapSeed,
 } from './match/roomShared';
-import { isRoomMode, onlineTeamColor, sanitizeWormsPerPlayer } from '../../src/net/onlineTeams';
+import {
+  isRoomMode,
+  onlineTeamColor,
+  sanitizeCustomBots,
+  sanitizeWormsPerPlayer,
+} from '../../src/net/onlineTeams';
 import * as connHandlers from './match/connectionHandlers';
 import * as lobbyHandlers from './match/lobbyHandlers';
 import * as postMatchHandlers from './match/postMatchHandlers';
@@ -222,6 +227,7 @@ export class PokeMatchRoom extends Room {
       legendaryEventEnabled: true,
       wormsPerPlayer: sanitizeWormsPerPlayer(options.wormsPerPlayer),
       balanceTeams: typeof options.balanceTeams === 'boolean' ? options.balanceTeams : true,
+      customBots: mode === 'custom' ? sanitizeCustomBots(options.customBots, []) : [],
     };
 
     roomRegistry.registerKickHandler(this.roomId, {
