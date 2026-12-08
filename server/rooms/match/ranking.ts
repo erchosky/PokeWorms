@@ -1,5 +1,6 @@
 import { GameEngine } from '../../../src/engine/GameEngine';
 import { LobbyPlayerInfo, OnlineTeamSide } from '../../../src/net/protocol';
+import { isQueueMode } from '../../../src/net/onlineTeams';
 import { accountStore, RankedParticipantInput } from '../../storage/AccountStore';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 
@@ -8,7 +9,9 @@ export function recordMatchRanking(
   eng: GameEngine | null = matchRoom.engine,
 ): void {
   // STRICT RANKED RULE: ONLY matched Ranked matches with NO bots and real humans on both teams affect ELO!
-  if (!matchRoom.isRankedMatch || matchRoom.matchHadBots) {
+  // Ranked only exists for the two-sided queue modes (custom rooms are never ranked)
+  const mode = matchRoom.settings.mode;
+  if (!matchRoom.isRankedMatch || matchRoom.matchHadBots || !isQueueMode(mode)) {
     matchRoom.lastRankingDeltas = [];
     return;
   }
@@ -85,14 +88,14 @@ export function recordMatchRanking(
         excluded = true;
       } else if (totalTurns >= 3 && durationSec >= 30) {
         matchRoom.abandonedPlayerIds.add(p.playerId);
-        accountStore.applyAbandonPenalty(p.playerId, matchRoom.settings.mode);
+        accountStore.applyAbandonPenalty(p.playerId, mode);
         abandoned = true;
       }
     }
     return {
       playerId: p.playerId,
       displayName: p.name,
-      teamIndex: p.teamIndex,
+      teamIndex: (p.teamIndex === 1 ? 1 : 0) as OnlineTeamSide,
       damageDealt: exact?.damageDealt ?? 0,
       kos: exact?.kos ?? 0,
       abandoned,
@@ -107,7 +110,7 @@ export function recordMatchRanking(
       return;
     }
     matchRoom.lastRankingDeltas = accountStore.recordRankedMatch(
-      matchRoom.settings.mode,
+      mode,
       participants,
       surrendered === 0 ? 1 : 0,
       false,
@@ -117,7 +120,7 @@ export function recordMatchRanking(
   }
 
   matchRoom.lastRankingDeltas = accountStore.recordRankedMatch(
-    matchRoom.settings.mode,
+    mode,
     participants,
     winnerTeamIndex,
     summary.isDraw,

@@ -1,4 +1,4 @@
-import { TournamentBracketState, TournamentMatchSlot } from '../../src/net/protocol';
+import { OnlineRoomMode, TournamentBracketState, TournamentMatchSlot } from '../../src/net/protocol';
 
 export interface TournamentSeedPlayer {
   playerId: string;
@@ -16,19 +16,19 @@ const BRACKET_SEED_ORDER_8 = [0, 7, 3, 4, 1, 6, 2, 5];
  */
 export class TournamentManager {
   private state: TournamentBracketState | null = null;
-  private previousRoomMode: '1v1' | '4v4' | null = null;
+  private previousRoomMode: OnlineRoomMode | null = null;
   private previousFillWithBots: boolean | null = null;
 
   isActive(): boolean {
     return Boolean(this.state?.active);
   }
 
-  getPreviousRoomSettings(): { mode: '1v1' | '4v4'; fillWithBots: boolean } | null {
+  getPreviousRoomSettings(): { mode: OnlineRoomMode; fillWithBots: boolean } | null {
     if (!this.previousRoomMode || this.previousFillWithBots === null) return null;
     return { mode: this.previousRoomMode, fillWithBots: this.previousFillWithBots };
   }
 
-  setPreviousRoomSettings(mode: '1v1' | '4v4', fillWithBots: boolean): void {
+  setPreviousRoomSettings(mode: OnlineRoomMode, fillWithBots: boolean): void {
     if (!this.previousRoomMode) {
       this.previousRoomMode = mode;
       this.previousFillWithBots = fillWithBots;

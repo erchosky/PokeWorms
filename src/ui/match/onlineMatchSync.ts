@@ -102,4 +102,14 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
       pingsRef.current = [...pingsRef.current.slice(-5), ping];
     },
   });
+
+  // Driving your own worm: no playout delay (it is predicted locally). Watching: smooth playback.
+  onlineClient.setPlayoutModeProvider(() => {
+    const phase = engine.turnMachine.phase;
+    const driving =
+      engine.localPlayerId !== null &&
+      (phase === 'PLAYER_CONTROL' || phase === 'CHARGING' || phase === 'RETREAT') &&
+      engine.canPlayerControl(engine.localPlayerId);
+    return driving ? 'live' : 'smooth';
+  });
 }

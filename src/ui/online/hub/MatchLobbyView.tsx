@@ -4,7 +4,6 @@ import {
   Bot,
   Check,
   Copy,
-  Crown,
   Dices,
   Globe,
   KeyRound,
@@ -15,27 +14,25 @@ import {
   Send,
   Share2,
   Unlock,
-  UserMinus,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { BIOMES, TOPOGRAPHIES } from '../../../data/biomes';
 import { HELD_ITEMS, HeldItemId } from '../../../data/heldItems';
 import { HeldItemSpriteIcon } from '../../AssetIcons';
-import { POKEMON_SKINS } from '../../../data/pokemonSkins';
 import { MATCH_SCHEMES } from '../../../data/schemes';
 import { getLoadedOnlineClient } from '../../../net/onlineRuntime';
-import { LobbyPlayerInfo, OnlineGameMode } from '../../../net/protocol';
+import { OnlineRoomMode } from '../../../net/protocol';
+import { onlineTeamStyle, roomModeLabel } from '../../../net/onlineTeams';
 import { ConfirmDialog } from '../../ModalDialog';
 import { TournamentBracketPanel } from '../TournamentBracketPanel';
 import { useOnlineStore } from '../../../store/useOnlineStore';
 import { MapPreviewCanvas } from '../../MapPreviewCanvas';
-import { PingBars } from '../../OnlineMatchOverlay';
 import { InviteFriendsStrip } from '../../OnlineSocialPanels';
 import { QrCodeSvg } from '../../QrCodeSvg';
-import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 import { formatRoomCode, buildInviteUrl } from './hubFormat';
 import { TrainerChip, TrainerProfileModal } from './TrainerProfileModal';
+import { CustomRulesFields } from './CustomRulesFields';
+import { LobbyTeamsBoard } from './LobbyTeamsBoard';
 
 // ==================== VIEW 1: MATCH LOBBY ====================
 
@@ -70,9 +67,8 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const mySessionId = getLoadedOnlineClient()?.getMatchSessionId() ?? null;
   const me = lobby.players.find((p) => p.playerId === playerId);
   const isHost = lobby.hostSessionId === mySessionId;
-  const maxPerTeam = lobby.settings.mode === '1v1' ? 1 : 4;
-  const team0 = lobby.players.filter((p) => p.teamIndex === 0);
-  const team1 = lobby.players.filter((p) => p.teamIndex === 1);
+  const isCustom = lobby.settings.mode === 'custom';
+  const canEdit = isHost && lobby.phase === 'lobby';
   const inviteUrl = buildInviteUrl('sala', lobby.roomCode);
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const mapSeed = lobby.settings.mapSeed ?? 1337;
@@ -92,7 +88,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
     try {
       await navigator.share({
         title: 'PokéWorms · ¡Únete a mi sala!',
-        text: `Entra a mi sala ${lobby.settings.mode.toUpperCase()} con el código ${lobby.roomCode}`,
+        text: `Entra a mi sala ${roomModeLabel(lobby.settings.mode)} con el código ${lobby.roomCode}`,
         url: inviteUrl,
       });
     } catch {
@@ -110,149 +106,6 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const allReadyCount = lobby.players.filter((p) => p.connected && p.ready).length;
   const connectedHumans = lobby.players.filter((p) => p.connected).length;
 
-  const renderTeamColumn = (
-    title: string,
-    teamIdx: 0 | 1,
-    accentBg: string,
-    accentText: string,
-    players: LobbyPlayerInfo[],
-  ) => {
-    const slots = Array.from({ length: maxPerTeam }, (_, idx) => players[idx] ?? null);
-    const canJoinTeam =
-      me &&
-      me.teamIndex !== teamIdx &&
-      players.length < maxPerTeam &&
-      lobby.phase === 'lobby';
-
-    return (
-      <div className="bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 short:p-2.5 flex flex-col gap-2.5 short:gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className={`w-3.5 h-3.5 rounded-full ${accentBg} border-2 border-slate-950`} />
-            <h2 className={`font-black text-base uppercase tracking-wide ${accentText}`}>
-              {title}
-            </h2>
-            <span className="text-xs font-extrabold text-slate-300">
-              ({players.length}/{maxPerTeam})
-            </span>
-          </div>
-          {canJoinTeam && (
-            <button
-              type="button"
-              onClick={() => switchTeam(teamIdx)}
-              className="min-h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-black text-amber-300 border border-slate-600 cursor-pointer"
-            >
-              Unirme aquí
-            </button>
-          )}
-        </div>
-
-        <div className="space-y-2 short:space-y-1.5">
-          {slots.map((slot, idx) =>
-            slot ? (
-              <div
-                key={slot.playerId}
-                className={`flex items-center gap-2 sm:gap-3 p-2 sm:p-2.5 rounded-xl border ${
-                  slot.playerId === playerId
-                    ? 'bg-slate-800/95 border-amber-400/80'
-                    : 'bg-slate-800/65 border-slate-700'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <WormPreviewCanvas
-                    skinId={slot.skinId}
-                    size={42}
-                    celebrating={slot.ready}
-                    animate={slot.ready}
-                    className="shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-black text-xs sm:text-sm text-white truncate">
-                        {slot.name}
-                      </span>
-                      {slot.isHost && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[0.625rem] font-black">
-                          <Crown className="w-3 h-3" aria-hidden="true" /> HOST
-                        </span>
-                      )}
-                      {slot.partyCode && (
-                        <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 text-[0.625rem] font-black">
-                          GRUPO {slot.partyCode}
-                        </span>
-                      )}
-                      {slot.playerId === playerId && (
-                        <span className="text-[0.625rem] font-black text-sky-300">(TÚ)</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                      {slot.tier && (
-                        <span
-                          className="px-1.5 py-0.5 rounded bg-slate-950 border text-[0.5625rem] font-black"
-                          style={{
-                            borderColor: slot.tier.color,
-                            color: slot.tier.color,
-                          }}
-                        >
-                          {slot.tier.label} · {slot.elo ?? 1000}
-                        </span>
-                      )}
-                      <span className="text-[0.625rem] font-bold text-slate-300">
-                        {POKEMON_SKINS.find((s) => s.id === slot.skinId)?.name}
-                      </span>
-                      <PingBars ms={playerPings[slot.playerId] ?? slot.pingMs} compact />
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`px-2 py-1 rounded-lg text-[0.625rem] sm:text-[0.6875rem] font-black text-center ${
-                      slot.ready
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-slate-700 text-slate-200'
-                    }`}
-                  >
-                    {slot.ready ? 'LISTO' : 'ESPERANDO'}
-                  </span>
-                  {isHost && !lobby.isMatchedRoom && lobby.phase === 'lobby' && slot.playerId !== playerId && (
-                    <button
-                      type="button"
-                      onClick={() => setPendingKick({ playerId: slot.playerId, name: slot.name })}
-                      title={`Expulsar a ${slot.name}`}
-                      aria-label={`Expulsar a ${slot.name}`}
-                      className="p-1.5 rounded-lg bg-rose-900/70 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/60 cursor-pointer"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div
-                key={`empty_${teamIdx}_${idx}`}
-                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-dashed border-slate-700/80 bg-slate-950/40 text-xs font-bold text-slate-300"
-              >
-                <span className="inline-flex items-center gap-2">
-                  {lobby.settings.fillWithBots ? (
-                    <>
-                      <Bot className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                      <span className="text-sky-300">Bot CPU (auto)</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-                      <span>Hueco libre...</span>
-                    </>
-                  )}
-                </span>
-              </div>
-            ),
-          )}
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div className="relative w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col safe-screen safe-screen-tight-y">
       {/* Full-Screen 3-2-1 Countdown Overlay with Map Preview! */}
@@ -264,7 +117,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
         >
           <div className="animate-pop-in max-w-lg w-full bg-slate-900 rounded-3xl comic-border p-6 text-center space-y-4">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-widest">
-              ¡TODOS A SUS PUESTOS! · {lobby.settings.mode.toUpperCase()}
+              ¡TODOS A SUS PUESTOS! · {roomModeLabel(lobby.settings.mode)}
               {lobby.isRankedMatch ? ' · RANKED' : ''}
             </span>
 
@@ -304,7 +157,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[0.6875rem] uppercase">
-              {lobby.settings.mode === '1v1' ? '1 VS 1' : '4 VS 4'}
+              {lobby.settings.mode === '1v1' ? '1 VS 1' : lobby.settings.mode === '4v4' ? '4 VS 4' : 'Personalizada'}
             </span>
             <span
               className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-black ${
@@ -445,11 +298,18 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
             </div>
           )}
 
-          {/* Teams side by side (also on landscape phones) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 short:gap-2">
-            {renderTeamColumn('Equipo Rojo', 0, 'bg-rose-500', 'text-rose-400', team0)}
-            {renderTeamColumn('Equipo Azul', 1, 'bg-sky-500', 'text-sky-400', team1)}
-          </div>
+          {/* Teams: Red vs Blue side by side, or the custom room's colored teams (also on landscape phones) */}
+          <LobbyTeamsBoard
+            lobby={lobby}
+            myPlayerId={playerId}
+            playerPings={playerPings}
+            onSwitchTeam={switchTeam}
+            onKick={
+              isHost && !lobby.isMatchedRoom && lobby.phase === 'lobby'
+                ? (p) => setPendingKick({ playerId: p.playerId, name: p.name })
+                : undefined
+            }
+          />
 
           <InviteFriendsStrip />
 
@@ -531,22 +391,25 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
               <label className="space-y-1">
                 <span className="font-bold text-slate-300 block">Modo</span>
                 <select
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   value={lobby.settings.mode}
                   onChange={(e) =>
-                    updateSettings({ mode: e.target.value as OnlineGameMode })
+                    updateSettings({ mode: e.target.value as OnlineRoomMode })
                   }
                   className="w-full min-h-11 px-2.5 rounded-xl bg-slate-800 border border-slate-700 font-bold text-white disabled:opacity-50"
                 >
                   <option value="1v1">1 vs 1 (3 gusanos c/u)</option>
                   <option value="4v4">4 vs 4 (8 jugadores)</option>
+                  {(lobby.settings.privacy === 'private' || isCustom) && (
+                    <option value="custom">Personalizada (equipos libres)</option>
+                  )}
                 </select>
               </label>
 
               <label className="space-y-1">
                 <span className="font-bold text-slate-300 block">Esquema</span>
                 <select
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   value={lobby.settings.scheme}
                   onChange={(e) =>
                     updateSettings({
@@ -566,7 +429,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
               <label className="space-y-1">
                 <span className="font-bold text-slate-300 block">Bioma</span>
                 <select
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   value={lobby.settings.biome}
                   onChange={(e) =>
                     updateSettings({
@@ -586,7 +449,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
               <label className="space-y-1">
                 <span className="font-bold text-slate-300 block">Relieve</span>
                 <select
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   value={lobby.settings.topography}
                   onChange={(e) =>
                     updateSettings({
@@ -604,13 +467,23 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
               </label>
             </div>
 
+            {isCustom && (
+              <CustomRulesFields
+                wormsPerPlayer={lobby.settings.wormsPerPlayer ?? 3}
+                balanceTeams={lobby.settings.balanceTeams !== false}
+                disabled={!canEdit}
+                onChange={updateSettings}
+              />
+            )}
+
             <label className="flex items-center justify-between min-h-11 px-2.5 rounded-xl bg-slate-800/70 border border-slate-700 cursor-pointer">
               <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
-                <Bot className="w-4 h-4 text-sky-400" aria-hidden="true" /> Rellenar huecos con Bots
+                <Bot className="w-4 h-4 text-sky-400" aria-hidden="true" />{' '}
+                {isCustom ? 'Equipo CPU' : 'Rellenar huecos con Bots'}
               </span>
               <input
                 type="checkbox"
-                disabled={!isHost || lobby.phase !== 'lobby'}
+                disabled={!canEdit}
                 checked={lobby.settings.fillWithBots}
                 onChange={(e) =>
                   updateSettings({ fillWithBots: e.target.checked })
@@ -624,7 +497,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                 <span>⏱️ Reloj Ajedrez</span>
                 <input
                   type="checkbox"
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   checked={Boolean(lobby.settings.chessClockEnabled)}
                   onChange={(e) =>
                     updateSettings({ chessClockEnabled: e.target.checked })
@@ -636,7 +509,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                 <span>🌟 Legendario</span>
                 <input
                   type="checkbox"
-                  disabled={!isHost || lobby.phase !== 'lobby'}
+                  disabled={!canEdit}
                   checked={lobby.settings.legendaryEventEnabled !== false}
                   onChange={(e) =>
                     updateSettings({ legendaryEventEnabled: e.target.checked })
@@ -661,11 +534,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                     <>
                       <span
                         className={`font-black ${
-                          m.teamIndex === 0
-                            ? 'text-rose-400'
-                            : m.teamIndex === 1
-                              ? 'text-sky-400'
-                              : 'text-amber-300'
+                          m.teamIndex >= 0 ? onlineTeamStyle(m.teamIndex).textClass : 'text-amber-300'
                         }`}
                       >
                         {m.senderName}:{' '}

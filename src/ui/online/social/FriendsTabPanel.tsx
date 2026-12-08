@@ -4,6 +4,7 @@ import { getRankTierForElo } from '../../../net/protocol';
 import { useOnlineStore } from '../../../store/useOnlineStore';
 import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 import { PRESENCE_META } from './presenceMeta';
+import { roomModeLabel } from '../../../net/onlineTeams';
 
 export function FriendsTabPanel({
   onGoToAccount,
@@ -77,7 +78,7 @@ export function FriendsTabPanel({
                     <p className="text-sm font-black text-white">
                       {inv.fromName} te invita a{' '}
                       <span className="text-amber-300">
-                        {inv.kind === 'party' ? 'su Grupo' : 'su Sala'} {inv.mode.toUpperCase()}
+                        {inv.kind === 'party' ? 'su Grupo' : 'su Sala'} {roomModeLabel(inv.mode)}
                       </span>
                     </p>
                     <p className="text-[0.6875rem] font-bold text-slate-400">Código: {inv.code}</p>

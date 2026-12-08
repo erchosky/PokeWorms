@@ -4,12 +4,13 @@ import {
   LobbyPlayerInfo,
   LobbySnapshot,
   OnlineChatMessage,
-  OnlineTeamSide,
+  OnlineTeamIndex,
   SurrenderVoteState,
 } from '../../../src/net/protocol';
+import { firstEmptyTeamSlot, isCustomMode, roomModeLabel, teamSlotsFor } from '../../../src/net/onlineTeams';
 import { presenceRegistry } from '../../presenceRegistry';
 import { roomRegistry } from '../../roomRegistry';
-import { maxPerTeamFor, randomSeed } from './roomShared';
+import { maxPerTeamFor, maxPlayersFor, randomSeed } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as matchSys from './matchLifecycle';
 
@@ -36,23 +37,75 @@ export function reassignHost(matchRoom: PokeMatchRoom): void {
   }
 }
 
-export function rebalanceTeamsForMode(matchRoom: PokeMatchRoom): void {
-  const cap = maxPerTeamFor(matchRoom.settings.mode);
-  const list = Array.from(matchRoom.players.values());
-  let c0 = 0;
-  let c1 = 0;
-  for (const p of list) {
-    if (p.teamIndex === 0 && c0 < cap) {
-      c0++;
-    } else if (p.teamIndex === 1 && c1 < cap) {
-      c1++;
-    } else if (c0 < cap) {
-      p.teamIndex = 0;
-      c0++;
-    } else {
-      p.teamIndex = 1;
-      c1++;
+/**
+ * Team slot for a player entering the lobby. Custom rooms default to a fresh team of their own
+ * (free-for-all), so teaming up is always an explicit choice; two-sided rooms fill the smaller side.
+ */
+export function pickJoinTeamIndex(
+  matchRoom: PokeMatchRoom,
+  requested?: OnlineTeamIndex,
+): OnlineTeamIndex {
+  const mode = matchRoom.settings.mode;
+  const cap = maxPerTeamFor(mode);
+  const counts = teamCounts(matchRoom);
+  if (
+    typeof requested === 'number' &&
+    Number.isInteger(requested) &&
+    requested >= 0 &&
+    requested < teamSlotsFor(mode) &&
+    (counts.get(requested) ?? 0) < cap
+  ) {
+    return requested;
+  }
+  if (isCustomMode(mode)) {
+    const empty = firstEmptyTeamSlot(mode, counts.keys());
+    if (empty !== null) return empty;
+    // Every slot taken: the smallest team that still has room
+    let best = 0;
+    for (let i = 0; i < teamSlotsFor(mode); i++) {
+      if ((counts.get(i) ?? 0) < (counts.get(best) ?? 0)) best = i;
     }
+    return best;
+  }
+  return (counts.get(0) ?? 0) <= (counts.get(1) ?? 0) ? 0 : 1;
+}
+
+export function teamCounts(matchRoom: PokeMatchRoom): Map<OnlineTeamIndex, number> {
+  const counts = new Map<OnlineTeamIndex, number>();
+  for (const p of matchRoom.players.values()) {
+    counts.set(p.teamIndex, (counts.get(p.teamIndex) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** After a mode change: squeeze everyone into the slots/caps the new mode allows. */
+export function rebalanceTeamsForMode(matchRoom: PokeMatchRoom): void {
+  const mode = matchRoom.settings.mode;
+  const cap = maxPerTeamFor(mode);
+  const slots = teamSlotsFor(mode);
+  const counts = new Map<OnlineTeamIndex, number>();
+  const overflow: LobbyPlayerInfo[] = [];
+  for (const p of matchRoom.players.values()) {
+    const n = counts.get(p.teamIndex) ?? 0;
+    if (p.teamIndex < slots && n < cap) {
+      counts.set(p.teamIndex, n + 1);
+    } else {
+      overflow.push(p);
+    }
+  }
+  for (const p of overflow) {
+    let target = 0;
+    let best = Infinity;
+    for (let i = 0; i < slots; i++) {
+      const n = counts.get(i) ?? 0;
+      if (n < cap && n < best) {
+        best = n;
+        target = i;
+      }
+    }
+    p.teamIndex = target;
+    p.ready = false;
+    counts.set(target, (counts.get(target) ?? 0) + 1);
   }
 }
 
@@ -60,12 +113,15 @@ export function validateCanStart(matchRoom: PokeMatchRoom): string | null {
   const connected = Array.from(matchRoom.players.values()).filter((p) => p.connected);
   if (connected.length === 0) return 'No hay jugadores conectados.';
 
-  if (!matchRoom.settings.fillWithBots) {
-    const team0 = connected.filter((p) => p.teamIndex === 0);
-    const team1 = connected.filter((p) => p.teamIndex === 1);
-    if (team0.length === 0 || team1.length === 0) {
-      return 'Necesitas al menos 1 jugador en cada equipo (o activa "Rellenar con Bots").';
+  const distinctTeams = new Set(connected.map((p) => p.teamIndex)).size;
+  if (isCustomMode(matchRoom.settings.mode)) {
+    if (distinctTeams < 2 && !matchRoom.settings.fillWithBots) {
+      return 'Hacen falta al menos 2 equipos: que alguien vaya solo o activa "Equipo CPU".';
     }
+    return null;
+  }
+  if (!matchRoom.settings.fillWithBots && distinctTeams < 2) {
+    return 'Necesitas al menos 1 jugador en cada equipo (o activa "Rellenar con Bots").';
   }
   return null;
 }
@@ -82,10 +138,8 @@ export function beginCountdown(matchRoom: PokeMatchRoom, seconds: number): void 
   matchRoom.countdownSeconds = seconds;
   matchRoom.rematchVotes.clear();
   matchRoom.stayAsTeamVotes.clear();
-  matchRoom.stayPartyInfoByTeam[0] = null;
-  matchRoom.stayPartyInfoByTeam[1] = null;
-  matchRoom.stayPartyCreatingByTeam[0] = false;
-  matchRoom.stayPartyCreatingByTeam[1] = false;
+  matchRoom.stayPartyInfoByTeam.clear();
+  matchRoom.stayPartyCreatingByTeam.clear();
   syncRegistry(matchRoom);
   broadcastLobbyState(matchRoom);
 
@@ -125,17 +179,14 @@ export function resetToLobby(matchRoom: PokeMatchRoom): void {
   matchRoom.pendingCarves = [];
   matchRoom.pendingEvents = [];
   matchRoom.lastRankingDeltas = [];
-  matchRoom.surrenderVotes[0] = null;
-  matchRoom.surrenderVotes[1] = null;
+  clearSurrenderTimers(matchRoom);
   matchRoom.afkTakenOverIds.clear();
   matchRoom.initialMatchInitSent.clear();
   matchRoom.phase = 'lobby';
   matchRoom.rematchVotes.clear();
   matchRoom.stayAsTeamVotes.clear();
-  matchRoom.stayPartyCreatingByTeam[0] = false;
-  matchRoom.stayPartyCreatingByTeam[1] = false;
-  matchRoom.stayPartyInfoByTeam[0] = null;
-  matchRoom.stayPartyInfoByTeam[1] = null;
+  matchRoom.stayPartyCreatingByTeam.clear();
+  matchRoom.stayPartyInfoByTeam.clear();
   matchRoom.settings.mapSeed = randomSeed();
   presenceRegistry.clearActiveMatchesForRoom(matchRoom.roomId);
 
@@ -147,7 +198,7 @@ export function resetToLobby(matchRoom: PokeMatchRoom): void {
     presenceRegistry.setStatus(
       p.playerId,
       'in_lobby',
-      `En sala ${matchRoom.settings.mode.toUpperCase()}`,
+      roomStatusLabel(matchRoom),
       !matchRoom.isMatchedRoom
         ? {
             kind: 'room',
@@ -166,7 +217,7 @@ export function resetToLobby(matchRoom: PokeMatchRoom): void {
 export function getLobbySnapshot(
   matchRoom: PokeMatchRoom,
   includeChat: boolean = false,
-  viewerTeamIndex?: OnlineTeamSide,
+  viewerTeamIndex?: OnlineTeamIndex,
   isSpectatorViewer: boolean = false,
 ): LobbySnapshot {
   const partyLabelMap = new Map<string, string>();
@@ -187,15 +238,18 @@ export function getLobbySnapshot(
     });
   }
 
-  // Hide rival team's surrender votes AND hide all surrender votes from spectators!
-  const activeSurrenderMap: Partial<Record<OnlineTeamSide, SurrenderVoteState>> = {};
+  // Hide rival teams' surrender votes AND hide all surrender votes from spectators!
+  const activeSurrenderMap: Partial<Record<OnlineTeamIndex, SurrenderVoteState>> = {};
+  let ownSurrenderVote: SurrenderVoteState | null = null;
   if (!isSpectatorViewer) {
     if (viewerTeamIndex !== undefined) {
-      const own = matchRoom.surrenderVotes[viewerTeamIndex];
-      if (own) activeSurrenderMap[viewerTeamIndex] = own;
+      ownSurrenderVote = matchRoom.surrenderVotes.get(viewerTeamIndex) ?? null;
+      if (ownSurrenderVote) activeSurrenderMap[viewerTeamIndex] = ownSurrenderVote;
     } else {
-      if (matchRoom.surrenderVotes[0]) activeSurrenderMap[0] = matchRoom.surrenderVotes[0];
-      if (matchRoom.surrenderVotes[1]) activeSurrenderMap[1] = matchRoom.surrenderVotes[1];
+      for (const [team, vote] of matchRoom.surrenderVotes) {
+        activeSurrenderMap[team] = vote;
+        ownSurrenderVote ??= vote;
+      }
     }
   }
 
@@ -215,29 +269,30 @@ export function getLobbySnapshot(
     ...(includeChat && !isSpectatorViewer ? { chat: [...matchRoom.chat] } : {}),
     rematchVotes: Array.from(matchRoom.rematchVotes),
     stayAsTeamVotes: Array.from(matchRoom.stayAsTeamVotes),
-    surrenderVote: isSpectatorViewer
-      ? null
-      : viewerTeamIndex !== undefined
-        ? matchRoom.surrenderVotes[viewerTeamIndex] ?? null
-        : matchRoom.surrenderVotes[0] ?? matchRoom.surrenderVotes[1] ?? null,
+    surrenderVote: ownSurrenderVote,
     surrenderVotes: activeSurrenderMap,
   };
 }
 
 export function broadcastLobbyState(matchRoom: PokeMatchRoom, except?: Client): void {
-  // Always deliver spectators a clean snapshot without team surrender votes!
-  if (matchRoom.surrenderVotes[0] || matchRoom.surrenderVotes[1] || matchRoom.spectators.size > 0) {
-    const snap0 = getLobbySnapshot(matchRoom, false, 0, false);
-    const snap1 = getLobbySnapshot(matchRoom, false, 1, false);
-    const snapSpec = getLobbySnapshot(matchRoom, false, undefined, true);
+  // Per-team views while any surrender vote is open; spectators always get a clean snapshot
+  if (matchRoom.surrenderVotes.size > 0 || matchRoom.spectators.size > 0) {
+    const byTeam = new Map<OnlineTeamIndex, LobbySnapshot>();
+    let snapSpec: LobbySnapshot | null = null;
     for (const c of matchRoom.clients) {
       if (except && c.sessionId === except.sessionId) continue;
       if (matchRoom.spectators.has(c.sessionId)) {
+        snapSpec ??= getLobbySnapshot(matchRoom, false, undefined, true);
         c.send('lobby_state', snapSpec);
         continue;
       }
-      const p = matchRoom.getPlayerByClient(c);
-      c.send('lobby_state', p?.teamIndex === 1 ? snap1 : snap0);
+      const team = matchRoom.getPlayerByClient(c)?.teamIndex ?? 0;
+      let snap = byTeam.get(team);
+      if (!snap) {
+        snap = getLobbySnapshot(matchRoom, false, team, false);
+        byTeam.set(team, snap);
+      }
+      c.send('lobby_state', snap);
     }
     return;
   }
@@ -259,7 +314,7 @@ export function syncRegistry(matchRoom: PokeMatchRoom): void {
       roomCode: matchRoom.settings.roomCode,
       mode: matchRoom.settings.mode,
       playersCount: connectedCount,
-      maxPlayers: maxPerTeamFor(matchRoom.settings.mode) * 2,
+      maxPlayers: maxPlayersFor(matchRoom.settings.mode),
       phase: matchRoom.phase,
       biome: matchRoom.settings.biome,
       hostName,
@@ -273,7 +328,7 @@ export function pushChat(
   matchRoom: PokeMatchRoom,
   senderId: string | undefined,
   senderName: string,
-  teamIndex: OnlineTeamSide | -1,
+  teamIndex: OnlineTeamIndex | -1,
   text: string,
   system: boolean,
   except?: Client,
@@ -319,14 +374,12 @@ export function pushThrottledJoinLeaveChat(
 }
 
 export function clearSurrenderTimers(matchRoom: PokeMatchRoom): void {
-  if (matchRoom.surrenderTimers[0]) {
-    clearTimeout(matchRoom.surrenderTimers[0]);
-    matchRoom.surrenderTimers[0] = null;
-  }
-  if (matchRoom.surrenderTimers[1]) {
-    clearTimeout(matchRoom.surrenderTimers[1]);
-    matchRoom.surrenderTimers[1] = null;
-  }
-  matchRoom.surrenderVotes[0] = null;
-  matchRoom.surrenderVotes[1] = null;
+  for (const timer of matchRoom.surrenderTimers.values()) clearTimeout(timer);
+  matchRoom.surrenderTimers.clear();
+  matchRoom.surrenderVotes.clear();
+}
+
+/** Presence line shown to friends ("En sala 4V4", "En sala Personalizada"). */
+export function roomStatusLabel(matchRoom: PokeMatchRoom): string {
+  return `En sala ${roomModeLabel(matchRoom.settings.mode)}`;
 }

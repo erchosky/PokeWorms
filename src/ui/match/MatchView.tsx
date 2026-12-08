@@ -747,6 +747,7 @@ export function MatchView() {
       musicSequencer.setUrgency(false);
       renderer.dispose();
       if (isOnline && onlineClient) {
+        onlineClient.setPlayoutModeProvider(null);
         onlineClient.setMatchHandlers({});
       }
       if (victoryTimeoutRef.current !== null) {

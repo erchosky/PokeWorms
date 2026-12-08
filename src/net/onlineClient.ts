@@ -16,13 +16,15 @@ import {
   MatchHistoryRecord,
   OnlineGameMode,
   OnlineQueueType,
+  OnlineRoomMode,
   OnlineRoomPrivacy,
-  OnlineTeamSide,
+  OnlineTeamIndex,
   PROTOCOL_VERSION,
   PublicRoomListing,
   QuickEmoteId,
   ServerHealthInfo,
   TerrainCarveOp,
+  WireStateSync,
 } from './protocol';
 import {
   getDefaultServerUrl,
@@ -45,6 +47,7 @@ import {
 import * as httpApi from './client/httpApi';
 import * as partyConn from './client/partyConnection';
 import * as matchConn from './client/matchConnection';
+import { PlayoutMode, SnapshotPlayoutBuffer } from './client/snapshotPlayout';
 export type { OnlineMatchHandlers, OnlineLifecycleHandlers } from './client/clientCore';
 export { HttpStatusError, toWsEndpoint, toHttpEndpoint } from './client/clientCore';
 
@@ -61,6 +64,9 @@ export class OnlineClientManager {
   private lastAimSentAt = 0;
   pendingAim: { wx: number; wy: number } | null = null;
   aimFlushTimer: number | null = null;
+
+  /** Smooths the 20 Hz state stream against network jitter (see snapshotPlayout.ts). */
+  statePlayout = new SnapshotPlayoutBuffer<WireStateSync>((sync) => matchConn.deliverStateSync(this, sync));
 
   // Buffer terrain carves arriving between match_init and MatchView mount (fixes terrain desync!)
   pendingTerrainOps: TerrainCarveOp[] = [];
@@ -87,6 +93,11 @@ export class OnlineClientManager {
 
   setLifecycleHandlers(handlers: OnlineLifecycleHandlers): void {
     this.lifecycle = handlers;
+  }
+
+  /** The match view tells the buffer when the local player is driving their worm (no added delay). */
+  setPlayoutModeProvider(provider: (() => PlayoutMode) | null): void {
+    this.statePlayout.setModeProvider(provider);
   }
 
   setMatchHandlers(handlers: OnlineMatchHandlers): void {
@@ -274,7 +285,7 @@ export class OnlineClientManager {
     friendId: string,
     kind: 'party' | 'room',
     code: string,
-    mode: OnlineGameMode,
+    mode: OnlineRoomMode,
   ): Promise<GameInviteEntry> {
     return httpApi.inviteFriend(this, friendId, kind, code, mode);
   }
@@ -369,7 +380,7 @@ export class OnlineClientManager {
   }
 
   createMatchRoom(
-    mode: OnlineGameMode,
+    mode: OnlineRoomMode,
     privacy: OnlineRoomPrivacy,
     fillWithBots: boolean = true,
   ): Promise<void> {
@@ -382,7 +393,7 @@ export class OnlineClientManager {
 
   joinMatchRoomById(
     roomId: string,
-    extra?: { teamIndex?: OnlineTeamSide; partyCode?: string; spectate?: boolean },
+    extra?: { teamIndex?: OnlineTeamIndex; partyCode?: string; spectate?: boolean },
     preservePartyOnFailure: boolean = false,
   ): Promise<void> {
     return matchConn.joinMatchRoomById(this, roomId, extra, preservePartyOnFailure);
@@ -396,7 +407,8 @@ export class OnlineClientManager {
     return matchConn.spectateMatchRoomByCode(this, code);
   }
 
-  switchTeam(teamIndex: OnlineTeamSide): void {
+  /** Join a team slot, or 'solo' for the first empty team (custom rooms). */
+  switchTeam(teamIndex: OnlineTeamIndex | 'solo'): void {
     this.matchRoom?.send('switch_team', { teamIndex });
   }
 

@@ -1,5 +1,5 @@
 import { Application } from 'express';
-import { OnlineGameMode } from '../../src/net/protocol';
+import { OnlineGameMode, OnlineRoomMode } from '../../src/net/protocol';
 import { presenceRegistry } from '../presenceRegistry';
 import { roomRegistry } from '../roomRegistry';
 import { rateLimiter } from '../security/RateLimiter';
@@ -126,7 +126,7 @@ export function mountSocialRoutes(app: Application): void {
       friendId?: string;
       kind?: 'party' | 'room';
       code?: string;
-      mode?: OnlineGameMode;
+      mode?: OnlineRoomMode;
     };
     const cleanCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
     if (
@@ -170,7 +170,8 @@ export function mountSocialRoutes(app: Application): void {
       fromSkinId: acc.skinId,
       kind,
       code: cleanCode,
-      mode: mode === '1v1' ? '1v1' : '4v4',
+      // Parties are always 1v1/4v4; rooms may also be custom
+      mode: kind === 'room' && mode === 'custom' ? 'custom' : mode === '1v1' ? '1v1' : '4v4',
     });
     res.json({ invite });
   });

@@ -17,7 +17,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src tests server"
+    "lint": "eslint src tests server scripts",
+    "loadtest": "tsx scripts/loadTest.ts"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ChatChannel, QUICK_EMOTES, QuickEmoteId } from '../net/protocol';
 import { useOnlineStore } from '../store/useOnlineStore';
+import { onlineTeamStyle, roomModeLabel } from '../net/onlineTeams';
 
 export function PingBars({
   ms,
@@ -133,7 +134,7 @@ const OnlineChatSection = memo(function OnlineChatSection({
                   )}
                   <span
                     className={`font-black ${
-                      m.teamIndex === 0 ? 'text-rose-400' : 'text-sky-400'
+                      onlineTeamStyle(m.teamIndex).textClass
                     }`}
                   >
                     {m.senderName}:{' '}
@@ -201,7 +202,7 @@ const OnlineChatSection = memo(function OnlineChatSection({
                         )}
                         <span
                           className={`font-black ${
-                            m.teamIndex === 0 ? 'text-rose-400' : 'text-sky-400'
+                            onlineTeamStyle(m.teamIndex).textClass
                           }`}
                         >
                           {m.senderName}:{' '}
@@ -375,7 +376,7 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
             )}
           {lobby?.roomCode && (
             <span className="px-1.5 py-0.5 rounded bg-slate-950/35 text-[0.625rem] font-mono">
-              {lobby.settings.mode.toUpperCase()} · {lobby.roomCode}
+              {roomModeLabel(lobby.settings.mode)} · {lobby.roomCode}
             </span>
           )}
           <PingBars ms={myPingMs} />
