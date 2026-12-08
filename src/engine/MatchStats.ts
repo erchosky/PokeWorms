@@ -18,7 +18,12 @@ interface TeamCounter {
 
 export interface PersistedBalanceTelemetry {
   totalMatches: number;
-  weapons: Record<string, { uses: number; totalDamage: number; kos: number }>;
+  /** teamMatches/teamWins: matches in which a team used the weapon at least once, and how many it won. */
+  weapons: Record<
+    string,
+    { uses: number; totalDamage: number; kos: number; teamMatches?: number; teamWins?: number }
+  >;
+  heldItems?: Record<string, { picks: number; wins: number; kos: number }>;
   skins: Record<
     string,
     { matches: number; wins: number; kos: number; totalDamage: number; bestShot: number }
@@ -39,6 +44,7 @@ export function loadBalanceTelemetry(): PersistedBalanceTelemetry {
       totalMatches: Number(parsed.totalMatches) || 0,
       weapons: parsed.weapons ?? {},
       skins: parsed.skins ?? {},
+      heldItems: parsed.heldItems ?? {},
     };
   } catch {
     return { totalMatches: 0, weapons: {}, skins: {} };
@@ -56,6 +62,28 @@ export function saveBalanceTelemetry(summary: MatchSummary): PersistedBalanceTel
       cur.totalDamage += entry.totalDamage;
       cur.kos += entry.kos;
       data.weapons[wid] = cur;
+    }
+  }
+  if (summary.teamWeaponUses) {
+    for (const [teamId, uses] of Object.entries(summary.teamWeaponUses)) {
+      const won = !summary.isDraw && summary.winnerTeamId === teamId;
+      for (const [wid, count] of Object.entries(uses)) {
+        if (!count) continue;
+        const cur = data.weapons[wid] ?? { uses: 0, totalDamage: 0, kos: 0 };
+        cur.teamMatches = (cur.teamMatches ?? 0) + 1;
+        if (won) cur.teamWins = (cur.teamWins ?? 0) + 1;
+        data.weapons[wid] = cur;
+      }
+    }
+  }
+  if (summary.heldItemTelemetry) {
+    const items = (data.heldItems ??= {});
+    for (const [itemId, e] of Object.entries(summary.heldItemTelemetry)) {
+      const cur = items[itemId] ?? { picks: 0, wins: 0, kos: 0 };
+      cur.picks += e.picks;
+      cur.wins += e.wins;
+      cur.kos += e.kos;
+      items[itemId] = cur;
     }
   }
   if (summary.skinTelemetry) {
@@ -549,6 +577,17 @@ export class MatchStats {
       skinTelemetry[w.skinId] = existing;
     }
 
+    const heldItemTelemetry: Record<string, { picks: number; wins: number; kos: number }> = {};
+    for (let i = 0; i < worms.length; i++) {
+      const w = worms[i];
+      if (!w.heldItem || w.heldItem === 'none') continue;
+      const cur = heldItemTelemetry[w.heldItem] ?? { picks: 0, wins: 0, kos: 0 };
+      cur.picks += 1;
+      if (winner !== null && w.teamId === winner.id) cur.wins += 1;
+      cur.kos += this.wormKos.get(w.id) ?? 0;
+      heldItemTelemetry[w.heldItem] = cur;
+    }
+
     const teamWeaponUses: Record<string, Record<string, number>> = {};
     for (const t of teams) teamWeaponUses[t.id] = Object.fromEntries(this.teamWeaponUses.get(t.id) ?? []);
     const wormStats = worms.map((w) => ({
@@ -580,6 +619,7 @@ export class MatchStats {
       teamWeaponUses,
       wormStats,
       skinTelemetry,
+      heldItemTelemetry,
       humanMovedThisMatch: this.humanMovedThisMatch,
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,

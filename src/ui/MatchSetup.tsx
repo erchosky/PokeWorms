@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   BookmarkPlus,
+  ChevronDown,
   Dices,
   Lock,
   Map as MapIcon,
@@ -93,6 +94,14 @@ export function MatchSetup() {
     loadCustomSchemes(),
   );
   const [customSchemeName, setCustomSchemeName] = useState('');
+  // Cognitive load: only the essentials are visible by default; the rest lives behind a remembered toggle.
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(() => loadAdvancedSetupPref());
+  const toggleAdvanced = () => {
+    setShowAdvanced((prev) => {
+      saveAdvancedSetupPref(!prev);
+      return !prev;
+    });
+  };
 
   const allCpu = setupConfig.teams.every((t) => t.controller !== 'human');
 
@@ -111,6 +120,17 @@ export function MatchSetup() {
     );
     setTeamMember(tIdx, mIdx, { skinId });
   };
+
+  const advancedSummary = [
+    TOPOGRAPHIES.find((tp) => tp.id === setupConfig.topography)?.name ?? 'Terreno',
+    setupConfig.suddenDeathTurn ? `Muerte súbita R${setupConfig.suddenDeathTurn}` : 'Sin muerte súbita',
+    setupConfig.crateFrequency
+      ? setupConfig.crateFrequency === 1
+        ? 'Cajas cada ronda'
+        : `Cajas cada ${setupConfig.crateFrequency}`
+      : 'Sin cajas',
+    `Semilla ${setupConfig.seed}`,
+  ].join(' · ');
 
   return (
     <div className="w-full h-full bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 overflow-y-auto overscroll-contain custom-scroll safe-screen">
@@ -668,6 +688,8 @@ export function MatchSetup() {
                 })}
               </div>
 
+              {showAdvanced && (
+              <>
               {/* Topography */}
               <div>
                 <span className="text-xs font-black uppercase text-slate-400 block mb-2">
@@ -726,6 +748,8 @@ export function MatchSetup() {
                   </button>
                 </div>
               </div>
+              </>
+              )}
             </div>
 
             {/* Rules Box + Scheme Presets & Custom Scheme Saver */}
@@ -793,6 +817,31 @@ export function MatchSetup() {
                 </div>
               </div>
 
+              <button
+                type="button"
+                onClick={toggleAdvanced}
+                aria-expanded={showAdvanced}
+                aria-controls="setup-advanced-rules"
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left cursor-pointer"
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-black text-white">
+                    {showAdvanced ? 'Ocultar opciones avanzadas' : 'Opciones avanzadas'}
+                  </span>
+                  {!showAdvanced && (
+                    <span className="block text-[0.625rem] font-bold text-slate-400 truncate">
+                      {advancedSummary}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-300 shrink-0 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {showAdvanced && (
+              <div id="setup-advanced-rules" className="space-y-3.5">
               {/* Sudden Death (per full round) */}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-300">
@@ -945,10 +994,30 @@ export function MatchSetup() {
                   </div>
                 )}
               </div>
+              </div>
+              )}
             </div>
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+const ADVANCED_SETUP_KEY = 'pokeworms_setup_show_advanced';
+
+function loadAdvancedSetupPref(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(ADVANCED_SETUP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveAdvancedSetupPref(open: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(ADVANCED_SETUP_KEY, open ? '1' : '0');
+  } catch {
+    // Storage blocked (private mode): the toggle still works for this session.
+  }
 }

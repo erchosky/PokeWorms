@@ -111,6 +111,16 @@ export function detonateProjectile(engine: GameEngine, proj: ProjectileEntity): 
         ? Math.hypot(proj.x - proj.originX, proj.y - proj.originY)
         : 0;
     const awards = engine.skillshots.recordImpactShot(dist, proj.bounces ?? 0);
+    // Risk vs reward: landing a hit while on the brink (low HP or teetering over the water).
+    if (
+      attacker &&
+      attacker.alive &&
+      attacker.hp > 0 &&
+      (attacker.hp <= 25 || attacker.y >= engine.waterLevel - 45)
+    ) {
+      const clutch = engine.skillshots.recordClutchShot();
+      if (clutch) awards.push(clutch);
+    }
     for (let ai = 0; ai < awards.length; ai++) {
       const aw = awards[ai];
       engine.emitFloatingText(proj.x, proj.y - 54 - ai * 24, aw.labelEs, aw.color, 1.18);

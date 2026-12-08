@@ -225,6 +225,7 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     wind: engine.wind,
     waterLevel: engine.waterLevel,
     suddenDeathActive: engine.turnMachine.suddenDeathActive,
+    suddenDeathInRounds: engine.turnMachine.roundsUntilSuddenDeath(),
     suddenDeathVariant: engine.suddenDeathVariant,
     timeOfDay: engine.timeOfDay,
     combatLog: engine.combatLog.slice(0, 30),

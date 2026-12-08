@@ -12,10 +12,10 @@ import {
   TYPE_CHART,
   TYPE_META,
 } from '../data/typeChart';
-import { WEAPONS } from '../data/weapons';
 import { loadBalanceTelemetry } from '../engine/MatchStats';
 import { useGameStore } from '../store/useGameStore';
-import { RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
+import { RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
+import { BalanceStatsPanel } from './BalanceStatsPanel';
 import { ModalDialog } from './ModalDialog';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
@@ -78,7 +78,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
           }`}
         >
-          Telemetría de Armas ({telemetry?.totalMatches ?? 0} partidas)
+          Equilibrio ({telemetry?.totalMatches ?? 0} partidas)
         </button>
       </div>
 
@@ -204,48 +204,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
           })}
         </div>
       ) : tab === 'telemetry' ? (
-        <div className="space-y-3">
-          <p className="text-xs text-slate-300">
-            Datos locales de balance acumulados en tus partidas ({telemetry?.totalMatches ?? 0} partidas registradas).
-          </p>
-          <div className="overflow-auto max-h-[58vh] rounded-2xl border border-slate-700">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-800 text-slate-200 font-black uppercase">
-                <tr>
-                  <th scope="col" className="px-3 py-2.5">Arma</th>
-                  <th scope="col" className="px-3 py-2.5 text-center">Munición</th>
-                  <th scope="col" className="px-3 py-2.5 text-center">Usos</th>
-                  <th scope="col" className="px-3 py-2.5 text-center">Daño Total</th>
-                  <th scope="col" className="px-3 py-2.5 text-center">Daño / Uso</th>
-                  <th scope="col" className="px-3 py-2.5 text-center">KOs</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800 bg-slate-900/70">
-                {WEAPONS.map((w) => {
-                  const rec = telemetry?.weapons[w.id];
-                  const uses = rec?.uses ?? 0;
-                  const dmg = rec?.totalDamage ?? 0;
-                  const avg = uses > 0 ? Math.round(dmg / uses) : 0;
-                  return (
-                    <tr key={w.id} className="hover:bg-slate-800/50">
-                      <td className="px-3 py-2 font-black text-white flex items-center gap-2">
-                        <WeaponSpriteIcon weaponId={w.id} fallbackGlyph={w.iconGlyph} size={22} className="w-5 h-5" />
-                        <span>{w.name}</span>
-                      </td>
-                      <td className="px-3 py-2 text-center font-bold text-amber-300">
-                        {w.initialAmmo === Infinity ? '∞' : w.initialAmmo}
-                      </td>
-                      <td className="px-3 py-2 text-center tabular-nums text-slate-200">{uses}</td>
-                      <td className="px-3 py-2 text-center tabular-nums text-emerald-300 font-bold">{dmg}</td>
-                      <td className="px-3 py-2 text-center tabular-nums text-sky-300 font-bold">{avg}</td>
-                      <td className="px-3 py-2 text-center tabular-nums text-rose-300 font-bold">{rec?.kos ?? 0}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <BalanceStatsPanel telemetry={telemetry} />
       ) : (
         <div>
           <div className="flex flex-wrap items-center gap-3 mb-3 text-xs">

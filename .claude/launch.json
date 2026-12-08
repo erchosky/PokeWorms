@@ -4,14 +4,33 @@
     {
       "name": "pokeworms-dev",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
     },
     {
       "name": "pokeworms-online",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:online"],
+      "runtimeArgs": [
+        "run",
+        "dev:online"
+      ],
       "port": 5173
+    },
+    {
+      "name": "pokeworms-dev-5180",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5180",
+        "--strictPort"
+      ],
+      "port": 5180
     }
   ]
 }

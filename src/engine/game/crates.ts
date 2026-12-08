@@ -9,7 +9,7 @@ import { CRATE_REWARD_WEAPONS, getWeaponById } from '../../data/weapons';
 import { CRATE_PICKUP_QUIPS } from '../../data/wormDialogues';
 import { CrateManager } from '../CrateManager';
 import { Physics } from '../Physics';
-import { CrateEntity, CrateKind, WORLD_WIDTH } from '../types';
+import { CrateEntity, CrateKind, TeamState, WORLD_WIDTH, WormEntity } from '../types';
 import { MAX_ACTIVE_MINES, MAX_PICKUP_CRATES, STALE_CRATE_ROUNDS } from './engineConstants';
 import type { GameEngine } from '../GameEngine';
 import * as combatSys from './combat';
@@ -146,6 +146,7 @@ export function updateCrates(engine: GameEngine, dt: number): void {
 
     if (step.landed) {
       engine.emitEvent({ type: 'crate_land', x: crate.x, y: crate.y, crateKind: crate.kind });
+      markRiskyCrate(engine, crate);
     }
     if (step.landed && crate.id === engine.activeCrateDropId) {
       engine.activeCrateDropId = null;
@@ -282,6 +283,7 @@ export function updateCrates(engine: GameEngine, dt: number): void {
             },
           });
         }
+        if (crate.risky && team) applyRiskyCrateBonus(engine, crate, worm, team);
         engine.emitEvent({ type: 'crate_pickup', x: crate.x, y: crate.y, crateKind: crate.kind });
         if (crate.id === engine.activeCrateDropId) {
           engine.activeCrateDropId = null;
@@ -294,4 +296,62 @@ export function updateCrates(engine: GameEngine, dt: number): void {
   }
 
   engine.crates = engine.crates.filter((c) => c.alive);
+}
+
+// ==================== RISK VS REWARD CRATES ====================
+/** Distance above the fluid surface / from the map border that counts as a dangerous landing spot. */
+export const RISKY_CRATE_WATER_MARGIN = 70;
+export const RISKY_CRATE_EDGE_MARGIN = 260;
+
+export function isRiskyCrateSpot(engine: GameEngine, x: number, y: number): boolean {
+  return (
+    y >= engine.waterLevel - RISKY_CRATE_WATER_MARGIN ||
+    x < RISKY_CRATE_EDGE_MARGIN ||
+    x > WORLD_WIDTH - RISKY_CRATE_EDGE_MARGIN
+  );
+}
+
+/**
+ * Deterministic (no RNG draw, so replays and online lockstep stay in sync): a crate that lands in a
+ * dangerous spot is flagged as risky. Mines and trap crates never are, so the flag never leaks
+ * whether a mystery crate is a trap.
+ */
+export function markRiskyCrate(engine: GameEngine, crate: CrateEntity): void {
+  if (crate.risky || crate.kind === 'mine' || crate.kind === 'trap') return;
+  if (!isRiskyCrateSpot(engine, crate.x, crate.y)) return;
+  crate.risky = true;
+  engine.emitFloatingText(crate.x, crate.y - 30, '⚠️ CAJA ARRIESGADA · Botín extra', '#FBBF24', 1.05);
+}
+
+export function applyRiskyCrateBonus(
+  engine: GameEngine,
+  crate: CrateEntity,
+  worm: WormEntity,
+  team: TeamState,
+): void {
+  let bonusText = '';
+  if (crate.kind === 'medkit' || crate.kind === 'berry') {
+    const before = worm.hp;
+    worm.hp = Math.min(worm.maxHp, worm.hp + 15);
+    if (worm.hp > before) bonusText = `+${worm.hp - before} HP extra`;
+  } else if ((crate.kind === 'ammo' || crate.kind === 'rare_weapon') && crate.rewardWeaponId) {
+    const wId = crate.rewardWeaponId;
+    if (team.ammo[wId] !== Infinity) {
+      team.ammo[wId] = (team.ammo[wId] ?? 0) + 1;
+      bonusText = `+1 ${getWeaponById(wId).name} extra`;
+    }
+  } else if (crate.kind === 'held_item' || crate.kind === 'weather') {
+    worm.stamina = worm.maxStamina;
+    bonusText = 'Estamina al máximo';
+  }
+  if (bonusText) {
+    engine.emitFloatingText(worm.x, worm.y - 58, `💰 ${bonusText}`, '#FBBF24', 1.05);
+    engine.pushLog(`💰 ${worm.name} se la jugó por una caja arriesgada: ${bonusText}.`);
+  }
+  if (engine.config.demoMode) return;
+  const award = engine.skillshots.recordRiskyLoot();
+  if (award) {
+    engine.emitFloatingText(worm.x, worm.y - 84, award.labelEs, award.color, 1.15);
+    engine.emitEvent({ type: 'skillshot', x: worm.x, y: worm.y, text: award.labelEs, color: award.color, value: award.xpBonus });
+  }
 }

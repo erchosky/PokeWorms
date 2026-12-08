@@ -88,6 +88,26 @@ export function drawCrate(
   ctx.save();
   ctx.translate(drawX ?? crate.x, drawY ?? crate.y);
 
+  // Risky crate: pulsing golden halo + warning badge so the reward is readable from afar.
+  if (crate.risky) {
+    const pulse = 0.55 + Math.sin(t * 5) * 0.25;
+    const halo = ctx.createRadialGradient(0, -2, 4, 0, -2, 30);
+    halo.addColorStop(0, `rgba(251, 191, 36, ${pulse.toFixed(3)})`);
+    halo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, -2, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '900 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#141416';
+    ctx.fillStyle = '#FBBF24';
+    const badgeY = -26 + Math.sin(t * 3) * 2;
+    ctx.strokeText('💰', 0, badgeY);
+    ctx.fillText('💰', 0, badgeY);
+  }
+
   if (crate.parachute) {
     const sway = Math.sin(crate.bobPhase) * 0.14;
     ctx.save();

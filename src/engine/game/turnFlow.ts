@@ -55,7 +55,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
     engine.turnDamageDealt = 0;
 
     // Increment team turn counter & compute fair round count
-    engine.skillshots.onTurnStart();
+    engine.skillshots.onTurnStart(engine.getActiveTeam()?.controller === 'human');
     engine.stats.recordTurnHpSnapshot(engine.turnMachine.turnCount, engine.teams, engine.worms);
     const team = engine.getActiveTeam();
     if (team) {

@@ -16,6 +16,7 @@ import * as worldDraw from './canvas/worldDrawing';
 import * as overlayDraw from './canvas/overlays';
 import * as minimapDraw from './canvas/minimap';
 import * as eventSys from './canvas/rendererEvents';
+import * as lightingSys from './canvas/lighting';
 export type { PhotoFilterId } from './canvas/rendererShared';
 
 export class CanvasRenderer {
@@ -446,6 +447,10 @@ export class CanvasRenderer {
       opts.recentDamageTaken = worm.recentDamageTaken ?? 0;
       opts.shieldActive = Boolean(worm.shieldActive);
       opts.isCharging = worm.isCharging;
+      opts.chargeRatio = worm.chargeRatio;
+      opts.wormId = worm.id;
+      opts.grounded = worm.grounded;
+      opts.vy = worm.vy;
       opts.airSpinAngle = worm.airSpinAngle;
       opts.hurtTimer = worm.hurtTimer;
       opts.skidding = worm.skidding;
@@ -552,39 +557,25 @@ export class CanvasRenderer {
     this.particles.renderParticles(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     this.particles.renderFloatingTexts(ctx);
 
-    // 11a. Dynamic explosion/ability radial light flashes (dramatic in Cavern, Lavender Tower & Night!)
-    if (this.lightFlashes.length > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = this.lightFlashes.length - 1; i >= 0; i--) {
-        const lf = this.lightFlashes[i];
-        lf.life -= dt;
-        if (lf.life <= 0) {
-          this.lightFlashes.splice(i, 1);
-          continue;
-        }
-        const ratio = lf.life / lf.maxLife;
-        const grad = ctx.createRadialGradient(lf.x, lf.y, 4, lf.x, lf.y, lf.r);
-        grad.addColorStop(0, lf.color);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = ratio * (engine.timeOfDay === 'night' || engine.config.topography === 'cavern' ? 0.65 : 0.36);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(lf.x, lf.y, lf.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
     ctx.restore();
 
-    // Subtle atmospheric tint for dawn / night
-    if (engine.timeOfDay === 'night') {
-      ctx.fillStyle = 'rgba(10, 16, 44, 0.18)';
-      ctx.fillRect(0, 0, vw, vh);
-    } else if (engine.timeOfDay === 'dawn') {
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
-      ctx.fillRect(0, 0, vw, vh);
+    // 11a. Ambient darkness (caves, haunted tower, night) then additive dynamic lights on top of it:
+    // explosion/ability flashes, glowing projectiles and burning zones.
+    const darkness = lightingSys.drawAmbientDarkness(ctx, engine, vw, vh);
+    if (this.lightFlashes.length > 0 || darkness > 0.05) {
+      ctx.save();
+      ctx.translate(vw * 0.5 + cam.shakeOffsetX, vh * 0.5 + cam.shakeOffsetY);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, -cam.y);
+      lightingSys.drawWorldLights(this, ctx, engine, dt, darkness, {
+        vw,
+        vh,
+        minX: viewMinX,
+        maxX: viewMaxX,
+        minY: viewMinY,
+        maxY: viewMaxY,
+      });
+      ctx.restore();
     }
 
     // 11b. Screen-space crisp HiDPI Comic Speech Bubbles (1:1 Retina sharp at any zoom level!)
