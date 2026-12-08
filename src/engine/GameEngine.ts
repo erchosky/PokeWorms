@@ -95,6 +95,8 @@ export class GameEngine {
   combatLog: CombatLogEntry[] = [];
   combatLogSeq: number = 1;
   lastFootstepAt: number = 0;
+  /** Last forward jump (worm + time): a quick second tap upgrades it into a back-flip mid-air. */
+  lastForwardJump: { wormId: string; at: number } | null = null;
   firstBloodEmitted: boolean = false;
   private tickerTimer: number = 3.2;
   lastFiredWeaponId: WeaponId = 'flamethrower';

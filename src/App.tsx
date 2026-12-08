@@ -11,6 +11,7 @@ import { GamemasterOverlay } from './ui/GamemasterOverlay';
 import { PauseModal, preloadMatchPanels } from './ui/match/lazyMatchPanels';
 import { lazyWithPreload } from './ui/lazyWithPreload';
 import { ErrorBoundary } from './ui/ErrorBoundary';
+import { installUiClickFeedback } from './ui/uiClickFeedback';
 import { MatchView } from './ui/match/MatchView';
 
 const AchievementsModal = lazyWithPreload(() =>
@@ -53,6 +54,9 @@ export default function App() {
       musicSequencer.setTrack('main_menu');
     }
   }, [screen, activeMatchConfig?.biome, typeChartOpen]);
+
+  // Instant click sound on every button of the game (menus, HUD, panels)
+  useEffect(() => installUiClickFeedback(), []);
 
   useEffect(() => {
     const unlock = () => {

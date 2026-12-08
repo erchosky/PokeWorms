@@ -24,6 +24,19 @@ import * as turnSys from './turnFlow';
 import * as hudSys from './hud';
 
 // ==================== CONTROLS ====================
+/** How long after a forward jump a back-flip input still upgrades it (double tap on Jump). */
+const BACKFLIP_UPGRADE_WINDOW_S = 0.26;
+
+function isFreshForwardJump(engine: GameEngine, worm: WormEntity): boolean {
+  const last = engine.lastForwardJump;
+  return (
+    last !== null &&
+    last.wormId === worm.id &&
+    engine.elapsedTime - last.at <= BACKFLIP_UPGRADE_WINDOW_S &&
+    worm.vy < 0
+  );
+}
+
 export function processWormControls(
   engine: GameEngine,
   worm: WormEntity,
@@ -171,6 +184,7 @@ export function processWormControls(
       worm.grounded = false;
       worm.vx = worm.facing * 155 * speedMult;
       worm.vy = -275 * jumpMult;
+      engine.lastForwardJump = { wormId: worm.id, at: engine.elapsedTime };
       if (!engine.isActiveWormAI()) engine.stats.humanMovedThisMatch = true;
       engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
       engine.camera.follow(worm.x, worm.y, true);
@@ -183,6 +197,13 @@ export function processWormControls(
       engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
       engine.camera.follow(worm.x, worm.y, true);
     }
+  } else if (input.jumpBack && !worm.grounded && isFreshForwardJump(engine, worm)) {
+    // Double tap on Jump: the forward jump already took off on the first tap (no waiting for a
+    // possible second one), so the second tap turns it into the back-flip, at no extra stamina.
+    engine.lastForwardJump = null;
+    worm.vx = -worm.facing * 75 * speedMult;
+    worm.vy = -370 * jumpMult;
+    engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
   }
 
   if (isTargetedHuman) {

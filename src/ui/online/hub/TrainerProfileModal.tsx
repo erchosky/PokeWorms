@@ -124,6 +124,7 @@ export const TrainerProfileModal = memo(function TrainerProfileModal({
                 <button
                   key={sk.id}
                   type="button"
+                  data-own-sound
                   onClick={() => pickSkin(sk.id)}
                   title={`${sk.name} (${TYPE_META[sk.type].label}) · ${sk.passiveName}`}
                   aria-label={`Elegir ${sk.name}`}

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, startTransition, useEffect, useMemo, useState } from 'react';
 import { Lock, Sparkles, Volume2 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
 import { getSkinLore, POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
@@ -34,7 +34,19 @@ interface TypeChartModalProps {
   onClose: () => void;
 }
 
+/** Cards drawn in the first frame: the panel shows up at once, the rest fill in right after. */
+const FIRST_FRAME_CARDS = 6;
+
 export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: TypeChartModalProps) {
+  const [showAllCards, setShowAllCards] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setShowAllCards(false);
+      return;
+    }
+    const id = requestAnimationFrame(() => startTransition(() => setShowAllCards(true)));
+    return () => cancelAnimationFrame(id);
+  }, [open]);
   const [tab, setTab] = useState<'pokedex' | 'matrix' | 'telemetry'>('pokedex');
   const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
@@ -95,7 +107,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
 
       {tab === 'pokedex' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {POKEMON_SKINS.map((skin) => {
+          {(showAllCards ? POKEMON_SKINS : POKEMON_SKINS.slice(0, FIRST_FRAME_CARDS)).map((skin) => {
             const tMeta = TYPE_META[skin.type];
             const rMeta = ROLE_META[skin.role];
             const st = telemetry?.skins[skin.id];
@@ -132,6 +144,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
               >
                 <button
                   type="button"
+                  data-own-sound
                   onClick={() => soundEngine.playCry(skin.id, undefined, 0.65)}
                   title={language === 'en' ? `Play ${skin.name}'s cry` : `Escuchar grito de ${skin.name}`}
                   aria-label={`Escuchar grito de ${skin.name}`}

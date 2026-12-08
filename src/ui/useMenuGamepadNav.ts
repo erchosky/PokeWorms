@@ -168,8 +168,7 @@ export function useMenuGamepadNav(enabled: boolean, onBack?: () => void): void {
           const active = document.activeElement as HTMLElement | null;
           const scope = getScope();
           if (active && active !== document.body && (scope === document || (scope as HTMLElement).contains(active))) {
-            soundEngine.playUiClick();
-            active.click();
+            active.click(); // sounded by the global click listener (uiClickFeedback)
           }
         }
         if (armed && btnB && !prevB) {
