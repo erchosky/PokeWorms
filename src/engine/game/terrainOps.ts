@@ -191,7 +191,7 @@ export function updateFallingChunks(engine: GameEngine, dt: number): void {
           const weight = CombatResolver.getEffectiveWeight(w);
           const rawCrush = Math.max(6, Math.min(24, Math.round((5 + c.pixelCount / 110 + c.vy * 0.02) / Math.sqrt(weight))));
           const kbScale = 1 / weight;
-          combatSys.applyHitToWorm(engine, 
+          combatSys.applyHitToWorm(engine,
             {
               wormId: w.id,
               damage: rawCrush,

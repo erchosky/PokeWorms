@@ -14,7 +14,7 @@ import { mountAdminModerationRoutes, mountAdminInsightRoutes } from './api/admin
 import { mountTelemetryRoutes } from './api/telemetryRoutes';
 export type { ClientErrorLog } from './api/apiHelpers';
 
-export function mountApiRoutes(app: Application): void {
+export function mountApiRoutes(app: Application, servesFrontend = false): void {
   balanceTelemetryStore.attachPersistence(
     () => accountStore.readMeta('balance_telemetry_v1'),
     (json) => accountStore.writeMeta('balance_telemetry_v1', json),
@@ -45,29 +45,40 @@ export function mountApiRoutes(app: Application): void {
     });
   }
 
-  // Security HTTP headers via helmet
+  // The SPA declares its resource policy in index.html, including build-time endpoints.
+  // Keep the restrictive API policy on JSON responses without blocking the SPA's own resources.
   app.use(
     helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'none'"],
-          frameAncestors: ["'none'"],
-        },
-      },
+      contentSecurityPolicy: false,
+      xFrameOptions: { action: 'deny' },
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+  const apiPolicy = helmet.contentSecurityPolicy({
+    directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+  });
+  if (servesFrontend) {
+    app.use(['/api', '/matchmake'], apiPolicy);
+    app.use((_req, res, next) => {
+      if (!res.hasHeader('Content-Security-Policy')) {
+        res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+      }
+      next();
+    });
+  } else {
+    app.use(apiPolicy);
+  }
 
   // Strict CORS restricted to configured frontend origins
   app.use(
-    cors({
+    cors((req: Request, configure) => configure(null, {
       origin: (origin, callback) => {
         // Non-browser clients (curl, vitest, healthchecks) have no Origin header
         if (!origin) {
           callback(null, true);
           return;
         }
-        if (allowedOrigins.has(origin)) {
+        if (allowedOrigins.has(origin) || origin === `${req.protocol}://${req.get('host')}`) {
           callback(null, true);
           return;
         }
@@ -76,7 +87,7 @@ export function mountApiRoutes(app: Application): void {
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Protocol-Version', 'X-Admin-Key'],
       exposedHeaders: ['X-Server-Protocol-Version', 'ETag'],
-    }),
+    })),
   );
 
   // Cap JSON body size to 10 KB

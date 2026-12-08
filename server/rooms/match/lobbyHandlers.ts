@@ -72,7 +72,7 @@ export function registerLobbyHandlers(matchRoom: PokeMatchRoom): void {
       connected.every((p) => p.ready) &&
       lobbySys.validateCanStart(matchRoom) === null
     ) {
-      lobbySys.pushChat(matchRoom, 
+      lobbySys.pushChat(matchRoom,
         undefined,
         'Sistema',
         -1,

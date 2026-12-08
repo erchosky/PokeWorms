@@ -28,7 +28,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
     matchRoom.settings.fillWithBots = false;
     const cur = matchRoom.tournament.getCurrentMatch();
     const byeNote = res.byeCount > 0 ? ` (${res.byeCount} pase(s) directo(s) BYE por ranking ELO)` : '';
-    lobbySys.pushChat(matchRoom, 
+    lobbySys.pushChat(matchRoom,
       undefined,
       'Sistema',
       -1,
@@ -50,7 +50,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
       matchRoom.settings.fillWithBots = prev.fillWithBots;
       matchRoom.maxClients = maxPerTeamFor(prev.mode) * 2 + MAX_SPECTATORS;
     }
-    lobbySys.pushChat(matchRoom, 
+    lobbySys.pushChat(matchRoom,
       undefined,
       'Sistema',
       -1,
@@ -183,7 +183,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
         expiresAt: now + 20_000,
       };
       matchRoom.surrenderVotes[side] = vote;
-      lobbySys.pushChat(matchRoom, 
+      lobbySys.pushChat(matchRoom,
         undefined,
         'Sistema',
         side,
@@ -217,7 +217,7 @@ export function registerPostMatchHandlers(matchRoom: PokeMatchRoom): void {
       matchRoom.surrenderVotes[side] = null;
       matchRoom.endedBySurrender = true;
       matchRoom.surrenderedTeamIndex = side;
-      lobbySys.pushChat(matchRoom, 
+      lobbySys.pushChat(matchRoom,
         undefined,
         'Sistema',
         -1,

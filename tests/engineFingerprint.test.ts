@@ -13,7 +13,7 @@ import { WEAPONS } from '../src/data/weapons';
  * network full/delta snapshots and a remote mirror fed by them, plus a save/restore round trip.
  *
  * Any refactor of GameEngine (or the systems it delegates to) must keep these hashes identical.
- * If a change is meant to alter gameplay, update the snapshot deliberately with `vitest -u`.
+ * Intentional changes to observable output, including dialogue, need a reviewed snapshot update.
  */
 
 function fnv(hash: number, text: string): number {

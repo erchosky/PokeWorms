@@ -164,7 +164,7 @@ export class SoundEngine {
     if (!buffer) {
       // Not decoded yet: fetch with priority and (unless the caller has its own fallback)
       // play it the moment it arrives if that is still within the timely window.
-      loadSys.ensureWavLoaded(this, 
+      loadSys.ensureWavLoaded(this,
         name,
         opts?.noDefer ? undefined : () => this.playWav(name, { ...opts, playWhenReady: false, noDefer: true }),
         true,

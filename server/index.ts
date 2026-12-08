@@ -28,12 +28,12 @@ const gameServer = new Server({
     perMessageDeflate: false, // Disabled: saves per-connection zlib memory; quantized deltas are < 512 B anyway
   }),
   express: (app) => {
-    mountApiRoutes(app);
-
     // Serve built SPA frontend when `dist/index.html` is present (Docker / single-node production)
     const distDir = path.resolve(process.cwd(), 'dist');
     const indexHtml = path.join(distDir, 'index.html');
-    if (fs.existsSync(indexHtml)) {
+    const servesFrontend = fs.existsSync(indexHtml);
+    mountApiRoutes(app, servesFrontend);
+    if (servesFrontend) {
       app.use(
         '/assets',
         express.static(path.join(distDir, 'assets'), {

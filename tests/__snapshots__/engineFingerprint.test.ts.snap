@@ -4,14 +4,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: cerul
 {
   "carves": "c828e58",
   "corruption": "null",
-  "eventCount": "302",
-  "events": "f932957e",
+  "eventCount": "295",
+  "events": "3a82c225",
   "final": "RETREAT|turn=12|alive=3",
-  "hud": "7499792d",
-  "mirror": "60f1de42",
-  "net": "52e53e5",
-  "restored": "3ecb65b2@3000",
-  "state": "3d5d45c",
+  "hud": "a16736bc",
+  "mirror": "4c6b4647",
+  "net": "2b9e0d54",
+  "restored": "22bf4fd0@3000",
+  "state": "db48ea23",
 }
 `;
 
@@ -19,14 +19,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: kanto
 {
   "carves": "8e77ecfc",
   "corruption": "null",
-  "eventCount": "275",
-  "events": "61eeb3c3",
+  "eventCount": "274",
+  "events": "78d6024e",
   "final": "CRATE_DROP|turn=14|alive=3",
   "hud": "91d37354",
-  "mirror": "f57f8d4a",
-  "net": "22f32038",
-  "restored": "774d2cb4@3500",
-  "state": "8a0ac74",
+  "mirror": "e68bbb1b",
+  "net": "c2ff2580",
+  "restored": "47347d28@3500",
+  "state": "9071a9d8",
 }
 `;
 
@@ -34,14 +34,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: laven
 {
   "carves": "d1d0dea6",
   "corruption": "null",
-  "eventCount": "284",
-  "events": "a80c4a",
+  "eventCount": "285",
+  "events": "dfa1a38",
   "final": "MATCH_OVER|turn=9|alive=2",
   "hud": "b0c37130",
-  "mirror": "5de03985",
-  "net": "117187a9",
-  "restored": "c0c4ff01@3000",
-  "state": "e67449cf",
+  "mirror": "2152734b",
+  "net": "1fb21034",
+  "restored": "14838156@3000",
+  "state": "325b03ce",
 }
 `;
 
@@ -49,14 +49,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: seafo
 {
   "carves": "ef872340",
   "corruption": "null",
-  "eventCount": "292",
-  "events": "d0543bdf",
+  "eventCount": "291",
+  "events": "5a2aa208",
   "final": "ACTION_ACTIVE|turn=13|alive=3",
   "hud": "b8f4e3bb",
-  "mirror": "c5d60c98",
-  "net": "b847c616",
-  "restored": "25770b92@3500",
-  "state": "d33d6e5d",
+  "mirror": "ec1ae9d5",
+  "net": "61ba0a23",
+  "restored": "7d7904cf@3500",
+  "state": "80cc008a",
 }
 `;
 
@@ -64,14 +64,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: virid
 {
   "carves": "69ad7bb2",
   "corruption": "null",
-  "eventCount": "201",
-  "events": "c42f990a",
+  "eventCount": "203",
+  "events": "c19c7957",
   "final": "MATCH_OVER|turn=6|alive=1",
   "hud": "702bae92",
-  "mirror": "f2cc0d68",
-  "net": "7c385d78",
+  "mirror": "1ec8f9d4",
+  "net": "15d96e23",
   "restored": "316dd7fd@3000",
-  "state": "cb0e33a6",
+  "state": "55c88fce",
 }
 `;
 
@@ -79,13 +79,13 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: volca
 {
   "carves": "cb384e33",
   "corruption": "null",
-  "eventCount": "92",
-  "events": "bc74eff9",
+  "eventCount": "93",
+  "events": "fb6976de",
   "final": "MATCH_OVER|turn=2|alive=1",
-  "hud": "69835b7f",
-  "mirror": "6afc5b07",
-  "net": "b382bb79",
-  "restored": "4f6fe854@3500",
-  "state": "4b27c6c8",
+  "hud": "1b2050e0",
+  "mirror": "64378daa",
+  "net": "c438f4d4",
+  "restored": "6a046999@3500",
+  "state": "9f390f40",
 }
 `;

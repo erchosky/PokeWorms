@@ -178,7 +178,7 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
       const bRecentDrop = !bOk && cur.playerBId && nowMs - (matchRoom.disconnectedAtByPlayerId.get(cur.playerBId) ?? 0) < 15_000;
       if (aRecentDrop || bRecentDrop) {
         const missingName = aRecentDrop ? (cur.playerAName ?? 'Jugador A') : (cur.playerBName ?? 'Jugador B');
-        lobbySys.pushChat(matchRoom, 
+        lobbySys.pushChat(matchRoom,
           undefined,
           'Sistema',
           -1,
@@ -197,7 +197,7 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
         lobbySys.pushChat(matchRoom, undefined, 'Sistema', -1, `🏆 ${cur.playerAName ?? 'Rival'} está ausente — ${cur.playerBName} avanza por incomparecencia.`, true);
         matchRoom.tournament.recordWinner(cur.playerBId);
       } else {
-        lobbySys.pushChat(matchRoom, 
+        lobbySys.pushChat(matchRoom,
           undefined,
           'Sistema',
           -1,

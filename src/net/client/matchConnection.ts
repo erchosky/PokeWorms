@@ -49,7 +49,7 @@ export async function joinMatchRoomByCode(manager: OnlineClientManager, code: st
   const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!clean) throw new Error('Introduce un código de sala.');
   await httpApi.ensureGuestSessionIfNeeded(manager);
-  const data = await httpApi.apiJson<{ roomId?: string }>(manager, 
+  const data = await httpApi.apiJson<{ roomId?: string }>(manager,
     `/api/rooms/by-code/${encodeURIComponent(clean)}`,
   );
   if (!data.roomId) {
@@ -86,7 +86,7 @@ export async function spectateMatchRoomByCode(manager: OnlineClientManager, code
   const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!clean) throw new Error('Introduce un código de sala.');
   await httpApi.ensureGuestSessionIfNeeded(manager);
-  const data = await httpApi.apiJson<{ roomId?: string }>(manager, 
+  const data = await httpApi.apiJson<{ roomId?: string }>(manager,
     `/api/rooms/by-code/${encodeURIComponent(clean)}`,
   );
   if (!data.roomId) {
