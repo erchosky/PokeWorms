@@ -2,6 +2,26 @@ import { WeaponId } from '../../data/weapons';
 import { SampleKey } from './soundConfig';
 import type { SoundEngine } from '../SoundEngine';
 
+/** Immediate feedback while the first UI samples are still downloading. */
+export function playUiClickFallback(audioEngine: SoundEngine): void {
+  const { ctx, masterGain, sfxVolume } = audioEngine;
+  if (!ctx || !masterGain || sfxVolume <= 0.01 || !audioEngine.canSpawnVoice('ui_click_fallback', 45)) return;
+
+  const now = ctx.currentTime;
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = 'triangle';
+  oscillator.frequency.setValueAtTime(740, now);
+  oscillator.frequency.exponentialRampToValueAtTime(350, now + 0.04);
+  gain.gain.setValueAtTime(0.13, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+  oscillator.connect(gain);
+  gain.connect(masterGain);
+  oscillator.start(now);
+  oscillator.stop(now + 0.04);
+  audioEngine.trackVoice(0.04);
+}
+
 export function playEvolutionChime(audioEngine: SoundEngine): void {
   const ctx = audioEngine.unlock();
   if (!ctx || !audioEngine.masterGain) return;

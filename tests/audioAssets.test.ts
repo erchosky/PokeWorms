@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { SoundEngine } from '../src/audio/SoundEngine';
 import {
   ALL_MUSIC_TRACK_PATHS,
   getBattleTrackForBiome,
@@ -24,6 +25,30 @@ function assertNonEmptyFile(absPath: string): void {
 }
 
 describe('Audio assets & routing integrity', () => {
+  it('plays one immediate click if samples are missing and stays silent when muted', () => {
+    const sound = new SoundEngine();
+    const param = { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() };
+    const oscillator = { frequency: param, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
+    sound.ctx = {
+      currentTime: 0,
+      createOscillator: () => oscillator,
+      createGain: () => ({ gain: param, connect: vi.fn() }),
+    } as unknown as AudioContext;
+    sound.masterGain = {} as GainNode;
+    const playSample = vi.spyOn(sound, 'playVariantWav').mockReturnValue(false);
+    vi.spyOn(sound, 'canSpawnVoice').mockReturnValue(true);
+
+    sound.playUiClick();
+    expect(oscillator.start).toHaveBeenCalledTimes(1);
+    expect(playSample).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ noDefer: true }));
+
+    playSample.mockReturnValueOnce(true);
+    sound.playUiClick();
+    sound.sfxVolume = 0;
+    sound.playUiClick();
+    expect(oscillator.start).toHaveBeenCalledTimes(1);
+  });
+
   it('has all 12 music MP3 tracks on disk and non-empty', () => {
     expect(ALL_MUSIC_TRACK_PATHS).toHaveLength(12);
     for (const relPath of ALL_MUSIC_TRACK_PATHS) {
