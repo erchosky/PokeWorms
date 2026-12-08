@@ -353,7 +353,8 @@ export class SoundEngine {
   }
 
   playUiClick(): void {
-    this.playVariantWav(['ui_click', 'ui_click_b'], { gain: 0.42, jitter: 0.02, minGapMs: 45, noDefer: true });
+    if (this.playVariantWav(['ui_click', 'ui_click_b'], { gain: 0.42, jitter: 0.02, minGapMs: 45, noDefer: true })) return;
+    synthSys.playUiClickFallback(this);
   }
 
   playAchievement(): void {
