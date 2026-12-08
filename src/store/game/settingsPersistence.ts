@@ -9,6 +9,7 @@ import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
 import { TextScaleOption, ChargeModeOption, OverheadModeOption, GameStoreState } from './gameStoreTypes';
 import { randomSeed, sanitizeMatchConfig, createDefaultSetup } from './matchConfigFactory';
+import { invalidateUiPixelScale } from '../../renderer/uiPixelScale';
 
 export const SETTINGS_STORAGE_KEY = 'pokeworms_settings_v2';
 
@@ -55,7 +56,12 @@ export const DEFAULT_FAVORITE_WEAPONS: WeaponId[] = [
 export function applyUiScaleToDocument(scale: number): void {
   if (typeof document === 'undefined') return;
   const clamped = Math.max(0.85, Math.min(1.3, scale));
-  document.documentElement.style.fontSize = `${Math.round(clamped * 100)}%`;
+  // Multiplies the fluid root size from index.css (never overrides it: an inline font-size here
+  // used to pin the UI at 16px, so 1440p / 4K monitors got a tiny menu).
+  const root = document.documentElement.style;
+  root.removeProperty('font-size');
+  root.setProperty('--ui-scale', String(Math.round(clamped * 100) / 100));
+  invalidateUiPixelScale();
 }
 
 export function defaultSettings(): PersistedSettings {

@@ -9,6 +9,7 @@ import { assetLoader } from './AssetLoader';
 import { ParticleSystem } from './ParticleSystem';
 import { TerrainVisuals } from './TerrainVisuals';
 import { WeaponRenderer } from './WeaponRenderer';
+import { getUiPixelScale } from './uiPixelScale';
 import { TombstoneStyle, WormDrawOptions, WormRenderer } from './WormRenderer';
 import { OUTLINE, TEAM_SHAPES, PhotoFilterId, EFF_HINTS } from './canvas/rendererShared';
 import * as skySys from './canvas/skyLayers';
@@ -186,6 +187,15 @@ export class CanvasRenderer {
     const cam = engine.camera;
     const t = engine.elapsedTime;
     const alpha = engine.renderAlpha;
+    // Canvas-drawn UI follows the HTML UI size (big monitors) and the "Text size" setting.
+    // Bubbles live in screen space; plates & damage numbers live in the world, which the camera
+    // already enlarges by viewScale, so they only get what's missing to match the interface.
+    const uiScale = getUiPixelScale();
+    const bubbleScale = this.speechBubbleScale * uiScale;
+    const overheadScale = Math.min(
+      1.8,
+      Math.max(1, uiScale / Math.max(0.01, cam.viewScale)) * this.speechBubbleScale,
+    );
 
     // Emit projectile trails without allocating a new Set every frame
     for (let i = 0; i < engine.projectiles.length; i++) {
@@ -478,6 +488,7 @@ export class CanvasRenderer {
           (activeWorm?.grudgeTargetWormId && activeWorm.grudgeTargetWormId === worm.id),
       );
       opts.aimedAt = Boolean(worm.aimedAt);
+      opts.overheadScale = overheadScale;
       opts.effectivenessHint = effHint;
 
       WormRenderer.drawWorm(ctx, opts);
@@ -555,7 +566,7 @@ export class CanvasRenderer {
 
     // 11. Explosions, splashes, debris, stars & floating texts
     this.particles.renderParticles(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
-    this.particles.renderFloatingTexts(ctx);
+    this.particles.renderFloatingTexts(ctx, overheadScale);
 
     ctx.restore();
 
@@ -594,12 +605,12 @@ export class CanvasRenderer {
         if (bx < viewMinX - 120 || bx > viewMaxX + 120) continue;
         const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
         const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 58 - cam.y) * cam.zoom;
-        const rect = WormRenderer.layoutSpeechBubble(b, sxScreen, syScreen, this.speechBubbleScale, vw, vh);
+        const rect = WormRenderer.layoutSpeechBubble(b, sxScreen, syScreen, bubbleScale, vw, vh, uiScale);
         if (rect) placed.push({ b, ...rect });
       }
-      resolveSpeechBubbleOverlaps(placed, vh);
+      resolveSpeechBubbleOverlaps(placed, vh, uiScale);
       for (const p of placed) {
-        WormRenderer.drawSpeechBubble(ctx, p.b, p.x, p.y, this.speechBubbleScale);
+        WormRenderer.drawSpeechBubble(ctx, p.b, p.x, p.y, bubbleScale);
       }
     }
 
@@ -631,6 +642,7 @@ const BUBBLE_GAP = 6;
 export function resolveSpeechBubbleOverlaps(
   rects: { x: number; y: number; w: number; h: number }[],
   viewportH: number,
+  hudScale: number = 1,
 ): void {
   for (let i = 1; i < rects.length; i++) {
     const r = rects[i];
@@ -643,8 +655,8 @@ export function resolveSpeechBubbleOverlaps(
         if (!overlapX || !overlapY) continue;
         const above = o.y - (o.h + r.h) * 0.5 - BUBBLE_GAP;
         const below = o.y + (o.h + r.h) * 0.5 + BUBBLE_GAP;
-        const minY = r.h * 0.5 + 58;
-        r.y = above >= minY ? above : Math.min(below, viewportH - r.h * 0.5 - 86);
+        const minY = r.h * 0.5 + 58 * hudScale;
+        r.y = above >= minY ? above : Math.min(below, viewportH - r.h * 0.5 - 86 * hudScale);
         moved = true;
       }
       if (!moved) break;

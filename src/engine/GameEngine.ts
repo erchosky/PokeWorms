@@ -357,6 +357,9 @@ export class GameEngine {
     for (const id of Object.keys(team.ammo) as WeaponId[]) team.ammo[id] = 0;
     for (const id of weapons) team.ammo[id] = Infinity;
     team.selectedWeapon = select;
+    // Same as a manual pick: otherwise the reticle stays at the map's center and a Thunder
+    // fired with the aim arrows + FIRE (touch / pad) lands far away from the dummy.
+    if (getWeaponById(select).requiresTargetClick) this.resetTargetCursor();
     this.cachedAmmoRef = null;
     this.cachedAmmoKey = '';
     hudSys.emitHudSnapshot(this, true);
@@ -514,15 +517,18 @@ export class GameEngine {
     if (activeW) {
       activeW.lastWeaponId = weaponId;
     }
-    if (def.requiresTargetClick) {
-      const w = this.getActiveWorm();
-      if (w) {
-        this.targetCursorX = w.x + w.facing * 90;
-        this.targetCursorY = Math.max(100, w.y - 40);
-      }
-    }
+    if (def.requiresTargetClick) this.resetTargetCursor();
     hudSys.emitHudSnapshot(this);
     return true;
+  }
+
+  /** Puts the Thunder / Teleport reticle just in front of the active worm (not wherever it was left). */
+  private resetTargetCursor(): void {
+    this.usingKeyboardTarget = false;
+    const w = this.getActiveWorm();
+    if (!w) return;
+    this.targetCursorX = w.x + w.facing * 90;
+    this.targetCursorY = Math.max(100, w.y - 40);
   }
 
   setGrenadeFuse(seconds: number, fromAI: boolean = false): void {

@@ -49,6 +49,12 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     stepStartedAt = performance.now();
     stepStartX = engine.getActiveWorm()?.x ?? stepStartX;
     if (step.loadout) engine.setTutorialLoadout(step.loadout.weapons, step.loadout.select);
+    if (step.id === 'thunder' && dummy) {
+      // Start the Thunder reticle right above the dummy: on touch / pad, FIRE shows the reticle
+      // and a second FIRE drops the strike, so it must never start on the wrong side.
+      engine.targetCursorX = dummy.x;
+      engine.targetCursorY = Math.max(100, dummy.y - 60);
+    }
     if (step.dropShield) engine.tutorialEnemyShield = false;
     store.getState().setStep(index);
   };

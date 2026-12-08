@@ -83,7 +83,8 @@ function getStarSprite(): HTMLCanvasElement | null {
 
 const floatingTextSpriteCache = new Map<string, CachedFloatingSprite>();
 const FLOATING_CACHE_MAX = 64;
-const FLOATING_BAKE_SCALE = 2;
+// 3x: damage numbers get enlarged by the camera zoom and the UI scale on big screens
+const FLOATING_BAKE_SCALE = 3;
 
 function getOrBakeFloatingText(text: string, color: string): CachedFloatingSprite | null {
   if (typeof document === 'undefined') return null;
@@ -691,21 +692,22 @@ export class ParticleSystem {
     ctx.restore();
   }
 
-  renderFloatingTexts(ctx: CanvasRenderingContext2D): void {
+  /** @param uiScale extra size so damage numbers & labels stay readable on any screen. */
+  renderFloatingTexts(ctx: CanvasRenderingContext2D, uiScale: number = 1): void {
     if (this.textCount === 0) return;
     ctx.save();
     for (let i = 0; i < this.textCount; i++) {
       const ft = this.texts[i];
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
       const pop = ft.life > ft.maxLife - 0.15 ? 1.2 : 1.0;
-      const sc = ft.scale * pop;
+      const sc = ft.scale * pop * uiScale;
       ctx.globalAlpha = alpha;
       if (ft.sprite) {
         const dw = ft.sprite.w * sc;
         const dh = ft.sprite.h * sc;
         ctx.drawImage(ft.sprite.canvas, ft.x - dw * 0.5, ft.y - dh * 0.5, dw, dh);
       } else {
-        ctx.font = '900 16px ui-rounded, system-ui, sans-serif';
+        ctx.font = `900 ${Math.round(16 * uiScale)}px ui-rounded, system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#1a1a1a';

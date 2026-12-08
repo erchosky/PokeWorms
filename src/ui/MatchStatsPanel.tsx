@@ -158,7 +158,7 @@ export function MatchStatsPanel({ summary, config, localPlayerId }: MatchStatsPa
                       const def = getWeaponById(wid as WeaponId);
                       return (
                         <span key={wid} className="inline-flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-lg bg-slate-800 text-[0.6875rem] font-bold text-slate-200">
-                          <WeaponSpriteIcon weaponId={def.id} fallbackGlyph={def.iconGlyph} size={18} className="w-[18px] h-[18px]" />
+                          <WeaponSpriteIcon weaponId={def.id} fallbackGlyph={def.iconGlyph} size={18} className="w-[1.125rem] h-[1.125rem]" />
                           {def.name} <span className="text-amber-300 tabular-nums">×{n}</span>
                         </span>
                       );

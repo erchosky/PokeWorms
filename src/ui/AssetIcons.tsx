@@ -127,7 +127,7 @@ export function HeldItemSpriteIcon({
     return (
       <span
         aria-hidden="true"
-        className="inline-flex items-center justify-center rounded-full text-[10px] font-black text-white px-1"
+        className="inline-flex items-center justify-center rounded-full text-[0.625rem] font-black text-white px-1"
         style={{ backgroundColor: def.color, minWidth: size, height: size }}
       >
         {def.shortName.slice(0, 1)}
@@ -173,7 +173,7 @@ export function TypeSpriteIcon({
     return (
       <span
         aria-hidden={decorative ? 'true' : undefined}
-        className={`inline-flex items-center justify-center rounded-full text-[9px] font-black text-white shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center rounded-full text-[0.5625rem] font-black text-white shrink-0 ${className}`}
         style={{ backgroundColor: TYPE_META[type].color, width: size, height: size }}
       >
         {TYPE_META[type].label.slice(0, 1)}

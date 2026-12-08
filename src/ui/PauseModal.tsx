@@ -574,7 +574,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
-              <div className="flex-1 min-w-[200px]">
+              <div className="flex-1 min-w-[12.5rem]">
                 <label htmlFor="uiscale-range" className="flex items-center justify-between text-xs font-black text-white mb-1">
                   <span>{tr('settings.uiScale', language)}</span>
                   <span className="text-amber-300">{Math.round(uiScale * 100)}%</span>
@@ -717,7 +717,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                     <button
                       type="button"
                       onClick={() => setRebindingAction(isListening ? null : action)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-black min-w-[74px] cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black min-w-[4.625rem] cursor-pointer ${
                         isListening
                           ? 'bg-amber-400 text-slate-950 animate-pulse'
                           : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600'

@@ -112,7 +112,7 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     id: 'thunder',
     hintPc: 'Trueno cae del cielo: haz clic justo encima del rival',
-    hintTouch: 'Trueno cae del cielo: toca justo encima del rival',
+    hintTouch: 'Trueno: toca el mapa justo encima del rival (sin pulsar FUEGO)',
     hintPad: 'Trueno: mueve la mira con el stick sobre el rival y pulsa A',
     keys: [{ label: 'Clic' }],
     loadout: { weapons: ['thunder'], select: 'thunder' },
