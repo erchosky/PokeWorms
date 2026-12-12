@@ -237,7 +237,11 @@ export function getOrBakeOverhead(
   const badge = disconnected ? 'wifi' : botControlled ? 'bot' : '';
   const showOwner = ownerName && ownerName !== name ? ownerName : '';
   const shapePrefix = teamShape ? `${teamShape} ` : '';
-  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${scale}`;
+  // Sprite badge once decoded; the key changes then so the emoji version is re-baked.
+  const badgeImg = !showOwner || !badge
+    ? null
+    : assetLoader.getWormFx(badge === 'wifi' ? 'badge_disconnected' : 'badge_bot');
+  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${badgeImg ? 'img' : ''}|${scale}`;
 
   const cached = overheadCache.get(key);
   if (cached) {
@@ -269,10 +273,18 @@ export function getOrBakeOverhead(
     g.font = '800 9.5px Nunito, ui-rounded, system-ui, sans-serif';
     g.lineWidth = 3;
     g.strokeStyle = OUTLINE;
-    const ownerLabel = badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
-    g.strokeText(ownerLabel, cx, cursorY, cw - 6);
+    const ownerLabel = badgeImg
+      ? showOwner
+      : badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
+    const iconSize = 12;
+    const textW = Math.min(cw - 6 - (badgeImg ? iconSize + 3 : 0), g.measureText(ownerLabel).width);
+    const textX = badgeImg ? cx + (iconSize + 3) / 2 : cx;
+    g.strokeText(ownerLabel, textX, cursorY, cw - 6 - (badgeImg ? iconSize + 3 : 0));
     g.fillStyle = '#E2E8F0';
-    g.fillText(ownerLabel, cx, cursorY, cw - 6);
+    g.fillText(ownerLabel, textX, cursorY, cw - 6 - (badgeImg ? iconSize + 3 : 0));
+    if (badgeImg) {
+      g.drawImage(badgeImg, textX - textW / 2 - iconSize - 3, cursorY - iconSize / 2 - 0.5, iconSize, iconSize);
+    }
     cursorY += 13;
   }
 

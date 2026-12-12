@@ -285,26 +285,41 @@ export class WeaponRenderer {
       // Reticle target
       ctx.translate(rx, ry);
       ctx.scale(pulse, pulse);
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
-      ctx.stroke();
+      const reticleImg = assetLoader.getUiSprite('crosshair');
+      if (reticleImg) {
+        ctx.drawImage(reticleImg, -13, -13, 26, 26);
+        // Centre dot keeps the weapon's element colour
+        ctx.fillStyle = OUTLINE;
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = TYPE_META[weapon.type].color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.stroke();
 
-      ctx.strokeStyle = TYPE_META[weapon.type].color;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(-5, 0);
-      ctx.moveTo(5, 0);
-      ctx.lineTo(12, 0);
-      ctx.moveTo(0, -12);
-      ctx.lineTo(0, -5);
-      ctx.moveTo(0, 5);
-      ctx.lineTo(0, 12);
-      ctx.stroke();
-      ctx.restore();
+        ctx.strokeStyle = TYPE_META[weapon.type].color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(-5, 0);
+        ctx.moveTo(5, 0);
+        ctx.lineTo(12, 0);
+        ctx.moveTo(0, -12);
+        ctx.lineTo(0, -5);
+        ctx.moveTo(0, 5);
+        ctx.lineTo(0, 12);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // 2. Tapered Power Charge Bar + Golden Perfect-Shot Sweet Spot (0.72..0.82)
@@ -629,10 +644,37 @@ export class WeaponRenderer {
     const dx = endX - drawX;
     const dy = endY - (drawY - 4);
     const steps = Math.max(2, Math.floor(Math.hypot(dx, dy) / 36));
+    const leafImg = assetLoader.getExtraProjectile('vine_leaf');
+    const anchorImg = assetLoader.getExtraProjectile('vine_anchor');
+    const ropeAngle = Math.atan2(dy, dx);
+    if (leafImg) {
+      const lw = 11;
+      const lh = (lw * leafImg.naturalHeight) / leafImg.naturalWidth;
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        ctx.save();
+        ctx.translate(drawX + dx * t, drawY - 4 + dy * t);
+        ctx.rotate(ropeAngle + (i % 2 === 0 ? -0.9 : 0.9));
+        ctx.drawImage(leafImg, 0, -lh * 0.5, lw, lh);
+        ctx.restore();
+      }
+    }
+    if (anchorImg) {
+      const aw = 20;
+      const ah = (aw * anchorImg.naturalHeight) / anchorImg.naturalWidth;
+      ctx.save();
+      ctx.translate(endX, endY);
+      ctx.rotate(ropeAngle);
+      // Bud (right side of the art) points along the rope, toward the anchor point
+      ctx.drawImage(anchorImg, -aw * 0.7, -ah * 0.5, aw, ah);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = '#4ADE80';
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.2;
-    for (let i = 1; i < steps; i++) {
+    for (let i = 1; i < (leafImg ? 0 : steps); i++) {
       const t = i / steps;
       ctx.beginPath();
       ctx.ellipse(
@@ -669,8 +711,14 @@ export class WeaponRenderer {
     if (beam.phase === 'charging') {
       const progress = Math.max(0, Math.min(1, 1 - beam.timer / 0.8));
       const r = (8 + progress * 22 + Math.sin(time * 40) * 3) * 1.6;
+      const orb = assetLoader.getExtraProjectile('hyper_beam');
       const spr = getHyperBeamChargeSprite();
-      if (spr) {
+      if (orb) {
+        if (spr) ctx.drawImage(spr, beam.originX - r * 1.25, beam.originY - r * 1.25, r * 2.5, r * 2.5);
+        ctx.translate(beam.originX, beam.originY);
+        ctx.rotate(time * 3);
+        ctx.drawImage(orb, -r, -r, r * 2, r * 2);
+      } else if (spr) {
         ctx.drawImage(spr, beam.originX - r, beam.originY - r, r * 2, r * 2);
       } else {
         ctx.fillStyle = '#FACC15';
@@ -840,6 +888,14 @@ export class WeaponRenderer {
 
     if (proj.kind === 'lightning_bolt') {
       ctx.rotate(proj.rotation);
+      const boltImg = assetLoader.getExtraProjectile('thunder');
+      if (boltImg) {
+        const w = 40;
+        const h = (w * boltImg.naturalHeight) / boltImg.naturalWidth;
+        ctx.drawImage(boltImg, -w * 0.6, -h * 0.5, w, h);
+        ctx.restore();
+        return;
+      }
       ctx.strokeStyle = '#FEF08A';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -880,6 +936,15 @@ export class WeaponRenderer {
 
     if (proj.weaponId === 'flamethrower') {
       ctx.rotate(proj.rotation);
+      const fireImg = assetLoader.getExtraProjectile('flamethrower');
+      if (fireImg) {
+        const w = 30 * (1 + Math.sin(time * 30) * 0.06);
+        const h = (w * fireImg.naturalHeight) / fireImg.naturalWidth;
+        // The sprite's nose is on the right: keep it at the projectile's position
+        ctx.drawImage(fireImg, -w * 0.72, -h * 0.5, w, h);
+        ctx.restore();
+        return;
+      }
       // Fiery rocket projectile
       ctx.fillStyle = '#F97316';
       ctx.strokeStyle = OUTLINE;
@@ -898,6 +963,14 @@ export class WeaponRenderer {
 
     if (proj.weaponId === 'hydro_pump') {
       ctx.rotate(proj.rotation);
+      const jetImg = assetLoader.getExtraProjectile('hydro_pump');
+      if (jetImg) {
+        const w = 32;
+        const h = (w * jetImg.naturalHeight) / jetImg.naturalWidth;
+        ctx.drawImage(jetImg, -w * 0.7, -h * 0.5, w, h);
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = '#38BDF8';
       ctx.strokeStyle = '#1D4ED8';
       ctx.lineWidth = 2;
@@ -911,6 +984,24 @@ export class WeaponRenderer {
       ctx.fill();
       ctx.restore();
       return;
+    }
+
+    // Draco Meteor fragments: the flaming rock sprite, turned to face its fall
+    if (proj.kind === 'cluster_child' && proj.weaponId === 'draco_meteor') {
+      const fragImg = assetLoader.getExtraProjectile('draco_meteor_cluster');
+      if (fragImg) {
+        // The art travels toward the lower left (3π/4); align that with the velocity
+        const heading = Math.atan2(proj.vy, proj.vx);
+        ctx.rotate(heading - Math.PI * 0.75);
+        const size = Math.max(16, proj.radius * 3.4);
+        ctx.drawImage(fragImg, -size * 0.5, -size * 0.5, size, size);
+        if (proj.fuse > 0) {
+          ctx.rotate(-(heading - Math.PI * 0.75));
+          WeaponRenderer.drawFuseBadge(ctx, proj.fuse);
+        }
+        ctx.restore();
+        return;
+      }
     }
 
     // Grenades (Seed Bomb, Sludge Bomb, Draco Meteor, cluster children)

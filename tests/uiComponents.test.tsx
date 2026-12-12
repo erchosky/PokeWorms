@@ -117,7 +117,7 @@ describe('UI Components (jsdom)', () => {
     }
   });
 
-  it('renders utility weapon glyphs without requesting missing sprites', () => {
+  it('renders utility weapon icons from their sprites (WebP, and SVG for the girder)', () => {
     const el = mount(
       <>
         <WeaponSpriteIcon weaponId="protect" fallbackGlyph="shield" />
@@ -126,10 +126,12 @@ describe('UI Components (jsdom)', () => {
       </>,
     );
 
-    expect(el.querySelectorAll('svg')).toHaveLength(2);
-    const images = el.querySelectorAll('img');
-    expect(images).toHaveLength(1);
-    expect(images[0].getAttribute('src')).toContain('/rock_girder.svg');
+    expect(el.querySelectorAll('svg')).toHaveLength(0);
+    const sources = Array.from(el.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+    expect(sources).toHaveLength(3);
+    expect(sources[0]).toContain('/weapons/icons/protect.webp');
+    expect(sources[1]).toContain('/weapons/icons/heal_pulse.webp');
+    expect(sources[2]).toContain('/rock_girder.svg');
   });
 
   it('renders ConfirmDialog and invokes onCancel / onConfirm callbacks', () => {

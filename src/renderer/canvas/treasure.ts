@@ -1,3 +1,6 @@
+import { assetLoader } from '../AssetLoader';
+import { finishedObject } from '../spriteFinish';
+
 const finishes = {
   rare_weapon: ['#efb0ff', '#a13fee', '#431470', '#ffd057'],
   weather: ['#adfaff', '#178ddb', '#193d93', '#ffe871'],
@@ -65,8 +68,14 @@ function bakeChest(kind: Treasure): HTMLCanvasElement {
 }
 
 export function drawTreasure(ctx: CanvasRenderingContext2D, kind: Treasure, time: number): void {
-  const chest = cache.get(kind) ?? bakeChest(kind);
-  ctx.drawImage(chest, -18, -19, 36, 36);
+  const art = assetLoader.getCrate(kind);
+  if (art) {
+    // Illustrated crate, same footprint as the other crates (base on the ground line at y = 12)
+    ctx.drawImage(finishedObject(art), -15, -18, 30, 30);
+  } else {
+    const chest = cache.get(kind) ?? bakeChest(kind);
+    ctx.drawImage(chest, -18, -19, 36, 36);
+  }
   const glint = Math.max(0, Math.cos(time * 3)) ** 6;
   if (glint < 0.02) return;
   ctx.save();

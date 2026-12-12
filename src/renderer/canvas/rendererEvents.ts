@@ -1,8 +1,28 @@
-import { TYPE_META } from '../../data/typeChart';
+import { ElementType, TYPE_META } from '../../data/typeChart';
+import type { ExplosionSheetId } from '../AssetLoader';
 import { getBiomeById } from '../../data/biomes';
 import { EngineEvent, FallingTerrainChunk } from '../../engine/types';
 import { TERRAIN_HARD, TERRAIN_ICE, TERRAIN_SOFT, TERRAIN_WOOD } from '../../engine/TerrainMask';
 import type { CanvasRenderer } from '../CanvasRenderer';
+
+/** Which animated explosion an impact uses: poison for Bomba Lodo, otherwise the attack's element. */
+function explosionSheetFor(weaponId: string | undefined, attackType: ElementType | undefined): ExplosionSheetId {
+  if (weaponId === 'sludge_bomb') return 'poison';
+  switch (attackType) {
+    case 'water':
+    case 'electric':
+    case 'grass':
+    case 'ghost':
+    case 'psychic':
+    case 'rock':
+      return attackType;
+    case 'fighting':
+      return 'rock';
+    default:
+      // fire, normal, dragon (flaming meteors) and mines
+      return 'fire';
+  }
+}
 
 export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineEvent): void {
   switch (event.type) {
@@ -18,6 +38,7 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
           r,
           tint,
           getMaterialDebrisPalette(canvasRenderer, event.material),
+          explosionSheetFor(event.weaponId, event.attackType),
         );
         canvasRenderer.lightFlashes.push({
           x: event.x,
@@ -102,7 +123,7 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
       break;
     case 'hyper_beam_fire':
       if (event.endX !== undefined && event.endY !== undefined) {
-        canvasRenderer.particles.spawnExplosion(event.endX, event.endY, 65, '#FDE047');
+        canvasRenderer.particles.spawnExplosion(event.endX, event.endY, 65, '#FDE047', undefined, 'fire');
       }
       break;
     case 'worm_bounce':
