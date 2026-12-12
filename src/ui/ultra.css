@@ -1,0 +1,200 @@
+/* Warm summit, cool network arena and a shared two-tone enamel edge. */
+[data-preset="ultra"] {
+  background: linear-gradient(115deg,#182451,#382b70);
+  color: #b7fcff;
+  box-shadow: inset 0 0 0 1px #63dafa;
+  letter-spacing: .06em;
+}
+[data-preset="ultra"][aria-pressed="true"] {
+  color: #071330;
+  background: linear-gradient(115deg,#5fffea,#b3eaff 50%,#da9cff);
+  box-shadow: inset 0 2px #fff9, 0 0 12px #3ad5ff72;
+}
+.summit-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform .75s ease-out;
+}
+.sunburst {
+  position: absolute;
+  left: 45.7%;
+  top: 42%;
+  translate: -50% -50%;
+  width: 76vmax;
+  aspect-ratio: 1;
+  background: radial-gradient(circle,#fffaca 1%,#ffb32b61 7%,transparent 31%),
+    repeating-conic-gradient(from 6deg,#fff1ad40 0deg,transparent 7deg 17deg,#ffde7429 19deg,transparent 22deg 31deg);
+  mask-image: radial-gradient(circle,black 4%,transparent 69%);
+  mix-blend-mode: screen;
+}
+.summit-light i {
+  position: absolute;
+  width: 1.15rem;
+  height: .55rem;
+  border-radius: 100% 0;
+  background: linear-gradient(160deg,#fff187 45%,#ff912a 50%);
+  box-shadow: 0 0 8px #ffc464b3;
+  opacity: 0;
+}
+.summit-light i:nth-child(3n) { width: .68rem; height: .33rem; }
+.summit-light i:nth-child(4n) { background: linear-gradient(160deg,#dcff63 45%,#5fb848 50%); }
+@keyframes summit-drift {
+  0% { transform: translate(-10vw,-15vh) rotate(25deg); }
+  20%,74% { opacity: .9; }
+  46% { transform: translate(3vw,2vh) rotate(145deg) scaleY(.42); }
+  100% { transform: translate(14vw,15vh) rotate(295deg); }
+}
+@media (max-width:899px) and (min-height:730px) and (orientation:portrait) {
+  .sunburst { top: 16%; left: 60%; }
+}
+[data-quality="ultra"] {
+  --panel: radial-gradient(ellipse at 8% 0%, #4071b752, transparent 62%),
+    linear-gradient(151deg, #162e58f7, #101b40f7 54%, #0c1231fa);
+  --enamel: inset 0 1px #ffffff59,inset 0 0 0 1px #82ceff57,inset 0 -3px #04092377,
+    0 4px var(--ink),0 10px 24px #000b255c;
+}
+[data-quality="ultra"] .lobby { --rim: 0 0 0 2px #071330,0 5px 0 2px #071330,0 13px 15px #06133877; }
+[data-quality="ultra"] .lobby :is(.trainer,.missions,.lobby-nav button) {
+  background: var(--panel);
+  border-color: #9ddaff;
+  box-shadow: var(--enamel),0 0 0 2px var(--ink);
+}
+[data-quality="ultra"] .lobby :is(.lobby-mode,.lobby-play) {
+  box-shadow: inset 0 3px #fff8,inset 0 -5px #31094350,var(--rim);
+  background-image: linear-gradient(164deg,#ffffff38 0%,transparent 46%,#0001 46.5%,transparent 68%),var(--tile);
+}
+[data-quality="ultra"] .lobby-play { --tile: linear-gradient(175deg,#ffffab,#ffcf31 57%,#ff9019); }
+[data-quality="ultra"] .lobby-mode { --tile: linear-gradient(117deg,#143aa5,#0076ec 65%,#60fbff); }
+[data-quality="ultra"] .lobby-mode:nth-child(2) { --tile: linear-gradient(117deg,#531d9b,#a335da 65%,#ff8bdf); }
+[data-quality="ultra"] .lobby-mode:nth-child(3) { --tile: linear-gradient(117deg,#07516a,#008c7a 65%,#5bf8b1); }
+[data-quality="ultra"] .lobby-nav svg { color: #a4efff; filter: drop-shadow(0 1px 5px #21bbff80); }
+[data-quality="ultra"] .lobby :is(button:enabled:hover,button:focus-visible) {
+  border-color:#fff8bc;
+  filter:brightness(1.1);
+}
+[data-quality="ultra"] .arcade-screen {
+  background: radial-gradient(ellipse at 48% 0%,#26368020,#0a14376b 63%,#080d27dc),
+    linear-gradient(#0616416b,#091337c4),var(--arena,var(--scene)) center / cover,#10275b;
+}
+[data-quality="ultra"] .network-room[data-section="friends"] { --scene:url('/art/viridian_ruins.webp'); }
+[data-quality="ultra"] .network-room[data-section="ranking"] { --scene:url('/art/cinnabar_volcano.webp'); }
+[data-quality="ultra"] .network-room[data-section="account"] { --scene:url('/art/seafoam_islands.webp'); }
+[data-quality="ultra"] :is(.arcade-screen,dialog.modal-box) h1 {
+  text-shadow: 0 3px #071330,0 6px 12px #050818ad;
+  -webkit-text-stroke: .12em #091537;
+  paint-order: stroke fill;
+}
+[data-quality="ultra"] :is(.arcade-screen .comic-border[class*="bg-slate-9"],dialog.modal-box,.arsenal.comic-border,.battle-hud .comic-border[class*="bg-slate-95"]) {
+  background: var(--panel);
+  border-color: #070d27;
+  box-shadow: var(--enamel);
+}
+[data-quality="ultra"] dialog.modal-box::backdrop {
+  background: radial-gradient(ellipse,#06102e52,#040929e6);
+  backdrop-filter: blur(5px);
+}
+[data-quality="ultra"] :is(dialog.modal-box,.arsenal) > div:first-child {
+  background: linear-gradient(110deg,#13346b 12%,#1d4571c7 58%,#20387642),
+    var(--header-scene,url('/art/cerulean_caverns.webp')) center 43% / cover;
+  box-shadow: inset 0 2px #ffffff4d,inset 0 -2px #74edff99;
+}
+[data-quality="ultra"] .modal-body .text-slate-400 { color:#bfcee6; }
+[data-quality="ultra"] :is(.network-room,.draft-room) button.comic-border-sm:enabled,
+[data-quality="ultra"] :is(.draft-start:enabled,.battle-hud .turn-clock.text-amber-300) {
+  box-shadow: inset 0 2px #fff6,inset 0 -3px #02061c45,0 3px #070d27;
+}
+[data-quality="ultra"] .network-room [role="tab"][aria-selected="true"],
+[data-quality="ultra"] .draft-room .biome-tile[aria-pressed="true"] {
+  box-shadow: inset 0 2px #ffffff8a,0 0 0 2px #fff7c0,0 0 18px #ffa72b70;
+}
+[data-quality="ultra"] .network-room :is(#online-quick-title,#online-friends-title) {
+  font: 400 1.14rem var(--display);
+  text-shadow: 0 2px #060e2a;
+}
+[data-quality="ultra"] .network-room .queue-duel {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  color:#fff;
+  text-shadow:0 2px 3px #061434;
+  border-color:#051932;
+  background:linear-gradient(100deg,#02354e6b,#062437aa 53%,#06143470),
+    url('/art/viridian_ruins.webp') center / cover;
+}
+[data-quality="ultra"] .queue-duel::before,
+[data-quality="ultra"] .queue-duel::after {
+  content:"";
+  position:absolute;
+  inset:0 auto 0 -6%;
+  width:38%;
+  background:url('/sprites/worms/charizorm.webp') center / contain no-repeat;
+  filter:drop-shadow(0 2px 0 #090e39) drop-shadow(0 -2px #fffaa1);
+  z-index:-1;
+}
+[data-quality="ultra"] .queue-duel::after {
+  left:auto;
+  right:-6%;
+  background-image:url('/sprites/worms/blastworm.webp');
+  transform:scaleX(-1);
+}
+[data-quality="ultra"] .queue-duel span:first-child {
+  background:var(--gold);
+  color:var(--ink);
+  text-shadow:0 1px #fffb9b;
+  font:400 1.2rem var(--display);
+  padding:.42rem .8rem;
+  border-radius:.8rem;
+  box-shadow:inset 0 2px #fff8,0 3px #a44516,0 5px var(--ink);
+  margin-bottom:.45rem;
+}
+[data-quality="ultra"] .queue-duel span:last-child {
+  opacity:1;
+  background:#061434cf;
+  padding:.15rem .5rem;
+  border-radius:1rem;
+}
+@media (max-width:639px) {
+  [data-quality="ultra"] .network-room .queue-duel { min-height:6.5rem; }
+}
+[data-quality="ultra"] .versus-team {
+  box-shadow:inset 0 3px #fff9,0 0 0 2px #ffffff90,0 7px var(--ink),0 0 26px #738cff80;
+}
+[data-quality="ultra"] .versus-lineup {
+  background:radial-gradient(ellipse at bottom,#ffffbfa6,transparent 63%),
+    repeating-conic-gradient(from 15deg at 50% 110%,#ffffff24 2deg,transparent 10deg 17deg);
+}
+[data-quality="ultra"] .versus-lineup img { filter:drop-shadow(0 -2px #fffacd) drop-shadow(0 4px #07133090); }
+[data-quality="ultra"] .results canvas.comic-border { box-shadow:0 0 0 2px #fff6a6,0 6px #8e451d,0 0 28px #ffbb3670; }
+[data-quality="ultra"] .battle-hud .team-life { box-shadow: inset 0 1px #ffffffb3,inset 0 -2px #00143855; }
+@media (prefers-reduced-motion:no-preference) {
+  .summit-light i { animation-name:summit-drift; animation-iteration-count:infinite; animation-timing-function:linear; }
+  [data-quality="ultra"] .queue-duel::before, [data-quality="ultra"] .queue-duel::after { transition:scale .35s ease; }
+  [data-quality="ultra"] .queue-duel:enabled:hover::before,
+  [data-quality="ultra"] .queue-duel:enabled:hover::after { scale:1.1; }
+  [data-quality="ultra"] .versus-lineup img { animation:ultra-arrival .48s ease-out both; }
+}
+@keyframes ultra-arrival { from { opacity:0; transform:translateY(25%) scale(.8); } }
+
+/* Secondary screens reuse the same lighting without changing touch targets. */
+[data-quality="ultra"] :is(.screen-loading,[aria-labelledby="rotate-device-title"]) {
+  background:linear-gradient(#0714379c,#0b1638ee),url('/art/summit.webp') center / cover;
+  text-shadow:0 2px var(--ink);
+}
+[data-quality="ultra"] .screen-loading {
+  font:400 1.65rem var(--display);
+}
+[data-quality="ultra"] :is(.tutorial-card[class*="bg-slate-9"],.network-overlay .comic-border-sm[class*="bg-slate-9"],[role="progressbar"][class*="bg-slate-95"]) {
+  background:var(--panel);
+  box-shadow:var(--enamel);
+}
+[data-quality="ultra"] .narrator-card {
+  background:radial-gradient(ellipse at 0% 50%,#274622,#091a17f7 65%);
+}
+[data-quality="ultra"] :is(.lobby-multiplayer,.battle-hud .game-btn):not(:active) {
+  box-shadow:inset 0 2px #ffffff80,inset 0 -4px #07133059,0 3px var(--ink),0 6px 12px #07092152;
+}
+[data-quality="ultra"] .battle-hud .game-btn.rounded-full:not(:active) {
+  background-image:linear-gradient(165deg,#fff5,transparent 52%,#09073026 54%);
+  text-shadow:0 1px 2px #080f30;
+}

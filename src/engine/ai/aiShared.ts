@@ -31,6 +31,7 @@ export interface AIPlan {
   grenadeFuse?: number;
   stage: 'walking' | 'planning' | 'thinking' | 'aiming' | 'charging' | 'done';
   stageTimer: number;
+  pickupId?: string;
   walkDir: -1 | 0 | 1;
   retreatDir: -1 | 0 | 1;
 }

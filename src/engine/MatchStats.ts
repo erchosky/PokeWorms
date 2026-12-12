@@ -291,6 +291,10 @@ export class MatchStats {
     this.drownedThisTurn = 0;
   }
 
+  weaponUsesByTeam(teamId: string, weaponId: WeaponId): number {
+    return this.teamWeaponUses.get(teamId)?.get(weaponId) ?? 0;
+  }
+
   recordWeaponUse(weaponId: WeaponId, teamId?: string, wormId?: string): void {
     const entry = this.weaponTelemetry.get(weaponId) ?? { uses: 0, totalDamage: 0, kos: 0 };
     entry.uses += 1;

@@ -1,3 +1,4 @@
+import { finishSprite } from './spriteFinish';
 import { PokemonSkinId } from '../data/pokemonSkins';
 
 type LoadListener = (skinId?: PokemonSkinId) => void;
@@ -12,12 +13,12 @@ const FAILED_RETRY_COOLDOWN_MS = 5_000;
  *   40-Pokémon picker never saturates HTTP/1.1 connections or drops sprites.
  * - Keeps strong references to in-flight Image objects and uses cooldown-based retries
  *   (never permanently blacklists a sprite after a transient dev-server/network blip).
- * - Builds white hit-flash canvases lazily on first damage hit.
  */
 class SpriteLoaderImpl {
   private sprites = new Map<PokemonSkinId, HTMLCanvasElement | HTMLImageElement>();
-  private flashCanvases = new Map<PokemonSkinId, HTMLCanvasElement>();
   private shinyCanvases = new Map<PokemonSkinId, HTMLCanvasElement | null>();
+  // The normal 128 px bake must not pin the whole collection of HD originals.
+  private originals = new Map<PokemonSkinId, WeakRef<HTMLImageElement>>();
   private pendingImages = new Map<PokemonSkinId, HTMLImageElement>();
   private queue: PokemonSkinId[] = [];
   private queuedSet = new Set<PokemonSkinId>();
@@ -35,6 +36,17 @@ class SpriteLoaderImpl {
         for (const id of toRetry) this.ensureLoaded(id);
       });
     }
+  }
+
+  getOriginal(skinId: PokemonSkinId): HTMLImageElement | undefined {
+    if (!this.getSprite(skinId)) return;
+    const existing = this.originals.get(skinId)?.deref();
+    if (existing) return existing;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = this.getSpriteUrl(skinId);
+    if (typeof WeakRef !== 'undefined') this.originals.set(skinId, new WeakRef(img));
+    return img;
   }
 
   private getSpriteUrl(skinId: PokemonSkinId, retryAttempt: number = 0): string {
@@ -102,6 +114,7 @@ class SpriteLoaderImpl {
       }
       this.failedUntil.delete(skinId);
       this.retries.delete(skinId);
+      if (typeof WeakRef !== 'undefined') this.originals.set(skinId, new WeakRef(img));
       const baked = this.bakeDownscaled(img);
       this.sprites.set(skinId, baked ?? img);
       this.notifyListeners(skinId);
@@ -143,29 +156,12 @@ class SpriteLoaderImpl {
     const c = document.createElement('canvas');
     c.width = BAKED_SPRITE_SIZE;
     c.height = BAKED_SPRITE_SIZE;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, BAKED_SPRITE_SIZE, BAKED_SPRITE_SIZE);
-    return c;
-  }
-
-  private buildWhiteFlash(
-    skinId: PokemonSkinId,
-    source: HTMLCanvasElement | HTMLImageElement,
-  ): HTMLCanvasElement | null {
-    if (typeof document === 'undefined') return null;
-    const c = document.createElement('canvas');
-    c.width = BAKED_SPRITE_SIZE;
-    c.height = BAKED_SPRITE_SIZE;
-    const ctx = c.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(source, 0, 0, BAKED_SPRITE_SIZE, BAKED_SPRITE_SIZE);
-    ctx.globalCompositeOperation = 'source-in';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, BAKED_SPRITE_SIZE, BAKED_SPRITE_SIZE);
-    this.flashCanvases.set(skinId, c);
+    finishSprite(ctx, true);
     return c;
   }
 
@@ -179,14 +175,6 @@ class SpriteLoaderImpl {
       return spr.complete && spr.naturalWidth > 0 ? spr : null;
     }
     return spr;
-  }
-
-  getWhiteFlash(skinId: PokemonSkinId): HTMLCanvasElement | null {
-    const existing = this.flashCanvases.get(skinId);
-    if (existing) return existing;
-    const src = this.getSprite(skinId);
-    if (!src) return null;
-    return this.buildWhiteFlash(skinId, src);
   }
 
   /**

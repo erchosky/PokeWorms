@@ -52,6 +52,10 @@ const FORBIDDEN_REBIND_CODES = new Set([
   'Digit3',
   'Digit4',
   'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9',
   'BracketLeft',
   'BracketRight',
   'Comma',
@@ -78,56 +82,41 @@ export function isForbiddenKeyCode(code: string): boolean {
   return FORBIDDEN_REBIND_CODES.has(code);
 }
 
-/**
- * Validates and deduplicates a KeyBindings object (guarantees a 1-to-1 bijection with ZERO duplicates).
- */
+const actions = Object.keys(DEFAULT_KEY_BINDINGS) as KeyAction[];
+
+export function canBindKey(action: KeyAction, code: unknown): code is string {
+  return typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code) &&
+    (!isForbiddenKeyCode(code) || (action === 'arsenal' && code === 'Tab'));
+}
+
+/** Keep valid custom choices first, then restore free defaults and repair conflicts. */
 export function sanitizeKeyBindings(raw: unknown): KeyBindings {
-  const actions = Object.keys(DEFAULT_KEY_BINDINGS) as KeyAction[];
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_KEY_BINDINGS };
   const out: Partial<KeyBindings> = {};
   const used = new Set<string>();
-  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-
-  // Pass 1: accept valid, non-forbidden, non-duplicate custom bindings
-  if (obj) {
-    for (const action of actions) {
-      const val = obj[action];
-      if (
-        typeof val === 'string' &&
-        val.length > 0 &&
-        val.length <= 24 &&
-        (!FORBIDDEN_REBIND_CODES.has(val) || (action === 'arsenal' && val === 'Tab')) &&
-        !used.has(val)
-      ) {
-        out[action] = val;
-        used.add(val);
-      }
-    }
+  function assign(action: KeyAction, code: unknown) {
+    if (out[action] || !canBindKey(action, code) || used.has(code)) return;
+    out[action] = code;
+    used.add(code);
   }
 
-  // Pass 2: assign remaining actions their default key if still free
+  for (const action of actions) assign(action, (raw as Partial<KeyBindings>)[action]);
+  for (const action of actions) assign(action, DEFAULT_KEY_BINDINGS[action]);
+  // Tab cannot move to another action when the arsenal claims its shortcut.
+  const candidates = [...Object.values(DEFAULT_KEY_BINDINGS), 'KeyB'];
   for (const action of actions) {
     if (out[action]) continue;
-    const def = DEFAULT_KEY_BINDINGS[action];
-    if (!used.has(def)) {
-      out[action] = def;
-      used.add(def);
-    }
+    assign(action, candidates.find(code => !used.has(code) && canBindKey(action, code)));
   }
-
-  // Pass 3: any action whose default was claimed by another action gets an unused default key
-  const allDefaults = actions.map((a) => DEFAULT_KEY_BINDINGS[a]);
-  for (const action of actions) {
-    if (out[action]) continue;
-    const freeKey = allDefaults.find((k) => !used.has(k));
-    if (freeKey) {
-      out[action] = freeKey;
-      used.add(freeKey);
-    } else {
-      out[action] = DEFAULT_KEY_BINDINGS[action];
-    }
-  }
-
   return out as KeyBindings;
+}
+
+export function rebindKey(bindings: KeyBindings, action: KeyAction, code: string): KeyBindings {
+  if (!canBindKey(action, code) || bindings[action] === code) return bindings;
+  const next = { ...bindings, [action]: code };
+  const previousOwner = actions.find(key => bindings[key] === code);
+  if (previousOwner) next[previousOwner] = bindings[action];
+  return sanitizeKeyBindings(next);
 }
 
 export function formatKeyCode(code: string): string {

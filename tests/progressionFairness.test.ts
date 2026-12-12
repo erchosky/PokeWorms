@@ -109,3 +109,33 @@ describe('Progression only credits matches the player really played', () => {
     expect(loadTrainerProfile().adaptiveAiDelta).toBe(-1);
   });
 });
+
+describe('Progreso tras el combate', () => {
+  beforeEach(() => installMemoryStorage());
+
+  it('mantiene la dificultad y la racha ante un empate', () => {
+    saveTrainerProfile({ ...loadTrainerProfile(), offlineStreak: -1 });
+    const result = applyMatchProgression({
+      summary: { ...summary(''), isDraw: true, winnerTeamId: null },
+      humanTeamId: 'team_1', humanInitialWormCount: 1, config: config(['human', 'ai_lv3']),
+    });
+    expect(result.profile.offlineStreak).toBe(-1);
+    expect(result.profile.adaptiveAiDelta).toBe(0);
+  });
+
+  it('separa la maestría en duelos espejo y paga cada rango una sola vez', () => {
+    const match = summary('team_1');
+    const me = { wormId: 'a', teamId: 'team_1', skinId: 'charizorm' as const, name: 'A',
+      damageDealt: 35, shots: 1, bestShot: 35, kos: 1, alive: true, hpLeft: 30 };
+    match.wormStats = [me, { ...me, wormId: 'b', teamId: 'team_2', kos: 4, damageDealt: 200 }];
+    match.skinTelemetry = { charizorm: { damage: 235, kos: 5, bestShot: 100, survived: true, won: true } };
+    const play = () => applyMatchProgression({ summary: match, humanTeamId: 'team_1', humanInitialWormCount: 1 });
+    const first = play();
+    expect(first.profile.creatureMastery?.charizorm).toMatchObject({ matches: 1, kos: 1, damage: 35 });
+    expect(first.xpBreakdown.find(row => row.label.startsWith('Maestría de'))?.xp).toBe(20);
+    expect(first.xpBreakdown.reduce((sum, row) => sum + row.xp, 0)).toBe(first.profile.xp);
+    const second = play();
+    expect(second.masteryUps).toEqual([]);
+    expect(second.profile.xp - first.profile.xp).toBe(second.xpEarned);
+  });
+});

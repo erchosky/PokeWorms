@@ -1,8 +1,9 @@
-import { memo, useEffect, useState } from 'react';
+import { lazy, Suspense, memo, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
   Camera,
+  Film,
   Eye,
   Flag,
   Gamepad2,
@@ -27,6 +28,7 @@ import {
   TrainerProfile,
 } from '../data/progression';
 import {
+  canBindKey,
   formatKeyCode,
   KEY_ACTION_LABELS,
   KeyAction,
@@ -37,8 +39,13 @@ import { TextScaleOption, useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { ModalDialog } from './ModalDialog';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
+import type { ShotReplayRecord } from '../engine/ShotReplay';
+import { getWeaponById } from '../data/weapons';
+
+const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
 
 export interface PauseModalProps {
+  replay?: ShotReplayRecord | null;
   open: boolean;
   onClose: () => void;
   inMatch?: boolean;
@@ -58,7 +65,7 @@ const KEY_ACTIONS_ORDER: KeyAction[] = [
   'photoMode',
 ];
 
-export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = true }: PauseModalProps) {
+export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMatch = true }: PauseModalProps) {
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const musicVolume = useGameStore((s) => s.musicVolume);
   const musicEnabled = useGameStore((s) => s.musicEnabled);
@@ -114,10 +121,12 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
   const isRankedOnline = Boolean(inOnlineMatch && onlineLobby?.isRankedMatch);
 
+  const [showReplay, setShowReplay] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
   const [tab, setTab] = useState<
     'audio' | 'video' | 'controls' | 'accessibility' | 'cosmetics' | 'language' | 'combatLog'
   >('audio');
+  const [reservedKey, setReservedKey] = useState(false);
   const [rebindingAction, setRebindingAction] = useState<KeyAction | null>(null);
   const cosmetics = getEffectiveCosmetics(trainerProfile);
   const combatLog = hud?.combatLog ?? [];
@@ -125,7 +134,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
   useMenuGamepadNav(open && !rebindingAction, onClose);
 
   useEffect(() => {
-    if (!rebindingAction) return;
+    if (!open || !rebindingAction) return;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -133,22 +142,28 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
         setRebindingAction(null);
         return;
       }
+      if (!canBindKey(rebindingAction, e.code)) {
+        setReservedKey(true);
+        return;
+      }
       setKeyBinding(rebindingAction, e.code);
       setRebindingAction(null);
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [rebindingAction, setKeyBinding]);
+  }, [open, rebindingAction, setKeyBinding]);
 
   if (!open) return null;
 
+  const shooter = replay?.save.snapshot.worms.find((worm) => worm.id === replay.wormId);
+  const team = replay?.save.snapshot.teams.find((t) => t.id === shooter?.teamId);
   const handleClose = () => {
     setConfirmAction(null);
     setRebindingAction(null);
     onClose();
   };
 
-  return (
+  const settings = (
     <ModalDialog
       open={open}
       onClose={handleClose}
@@ -191,6 +206,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                   data-own-sound
                   onClick={() => {
                     soundEngine.playUi('tab');
+                    setRebindingAction(null);
                     setTab(item.id as typeof tab);
                   }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
@@ -298,11 +314,13 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
                 <Sparkles className="w-4 h-4 text-purple-400" aria-hidden="true" /> {tr('settings.vfxQuality', language)}
               </span>
-              <div className="flex gap-1.5">
-                {(['high', 'medium', 'low'] as const).map((q) => (
+              <div className="flex flex-wrap gap-1.5">
+                {(['ultra', 'high', 'medium', 'low'] as const).map((q) => (
                   <button
                     key={q}
                     type="button"
+                    data-preset={q}
+                    aria-pressed={particleQuality === q}
                     onClick={() => setParticleQuality(q)}
                     className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
                       particleQuality === q
@@ -310,7 +328,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                         : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
                     }`}
                   >
-                    {q === 'high'
+                    {q === 'ultra' ? 'ULTRA' : q === 'high'
                       ? tr('settings.vfxHigh', language)
                       : q === 'medium'
                         ? tr('settings.vfxMedium', language)
@@ -319,7 +337,7 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                 ))}
               </div>
               <p className="w-full text-[0.6875rem] text-slate-400 -mt-1">
-                {particleQuality === 'high'
+                {particleQuality === 'ultra' ? tr('settings.vfxUltraDesc', language) : particleQuality === 'high'
                   ? tr('settings.vfxHighDesc', language)
                   : particleQuality === 'medium'
                     ? tr('settings.vfxMediumDesc', language)
@@ -693,12 +711,22 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
               </span>
               <button
                 type="button"
-                onClick={resetKeyBindings}
+                onClick={() => {
+                  setRebindingAction(null);
+                  resetKeyBindings();
+                }}
                 className="px-2.5 py-1 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 cursor-pointer"
               >
                 Restaurar defecto
               </button>
             </div>
+            {rebindingAction && reservedKey && (
+              <p role="status" className="text-xs font-bold text-amber-300">
+                {language === 'en'
+                  ? 'Reserved key. Press another key or Esc to cancel.'
+                  : 'Tecla reservada. Pulsa otra o Esc para cancelar.'}
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               {KEY_ACTIONS_ORDER.map((action) => {
                 const isListening = rebindingAction === action;
@@ -710,7 +738,10 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
                     <span className="font-bold text-slate-200">{KEY_ACTION_LABELS[action]}</span>
                     <button
                       type="button"
-                      onClick={() => setRebindingAction(isListening ? null : action)}
+                      onClick={() => {
+                        setReservedKey(false);
+                        setRebindingAction(isListening ? null : action);
+                      }}
                       className={`px-2.5 py-1 rounded-lg text-xs font-black min-w-[4.625rem] cursor-pointer ${
                         isListening
                           ? 'bg-amber-400 text-slate-950 animate-pulse'
@@ -777,6 +808,15 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {inMatch && (
             <>
+              {!inOnlineMatch && replay && shooter && team && (
+                <button
+                  type="button"
+                  onClick={() => setShowReplay(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-300 hover:bg-teal-200 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
+                >
+                  <Film className="w-4 h-4" aria-hidden="true" /> Último disparo
+                </button>
+              )}
               {!inOnlineMatch && (
                 <button
                   type="button"
@@ -836,6 +876,21 @@ export const PauseModal = memo(function PauseModal({ open, onClose, inMatch = tr
         </div>
       </div>
     </ModalDialog>
+  );
+
+  return (
+    <>
+      {settings}
+      {showReplay && inMatch && !inOnlineMatch && replay && shooter && team && (
+        <Suspense fallback={<span role="status">Cargando…</span>}>
+          <ShotReplayModal
+            replay={replay}
+            title={`Turno ${replay.turn} · ${shooter.name} · ${getWeaponById(team.selectedWeapon).name}`}
+            onClose={() => setShowReplay(false)}
+          />
+        </Suspense>
+      )}
+    </>
   );
 });
 

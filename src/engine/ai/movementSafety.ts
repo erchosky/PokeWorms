@@ -5,6 +5,7 @@ import { CombatResolver } from '../CombatResolver';
 import { TerrainMask } from '../TerrainMask';
 import {
   ControllerType,
+  CrateEntity,
   getAiDifficultyLevel,
   InputState,
   GRAVITY,
@@ -13,6 +14,7 @@ import {
   WORM_HALF_W,
   WormEntity,
 } from '../types';
+import { mineAhead } from './positioning';
 import { emptyInput } from './aiShared';
 import type { AIController } from '../AIController';
 
@@ -184,6 +186,7 @@ export function updateRetreat(
   waterLevel: number = 980,
   wind: number = 0,
   weather?: WeatherId,
+  crates: readonly CrateEntity[] = [],
 ): InputState {
   const input = emptyInput();
   const level = getAiDifficultyLevel(controller);
@@ -192,10 +195,10 @@ export function updateRetreat(
   if (dir === 0) return input;
 
   if (terrain) {
-    if (!isDirectionSafeToWalk(terrain, worm, dir, waterLevel)) {
+    if (mineAhead(worm, dir, crates) || !isDirectionSafeToWalk(terrain, worm, dir, waterLevel)) {
       // Try reversing away from cliff/water, otherwise stay put safely!
       const opp = (dir * -1) as -1 | 1;
-      if (isDirectionSafeToWalk(terrain, worm, opp, waterLevel)) {
+      if (!mineAhead(worm, opp, crates) && isDirectionSafeToWalk(terrain, worm, opp, waterLevel)) {
         dir = opp;
         if (aiController.plan) aiController.plan.retreatDir = opp;
       } else {
@@ -211,6 +214,7 @@ export function updateRetreat(
   // always launches along `facing`, and facing only updates while walking slowly on the ground.
   if (
     level >= 4 &&
+    !mineAhead(worm, dir, crates, 200) &&
     worm.facing === dir &&
     Math.abs(worm.vx) < 25 &&
     Math.floor((worm.walkCycle + dt) * 2) % 5 === 4 &&

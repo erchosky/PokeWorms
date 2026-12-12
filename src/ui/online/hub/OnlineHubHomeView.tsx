@@ -153,7 +153,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   ];
 
   return (
-    <div className="w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 overflow-y-auto overscroll-contain custom-scroll safe-screen safe-screen-tight-y">
+    <div data-section={activeTab} className="w-full h-full arcade-screen network-room overflow-y-auto overscroll-contain custom-scroll safe-screen safe-screen-tight-y">
       <div className="max-w-6xl mx-auto space-y-4 short:space-y-2">
         {/* 1. Header */}
         <div className="flex items-center gap-2 sm:gap-3">
@@ -427,7 +427,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                     type="button"
                     disabled={busy || !serverOnline}
                     onClick={() => void quickMatch(mode, queueType)}
-                    className="flex-1 min-h-14 flex flex-col items-center justify-center gap-0.5 px-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 comic-border-sm cursor-pointer disabled:opacity-50"
+                    className="queue-duel flex-1 min-h-14 flex flex-col items-center justify-center gap-0.5 px-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 comic-border-sm cursor-pointer disabled:opacity-50"
                   >
                     <span className="inline-flex items-center gap-2 text-lg sm:text-xl short:text-lg font-black">
                       {busy ? (

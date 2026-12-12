@@ -11,6 +11,8 @@ import {
   TERRAIN_WOOD,
   TerrainMask,
 } from '../src/engine/TerrainMask';
+import { ValueNoise } from '../src/engine/terrain/valueNoise';
+import { PRNG } from '../src/engine/PRNG';
 import { TerrainGenerator } from '../src/engine/TerrainGenerator';
 
 describe('TerrainMask', () => {
@@ -226,4 +228,17 @@ describe('TerrainMask', () => {
     expect(iso.get(80, 90)).toBe(TERRAIN_EARTH); // anchored core survived
     expect(iso.get(205, 90)).toBe(TERRAIN_AIR); // severed wing detached!
   });
+});
+
+it('keeps scanline noise identical to individual samples across lattice boundaries', () => {
+  const noise = new ValueNoise(new PRNG(321));
+  const xs = [-0.1, 0, 0.125, 1, 23.617, 255.99, 256.1];
+  const rows = noise.prepareRows(xs.length, i => xs[i]);
+  for (const y of [-0.4, 0, 0.2, 0.9, 1, 255.6, 256, 1.5]) {
+    const v = rows.beginRow(y);
+    xs.forEach((x, i) => {
+      const top = rows.upper[i];
+      expect((top + (rows.lower[i] - top) * v) * 2 - 1).toBe(noise.noise2D(x, y));
+    });
+  }
 });

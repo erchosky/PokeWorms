@@ -164,7 +164,7 @@ export const PartyQueueView = memo(function PartyQueueView() {
     }`;
 
   return (
-    <div className="relative w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col safe-screen safe-screen-tight-y">
+    <div className="relative w-full h-full arcade-screen network-room flex flex-col safe-screen safe-screen-tight-y">
       {/* 10s "Aceptar Partida" Ready-Check Modal! */}
       {isReadyCheck && rc && (
         <div

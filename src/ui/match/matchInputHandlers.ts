@@ -54,6 +54,11 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     const modalOpen = store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
 
     if (e.key === 'Escape') {
+      // Let the topmost native dialog dismiss itself. Otherwise consume the key
+      // before Chrome can dismiss the pause dialog opened by this same event.
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      if (e.repeat) return;
       if (store.photoMode) {
         store.setPhotoMode(false);
       } else if (store.arsenalOpen) {

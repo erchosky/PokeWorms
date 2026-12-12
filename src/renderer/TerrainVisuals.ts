@@ -1,9 +1,12 @@
+import { TerrainFinish } from './terrainFinish';
+import { stampSurface } from './canvas/surfaceDetails';
 import { BiomeId, getBiomeById, TopographyId } from '../data/biomes';
 import { PRNG } from '../engine/PRNG';
 import { TerrainGenerator } from '../engine/TerrainGenerator';
 import {
   DirtyRect,
   TERRAIN_AIR,
+  TERRAIN_EARTH,
   TERRAIN_HARD,
   TERRAIN_ICE,
   TERRAIN_ROCK,
@@ -20,6 +23,10 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+// A bounded profile lets partial redraws recover the same lighting as a full rebuild.
+const SHADE_DEPTH = 64;
+const surfaceLight = Float32Array.from({ length: SHADE_DEPTH + 1 }, (_, d) =>
+  0.76 + 0.3 * (1 - d / SHADE_DEPTH) ** 2 + (d <= 6 ? 0.21 : 0));
 const LUT_SIZE = 256;
 const SIN_LUT = new Float32Array(LUT_SIZE);
 for (let i = 0; i < LUT_SIZE; i++) {
@@ -132,6 +139,8 @@ export class TerrainVisuals {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   private fullImgData: ImageData | null = null;
+  private deepSoil: Uint32Array | null = null;
+  private soilSource: BiomeTexturePack['soil'] = null;
   private readonly depthFromTop: Int16Array;
   private readonly crustDepth: Uint8Array;
   private readonly xWaveLut: Int8Array;
@@ -149,6 +158,7 @@ export class TerrainVisuals {
   private lastSeed: number = 0;
   private chunkCanvasPool: HTMLCanvasElement[] = [];
   private firstPartialTextureAt: number = 0;
+  readonly finish = new TerrainFinish();
   visualVersion: number = 0;
 
   private computeTextureMask(pack: BiomeTexturePack): number {
@@ -189,14 +199,17 @@ export class TerrainVisuals {
   }
 
   dispose(): void {
+    this.finish.release();
     this.canvas.width = 0;
     this.canvas.height = 0;
     this.fullImgData = null;
+    this.deepSoil = this.soilSource = null;
     for (const c of this.chunkCanvasPool) {
       c.width = 0;
       c.height = 0;
     }
     this.chunkCanvasPool.length = 0;
+    this.fossilTiles.length = 0;
   }
 
   constructor(width: number, height: number) {
@@ -269,11 +282,14 @@ export class TerrainVisuals {
       px[pIdx + 3] = 255;
       return;
     } else if (mat === TERRAIN_WOOD) {
-      const plankSeam = (y & 3) === 0 || (x & 15) === 0;
-      const grain = ((x * 5 + y * 19) & 15) < 4 ? 14 : 0;
-      r = plankSeam ? 92 : Math.min(255, 154 + grain);
-      g = plankSeam ? 52 : Math.min(255, 96 + grain);
-      b = plankSeam ? 24 : Math.min(255, 44 + (grain >> 1));
+      const plankX = x & 31;
+      const edge = x % 20;
+      const nail = (edge === 4 || edge === 5 || edge === 15 || edge === 16) && (d === 6 || d === 7);
+      const grain = ((plankX + 7 * y) & 7) < 3 ? 9 : 0;
+      const wood = edge < 2 ? 52 : edge === 2 || d === 4 ? 198 : 159 + grain - Math.min(60, d * 3);
+      r = nail ? 228 : wood;
+      g = nail ? 213 : wood * 0.57;
+      b = nail ? 170 : wood * 0.27;
     } else if (mat === TERRAIN_ICE) {
       const sheen = ((x + y * 2) & 31) < 5;
       const glint = ((x * 11 - y * 7) & 63) < 2;
@@ -328,15 +344,6 @@ export class TerrainVisuals {
         r = td[tIdx];
         g = td[tIdx + 1];
         b = td[tIdx + 2];
-
-        // Subtle depth dimming underground so Poké-Worms, crates, and projectiles pop crisply!
-        const depthDim = d > 44 ? Math.min(0.24, (d - 44) * 0.00036) : 0;
-        if (depthDim > 0) {
-          const invDim = 1 - depthDim;
-          r = (r * invDim) | 0;
-          g = (g * invDim) | 0;
-          b = (b * invDim) | 0;
-        }
       } else {
         const yWaveBase = (y * 2) & 255;
         const band = SIN_LUT[(yWaveBase + this.xWaveLut[x < this.xWaveLut.length ? x : 0]) & 255];
@@ -366,12 +373,6 @@ export class TerrainVisuals {
           g = p.soilG;
           b = p.soilB;
         }
-
-        const depthDim = d > 40 ? Math.min(0.24, (d - 40) * 0.00034) : 0;
-        const invDim = 1 - depthDim;
-        r = (r * invDim) | 0;
-        g = (g * invDim) | 0;
-        b = (b * invDim) | 0;
       }
 
       // Composite living biome crust (grass tufts, snow icicles, volcanic embers, ghostly moss) over undamaged tops!
@@ -410,6 +411,13 @@ export class TerrainVisuals {
       }
     }
 
+    if (mat !== TERRAIN_WOOD) {
+      const light = surfaceLight[Math.min(SHADE_DEPTH, d)];
+      r *= light;
+      g *= light;
+      b = b * light + (1 - light) * 55;
+    }
+
     // Material-aware blast scorching (ice cracks pale-blue, wood chars dark charcoal, earth uses biome scorch)
     if (scorch > 0) {
       const alpha = scorch / 255;
@@ -435,12 +443,31 @@ export class TerrainVisuals {
     px[pIdx + 3] = 255;
   }
 
+  // Most earth pixels lie below the light falloff. Store their final RGBA as a single word.
+  private prepareDeepSoil(): void {
+    const tile = this.texturePack.soil;
+    if (tile === this.soilSource) return;
+    this.soilSource = tile;
+    this.deepSoil = null;
+    if (!tile) return;
+    const shaded = new Uint8ClampedArray(tile.data.length);
+    const light = surfaceLight[SHADE_DEPTH];
+    for (let i = 0; i < shaded.length; i += 4) {
+      shaded[i] = tile.data[i] * light;
+      shaded[i + 1] = tile.data[i + 1] * light;
+      shaded[i + 2] = tile.data[i + 2] * light + (1 - light) * 55;
+      shaded[i + 3] = 255;
+    }
+    this.deepSoil = new Uint32Array(shaded.buffer);
+  }
+
   rebuildFromMask(mask: TerrainMask, biomeId: BiomeId, seed: number, preserveScorch: boolean = false): void {
     this.biomeId = biomeId;
     this.lastSeed = seed;
     this.palette = buildPalette(biomeId);
     this.texturePack = assetLoader.getBiomeTextures(biomeId);
     this.renderedTextureMask = this.computeTextureMask(this.texturePack);
+    this.prepareDeepSoil();
 
     const w = mask.width;
     const h = mask.height;
@@ -469,8 +496,13 @@ export class TerrainVisuals {
     }
 
     const scorchMap = this.scorchMap;
+    const soil = this.deepSoil;
+    const stride = this.soilSource?.width ?? 1;
+    const yMask = (this.soilSource?.height ?? 1) - 1;
+    const words = new Uint32Array(px.buffer, px.byteOffset, px.byteLength / 4);
     for (let y = 0; y < h; y++) {
       const rowOff = y * w;
+      const tileRow = (y & yMask) * stride;
       const yBelow3 = y + 3 < h ? (y + 3) * w : -1;
       for (let x = 0; x < w; x++) {
         const idx = rowOff + x;
@@ -487,12 +519,18 @@ export class TerrainVisuals {
           (yBelow3 >= 0 && data[yBelow3 + x] === TERRAIN_AIR) ||
           (x >= 3 && data[idx - 3] === TERRAIN_AIR) ||
           (x + 3 < w && data[idx + 3] === TERRAIN_AIR);
+        if (soil && mat === TERRAIN_EARTH && d >= SHADE_DEPTH && !isBorder && !scorchMap[idx]) {
+          words[idx] = soil[tileRow + (x & (stride - 1))];
+          continue;
+        }
         this.shadeMaterialPixel(px, pIdx, x, y, mat, d, isBorder, preserveScorch ? scorchMap[idx] : 0);
       }
     }
 
     this.ctx.putImageData(imgData, 0, 0);
     this.stampBuriedFossils(mask, seed);
+    stampSurface(this.ctx, mask, biomeId, this.scorchMap);
+    this.finish.invalidate();
     this.visualVersion++;
   }
 
@@ -517,11 +555,11 @@ export class TerrainVisuals {
     const w = mask.width;
     const h = mask.height;
     const data = mask.data;
-    const pad = applyBlastScorch ? 10 : 4;
+    const pad = 16;
     const sx = Math.max(0, Math.floor(rect.minX) - pad);
-    const sy = Math.max(0, Math.floor(rect.minY) - pad);
+    const sy = Math.max(0, Math.floor(rect.minY) - 22);
     const ex = Math.min(w - 1, Math.ceil(rect.maxX) + pad);
-    const ey = Math.min(h - 1, Math.ceil(rect.maxY) + pad);
+    const ey = Math.min(h - 1, Math.ceil(rect.maxY) + SHADE_DEPTH);
     const sw = ex - sx + 1;
     const sh = ey - sy + 1;
     if (sw <= 0 || sh <= 0) return;
@@ -531,12 +569,23 @@ export class TerrainVisuals {
     }
     const px = this.fullImgData.data;
     const scorchMap = this.scorchMap;
+    const soil = this.deepSoil;
+    const stride = this.soilSource?.width ?? 1;
+    const yMask = (this.soilSource?.height ?? 1) - 1;
+    const words = new Uint32Array(px.buffer, px.byteOffset, px.byteLength / 4);
 
+    // Seed each column once instead of walking up to 34 pixels for every soil pixel.
+    const depth = this.depthFromTop;
+    for (let x = sx; x <= ex; x++) {
+      let d = 0;
+      while (d < SHADE_DEPTH && d < sy && data[(sy - 1 - d) * w + x] !== TERRAIN_AIR) d++;
+      depth[x] = d === sy ? 999 : d;
+    }
     for (let y = sy; y <= ey; y++) {
       const rowOff = y * w;
-      const yAbove2 = y >= 2 ? (y - 2) * w : -1;
+      const tileRow = (y & yMask) * stride;
       const yAbove6 = y >= 6 ? (y - 6) * w : -1;
-      const yBelow2 = y + 2 < h ? (y + 2) * w : -1;
+      const yBelow3 = y + 3 < h ? (y + 3) * w : -1;
       const yBelow6 = y + 6 < h ? (y + 6) * w : -1;
 
       for (let x = sx; x <= ex; x++) {
@@ -546,45 +595,46 @@ export class TerrainVisuals {
         if (mat === TERRAIN_AIR) {
           px[pIdx + 3] = 0;
           scorchMap[idx] = 0;
+          depth[x] = 0;
           continue;
         }
+        const d = ++depth[x];
+        const border = d <= 3 ||
+          (yBelow3 >= 0 && data[yBelow3 + x] === TERRAIN_AIR) ||
+          (x >= 3 && data[idx - 3] === TERRAIN_AIR) ||
+          (x + 3 < w && data[idx + 3] === TERRAIN_AIR);
 
-        const nearAir2 =
-          (yAbove2 >= 0 && data[yAbove2 + x] === TERRAIN_AIR) ||
-          (yBelow2 >= 0 && data[yBelow2 + x] === TERRAIN_AIR) ||
-          (x >= 2 && data[idx - 2] === TERRAIN_AIR) ||
-          (x + 2 < w && data[idx + 2] === TERRAIN_AIR);
-
-        if (applyBlastScorch && mat !== TERRAIN_ROCK) {
+        if (applyBlastScorch && mat !== TERRAIN_ROCK &&
+            y >= rect.minY - 6 && y <= rect.maxY + 6 && x >= rect.minX - 6 && x <= rect.maxX + 6) {
           const nearAir6 =
-            nearAir2 ||
+            border ||
             (yAbove6 >= 0 && data[yAbove6 + x] === TERRAIN_AIR) ||
             (yBelow6 >= 0 && data[yBelow6 + x] === TERRAIN_AIR) ||
             (x >= 6 && data[idx - 6] === TERRAIN_AIR) ||
             (x + 6 < w && data[idx + 6] === TERRAIN_AIR);
           if (nearAir6) {
-            scorchMap[idx] = Math.max(scorchMap[idx], nearAir2 ? 220 : 125);
+            scorchMap[idx] = Math.max(scorchMap[idx], border ? 220 : 125);
           }
         }
 
-        // Compute fast local depth from top (up to crust height so textured overhangs never clip!)
-        const crustScanMax = this.texturePack.crust ? this.texturePack.crust.height : 23;
-        let d = crustScanMax + 2;
-        if (scorchMap[idx] === 0 && mat === 1) {
-          for (let k = 1; k <= crustScanMax; k++) {
-            if (y - k < 0 || data[(y - k) * w + x] === TERRAIN_AIR) {
-              d = k;
-              break;
-            }
-          }
+        if (soil && mat === TERRAIN_EARTH && d >= SHADE_DEPTH && !border && !scorchMap[idx]) {
+          words[idx] = soil[tileRow + (x & (stride - 1))];
+          continue;
         }
-
-        this.shadeMaterialPixel(px, pIdx, x, y, mat, d, nearAir2, scorchMap[idx]);
+        this.shadeMaterialPixel(px, pIdx, x, y, mat, d, border, scorchMap[idx]);
       }
     }
 
     // Put ONLY the small dirty rectangle onto the terrain canvas!
     this.ctx.putImageData(this.fullImgData, 0, 0, sx, sy, sw, sh);
+    this.ctx.save();
+    this.ctx.beginPath();
+    this.ctx.rect(sx, sy, sw, sh);
+    this.ctx.clip();
+    this.stampBuriedFossils(mask, this.lastSeed, sx, sy, ex, ey);
+    stampSurface(this.ctx, mask, this.biomeId, scorchMap, sx, sy, ex, ey);
+    this.ctx.restore();
+    this.finish.invalidate(sx, sy, sw, sh);
     this.visualVersion++;
   }
 
@@ -636,17 +686,88 @@ export class TerrainVisuals {
     }
   }
 
-  private stampBuriedFossils(mask: TerrainMask, seed: number): void {
+  private readonly fossilTiles: HTMLCanvasElement[] = [];
+
+  private fossilSprite(kind: number): HTMLCanvasElement {
+    const cached = this.fossilTiles[kind];
+    if (cached) return cached;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 40;
+    const ctx = tile.getContext('2d')!;
+    ctx.translate(20, 20);
+    if (kind === 0) {
+      ctx.strokeStyle = '#E2D5B5';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let a = 0; a < Math.PI * 3.5; a += 0.45) {
+        const r = 2 + a * 1.3;
+        const sx = Math.cos(a) * r;
+        const sy = Math.sin(a) * r;
+        if (a === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+    } else if (kind === 1) {
+      ctx.fillStyle = '#E5E7EB';
+      ctx.fillRect(-11, -3, 22, 6);
+      ctx.beginPath();
+      ctx.arc(-12, -3, 3.8, 0, Math.PI * 2);
+      ctx.arc(-12, 3, 3.8, 0, Math.PI * 2);
+      ctx.arc(12, -3, 3.8, 0, Math.PI * 2);
+      ctx.arc(12, 3, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 2) {
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(10, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#F59E0B';
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(8, -2);
+      ctx.lineTo(5, 10);
+      ctx.lineTo(-6, 9);
+      ctx.lineTo(-9, -1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    this.fossilTiles[kind] = tile;
+    return tile;
+  }
+
+  private stampBuriedFossils(mask: TerrainMask, seed: number,
+    left = 0, top = 0, right = mask.width - 1, bottom = mask.height - 1): void {
     const rng = new PRNG(seed ^ 0x99f05);
     const ctx = this.ctx;
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
     ctx.globalAlpha = 0.55;
 
-    let stamped = 0;
-    for (let attempt = 0; attempt < 28 && stamped < 12; attempt++) {
+    for (let attempt = 0; attempt < 28; attempt++) {
       const fx = Math.floor(rng.range(180, mask.width - 180));
       const fy = Math.floor(rng.range(260, mask.height - 130));
+      const rot = rng.range(-0.6, 0.6);
+      // Preserve the seed sequence, skip tests and canvas work beyond the rotated 40px tile.
+      if (fx + 29 < left || fy + 29 < top || fx - 29 > right || fy - 29 > bottom) continue;
       if (
         mask.get(fx, fy) !== 1 ||
         !mask.isSolid(fx, fy - 24) ||
@@ -656,71 +777,14 @@ export class TerrainVisuals {
       ) {
         continue;
       }
-      stamped++;
-      const kind = stamped & 3;
-      const rot = rng.range(-0.6, 0.6);
+      const kind = attempt & 3;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
       ctx.setTransform(cos, sin, -sin, cos, fx, fy);
 
-      if (kind === 0) {
-        ctx.strokeStyle = '#E2D5B5';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        for (let a = 0; a < Math.PI * 3.5; a += 0.45) {
-          const r = 2 + a * 1.3;
-          const sx = Math.cos(a) * r;
-          const sy = Math.sin(a) * r;
-          if (a === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        }
-        ctx.stroke();
-      } else if (kind === 1) {
-        ctx.fillStyle = '#E5E7EB';
-        ctx.fillRect(-11, -3, 22, 6);
-        ctx.beginPath();
-        ctx.arc(-12, -3, 3.8, 0, Math.PI * 2);
-        ctx.arc(-12, 3, 3.8, 0, Math.PI * 2);
-        ctx.arc(12, -3, 3.8, 0, Math.PI * 2);
-        ctx.arc(12, 3, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (kind === 2) {
-        ctx.fillStyle = '#991B1B';
-        ctx.beginPath();
-        ctx.arc(0, 0, 10, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = '#CBD5E1';
-        ctx.beginPath();
-        ctx.arc(0, 0, 10, 0, Math.PI);
-        ctx.fill();
-        ctx.strokeStyle = '#1E293B';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(-10, 0);
-        ctx.lineTo(10, 0);
-        ctx.stroke();
-        ctx.fillStyle = '#F8FAFC';
-        ctx.beginPath();
-        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = '#F59E0B';
-        ctx.strokeStyle = '#78350F';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(0, -11);
-        ctx.lineTo(8, -2);
-        ctx.lineTo(5, 10);
-        ctx.lineTo(-6, 9);
-        ctx.lineTo(-9, -1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
+      ctx.drawImage(this.fossilSprite(kind), -20, -20);
     }
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.restore();
   }
 }
@@ -748,6 +812,9 @@ export function renderMapThumbnail(
   skyGrad.addColorStop(1, biome.skyBottom);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, w, h);
+
+  const panorama = assetLoader.getBiomeBackgroundLayer(biomeId, 'sky');
+  if (panorama) ctx.drawImage(panorama, 0, 0, w, h);
 
   const mask = new TerrainMask(w, h);
   TerrainGenerator.generate(mask, biomeId, topography, seed ^ 0xa5a5a5a5);

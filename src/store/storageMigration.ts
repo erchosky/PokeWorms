@@ -14,9 +14,9 @@ export function loadWithMigration<T>(params: {
   migrate: (raw: unknown, fromVersion: number) => T;
 }): T {
   const { key, legacyKeys = [], currentVersion, defaultValue, migrate } = params;
-  if (typeof localStorage === 'undefined') return defaultValue;
-
   try {
+    // Browser privacy policies can throw even when reading the storage property.
+    if (typeof localStorage === 'undefined') return defaultValue;
     const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<VersionedEnvelope<unknown>> | Record<string, unknown>;
@@ -57,8 +57,8 @@ export function loadWithMigration<T>(params: {
 }
 
 export function saveVersioned<T>(key: string, schemaVersion: number, data: T): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     const envelope: VersionedEnvelope<T> = { schemaVersion, data };
     localStorage.setItem(key, JSON.stringify(envelope));
   } catch {

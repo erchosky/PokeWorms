@@ -1,13 +1,12 @@
-import { WeaponId } from '../../data/weapons';
-import { DEFAULT_KEY_BINDINGS, KeyBindings, sanitizeKeyBindings } from '../../engine/InputManager';
+import { WeaponId, WEAPON_MAP } from '../../data/weapons';
+import { DEFAULT_KEY_BINDINGS, sanitizeKeyBindings } from '../../engine/InputManager';
 import { MatchConfig } from '../../engine/types';
-import { AppLanguage } from '../../i18n';
-import { detectDefaultQuality, GraphicsQuality, sanitizeGraphicsQuality } from '../../renderer/graphicsQuality';
+import { detectDefaultQuality, sanitizeGraphicsQuality } from '../../renderer/graphicsQuality';
 import { loadWithMigration, saveVersioned } from '../storageMigration';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
-import { TextScaleOption, ChargeModeOption, OverheadModeOption, GameStoreState } from './gameStoreTypes';
+import { PersistedSettings, GameStoreState } from './gameStoreTypes';
 import { randomSeed, sanitizeMatchConfig, createDefaultSetup } from './matchConfigFactory';
 import { invalidateUiPixelScale } from '../../renderer/uiPixelScale';
 
@@ -17,27 +16,25 @@ export const LAST_SETUP_STORAGE_KEY = 'pokeworms_last_setup_v1';
 
 export const LEGACY_SETTINGS_KEYS = ['pokeworms_settings_v1'] as const;
 
-export interface PersistedSettings {
-  sfxVolume: number;
-  musicVolume: number;
-  musicEnabled: boolean;
-  narratorEnabled: boolean;
-  particleQuality: GraphicsQuality;
-  showFps: boolean;
-  screenShake: number; // 0..1
-  colorblindMode: boolean;
-  cinematicCamera: boolean;
-  textScale: TextScaleOption;
-  uiScale: number; // 0.85..1.3
-  chargeMode: ChargeModeOption;
-  overheadMode: OverheadModeOption;
-  touchScale: number; // 0.8..1.35
-  touchOpacity: number; // 0.45..1.0
-  touchOffsetY: number; // 0..48
-  favoriteWeapons: WeaponId[];
-  adaptiveAi: boolean;
-  language: AppLanguage;
-  keyBindings: KeyBindings;
+export const MAX_FAVORITES = 6;
+
+const ranges = {
+  sfxVolume: [0, 1],
+  musicVolume: [0, 1],
+  screenShake: [0, 1],
+  uiScale: [0.85, 1.3],
+  touchScale: [0.8, 1.35],
+  touchOpacity: [0.45, 1],
+  touchOffsetY: [0, 48],
+} as const;
+
+export type NumericSetting = keyof typeof ranges;
+
+export function settingValue(key: NumericSetting, value: unknown, fallback: number): number {
+  const [min, max] = ranges[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : fallback;
 }
 
 export function prefersReducedMotion(): boolean {
@@ -56,7 +53,7 @@ export const DEFAULT_FAVORITE_WEAPONS: WeaponId[] = [
 
 export function applyUiScaleToDocument(scale: number): void {
   if (typeof document === 'undefined') return;
-  const clamped = Math.max(0.85, Math.min(1.3, scale));
+  const clamped = settingValue('uiScale', scale, 1);
   // Multiplies the fluid root size from index.css (never overrides it: an inline font-size here
   // used to pin the UI at 16px, so 1440p / 4K monitors got a tiny menu).
   const root = document.documentElement.style;
@@ -90,6 +87,20 @@ export function defaultSettings(): PersistedSettings {
   };
 }
 
+function sanitizeFavorites(value: unknown, fallback: WeaponId[]): WeaponId[] {
+  if (!Array.isArray(value)) return fallback;
+  if (value.length === 0) return []; // The player can remove every favorite.
+
+  const favorites = new Set<WeaponId>();
+  for (const id of value) {
+    if (typeof id === 'string' && Object.hasOwn(WEAPON_MAP, id)) {
+      favorites.add(id as WeaponId);
+      if (favorites.size === MAX_FAVORITES) break;
+    }
+  }
+  return favorites.size ? [...favorites] : fallback;
+}
+
 export function loadSettings(): PersistedSettings {
   const defaults = defaultSettings();
   const merged = loadWithMigration<PersistedSettings>({
@@ -101,14 +112,8 @@ export function loadSettings(): PersistedSettings {
       const parsed = (raw && typeof raw === 'object' ? raw : {}) as Partial<PersistedSettings>;
       return {
         ...defaults,
-        sfxVolume:
-          typeof parsed.sfxVolume === 'number'
-            ? Math.max(0, Math.min(1, parsed.sfxVolume))
-            : defaults.sfxVolume,
-        musicVolume:
-          typeof parsed.musicVolume === 'number'
-            ? Math.max(0, Math.min(1, parsed.musicVolume))
-            : defaults.musicVolume,
+        sfxVolume: settingValue('sfxVolume', parsed.sfxVolume, defaults.sfxVolume),
+        musicVolume: settingValue('musicVolume', parsed.musicVolume, defaults.musicVolume),
         // Upgrade v1 users who never explicitly turned music on so the new soundtrack plays at gentle volume
         musicEnabled:
           fromVersion < 2
@@ -122,39 +127,21 @@ export function loadSettings(): PersistedSettings {
             : defaults.narratorEnabled,
         particleQuality: sanitizeGraphicsQuality(parsed.particleQuality, defaults.particleQuality),
         showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
-        screenShake:
-          typeof parsed.screenShake === 'number'
-            ? Math.max(0, Math.min(1, parsed.screenShake))
-            : defaults.screenShake,
-        colorblindMode: Boolean(parsed.colorblindMode),
+        screenShake: settingValue('screenShake', parsed.screenShake, defaults.screenShake),
+        colorblindMode: typeof parsed.colorblindMode === 'boolean' ? parsed.colorblindMode : defaults.colorblindMode,
         cinematicCamera:
           typeof parsed.cinematicCamera === 'boolean' ? parsed.cinematicCamera : defaults.cinematicCamera,
         textScale:
           parsed.textScale === 'large' || parsed.textScale === 'xlarge'
             ? parsed.textScale
             : 'normal',
-        uiScale:
-          typeof parsed.uiScale === 'number'
-            ? Math.max(0.85, Math.min(1.3, parsed.uiScale))
-            : defaults.uiScale,
+        uiScale: settingValue('uiScale', parsed.uiScale, defaults.uiScale),
         chargeMode: parsed.chargeMode === 'toggle' ? 'toggle' : 'hold',
         overheadMode: parsed.overheadMode === 'aiming' ? 'aiming' : 'always',
-        touchScale:
-          typeof parsed.touchScale === 'number'
-            ? Math.max(0.8, Math.min(1.35, parsed.touchScale))
-            : defaults.touchScale,
-        touchOpacity:
-          typeof parsed.touchOpacity === 'number'
-            ? Math.max(0.45, Math.min(1, parsed.touchOpacity))
-            : defaults.touchOpacity,
-        touchOffsetY:
-          typeof parsed.touchOffsetY === 'number'
-            ? Math.max(0, Math.min(48, parsed.touchOffsetY))
-            : defaults.touchOffsetY,
-        favoriteWeapons:
-          Array.isArray(parsed.favoriteWeapons) && parsed.favoriteWeapons.length > 0
-            ? (parsed.favoriteWeapons.slice(0, 6) as WeaponId[])
-            : [...DEFAULT_FAVORITE_WEAPONS],
+        touchScale: settingValue('touchScale', parsed.touchScale, defaults.touchScale),
+        touchOpacity: settingValue('touchOpacity', parsed.touchOpacity, defaults.touchOpacity),
+        touchOffsetY: settingValue('touchOffsetY', parsed.touchOffsetY, defaults.touchOffsetY),
+        favoriteWeapons: sanitizeFavorites(parsed.favoriteWeapons, defaults.favoriteWeapons),
         adaptiveAi: typeof parsed.adaptiveAi === 'boolean' ? parsed.adaptiveAi : true,
         language: parsed.language === 'en' ? 'en' : 'es',
         keyBindings: sanitizeKeyBindings(parsed.keyBindings),
@@ -162,13 +149,17 @@ export function loadSettings(): PersistedSettings {
     },
   });
 
-  soundEngine.setVolume(merged.sfxVolume);
-  narratorEngine.setVolume(merged.sfxVolume);
-  narratorEngine.setEnabled(merged.narratorEnabled);
-  musicSequencer.setVolume(merged.musicVolume);
-  musicSequencer.setEnabled(merged.musicEnabled);
-  applyUiScaleToDocument(merged.uiScale);
+  applySettings(merged);
   return merged;
+}
+
+/** Apply only the changed outputs. SoundEngine also updates the narrator volume. */
+export function applySettings(patch: Partial<PersistedSettings>): void {
+  if (patch.sfxVolume !== undefined) soundEngine.setVolume(patch.sfxVolume);
+  if (patch.narratorEnabled !== undefined) narratorEngine.setEnabled(patch.narratorEnabled);
+  if (patch.musicVolume !== undefined) musicSequencer.setVolume(patch.musicVolume);
+  if (patch.musicEnabled !== undefined) musicSequencer.setEnabled(patch.musicEnabled);
+  if (patch.uiScale !== undefined) applyUiScaleToDocument(patch.uiScale);
 }
 
 export let settingsSaveTimer: number | null = null;
@@ -176,7 +167,7 @@ export let settingsSaveTimer: number | null = null;
 export let pendingSettingsPatch: PersistedSettings | null = null;
 
 export function flushPendingSettings(): void {
-  if (!pendingSettingsPatch || typeof window === 'undefined' || !window.localStorage) return;
+  if (!pendingSettingsPatch || typeof window === 'undefined') return;
   const patch = pendingSettingsPatch;
   pendingSettingsPatch = null;
   if (settingsSaveTimer !== null) {
@@ -187,7 +178,7 @@ export function flushPendingSettings(): void {
 }
 
 export function saveSettings(patch: PersistedSettings): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (typeof window === 'undefined') return;
   pendingSettingsPatch = patch;
   if (settingsSaveTimer !== null) window.clearTimeout(settingsSaveTimer);
   settingsSaveTimer = window.setTimeout(() => {

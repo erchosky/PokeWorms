@@ -61,6 +61,49 @@ describe('Best-shot replay', () => {
     expect(session.engine.teams.every((t) => t.controller === 'human')).toBe(true);
   });
 
+  it('keeps subpixel aim and waits for falling victims and triggered mines', () => {
+    const engine = new GameEngine(cpuMatchConfig(4242));
+    engine.shotReplayCapture = true;
+    const worm = engine.worms[0];
+    worm.aimAngle = 0.123456;
+    worm.x += 0.012345;
+    engine.captureShotReplay(worm, { kind: 'charged', power: 0.7 });
+    const saved = engine.pendingShotReplay!.save.snapshot.worms[0];
+    expect(saved.aimAngle).toBe(worm.aimAngle);
+    expect(saved.x).toBe(worm.x);
+    for (const w of engine.worms) {
+      w.grounded = true;
+      w.vx = w.vy = 0;
+    }
+    expect(engine.isShotSettling()).toBe(false);
+    worm.grounded = false;
+    expect(engine.isShotSettling()).toBe(true);
+    worm.grounded = true;
+    engine.crates.push({ kind: 'mine', alive: true, mineTriggered: true } as typeof engine.crates[number]);
+    expect(engine.isShotSettling()).toBe(true);
+  });
+
+  it('isolates replay mutations and produces the same result on restart', () => {
+    const engine = new GameEngine(cpuMatchConfig(4242));
+    engine.shotReplayCapture = true;
+    for (let i = 0; i < 60 * 240 && !engine.bestShotReplay; i++) engine.tick(FIXED_DT);
+    const record = engine.bestShotReplay!;
+    const original = structuredClone(record);
+    const play = () => {
+      const session = startShotReplay(record);
+      const worm = session.engine.worms[0];
+      expect(worm.status).not.toBe(record.save.snapshot.worms[0].status);
+      expect(worm.rope).not.toBe(record.save.snapshot.worms[0].rope);
+      while (session.step(FIXED_DT)) { /* run to completion */ }
+      const end = session.elapsed;
+      expect(session.step(FIXED_DT)).toBe(false);
+      expect(session.elapsed).toBe(end);
+      return session.engine.worms.map(({ hp, x, y, alive }) => ({ hp, x, y, alive }));
+    };
+    expect(play()).toEqual(play());
+    expect(record).toEqual(original);
+  });
+
   it('does not capture anything unless asked (online server / tutorial)', () => {
     const engine = new GameEngine(cpuMatchConfig(77));
     for (let i = 0; i < 60 * 60; i++) engine.tick(FIXED_DT);

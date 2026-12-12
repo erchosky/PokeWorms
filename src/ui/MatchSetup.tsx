@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
+import { MapPreviewCanvas } from './MapPreviewCanvas';
 import {
   ArrowLeft,
   BookmarkPlus,
+  Check,
   ChevronDown,
   Dices,
   Lock,
@@ -127,7 +130,6 @@ export function MatchSetup() {
   };
 
   const advancedSummary = [
-    TOPOGRAPHIES.find((tp) => tp.id === setupConfig.topography)?.name ?? 'Terreno',
     setupConfig.suddenDeathTurn ? `Muerte súbita R${setupConfig.suddenDeathTurn}` : 'Sin muerte súbita',
     setupConfig.crateFrequency
       ? setupConfig.crateFrequency === 1
@@ -138,7 +140,8 @@ export function MatchSetup() {
   ].join(' · ');
 
   return (
-    <div className="w-full h-full bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 overflow-y-auto overscroll-contain custom-scroll safe-screen">
+    <div style={{ '--arena': `url("${getPublicAssetUrl(panoramaPath(setupConfig.biome))}")` } as React.CSSProperties}
+      className="arcade-screen draft-room w-full h-full overflow-y-auto overscroll-contain custom-scroll safe-screen">
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -171,7 +174,7 @@ export function MatchSetup() {
                 startConfiguredMatch();
               }}
               aria-describedby={canStart ? undefined : 'setup-issues'}
-              className={`inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl font-black text-lg comic-border transition-transform duration-150 ${
+              className={`draft-start inline-flex items-center gap-2.5 px-6 py-3 rounded-2xl font-black text-lg comic-border transition-transform duration-150 ${
                 canStart
                   ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-slate-950 cursor-pointer hover:scale-[1.03] active:scale-[0.97]'
                   : 'bg-slate-700 text-slate-400 cursor-not-allowed'
@@ -626,7 +629,8 @@ export function MatchSetup() {
                           ? `${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
                           : `Bloqueado. ${getSkinUnlockHint(skin.id)}`
                       }
-                      className={`relative p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
+                      style={{ backgroundImage: `radial-gradient(ellipse at 50% 34%, ${tMeta.color}52, transparent 68%)` }}
+                      className={`draft-skin relative p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
                         !isUnlocked
                           ? 'bg-slate-900/70 border-slate-800 opacity-50 cursor-not-allowed'
                           : isCurrent
@@ -641,7 +645,7 @@ export function MatchSetup() {
                           {isUnlocked ? `${skin.cost}pt` : getSkinUnlockLabel(skin.id)}
                         </span>
                       </div>
-                      <WormPreviewCanvas skinId={skin.id} size={46} animate={isCurrent} />
+                      <WormPreviewCanvas skinId={skin.id} size={57} animate={isCurrent} />
                       <span className="font-black text-xs text-white mt-0.5 truncate w-full">
                         {skin.name}
                       </span>
@@ -692,16 +696,19 @@ export function MatchSetup() {
                       key={b.id}
                       type="button"
                       onClick={() => setBiome(b.id)}
-                      className={`text-left p-3 rounded-xl border-2 transition-all cursor-pointer ${
+                      aria-pressed={selected}
+                      className={`biome-tile text-left p-3 rounded-xl border-2 transition-all cursor-pointer ${
                         selected
                           ? 'border-amber-400 ring-2 ring-amber-400/40'
                           : 'border-slate-700 hover:border-slate-500'
                       }`}
                       style={{
-                        background: `linear-gradient(145deg, ${b.skyTop}, ${b.skyBottom})`,
+                        backgroundColor: b.skyTop,
+                        backgroundImage: `linear-gradient(0deg, #04102afc, #04102a9c 50%, transparent 85%), url("${getPublicAssetUrl(panoramaPath(b.id))}")`,
                       }}
                     >
-                      <span className="font-black text-sm text-white comic-outline-sm block">
+                      {selected && <Check aria-hidden className="absolute top-1 right-1 w-5 h-5 p-0.5 rounded-full bg-amber-300 text-slate-950 stroke-[4]" />}
+                      <span className="biome-name text-white comic-outline-sm block">
                         {b.name}
                       </span>
                       <span className="text-[0.6875rem] font-bold text-white/90 drop-shadow block mt-0.5">
@@ -712,17 +719,16 @@ export function MatchSetup() {
                 })}
               </div>
 
-              {showAdvanced && (
-              <>
               {/* Topography */}
               <div>
                 <span className="text-xs font-black uppercase text-slate-400 block mb-2">
                   Topografía del Terreno
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {TOPOGRAPHIES.map((top) => (
                     <button
                       key={top.id}
+                      aria-pressed={setupConfig.topography === top.id}
                       type="button"
                       onClick={() => setTopography(top.id)}
                       className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
@@ -740,6 +746,25 @@ export function MatchSetup() {
                 </div>
               </div>
 
+              <div className="flex items-center gap-3 bg-slate-950/60 p-2 rounded-xl">
+                <MapPreviewCanvas
+                  biome={setupConfig.biome}
+                  topography={setupConfig.topography}
+                  seed={setupConfig.seed}
+                  width={360}
+                  height={165}
+                  className="w-1/2 h-auto"
+                />
+                <div className="min-w-0" aria-live="polite">
+                  <strong className="block text-amber-300 text-sm">
+                    {TOPOGRAPHIES.find((t) => t.id === setupConfig.topography)?.name}
+                  </strong>
+                  <span className="text-xs text-slate-300 break-words">Semilla {setupConfig.seed}</span>
+                </div>
+              </div>
+
+              {showAdvanced && (
+              <>
               {/* Seed */}
               <div>
                 <label className="text-xs font-black uppercase text-slate-400 block mb-1.5">

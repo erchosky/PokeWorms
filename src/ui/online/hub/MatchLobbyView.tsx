@@ -1,3 +1,4 @@
+import { getPublicAssetUrl, panoramaPath } from '../../../renderer/AssetLoader';
 import { FormEvent, memo, useState } from 'react';
 import {
   ArrowLeft,
@@ -106,7 +107,8 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const connectedHumans = lobby.players.filter((p) => p.connected).length;
 
   return (
-    <div className="relative w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col safe-screen safe-screen-tight-y">
+    <div style={{ '--arena': `url("${getPublicAssetUrl(panoramaPath(lobby.settings.biome))}")` } as React.CSSProperties}
+      className="relative w-full h-full arcade-screen network-room flex flex-col safe-screen safe-screen-tight-y">
       {/* Full-Screen 3-2-1 Countdown Overlay with Map Preview! */}
       {lobby.phase === 'countdown' && (
         <div

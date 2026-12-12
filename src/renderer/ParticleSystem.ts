@@ -1,4 +1,4 @@
-import { GraphicsQuality } from './graphicsQuality';
+import { GraphicsQuality, usesRelief } from './graphicsQuality';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { assetLoader } from './AssetLoader';
@@ -81,6 +81,45 @@ function getStarSprite(): HTMLCanvasElement | null {
   return c;
 }
 
+// A small atlas per material colour replaces square fragments and per-frame path stroking.
+const shards = new Map<string, HTMLCanvasElement>();
+function shardAtlas(color: string) {
+  const cached = shards.get(color);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 16 * 24;
+  canvas.height = 24;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#181329';
+  for (let frame = 0; frame < 16; frame++) {
+    ctx.save();
+    ctx.translate(frame * 24 + 12, 12);
+    ctx.rotate(frame * Math.PI / 8);
+    ctx.beginPath();
+    ctx.moveTo(-9, -2);
+    ctx.lineTo(-2, -8);
+    ctx.lineTo(8, -5);
+    ctx.lineTo(7, 5);
+    ctx.lineTo(-5, 7);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.stroke();
+    ctx.clip();
+    ctx.fillStyle = '#fff6da70';
+    ctx.fillRect(-10, -9, 20, 6);
+    ctx.fillStyle = '#16143677';
+    ctx.fillRect(-10, 2, 20, 6);
+    ctx.restore();
+  }
+  if (shards.size >= 32) shards.delete(shards.keys().next().value!);
+  shards.set(color, canvas);
+  return canvas;
+}
+
 const floatingTextSpriteCache = new Map<string, CachedFloatingSprite>();
 const FLOATING_CACHE_MAX = 64;
 // 3x: damage numbers get enlarged by the camera zoom and the UI scale on big screens
@@ -104,7 +143,7 @@ function getOrBakeFloatingText(text: string, color: string): CachedFloatingSprit
   const c = document.createElement('canvas');
   const g = c.getContext('2d');
   if (!g) return null;
-  g.font = '900 16px ui-rounded, system-ui, sans-serif';
+  g.font = '18px "Lilita One", Nunito, system-ui, sans-serif';
   const w = Math.ceil(g.measureText(text).width) + 18;
   const h = 30;
   c.width = w * FLOATING_BAKE_SCALE;
@@ -112,7 +151,7 @@ function getOrBakeFloatingText(text: string, color: string): CachedFloatingSprit
   const g2 = c.getContext('2d');
   if (!g2) return null;
   g2.scale(FLOATING_BAKE_SCALE, FLOATING_BAKE_SCALE);
-  g2.font = '900 16px ui-rounded, system-ui, sans-serif';
+  g2.font = '18px "Lilita One", Nunito, system-ui, sans-serif';
   g2.textAlign = 'center';
   g2.textBaseline = 'middle';
   g2.lineWidth = 4;
@@ -174,7 +213,7 @@ export class ParticleSystem {
   }
 
   private get maxParticles(): number {
-    return this.quality === 'high' ? MAX_PARTICLES_HIGH : this.quality === 'medium' ? MAX_PARTICLES_MEDIUM : MAX_PARTICLES_LOW;
+    return usesRelief(this.quality) ? MAX_PARTICLES_HIGH : this.quality === 'medium' ? MAX_PARTICLES_MEDIUM : MAX_PARTICLES_LOW;
   }
 
   setTerrainCollisionCheck(fn: ((x: number, y: number) => boolean) | null): void {
@@ -218,6 +257,10 @@ export class ParticleSystem {
     p.bouncesLeft = bouncesLeft;
   }
 
+  get graphicsQuality(): GraphicsQuality {
+    return this.quality;
+  }
+
   setQuality(q: GraphicsQuality): void {
     if (this.quality === q) return;
     this.quality = q;
@@ -233,7 +276,7 @@ export class ParticleSystem {
     this.biomeId = biomeId;
     const biome = getBiomeById(biomeId);
     this.ambient = [];
-    const count = this.quality === 'high' ? 56 : this.quality === 'medium' ? 32 : 14;
+    const count = this.quality === 'ultra' ? 78 : usesRelief(this.quality) ? 56 : this.quality === 'medium' ? 32 : 14;
     for (let i = 0; i < count; i++) {
       this.ambient.push({
         x: Math.random() * WORLD_WIDTH,
@@ -262,7 +305,7 @@ export class ParticleSystem {
     colorOverride?: string,
     debrisPalette?: readonly string[],
   ): void {
-    const mult = this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.75 : 0.45;
+    const mult = usesRelief(this.quality) ? 1 : this.quality === 'medium' ? 0.75 : 0.45;
     const biome = getBiomeById(this.biomeId);
 
     this.allocParticle(
@@ -289,7 +332,9 @@ export class ParticleSystem {
         Math.cos(ang) * spd,
         Math.sin(ang) * spd - 35,
         6 + Math.random() * (radius * 0.24),
-        colorOverride ?? (i % 3 === 0 ? '#FEF08A' : i % 3 === 1 ? '#F97316' : '#EF4444'),
+        colorOverride
+          ? (i % 4 === 0 ? '#fffbe3' : colorOverride)
+          : (i % 3 === 0 ? '#FEF08A' : i % 3 === 1 ? '#F97316' : '#EF4444'),
         1,
         0.35 + Math.random() * 0.35,
         0.7,
@@ -346,7 +391,7 @@ export class ParticleSystem {
   }
 
   spawnDebrisBurst(x: number, y: number, color: string, count: number = 10): void {
-    const n = Math.max(3, Math.round(count * (this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.75 : 0.45)));
+    const n = Math.max(3, Math.round(count * (usesRelief(this.quality) ? 1 : this.quality === 'medium' ? 0.75 : 0.45)));
     for (let i = 0; i < n; i++) {
       const ang = -Math.PI * 0.08 - Math.random() * Math.PI * 0.84;
       const spd = 70 + Math.random() * 190;
@@ -369,7 +414,7 @@ export class ParticleSystem {
   }
 
   spawnBounceStars(x: number, y: number): void {
-    const count = this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2;
+    const count = usesRelief(this.quality) ? 6 : this.quality === 'medium' ? 4 : 2;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
       const spd = 65 + Math.random() * 120;
@@ -391,7 +436,7 @@ export class ParticleSystem {
   }
 
   spawnSkidDust(x: number, y: number): void {
-    const count = this.quality === 'high' ? 3 : this.quality === 'medium' ? 2 : 1;
+    const count = usesRelief(this.quality) ? 3 : this.quality === 'medium' ? 2 : 1;
     for (let i = 0; i < count; i++) {
       this.allocParticle(
         x + (Math.random() - 0.5) * 10,
@@ -427,7 +472,7 @@ export class ParticleSystem {
   }
 
   spawnSplash(x: number, y: number, isLava: boolean, intensity: number = 1): void {
-    const count = Math.round(16 * intensity * (this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.8 : 0.5));
+    const count = Math.round(16 * intensity * (usesRelief(this.quality) ? 1 : this.quality === 'medium' ? 0.8 : 0.5));
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
       const spd = (110 + Math.random() * 220) * intensity;
@@ -535,12 +580,13 @@ export class ParticleSystem {
     this.activeCount = write;
 
     let tWrite = 0;
+    const drag = this.textCount ? Math.pow(.2, dt) : 1;
     for (let j = 0; j < this.textCount; j++) {
       const ft = this.texts[j];
       ft.life -= dt;
       if (ft.life <= 0) continue;
       ft.y += ft.vy * dt;
-      ft.vy *= Math.pow(0.2, dt);
+      ft.vy *= drag;
       if (tWrite !== j) {
         const tmp = this.texts[tWrite];
         this.texts[tWrite] = ft;
@@ -623,11 +669,12 @@ export class ParticleSystem {
     // Single order-preserving pass using illustrated FX sprites with crisp Canvas fallback
     for (let i = 0; i < this.activeCount; i++) {
       const p = this.pool[i];
+      const extent = p.size * (p.kind === 'ring' ? 2.1 : 1.6);
       if (
-        p.x + p.size < minX ||
-        p.x - p.size > maxX ||
-        p.y + p.size < minY ||
-        p.y - p.size > maxY
+        p.x + extent < minX ||
+        p.x - extent > maxX ||
+        p.y + extent < minY ||
+        p.y - extent > maxY
       ) {
         continue;
       }
@@ -662,7 +709,31 @@ export class ParticleSystem {
         ctx.arc(p.x, p.y, Math.max(1, r), 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'ring') {
-        const r = Math.max(4, p.size * (0.25 + progress * 0.95));
+        // Fast initial expansion, then deceleration as the smoke takes over.
+        const travel = 1 - (1 - progress) ** 2;
+        const r = Math.max(4, p.size * (0.2 + travel));
+        if (this.quality !== 'low' && progress < 0.58) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.globalAlpha = alpha * (1 - progress / 0.58);
+          ctx.fillStyle = '#fff8cd';
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          const rays = usesRelief(this.quality) ? 12 : 8;
+          for (let j = 0; j < rays; j++) {
+            ctx.rotate(2 * Math.PI / rays);
+            const reach = r * (j % 2 ? 1.28 : 1.68);
+            ctx.moveTo(r * 0.72, -3);
+            ctx.lineTo(reach, 0);
+            ctx.lineTo(r * 0.72, 3);
+            ctx.closePath();
+          }
+          ctx.stroke();
+          ctx.fill();
+          ctx.restore();
+        }
         if (explosionSprite && progress < 0.72) {
           ctx.globalAlpha = alpha * (1 - progress * 1.15);
           const puffSz = r * 2.05;
@@ -674,15 +745,22 @@ export class ParticleSystem {
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (p.kind === 'debris') {
-        if (p.color !== lastFill) {
-          ctx.fillStyle = p.color;
-          lastFill = p.color;
+        if (this.quality !== 'low') {
+          // A bright inner edge keeps the wave legible against dark and sunlit terrain.
+          ctx.strokeStyle = '#fffde5';
+          ctx.lineWidth *= .32;
+          ctx.stroke();
         }
-        ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 1.2;
-        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
-        ctx.strokeRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+      } else if (p.kind === 'debris') {
+        const atlas = this.quality !== 'low' && shardAtlas(p.color);
+        if (atlas) {
+          const frame = Math.floor(p.size * 5 + progress * p.vx * .23) & 15;
+          const side = p.size * 1.65;
+          ctx.drawImage(atlas, frame * 24, 0, 24, 24, p.x - side / 2, p.y - side / 2, side, side);
+        } else {
+          ctx.fillStyle = lastFill = p.color;
+          ctx.fillRect(p.x - p.size * .5, p.y - p.size * .5, p.size, p.size);
+        }
       } else if (p.kind === 'star' && starSprite) {
         const drawSz = p.size * 2.4 * (1 - progress * 0.35);
         ctx.drawImage(starSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);

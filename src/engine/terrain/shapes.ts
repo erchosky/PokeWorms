@@ -34,6 +34,7 @@ export function applyBiomeMaterialsAndLandmarks(
   const h = mask.height;
   const data = mask.data;
   const off = rng.range(0, 200);
+  const rows = noise.prepareRows(w, x => (x / sx) * 0.0085 + off);
 
   // Track top depth per column for surface snow / ice / ash layers
   const depth = new Int16Array(w);
@@ -42,7 +43,7 @@ export function applyBiomeMaterialsAndLandmarks(
 
   for (let y = 0; y < h; y++) {
     const rowOff = y * w;
-    const wy = y / sy;
+    const v = rows.beginRow((y / sy) * 0.0085 + off);
     for (let x = 0; x < w; x++) {
       const idx = rowOff + x;
       const m = data[idx];
@@ -53,8 +54,8 @@ export function applyBiomeMaterialsAndLandmarks(
       const d = ++depth[x];
       if (m !== TERRAIN_EARTH) continue;
 
-      const wx = x / sx;
-      const n = noise.noise2D(wx * 0.0085 + off, wy * 0.0085 + off);
+      const top = rows.upper[x];
+      const n = (top + (rows.lower[x] - top) * v) * 2 - 1;
 
       if (biome === 'seafoam_islands') {
         if (d <= iceThickness && n > 0.05) {

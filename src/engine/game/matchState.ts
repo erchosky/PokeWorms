@@ -7,7 +7,7 @@
 import { getHeldItemById } from '../../data/heldItems';
 import { getSkinById } from '../../data/pokemonSkins';
 import { getSchemeById } from '../../data/schemes';
-import { createInitialAmmo, WeaponId } from '../../data/weapons';
+import { createInitialAmmo, WEAPONS, WeaponId } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import { SuddenDeathManager } from '../SuddenDeathManager';
 import { SAVE_APP_VERSION, SAVE_SCHEMA_VERSION, SavedLocalMatch, SavedWormExtras } from '../MatchPersistence';
@@ -76,7 +76,7 @@ export function initMatch(engine: GameEngine): void {
   engine.combatLog = [];
   engine.combatLogSeq = 1;
   engine.lastFootstepAt = 0;
-  engine.lastForwardJump = null;
+  engine.jumps.reset();
   engine.firstBloodEmitted = false;
   engine.suddenDeathVariant = SuddenDeathManager.pickVariant(
     engine.config.seed,
@@ -415,6 +415,11 @@ export function exportLocalSaveState(engine: GameEngine): SavedLocalMatch {
     entityIdCounter: engine.entityIdCounter,
     surfaceZoneNextId: engine.surfaceZones.getNextId(),
     rngState: engine.rng.getState(),
+    aiRngState: engine.aiRng.getState(),
+    dialogueRngState: engine.dialogueRng.getState(),
+    lastFire: engine.lastFiredWormId ? {
+      weaponId: engine.lastFiredWeaponId, wormId: engine.lastFiredWormId, power: engine.lastFiredPower,
+    } : undefined,
     stats: engine.stats.exportState(),
     aiState: engine.ai.exportState(),
     wormLastShots,
@@ -456,6 +461,15 @@ export function restoreLocalSaveState(engine: GameEngine, saved: SavedLocalMatch
   }
   if (typeof saved.surfaceZoneNextId === 'number' && saved.surfaceZoneNextId >= 1) {
     engine.surfaceZones.setNextId(saved.surfaceZoneNextId);
+  }
+  if (typeof saved.aiRngState === 'number') engine.aiRng.setState(saved.aiRngState);
+  if (typeof saved.dialogueRngState === 'number') engine.dialogueRng.setState(saved.dialogueRngState);
+  const last = saved.lastFire;
+  if (last && typeof last.wormId === 'string' && Number.isFinite(last.power) &&
+      WEAPONS.some(w => w.id === last.weaponId)) {
+    engine.lastFiredWormId = last.wormId;
+    engine.lastFiredWeaponId = last.weaponId;
+    engine.lastFiredPower = last.power;
   }
   engine.stats.restoreState(saved.stats);
   engine.ai.restoreState(saved.aiState);

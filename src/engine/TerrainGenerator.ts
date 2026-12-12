@@ -29,6 +29,8 @@ export class TerrainGenerator {
       layoutGen.generateFortress(mask, rng, noise, sx, sy);
     } else if (topography === 'twin_towers') {
       layoutGen.generateTwinTowers(mask, rng, noise, sx, sy);
+    } else if (topography === 'sky_pass') {
+      layoutGen.generateSkyPass(mask, rng, noise, sx, sy);
     } else {
       layoutGen.generateFloating(mask, rng, noise, sx, sy);
     }

@@ -1,0 +1,383 @@
+import type { PokemonSkinDef, PokemonSkinId } from '../data/pokemonSkins';
+import type { WormDrawOptions } from './WormRenderer';
+
+// Artist coordinates on a 200 x 200 reference square. The first eye also anchors the head.
+// Armour, lenses and masks move with the head but never grow eyelids.
+type Eye = readonly [x: number, y: number, rx: number, ry: number, tilt?: number];
+type Face = readonly [near: Eye, far?: Eye];
+export const faces: Record<PokemonSkinId, Face> = {
+  charizorm: [[156,78,13,13,.32], [180,77,8,11,-.22]],
+  blastworm: [[142,54,15,12,.36], [172,51,7,10,-.2]],
+  venuworm: [[153,84,12,12], [179,82,8,11]],
+  pikaworm: [[154,81,13,13,.32], [179,80,9,11,-.24]],
+  gengworm: [[151,85,10,7,.6], [177,85,6,7,-.5]],
+  snorworm: [[146,76,10,4], [173,75,6,4]],
+  machworm: [[106,52,9,7,.4], [130,51,5,6]],
+  mewtworm: [[151,77,8,6,.47], [180,76,4,5]],
+  tyranworm: [[155,64,10,6,.4], [183,63,4,4]],
+  dragoworm: [[153,76,13,13], [178,73,9,11]],
+  alakaworm: [[134,93,7,4,.4], [157,93,4,3]],
+  amphaworm: [[152,71,6,7]],
+  arcaworm: [[154,88,9,6,.45], [178,89,4,4]],
+  blaziworm: [[154,81,8,6,.45]],
+  celeworm: [[139,100,12,14,-.38], [178,99,5,12]],
+  cerulworm: [[156,94,0,0]],
+  chandelworm: [[133,107,0,0]],
+  corvikworm: [[153,103,0,0]],
+  eeveeworm: [[137,98,6,11], [165,96,5,10]],
+  flygaworm: [[149,86,0,0]],
+  gardeworm: [[150,80,8,6,.4]],
+  gompworm: [[145,95,6,5,.3]],
+  greniworm: [[147,89,8,10,.3], [181,80,4,7]],
+  gyaraworm: [[152,91,6,5,.4]],
+  incineworm: [[139,94,6,4,.6]],
+  jigglyworm: [[133,88,13,13], [171,85,8,11]],
+  lucaworm: [[150,92,8,5,.4]],
+  metaworm: [[139,88,0,0]],
+  mimiworm: [[144,81,0,0]],
+  onixworm: [[152,97,9,5,.28], [182,95,4,4]],
+  psyduworm: [[135,86,10,7], [166,84,7,6]],
+  rayquaworm: [[156,92,5,4,.44]],
+  sceptiworm: [[154,89,9,5,.38]],
+  scizoworm: [[151,87,9,6,.5], [174,89,3,4]],
+  serpeworm: [[149,73,9,5,.32]],
+  sylveworm: [[135,107,10,10], [163,106,5,9]],
+  togeworm: [[140,86,4,7], [163,85,3,6]],
+  torterworm: [[151,98,7,5,.44]],
+  typhworm: [[154,79,6,4,.32]],
+  zapworm: [[137,94,5,4,.44]],
+  ludicoworm: [[141,72,6,5], [162,72,4,4]],
+  gloomworm: [[147,73,8,5], [170,72,6,5]],
+};
+
+function phaseOf(key: string) {
+  let n = 0;
+  for (let i = 0; i < key.length; i++) n = (n * 31 + key.charCodeAt(i)) % 997;
+  // Teammates often differ only in the final digit of their id.
+  return ((n * 381) % 997) / 997;
+}
+
+export function characterMotion(skin: PokemonSkinDef, opts: WormDrawOptions, sleeping: number, stride?: number, recoil = 0, landing = 0) {
+  const phase = phaseOf(skin.id + (opts.wormId ?? ''));
+  const time = opts.time;
+  const speed = 1 / Math.sqrt(skin.weight);
+  const walking = opts.animState === 'walk' && opts.grounded !== false;
+  const jumping = opts.grounded === false && !opts.tumbling;
+  const victory = opts.animState === 'victory';
+  const hurt = (opts.hurtTimer ?? 0) > .12;
+  const charge = opts.isCharging ? opts.chargeRatio ?? 0 : 0;
+  const step = opts.walkCycle;
+  const breath = time * (2.9 + phase * .9) * speed + phase * 6.28;
+  const run = stride ?? (walking ? 1 : 0);
+  const rest = 1 - run;
+  const lift = Math.sin(step) * run, slide = Math.cos(step) * run;
+  const inhale = Math.sin(breath) * rest, sway = Math.cos(breath) * rest;
+  const jump = jumping ? Math.max(-1, Math.min(1, (opts.vy ?? 0) / 340)) : 0;
+  const glance = Math.sin(time * 1.71 + phase * 12);
+  const blinkTime = (time + phase * 4.1) % (2.7 + phase * 1.5);
+  const blink = time === 0 ? 0 : Math.max(0, 1 - Math.abs(blinkTime - .105) / .096);
+  const lids = hurt || sleeping > .6 ? 1 : Math.min(1, blink * 1.9);
+  return {
+    inhale, run, lids, time, phase,
+    // Passive bodies update more slowly, with staggered ticks to spread the cost.
+    tick: Math.floor(time * (opts.motionFps ?? (run || jumping || opts.isActive ? 60 : 24)) + phase),
+    key: opts.wormId,
+    staticFrame: time === 0,
+    headX: (run * 4.5 + slide * 5 + rest * glance * 2.8) * speed - charge * 4 - recoil * 8,
+    headY: (lift * 6 + inhale * 3.8) * speed + charge * 5 + jump * 3 - recoil * 5 + landing * 6,
+    nod: (slide * .12 + rest * glance * .07) - (opts.isActive ? opts.aimAngle * .18 : 0)
+      + jump * .15 + (victory ? Math.cos(time * 8.5) * .14 : 0) + sleeping * .14,
+    tail: (run * 12 * Math.sin(step - 1.45) + rest * 7 * Math.sin(breath - 1.45)) * speed - jump * 10 + recoil * 12 - landing * 12,
+    // Interpolate the two waves, avoiding a discontinuity when either phase wraps.
+    archSin: (9 * lift + 3.2 * inhale) * speed,
+    archCos: (9 * slide + 3.2 * sway) * speed,
+    flick: run * 7 * Math.sin(step * 2.1 + .6) + rest * 4 * Math.sin(breath * 2.1 + .6),
+    stretch: 7 * slide + 2 * sway - recoil * 6,
+  };
+}
+
+export type CharacterMotion = ReturnType<typeof characterMotion>;
+
+// A small lattice follows the head, spine and tip of the tail. Using inverse coordinates
+// keeps the ink continuous between joints, including semi-transparent antialiased edges.
+const CELLS = 16;
+const ROW = CELLS + 3;
+const UNIT = 200 / CELLS;
+const clamp = (n: number) => Math.min(1, Math.max(0, n));
+function smooth(n: number) {
+  const x = clamp(n);
+  return x * x * (3 - 2 * x);
+}
+
+function articulate(points: Float32Array, id: PokemonSkinId, pose: CharacterMotion) {
+  const [[cx, cy]] = faces[id];
+  const cos = Math.cos(pose.nod), sin = Math.sin(pose.nod);
+  for (let col = 0; col < ROW; col++) {
+    const x = (col - 1) * UNIT;
+    const tail = smooth((88 - x) / 70);
+    const lag = x * .036 - 1.6;
+    const wave = pose.archSin * Math.cos(lag) + pose.archCos * Math.sin(lag);
+    const mid = smooth((x - 18) / 50) * smooth((154 - x) / 60);
+    const faceSide = smooth((x - cx + 67) / 43);
+    for (let row = 0; row < ROW; row++) {
+      const y = (row - 1) * UNIT;
+      const i = (row * ROW + col) * 2;
+      const head = smooth((cy + 83 - y) / 57) * faceSide;
+      const dx = x - cx - pose.headX, dy = y - cy - pose.headY;
+      // The leading contact patch stays planted. Motion propagates back along the belly.
+      const tip = tail * smooth((182 - y) / 49);
+      const flex = mid * (1 - head);
+      const ear = smooth((cy - 22 - y) / 49) * faceSide;
+      points[i] = x + (cx + cos * dx + sin * dy - x) * head
+        - pose.stretch * (tail + flex * .46) - pose.flick * (ear + tip * .54);
+      points[i + 1] = y + (cy - sin * dx + cos * dy - y) * head
+        - pose.tail * tip - wave * flex * smooth((204 - y) / 42) - pose.flick * flex * smooth((115 - y) / 65);
+    }
+  }
+}
+
+interface Puppet {
+  source: Uint8ClampedArray;
+  frame: ImageData;
+  ctx: CanvasRenderingContext2D;
+  points: Float32Array;
+  size: number;
+  lastPose?: CharacterMotion;
+  lidColor?: string;
+}
+const puppets = new WeakMap<HTMLCanvasElement, Puppet | null>();
+
+function prepare(canvas: HTMLCanvasElement): Puppet | null {
+  const size = canvas.width;
+  if (size % CELLS || size !== canvas.height) return null;
+  const out = document.createElement('canvas');
+  out.width = out.height = size + 2 * (size / CELLS);
+  const ctx = out.getContext('2d');
+  const src = canvas.getContext('2d');
+  if (!ctx || !src) return null;
+  try {
+    return {
+      ctx, size, source: src.getImageData(0, 0, size, size).data,
+      frame: ctx.createImageData(out.width, out.height),
+      points: new Float32Array(ROW * ROW * 2),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Interpolate source coordinates across a cell with two additions per pixel.
+// Source pixels are read once and the same output buffer is reused for every pose.
+function sample({ source, frame, points, size, ctx }: Puppet) {
+  const cell = size / CELLS;
+  const scale = size / 200;
+  const out = frame.data;
+  for (let y = 0; y < frame.height; y++) {
+    const row = Math.floor(y / cell);
+    const v = (y % cell) / cell;
+    let j = y * frame.width * 4;
+    let lastX = 0, lastY = 0;
+    for (let col = 0; col < ROW; col++) {
+      const a = (row * ROW + col) * 2, b = a + ROW * 2;
+      const nextX = (points[a] * (1 - v) + points[b] * v) * scale;
+      const nextY = (points[a + 1] * (1 - v) + points[b + 1] * v) * scale;
+      if (col > 0) {
+        const du = (nextX - lastX) / cell, dv = (nextY - lastY) / cell;
+        let u = lastX, w = lastY;
+        for (let k = 0; k < cell; k++, j += 4, u += du, w += dv) {
+          if (u < 0 || w < 0 || u >= size - 1 || w >= size - 1) {
+            out[j + 3] = 0;
+            continue;
+          }
+          const ix = u | 0, iy = w | 0;
+          const i = (iy * size + ix) * 4, lower = i + size * 4;
+          // Skip transparent corners of the padded animation lattice.
+          if (!(source[i + 3] | source[i + 7] | source[lower + 3] | source[lower + 7])) {
+            out[j + 3] = 0;
+            continue;
+          }
+          const fx = u - ix, fy = w - iy;
+          const tl = (1 - fx) * (1 - fy), tr = fx * (1 - fy), bl = (1 - fx) * fy, br = fx * fy;
+          // Four channels, fixed offsets. Preserve the same bilinear weights
+          // and clamped rounding on antialiased edges.
+          out[j] = source[i] * tl + source[i + 4] * tr + source[lower] * bl + source[lower + 4] * br;
+          out[j + 1] = source[i + 1] * tl + source[i + 5] * tr + source[lower + 1] * bl + source[lower + 5] * br;
+          out[j + 2] = source[i + 2] * tl + source[i + 6] * tr + source[lower + 2] * bl + source[lower + 6] * br;
+          out[j + 3] = source[i + 3] * tl + source[i + 7] * tr + source[lower + 3] * bl + source[lower + 7] * br;
+        }
+      }
+      lastX = nextX;
+      lastY = nextY;
+    }
+  }
+  ctx.putImageData(frame, 0, 0);
+}
+
+// Sample the best lit non-ink cheek pixel near the temple, also for shiny palettes.
+function templeColor(rig: Puppet, eye: Eye, fallback: string) {
+  const [x, y, rx, ry] = eye;
+  const { size, source } = rig;
+  let best = -1;
+  let color = fallback;
+  for (let k = 0; k < 10; k++) {
+    const px = Math.floor((x - rx - 4 - k) * size / 200);
+    const py = Math.floor((y + ry * .35) * size / 200);
+    const i = (py * size + px) * 4;
+    const r = source[i], g = source[i + 1], b = source[i + 2];
+    const value = Math.max(r, g, b);
+    if (source[i + 3] < 240 || value < 76 || Math.min(r, g, b) > 230) continue;
+    const score = value - k * 5;
+    if (score > best) {
+      best = score;
+      color = `rgb(${r},${g},${b})`;
+    }
+  }
+  return color;
+}
+
+function drawLid(g: CanvasRenderingContext2D, eye: Eye, amount: number, color: string) {
+  const [x, y, rx, ry, tilt = 0] = eye;
+  if (!rx) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(tilt);
+  g.beginPath();
+  g.ellipse(0, 0, rx + 1, ry + 1, 0, 0, Math.PI * 2);
+  g.clip();
+  const edge = (amount - 1) * (ry + 3);
+  g.fillStyle = color;
+  g.fillRect(-rx - 1, -ry - 1, rx * 2 + 2, ry + 2 + edge);
+  g.fillRect(-rx - 1, -edge, rx * 2 + 2, ry + 2);
+  g.strokeStyle = '#28192a';
+  g.lineWidth = Math.min(3, ry * .5);
+  g.beginPath();
+  g.moveTo(-rx - 1, edge - 1);
+  g.quadraticCurveTo(0, edge + 4, rx + 1, edge - 1);
+  g.stroke();
+  g.restore();
+}
+
+// One shared scratch mask, made from the already deformed pose (also works on shiny skins).
+let flashMask: CanvasRenderingContext2D | null = null;
+export function paintFlash(
+  g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
+  x: number, y: number, size: number, alpha: number,
+) {
+  const rig = sprite instanceof HTMLCanvasElement ? puppets.get(sprite) : null;
+  const source = rig?.ctx.canvas ?? sprite;
+  flashMask ??= document.createElement('canvas').getContext('2d');
+  if (!flashMask) return;
+  const mask = flashMask.canvas;
+  if (mask.width !== source.width || mask.height !== source.height) {
+    mask.width = source.width;
+    mask.height = source.height;
+  }
+  flashMask.globalCompositeOperation = 'copy';
+  flashMask.drawImage(source, 0, 0);
+  flashMask.globalCompositeOperation = 'source-in';
+  flashMask.fillStyle = '#fff';
+  flashMask.fillRect(0, 0, mask.width, mask.height);
+  const pad = rig ? size / CELLS : 0;
+  const prev = g.globalAlpha;
+  g.globalAlpha *= alpha;
+  g.drawImage(mask, x - pad, y - pad, size + 2 * pad, size + 2 * pad);
+  g.globalAlpha = prev;
+}
+
+export function paintCharacter(
+  g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
+  skin: PokemonSkinDef, pose: CharacterMotion, x: number, y: number, size: number,
+) {
+  if (!(sprite instanceof HTMLCanvasElement)) {
+    g.drawImage(sprite, x, y, size, size);
+    return;
+  }
+  let rig = puppets.get(sprite);
+  if (rig === undefined) {
+    rig = prepare(sprite);
+    puppets.set(sprite, rig);
+  }
+  if (!rig) {
+    g.drawImage(sprite, x, y, size, size);
+    return;
+  }
+  if (rig.lastPose && rig.lastPose.tick === pose.tick && rig.lastPose.key === pose.key
+    && rig.lastPose.staticFrame === pose.staticFrame) {
+    pose = rig.lastPose;
+  } else {
+    articulate(rig.points, skin.id, pose);
+    sample(rig);
+    rig.lastPose = pose;
+  }
+  const pad = size / CELLS;
+  g.drawImage(rig.ctx.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
+  if (pose.lids > .06) {
+    const [eye, far] = faces[skin.id];
+    const [cx, cy] = eye;
+    g.save();
+    g.translate(x, y);
+    g.scale(size / 200, size / 200);
+    g.translate(cx + pose.headX, cy + pose.headY);
+    g.rotate(pose.nod);
+    g.translate(-cx, -cy);
+    rig.lidColor ??= templeColor(rig, eye, skin.visuals.bodyColor);
+    drawLid(g, eye, pose.lids, rig.lidColor);
+    if (far) drawLid(g, far, pose.lids, rig.lidColor);
+    g.restore();
+  }
+}
+
+// Stylised accents attached to the moving tip, drawn in the same local space as the body.
+export function drawSignature(
+  g: CanvasRenderingContext2D, id: PokemonSkinId, p: CharacterMotion,
+  x: number, y: number, size: number,
+) {
+  const fire = id === 'charizorm' || id === 'blaziworm';
+  const electric = id === 'pikaworm' || id === 'amphaworm';
+  if (!fire && !electric) return;
+  const t = p.time;
+  g.save();
+  g.translate(x, y);
+  g.scale(size / 200, size / 200);
+  const tipX = (id === 'amphaworm' ? 26 : id === 'pikaworm' ? 22 : 28) + p.stretch + p.flick * .5;
+  const tipY = (id === 'pikaworm' ? 112 : 109) + p.tail;
+  const pulse = fire ? .8 + Math.sin(t * 15) * .16 : Math.max(0, Math.sin(t * 3.6)) ** 6;
+  g.translate(tipX, tipY);
+  if (pulse > .04) {
+    const glow = g.createRadialGradient(0, 0, 2, 0, 0, 31);
+    glow.addColorStop(0, fire ? '#ffeb5ebd' : '#fffbc9');
+    glow.addColorStop(1, fire ? '#ff4a0000' : '#4feaff00');
+    g.globalAlpha = pulse;
+    g.fillStyle = glow;
+    g.fillRect(-32, -32, 64, 64);
+  }
+  if (fire) {
+    for (let i = 0; i < 4; i++) {
+      const age = (t * 1.25 + .25 * i) % 1;
+      g.fillStyle = i % 2 ? '#ffee83' : '#ff8b23';
+      g.globalAlpha = Math.sin(age * Math.PI);
+      g.beginPath();
+      g.ellipse(12 * Math.sin(i * 5 + t * 7) - 7 * age, -17 - age * 45, 1.7, 3.6, age * 1.4, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (pulse > .18) {
+    g.globalAlpha = pulse;
+    g.lineJoin = 'round';
+    g.beginPath();
+    for (let i = 0; i < 3; i++) {
+      g.rotate(2.094);
+      const jitter = Math.sin(Math.floor(t * 20) * 7 + i) * 4;
+      g.moveTo(6, 0);
+      g.lineTo(17, -4 + jitter);
+      g.lineTo(16, 2 + jitter);
+      g.lineTo(28 + jitter, -3);
+    }
+    g.strokeStyle = '#14bffc';
+    g.lineWidth = 4;
+    g.stroke();
+    g.strokeStyle = '#faffc4';
+    g.lineWidth = 2;
+    g.stroke();
+  }
+  g.restore();
+}

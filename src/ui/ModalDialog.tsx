@@ -1,3 +1,5 @@
+import type { BiomeId } from '../data/biomes';
+import { getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
 import { ReactNode, useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
@@ -6,6 +8,7 @@ interface ModalDialogProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  panorama?: BiomeId;
   maxWidthClass?: string;
   children: ReactNode;
 }
@@ -19,6 +22,7 @@ export function ModalDialog({
   onClose,
   title,
   subtitle,
+  panorama,
   maxWidthClass = 'max-w-4xl',
   children,
 }: ModalDialogProps) {
@@ -77,6 +81,7 @@ export function ModalDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      style={panorama ? { '--header-scene': `url("${getPublicAssetUrl(panoramaPath(panorama))}")` } as React.CSSProperties : undefined}
       {...({ closedby: 'any' } as Record<string, string>)}
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = '';

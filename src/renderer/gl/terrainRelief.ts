@@ -1,0 +1,172 @@
+import type { BiomeId } from '../../data/biomes';
+import {
+  CanvasTexture, Mesh, NearestFilter, NoBlending, OrthographicCamera,
+  PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer,
+} from 'three';
+import type { TimeOfDay } from '../../engine/types';
+
+import { HALO, ReliefRegions, TILE } from './reliefRegions';
+
+// Work on display-referred colours from the painted canvas. Keep alpha exact so
+// light can never close a tunnel or change the silhouette used for aiming.
+const fragmentShader = `
+uniform sampler2D paint;
+uniform vec3 sunlight;
+uniform vec3 bounce;
+uniform float tileBottom;
+uniform bool ultra;
+// Sample at integer texels. Half-texel ties with normalized UVs used to change
+// the shade at crater rims when the same pixel moved to another patch.
+float air(ivec2 p) { return 1.0 - texelFetch(paint, p, 0).a; }
+float exposure(ivec2 p, ivec2 nearX, ivec3 farX, int dy) {
+  return air(p + ivec2(nearX.x, dy*2)) * .32 + air(p + ivec2(nearX.y, dy*5)) * .26
+       + air(p + ivec2(farX.x, dy*10)) * .20 + air(p + ivec2(farX.y, dy*18)) * .14
+       + air(p + ivec2(farX.z, dy*30)) * .08;
+}
+float heightAt(ivec2 p, vec3 base) {
+  vec4 c = texelFetch(paint, p, 0);
+  return dot(mix(base, c.rgb, c.a), vec3(.299, .587, .114));
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(${HALO});
+  vec4 ink = texelFetch(paint, p, 0);
+  if (ink.a == 0.) { gl_FragColor = vec4(0.); return; }
+  ivec2 diagonal = ivec2(-1, 1);
+  float slope = heightAt(p - diagonal, ink.rgb) - heightAt(p + diagonal, ink.rgb);
+  float key = exposure(p, ivec2(-1,-3), ivec3(-6,-12,-19), 1);
+  float under = exposure(p, ivec2(1,3), ivec3(6,10,17), -1);
+  vec3 colour = ink.rgb * (vec3(.91,.93,.99) + clamp(slope * .66, -.22, .24));
+  colour *= 1. - .48 * under;
+  colour += sunlight * key * (.13 + .36 * ink.rgb);
+  float depth = smoothstep(410., 1000., tileBottom - gl_FragCoord.y);
+  colour = mix(colour, colour * vec3(.54,.62,.76) + bounce * .32, depth);
+  colour += bounce * under * under;
+  if (ultra) {
+    // Build a broad bevel from the silhouette and a finer normal from the
+    // illustrated grain. All samples stay within the same 32px update halo.
+    ivec2 x = ivec2(1,0), y = ivec2(0,1);
+    float west = exposure(p, ivec2(-2,-5), ivec3(-10,-18,-30), 0);
+    float east = exposure(p, ivec2(2,5), ivec3(10,18,30), 0);
+    vec2 bevel = vec2(east - west, key - under);
+    vec2 grain = vec2(heightAt(p-x*3,ink.rgb) - heightAt(p+x*3,ink.rgb),
+                      heightAt(p-y*3,ink.rgb) - heightAt(p+y*3,ink.rgb));
+    vec3 n = normalize(vec3(bevel * 2.4 + grain * 1.65, 1.));
+    vec3 L = normalize(vec3(-.72, 1., .62));
+    float diffuse = dot(n,L);
+    float specular = pow(max(0.,dot(n,normalize(L+vec3(0.,0.,1.)))),12.);
+    float pigment = smoothstep(.075,.35,max(ink.r,max(ink.g,ink.b)));
+    colour *= .78 + .48 * diffuse;
+    colour += sunlight * (specular * .19 + key * .18) * pigment;
+    colour += bounce * (.65 * max(0.,-n.y) + .17 * east);
+    // Warm shafts catch the upper lip, cool light returns along the underside.
+    colour += sunlight * max(0.,n.y) * .11;
+  }
+  gl_FragColor = vec4(clamp(colour, 0., 1.), ink.a);
+}`;
+
+function surface(width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  return ctx;
+}
+
+function makePatch(size: number) {
+  const side = size + 2 * HALO;
+  const ctx = surface(side, side);
+  const texture = new CanvasTexture(ctx.canvas);
+  texture.generateMipmaps = false;
+  texture.minFilter = texture.magFilter = NearestFilter;
+  return { side, ctx, texture };
+}
+
+export class TerrainRelief {
+  private readonly output: CanvasRenderingContext2D;
+  private readonly large = makePatch(TILE);
+  private readonly small = makePatch(TILE / 2);
+  private readonly scene = new Scene();
+  private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
+  private readonly geometry = new PlaneGeometry(2, 2);
+  private readonly material = new ShaderMaterial({
+    uniforms: {
+      tileBottom: { value: 0 },
+      ultra: { value: false },
+      paint: { value: this.large.texture },
+      sunlight: { value: [1, .84, .48] },
+      bounce: { value: [.05, .09, .18] },
+    },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
+  });
+  private readonly renderer: WebGLRenderer;
+  private readonly dirty: ReliefRegions;
+  private biome?: BiomeId;
+  private light?: TimeOfDay;
+  private broken = false;
+
+  constructor(private readonly raw: HTMLCanvasElement, context: WebGL2RenderingContext) {
+    this.output = surface(raw.width, raw.height);
+    this.dirty = new ReliefRegions(raw.width, raw.height);
+    const quad = new Mesh(this.geometry, this.material);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+    this.renderer = new WebGLRenderer({ canvas: context.canvas, context, premultipliedAlpha: false });
+    this.renderer.setSize(TILE, TILE, false);
+    this.renderer.setScissorTest(true);
+    this.renderer.debug.onShaderError = () => { this.broken = true; };
+  }
+
+  async prepare() {
+    this.renderer.initTexture(this.large.texture);
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
+  invalidate(x: number, y: number, width = this.raw.width, height = this.raw.height) {
+    this.dirty.invalidate(x, y, width, height);
+  }
+
+  bake(light: TimeOfDay, biome: BiomeId, ultra = false) {
+    const gl = this.renderer;
+    if (gl.getContext().isContextLost()) throw new Error('Lost terrain context');
+    if (light !== this.light || biome !== this.biome || this.material.uniforms.ultra.value !== ultra) {
+      this.material.uniforms.ultra.value = ultra;
+      this.biome = biome;
+      this.material.uniforms.bounce.value = biome === 'cinnabar_volcano' ? [.46,.10,.03]
+        : biome === 'lavender_tower' ? [.20,.06,.36]
+        : biome === 'viridian_ruins' ? [.06,.21,.15] : [.05,.14,.26];
+      this.light = light;
+      this.material.uniforms.sunlight.value = light === 'night' ? [.42,.73,1]
+        : light === 'dawn' ? [1,.52,.28] : [1,.88,.56];
+      this.invalidate(0, 0);
+    }
+    for (const { x, y, right, bottom } of this.dirty.patches) {
+      const w = right - x, h = bottom - y;
+      const { side, ctx, texture } = Math.max(w, h) <= TILE / 2 ? this.small : this.large;
+      // Anchor the rectangle at the lower left in GL, with a sampling halo on every side.
+      // CanvasTexture flips Y, so the corresponding canvas rows end at side - HALO.
+      ctx.clearRect(0, 0, side, side);
+      ctx.drawImage(this.raw, HALO - x, side - HALO - bottom);
+      texture.needsUpdate = true;
+      this.material.uniforms.paint.value = texture;
+      this.material.uniforms.tileBottom.value = bottom;
+      gl.setScissor(0, 0, w, h);
+      gl.render(this.scene, this.camera);
+      if (this.broken || gl.getContext().isContextLost()) throw new Error('Terrain shader unavailable');
+      this.output.clearRect(x, y, w, h);
+      this.output.drawImage(gl.domElement, 0, TILE - h, w, h, x, y, w, h);
+    }
+    this.dirty.clear();
+    return this.output.canvas;
+  }
+
+  dispose() {
+    this.small.texture.dispose();
+    this.large.texture.dispose();
+    this.geometry.dispose();
+    this.material.dispose();
+    this.renderer.dispose();
+    this.output.canvas.width = this.large.ctx.canvas.width = this.small.ctx.canvas.width = 0;
+  }
+}

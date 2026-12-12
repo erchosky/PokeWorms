@@ -207,3 +207,45 @@ describe('Core Bug Fixes, Delta Sync & UX Mechanics', () => {
     }
   });
 });
+
+describe('HUD and remote interpolation regressions', () => {
+  it('updates the nearest opponent without moving the player and preserves old HUD snapshots', () => {
+    const engine = new GameEngine(createTwoTeamConfig());
+    const player = engine.getActiveWorm()!;
+    const [a, b] = engine.worms.filter(w => w.teamId !== player.teamId);
+    a.x = player.x + 10;
+    b.x = player.x + 30;
+    a.y = b.y = player.y;
+    const before = engine.getHudSnapshot();
+    expect(before.nearestEnemyName).toBe(a.name);
+    a.x += 60;
+    const moved = engine.getHudSnapshot();
+    expect(moved.nearestEnemyName).toBe(b.name);
+    expect(moved.teams).toBe(before.teams);
+    b.hp = 0;
+    const after = engine.getHudSnapshot();
+    expect(after.nearestEnemyName).toBe(a.name);
+    const index = engine.teams.findIndex(t => t.id === b.teamId);
+    expect(before.teams[index].aliveCount).toBe(2);
+    expect(after.teams[index].aliveCount).toBe(1);
+    expect(after.teams[1 - index]).toBe(before.teams[1 - index]);
+  });
+
+  it('tracks crates by ID across removals, additions, jumps and timer-only packets', () => {
+    const engine = new GameEngine(createTwoTeamConfig());
+    engine.setRemoteControlled(true);
+    const crate = (id: string, x: number) => ({
+      id, x, y: 80, kind: 'ammo' as const, alive: true, vy: 0,
+      grounded: false, parachute: true, bobPhase: 0,
+    });
+    engine.crates = [crate('a', 5), crate('b', 60), crate('c', 90)];
+    engine.applyNetworkDelta({ d: 1, tk: 3, et: 0, cr: [crate('b', 80), crate('d', 10), crate('c', 300)] });
+    expect(engine.crates.map(c => c.prevX)).toEqual([60, 10, 300]);
+    engine.remoteInterpolateElapsed = engine.remoteSnapshotInterval / 2;
+    engine.applyNetworkDelta({ d: 1, tk: 6, et: 0.1, tt: 24 });
+    expect(engine.crates[0].prevX).toBe(70);
+    engine.remoteInterpolateElapsed = engine.remoteSnapshotInterval;
+    engine.applyNetworkDelta({ d: 1, tk: 9, et: 0.2, tt: 23.5 });
+    expect(engine.crates[0].prevX).toBe(80);
+  });
+});

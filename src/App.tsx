@@ -8,7 +8,7 @@ import { MainMenu } from './ui/MainMenu';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
 import { GamemasterOverlay } from './ui/GamemasterOverlay';
-import { PauseModal, preloadMatchPanels } from './ui/match/lazyMatchPanels';
+import { PauseModal } from './ui/match/lazyMatchPanels';
 import { lazyWithPreload } from './ui/lazyWithPreload';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { installUiClickFeedback } from './ui/uiClickFeedback';
@@ -32,6 +32,7 @@ const TypeChartModal = lazyWithPreload(() =>
 );
 
 export default function App() {
+  const quality = useGameStore((s) => s.particleQuality);
   const screen = useGameStore((s) => s.screen);
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const lastSummary = useGameStore((s) => s.lastSummary);
@@ -98,18 +99,13 @@ export default function App() {
     }
   }, [pendingInviteLink]);
 
-  // Preload lazy screens + online runtime during browser idle time
+  // Warm common menu destinations. Leave networking and match-only panels on demand.
   useEffect(() => {
     const preload = () => {
       // Menu buttons open these: warm them all so the first tap renders without suspending
       void TypeChartModal.preload();
-      void PauseModal.preload();
       void AchievementsModal.preload();
       void MatchSetup.preload();
-      void OnlineHub.preload();
-      void VictoryScreen.preload();
-      preloadMatchPanels();
-      void import('./net/onlineClient');
     };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -138,11 +134,11 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <main className="w-full h-full overflow-hidden bg-slate-950 text-slate-100">
+      <main data-quality={quality} className="w-full h-full overflow-hidden bg-slate-950 text-slate-100">
         {screen === 'menu' && <MainMenu />}
         <Suspense
           fallback={
-            <div className="w-full h-full flex items-center justify-center bg-slate-950 text-amber-300 font-black">
+            <div className="screen-loading w-full h-full flex items-center justify-center bg-slate-950 text-amber-300 font-black">
               Cargando PokéWorms...
             </div>
           }

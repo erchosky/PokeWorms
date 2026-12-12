@@ -8,8 +8,11 @@ interface WormAnimMemory {
   lastT: number;
   grounded: boolean;
   lastVy: number;
+  flipSpeed: number;
+  stride: number;
   facing: 1 | -1;
-  wasCharging: boolean;
+  lastCharge: number;
+  impulse: number;
   landT: number;
   landStrength: number;
   turnT: number;
@@ -44,8 +47,11 @@ function getAnimMemory(id: string, opts: WormDrawOptions): WormAnimMemory {
       lastT: opts.time,
       grounded: opts.grounded ?? true,
       lastVy: 0,
+      flipSpeed: 0,
+      stride: opts.animState === 'walk' && opts.grounded !== false ? 1 : 0,
       facing: opts.facing,
-      wasCharging: opts.isCharging,
+      lastCharge: 0,
+      impulse: 0,
       landT: -99,
       landStrength: 0,
       turnT: -99,
@@ -74,6 +80,10 @@ export interface ProceduralPose {
   tilt: number;
   offsetX: number;
   zzz: number;
+  stride?: number;
+  recoil?: number;
+  flip?: number;
+  landing?: { age: number; strength: number };
 }
 
 /**
@@ -89,7 +99,7 @@ export function computeProceduralPose(opts: WormDrawOptions): ProceduralPose {
   const grounded = opts.grounded ?? true;
   const vy = opts.vy ?? 0;
   const hurt = opts.hurtTimer ?? 0;
-  const isFlying = opts.animState === 'flying';
+  const isFlying = opts.tumbling;
 
   // --- Event detection (edges between frames) ---
   if (grounded && !mem.grounded) {
@@ -97,15 +107,35 @@ export function computeProceduralPose(opts: WormDrawOptions): ProceduralPose {
     mem.landStrength = Math.min(1, Math.max(0.25, Math.abs(mem.lastVy) / 420));
   }
   if (opts.facing !== mem.facing) mem.turnT = t;
-  if (mem.wasCharging && !opts.isCharging && opts.isActive) mem.fireT = t;
+  if (mem.lastCharge > 0 && !opts.isCharging && opts.isActive && !hurt) {
+    mem.fireT = t;
+    mem.impulse = .35 + .65 * mem.lastCharge;
+  }
   if (hurt > mem.lastHurt + 0.05) mem.hurtT = t;
   const moving = opts.animState === 'walk' || !grounded || opts.isCharging || hurt > 0;
   if (moving || opts.isActive) mem.idleSince = t;
 
+  // Backward takeoff (including midair redirects). Tie the turn to vertical
+  // velocity so it also follows slow motion and changes in local gravity.
+  if (grounded || isFlying || hurt > 0) {
+    mem.flipSpeed = 0;
+  } else if (!mem.flipSpeed && vy < -180 && (opts.vx ?? 0) * opts.facing < -25) {
+    mem.flipSpeed = -vy;
+  }
+  if (mem.flipSpeed) {
+    const k = Math.min(1, Math.max(0, (1 + vy / mem.flipSpeed) / 1.5));
+    pose.flip = -opts.facing * Math.PI * 2 * k * k * (3 - 2 * k);
+  }
+
+  // Blend by elapsed time so a short tap also has a smooth release.
+  const target = grounded && opts.animState === 'walk' ? 1 : 0;
+  mem.stride += (target - mem.stride) * (1 - Math.exp(-22 * (t - mem.lastT)));
+  if (Math.abs(target - mem.stride) < .005) mem.stride = target;
+  pose.stride = mem.stride;
   mem.grounded = grounded;
   mem.lastVy = grounded ? 0 : vy;
   mem.facing = opts.facing;
-  mem.wasCharging = opts.isCharging;
+  mem.lastCharge = opts.isCharging ? Math.max(.01, Math.min(1, opts.chargeRatio ?? 0)) : 0;
   mem.lastHurt = hurt;
   mem.lastT = t;
 
@@ -116,10 +146,13 @@ export function computeProceduralPose(opts: WormDrawOptions): ProceduralPose {
     const s = Math.max(-1, Math.min(1, -vy / 380));
     pose.scaleY *= 1 + Math.abs(s) * 0.14;
     pose.scaleX *= 1 - Math.abs(s) * 0.09;
-    pose.tilt += s * 0.08;
+    pose.tilt -= s * 0.13 * opts.facing;
   }
 
   // --- Landing squash ---
+  if (grounded && t - mem.landT < .28) {
+    pose.landing = { age: (t - mem.landT) / .28, strength: mem.landStrength };
+  }
   const landW = dampedWobble(t - mem.landT, 0.34, 26) * mem.landStrength;
   pose.scaleY *= 1 - landW * 0.24;
   pose.scaleX *= 1 + landW * 0.2;
@@ -131,7 +164,9 @@ export function computeProceduralPose(opts: WormDrawOptions): ProceduralPose {
   }
 
   // --- Firing recoil: kick back opposite to facing, squash then settle ---
-  const fireW = dampedWobble(t - mem.fireT, 0.3, 22);
+  const fireW = dampedWobble(t - mem.fireT, 0.3, 22) * mem.impulse;
+  pose.recoil = fireW;
+  pose.tilt -= fireW * .12 * opts.facing;
   pose.offsetX -= Math.max(0, fireW) * 5 * opts.facing;
   pose.scaleX *= 1 + fireW * 0.12;
   pose.scaleY *= 1 - fireW * 0.1;
@@ -144,7 +179,7 @@ export function computeProceduralPose(opts: WormDrawOptions): ProceduralPose {
 
   // --- Aim lean + charge tremble (active worm only) ---
   if (opts.isActive && grounded && (opts.animState === 'aim' || opts.animState === 'idle' || opts.isCharging)) {
-    pose.tilt += -opts.aimAngle * 0.12 * opts.facing;
+    pose.tilt += -opts.aimAngle * 0.065 * opts.facing;
   }
   if (opts.isCharging) {
     const c = Math.max(0, Math.min(1, opts.chargeRatio ?? 0));

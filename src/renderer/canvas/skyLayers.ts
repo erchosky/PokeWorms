@@ -1,3 +1,5 @@
+import { UltraScene } from './ultraScene';
+import { paintLandmarks } from './landscape';
 import { BiomeDef } from '../../data/biomes';
 import { TimeOfDay } from '../../engine/types';
 import { assetLoader } from '../AssetLoader';
@@ -12,10 +14,11 @@ function drawImageCover(
   const sw = img.naturalWidth || img.width;
   const sh = img.naturalHeight || img.height;
   if (sw <= 0 || sh <= 0) return;
-  const scale = Math.max(dw / sw, dh / sh);
-  const w = sw * scale;
+  // Keep the distant skyline in view even on ultra-wide displays.
+  const scale = Math.max(Math.min(dw / sw, dh / sh * 1.18), dh / sh);
+  const w = Math.max(dw, sw * scale);
   const h = sh * scale;
-  const ox = (dw - w) * 0.5;
+  const ox = (dw - w) * 0.64;
   const oy = (dh - h) * 0.5;
   ctx.drawImage(img, ox, oy, w, h);
 }
@@ -52,9 +55,11 @@ export function ensureCachedSkyAndHills(
 
   const skyImg = assetLoader.getBiomeBackgroundLayer(biome.id, 'sky');
   const hasSkyImg = skyImg !== null;
+  const ultra = canvasRenderer.particles.graphicsQuality === 'ultra';
 
   if (
     !canvasRenderer.bgCanvas ||
+    canvasRenderer.bgUltra !== ultra ||
     canvasRenderer.bgBiomeId !== biome.id ||
     canvasRenderer.bgTimeOfDay !== timeOfDay ||
     canvasRenderer.bgWidth !== rw ||
@@ -65,6 +70,7 @@ export function ensureCachedSkyAndHills(
     if (!canvasRenderer.bgCanvas) canvasRenderer.bgCanvas = document.createElement('canvas');
     canvasRenderer.bgCanvas.width = Math.round(rw * effDpr);
     canvasRenderer.bgCanvas.height = Math.round(rh * effDpr);
+    canvasRenderer.bgUltra = ultra;
     canvasRenderer.bgBiomeId = biome.id;
     canvasRenderer.bgTimeOfDay = timeOfDay;
     canvasRenderer.bgWidth = rw;
@@ -79,6 +85,13 @@ export function ensureCachedSkyAndHills(
 
       if (skyImg) {
         drawImageCover(bctx, skyImg, rw, rh);
+        // Keep the landscape quieter than the playable silhouettes.
+        const haze = bctx.createLinearGradient(0, 0, 0, rh);
+        haze.addColorStop(0, '#08144c30');
+        haze.addColorStop(0.52, timeOfDay === 'night' ? '#6359aa30' : '#f5faff35');
+        haze.addColorStop(1, '#13205455');
+        bctx.fillStyle = haze;
+        bctx.fillRect(0, 0, rw, rh);
         if (timeOfDay === 'night') {
           const nightOverlay = bctx.createLinearGradient(0, 0, 0, rh);
           nightOverlay.addColorStop(0, 'rgba(7, 11, 34, 0.62)');
@@ -110,6 +123,7 @@ export function ensureCachedSkyAndHills(
         bctx.fillRect(0, 0, rw, rh);
       }
 
+      if (ultra) UltraScene.bakeSky(bctx, biome.id, timeOfDay, rw, rh);
       if (timeOfDay === 'night') {
         bctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
         for (let s = 0; s < 55; s++) {
@@ -120,8 +134,8 @@ export function ensureCachedSkyAndHills(
         }
       }
 
-      if (biome.celestialType === 'sun') {
-        const sx = rw * 0.82;
+      if (biome.celestialType === 'sun' && timeOfDay !== 'night') {
+        const sx = rw * 0.32;
         const sy = rh * 0.18;
         const glow = bctx.createRadialGradient(sx, sy, 12, sx, sy, 90);
         glow.addColorStop(0, hasSkyImg ? 'rgba(254, 240, 138, 0.85)' : '#FEF08A');
@@ -131,16 +145,32 @@ export function ensureCachedSkyAndHills(
         bctx.beginPath();
         bctx.arc(sx, sy, 90, 0, Math.PI * 2);
         bctx.fill();
+        // Bake tapered shafts into the distant plane. No extra blending over the HUD.
+        const shafts = bctx.createRadialGradient(sx, sy, 34, sx, sy, rh * .82);
+        shafts.addColorStop(0, '#fffac54d');
+        shafts.addColorStop(.52, '#fff2b31c');
+        shafts.addColorStop(1, '#fff2b300');
+        bctx.fillStyle = shafts;
+        for (const [direction, spread] of [[-.83,.045],[-.65,.12],[-.43,.018],[.28,.06],[.42,.022],[.76,.14],[.94,.04]]) {
+          bctx.beginPath();
+          bctx.moveTo(sx, sy);
+          bctx.lineTo(sx + rh * direction, sy + rh);
+          bctx.lineTo(sx + rh * (direction + spread), sy + rh);
+          bctx.fill();
+        }
         bctx.fillStyle = '#FEF9C3';
         bctx.beginPath();
         bctx.arc(sx, sy, 30, 0, Math.PI * 2);
         bctx.fill();
-      } else if (biome.celestialType === 'moon') {
-        const mx = rw * 0.78;
+      } else if (biome.celestialType === 'moon' || biome.celestialType === 'sun') {
+        const mx = rw * 0.30;
         const my = rh * 0.2;
-        bctx.fillStyle = 'rgba(224, 231, 255, 0.18)';
+        const glow = bctx.createRadialGradient(mx, my, 22, mx, my, 104);
+        glow.addColorStop(0, '#d2eaffad');
+        glow.addColorStop(1, '#abbaff00');
+        bctx.fillStyle = glow;
         bctx.beginPath();
-        bctx.arc(mx, my, 74, 0, Math.PI * 2);
+        bctx.arc(mx, my, 104, 0, Math.PI * 2);
         bctx.fill();
         bctx.fillStyle = '#F1F5F9';
         bctx.beginPath();
@@ -149,7 +179,9 @@ export function ensureCachedSkyAndHills(
         bctx.fillStyle = '#CBD5E1';
         bctx.beginPath();
         bctx.arc(mx - 10, my - 8, 8, 0, Math.PI * 2);
+        bctx.moveTo(mx + 18, my + 7);
         bctx.arc(mx + 12, my + 7, 6, 0, Math.PI * 2);
+        bctx.moveTo(mx, my + 12);
         bctx.arc(mx - 4, my + 12, 4, 0, Math.PI * 2);
         bctx.fill();
       } else if (biome.celestialType === 'smoke_glow' && !hasSkyImg) {
@@ -160,6 +192,15 @@ export function ensureCachedSkyAndHills(
         bctx.fillRect(0, 0, rw, rh);
       }
     }
+  }
+
+  // Keep the procedural bands for missing or still decoding artwork only.
+  if (skyImg) {
+    // Drop both temporary bands as soon as the full panorama has decoded.
+    if (canvasRenderer.farHillCanvas) canvasRenderer.farHillCanvas.width = 0;
+    if (canvasRenderer.midHillCanvas) canvasRenderer.midHillCanvas.width = 0;
+    canvasRenderer.farHillCanvas = canvasRenderer.midHillCanvas = null;
+    return;
   }
 
   // Parallax hill bands (~48% of screen height, bucketed to 64px)
@@ -183,25 +224,41 @@ export function ensureCachedSkyAndHills(
     canvasRenderer.hillHasMidSprite = hasMidImg;
     canvasRenderer.hillTimeOfDay = timeOfDay;
 
+    const lift = Math.round(targetBandH * 0.58);
+    const startBand = (c: HTMLCanvasElement, far: boolean) => {
+      c.height = targetBandH + (far ? lift : 0);
+      const g = c.getContext('2d');
+      if (g && far) {
+        paintLandmarks(g, biome, c.width, c.height, timeOfDay);
+        g.translate(0, lift);
+      }
+      return g;
+    };
+
     const bakeProceduralHill = (baseY: number, amp: number, cycles: number, color: string, alpha: number) => {
       const stripW = 2048;
       const c = document.createElement('canvas');
       c.width = stripW;
-      c.height = targetBandH;
-      const hctx = c.getContext('2d');
+      const hctx = startBand(c, cycles === 2);
       if (!hctx) return c;
       hctx.globalAlpha = alpha;
       hctx.fillStyle = color;
       hctx.beginPath();
       hctx.moveTo(0, targetBandH);
-      for (let x = 0; x <= stripW; x += 24) {
+      for (let x = 0; x <= stripW; x += 8) {
         const theta = (x / stripW) * Math.PI * 2 * cycles;
-        const y = baseY + Math.sin(theta) * amp + Math.cos(theta * 2) * (amp * 0.35);
+        // Integer harmonics meet seamlessly at the wrap point, even when scrolling backwards.
+        const ridge = Math.sin(theta) + Math.cos(theta * 2) * 0.35
+          + Math.sin(theta * 5 + cycles) * 0.17 + Math.cos(theta * 13) * 0.06;
+        const y = baseY + ridge * amp;
         hctx.lineTo(x, y);
       }
       hctx.lineTo(stripW, targetBandH);
       hctx.closePath();
       hctx.fill();
+      hctx.globalAlpha = 1;
+      hctx.resetTransform();
+      applyHillTimeTint(hctx, stripW, c.height, timeOfDay);
       return c;
     };
 
@@ -212,8 +269,7 @@ export function ensureCachedSkyAndHills(
       const stripW = Math.max(1024, Math.round(drawH * aspect));
       const c = document.createElement('canvas');
       c.width = stripW;
-      c.height = targetBandH;
-      const hctx = c.getContext('2d');
+      const hctx = startBand(c, yLiftPx > 0);
       if (!hctx) return c;
       hctx.imageSmoothingEnabled = true;
       hctx.imageSmoothingQuality = 'high';
@@ -235,7 +291,8 @@ export function ensureCachedSkyAndHills(
         );
       }
       hctx.globalAlpha = 1;
-      applyHillTimeTint(hctx, stripW, targetBandH, timeOfDay);
+      hctx.resetTransform();
+      applyHillTimeTint(hctx, stripW, c.height, timeOfDay);
       return c;
     };
 
@@ -267,19 +324,25 @@ export function drawTiledStrip(
 }
 
 export function drawAurora(ctx: CanvasRenderingContext2D, vw: number, vh: number, t: number): void {
-  // Lightweight 2-ribbon aurora (narrower stroke + 96px step vs 3x 36px thick strokes!)
-  ctx.lineWidth = 18;
+  // A soft curtain with a brighter, rippling lower edge.
+  ctx.save();
   for (let band = 0; band < 2; band++) {
-    ctx.strokeStyle =
-      band === 0 ? 'rgba(45, 212, 191, 0.24)' : 'rgba(129, 140, 248, 0.2)';
+    const base = vh * (0.18 + band * 0.095);
+    const gradient = ctx.createLinearGradient(0, base - vh * 0.19, 0, base + vh * 0.04);
+    gradient.addColorStop(0, 'transparent');
+    gradient.addColorStop(1, band ? '#a5b4fc66' : '#5eead466');
+    ctx.fillStyle = gradient;
+    ctx.strokeStyle = band ? '#c4b5fd44' : '#99f6e444';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let x = 0; x <= vw + 96; x += 96) {
-      const y =
-        vh * (0.14 + band * 0.08) +
-        Math.sin(x * 0.0075 + t * 0.65 + band * 2.1) * 24;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    for (let x = 0; x <= vw + 24; x += 24) {
+      const phase = x * 0.006 + band * 2;
+      ctx.lineTo(x, base + Math.sin(phase + t * 0.5) * 22 + Math.sin(phase * 2 - t * 0.3) * 8);
     }
     ctx.stroke();
+    ctx.lineTo(vw + 24, 0);
+    ctx.lineTo(0, 0);
+    ctx.fill();
   }
+  ctx.restore();
 }

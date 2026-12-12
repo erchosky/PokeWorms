@@ -14,7 +14,7 @@ import {
   TICKER_KO_TEMPLATES,
 } from '../../data/wormDialogues';
 import { CombatResolver } from '../CombatResolver';
-import { applyWormWalkStep, computeWormJumpMult, computeWormWalkSpeedMult } from '../MovementPhysics';
+import { applyWormWalkStep } from '../MovementPhysics';
 import { Physics } from '../Physics';
 import { InputState, TeamState, WORLD_WIDTH, WORM_HALF_H, WormEntity } from '../types';
 import { WeaponExecutor } from '../WeaponExecutor';
@@ -24,19 +24,6 @@ import * as turnSys from './turnFlow';
 import * as hudSys from './hud';
 
 // ==================== CONTROLS ====================
-/** How long after a forward jump a back-flip input still upgrades it (double tap on Jump). */
-const BACKFLIP_UPGRADE_WINDOW_S = 0.26;
-
-function isFreshForwardJump(engine: GameEngine, worm: WormEntity): boolean {
-  const last = engine.lastForwardJump;
-  return (
-    last !== null &&
-    last.wormId === worm.id &&
-    engine.elapsedTime - last.at <= BACKFLIP_UPGRADE_WINDOW_S &&
-    worm.vy < 0
-  );
-}
-
 export function processWormControls(
   engine: GameEngine,
   worm: WormEntity,
@@ -45,6 +32,8 @@ export function processWormControls(
   dt: number,
 ): void {
   const phase = engine.turnMachine.phase;
+
+  if (phase === 'ACTION_ACTIVE' || phase === 'CHARGING' || worm.rope.active) engine.jumps.reset();
 
   if (phase === 'ACTION_ACTIVE') {
     if (input.fireJustPressed) {
@@ -149,9 +138,6 @@ export function processWormControls(
   }
 
   const normalizeStats = Boolean(engine.config.normalizeStats);
-  const speedMult = computeWormWalkSpeedMult(worm, engine.surfaceZones, normalizeStats);
-  const jumpMult = computeWormJumpMult(worm, normalizeStats);
-
   let moved = false;
   if (worm.grounded && Math.abs(worm.vx) < 25) {
     const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -178,41 +164,16 @@ export function processWormControls(
         engine.camera.follow(worm.x, worm.y, true);
       }
     }
-
-    if (input.jumpForward && worm.stamina >= 10) {
-      worm.stamina = Math.max(0, worm.stamina - 16);
-      worm.grounded = false;
-      worm.vx = worm.facing * 155 * speedMult;
-      worm.vy = -275 * jumpMult;
-      engine.lastForwardJump = { wormId: worm.id, at: engine.elapsedTime };
-      if (!engine.isActiveWormAI()) engine.stats.humanMovedThisMatch = true;
-      engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
-      engine.camera.follow(worm.x, worm.y, true);
-    } else if (input.jumpBack && worm.stamina >= 10) {
-      worm.stamina = Math.max(0, worm.stamina - 16);
-      worm.grounded = false;
-      worm.vx = -worm.facing * 75 * speedMult;
-      worm.vy = -370 * jumpMult;
-      if (!engine.isActiveWormAI()) engine.stats.humanMovedThisMatch = true;
-      engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
-      engine.camera.follow(worm.x, worm.y, true);
-    }
-  } else if (input.jumpBack && !worm.grounded && isFreshForwardJump(engine, worm)) {
-    // Double tap on Jump: the forward jump already took off on the first tap (no waiting for a
-    // possible second one), so the second tap turns it into the back-flip, at no extra stamina.
-    engine.lastForwardJump = null;
-    worm.vx = -worm.facing * 75 * speedMult;
-    worm.vy = -370 * jumpMult;
-    engine.emitEvent({ type: 'jump', x: worm.x, y: worm.y });
   }
+  engine.jumps.update(engine, worm, input, moved && !worm.grounded);
 
   if (isTargetedHuman) {
-    worm.animState = moved ? 'walk' : worm.grounded ? 'aim' : 'flying';
+    worm.animState = !worm.grounded ? 'flying' : moved ? 'walk' : 'aim';
     return;
   }
 
   if (phase === 'RETREAT') {
-    worm.animState = moved ? 'walk' : worm.grounded ? 'idle' : 'flying';
+    worm.animState = !worm.grounded ? 'flying' : moved ? 'walk' : 'idle';
     return;
   }
 
@@ -230,7 +191,7 @@ export function processWormControls(
     worm.aimAngle = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, worm.aimAngle + sway));
   }
 
-  worm.animState = moved ? 'walk' : worm.grounded ? 'aim' : 'flying';
+  worm.animState = !worm.grounded ? 'flying' : moved ? 'walk' : 'aim';
 
   if (input.fireJustPressed) {
     if (!WeaponExecutor.hasAmmo(team, activeWeapon.id)) {

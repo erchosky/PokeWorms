@@ -1,4 +1,4 @@
-import { BiomeId } from '../data/biomes';
+import { BiomeId, getBiomeById } from '../data/biomes';
 import { HeldItemId } from '../data/heldItems';
 import { PokemonRole } from '../data/pokemonSkins';
 import { ElementType } from '../data/typeChart';
@@ -72,9 +72,8 @@ const WEAPONS_WITHOUT_SPRITES = new Set<WeaponId>(['protect', 'heal_pulse']);
 
 /** Parallax background layers currently shipped on disk (avoids speculative 404s for pending biomes). */
 const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId>>> = {
-  kanto_meadow: new Set<BackgroundLayerId>(['sky', 'hills_far', 'hills_mid']),
-  cinnabar_volcano: new Set<BackgroundLayerId>(['sky']),
-  lavender_tower: new Set<BackgroundLayerId>(['sky', 'hills_mid']),
+  kanto_meadow: new Set<BackgroundLayerId>(['hills_far', 'hills_mid']),
+  lavender_tower: new Set<BackgroundLayerId>(['hills_mid']),
   cerulean_caverns: new Set<BackgroundLayerId>(['hills_far']),
 };
 
@@ -89,6 +88,10 @@ export function getPublicAssetUrl(relativePath: string): string {
   const normalized = base.endsWith('/') ? base : `${base}/`;
   const clean = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
   return `${normalized}${clean}`;
+}
+
+export function panoramaPath(id: BiomeId): string {
+  return `art/${id}.webp`;
 }
 
 export function getWeaponIconUrl(weaponId: WeaponId): string | null {
@@ -128,7 +131,7 @@ export function hasProjectileSprite(weaponId: WeaponId): weaponId is ProjectileS
 }
 
 /**
- * Unified lazy asset loader with WebP-first delivery and automatic Canvas/PNG fallback.
+ * Shared WebP loader with bounded retries. The renderer draws placeholders during decoding.
  */
 class AssetLoaderImpl {
   private images = new Map<string, HTMLImageElement>();
@@ -146,7 +149,6 @@ class AssetLoaderImpl {
     key: string,
     relPath: string,
     onLoaded?: (img: HTMLImageElement) => void,
-    fallbackRelPath?: string,
   ): HTMLImageElement | null {
     const existing = this.images.get(key);
     if (existing) {
@@ -156,7 +158,6 @@ class AssetLoaderImpl {
       return null;
     }
     this.loading.add(key);
-    void fallbackRelPath; // PNG twins were removed: retries re-request the same WebP (cache-busted)
     this.loadImageWithRetry(key, relPath, onLoaded);
     return null;
   }
@@ -168,7 +169,11 @@ class AssetLoaderImpl {
   ): void {
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => {
+    img.onload = async () => {
+      // Avoid paying the WebP decode on the first terrain readback or panorama draw.
+      if ((key.startsWith('sky:') || key.startsWith('terrain:')) && img.decode) {
+        try { await img.decode(); } catch { /* Already loaded, use the browser's regular draw path. */ }
+      }
       this.loading.delete(key);
       this.failed.delete(key);
       this.images.set(key, img);
@@ -201,7 +206,7 @@ class AssetLoaderImpl {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -222,8 +227,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `weapon_held:${weaponId}`,
       `sprites/weapons/held/${weaponId}.webp`,
-      undefined,
-      `sprites/weapons/held/${weaponId}.png`,
     );
   }
 
@@ -231,8 +234,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `projectile:${weaponId}`,
       `sprites/projectiles/${weaponId}.webp`,
-      undefined,
-      `sprites/projectiles/${weaponId}.png`,
     );
   }
 
@@ -240,8 +241,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `crate:${crateId}`,
       `sprites/crates/${crateId}.webp`,
-      undefined,
-      `sprites/crates/${crateId}.png`,
     );
   }
 
@@ -252,8 +251,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `item:${itemId}`,
       `sprites/items/${itemId}.webp`,
-      undefined,
-      `sprites/items/${itemId}.png`,
     );
   }
 
@@ -261,8 +258,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `fx:${fxId}`,
       `sprites/fx/${fxId}.webp`,
-      undefined,
-      `sprites/fx/${fxId}.png`,
     );
   }
 
@@ -270,8 +265,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `type:${type}`,
       `sprites/types/${type}.webp`,
-      undefined,
-      `sprites/types/${type}.png`,
     );
   }
 
@@ -279,8 +272,6 @@ class AssetLoaderImpl {
     return this.requestImage(
       `role:${role}`,
       `sprites/roles/${role}.webp`,
-      undefined,
-      `sprites/roles/${role}.png`,
     );
   }
 
@@ -289,12 +280,13 @@ class AssetLoaderImpl {
     return this.requestImage(
       `fluid:${kind}:${idx}`,
       `sprites/terrain/fluid_${kind}_${idx}.webp`,
-      undefined,
-      `sprites/terrain/fluid_${kind}_${idx}.png`,
     );
   }
 
   getBiomeBackgroundLayer(biomeId: BiomeId, layer: BackgroundLayerId): HTMLImageElement | null {
+    if (layer === 'sky') {
+      return this.requestImage(`sky:${biomeId}`, panoramaPath(biomeId), () => this.notifyBiomeListeners(biomeId));
+    }
     if (!AVAILABLE_BG_LAYERS[biomeId]?.has(layer)) return null;
     return this.requestImage(
       `bg:${biomeId}:${layer}`,
@@ -330,15 +322,14 @@ class AssetLoaderImpl {
       const slots: Array<{
         slot: keyof BiomeTexturePack;
         webp: string;
-        fallback: string;
         w: number;
         h: number;
       }> = [
-        { slot: 'soil', webp: `sprites/terrain/${prefix}_soil.webp`, fallback: `sprites/terrain/${prefix}_soil.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'rock', webp: `sprites/terrain/${prefix}_rock.webp`, fallback: `sprites/terrain/${prefix}_rock.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'soft', webp: `sprites/terrain/${prefix}_soft.webp`, fallback: `sprites/terrain/${prefix}_soft.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'hard', webp: `sprites/terrain/${prefix}_hard.webp`, fallback: `sprites/terrain/${prefix}_hard.jpg`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'crust', webp: `sprites/terrain/${prefix}_crust.webp`, fallback: `sprites/terrain/${prefix}_crust.png`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
+        { slot: 'soil', webp: `sprites/terrain/${prefix}_soil.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'rock', webp: `sprites/terrain/${prefix}_rock.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'soft', webp: `sprites/terrain/${prefix}_soft.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'hard', webp: `sprites/terrain/${prefix}_hard.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'crust', webp: `sprites/terrain/${prefix}_crust.webp`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
       ];
 
       for (const entry of slots) {
@@ -358,7 +349,6 @@ class AssetLoaderImpl {
               }
             }
           },
-          entry.fallback,
         );
       }
     }
@@ -370,11 +360,11 @@ class AssetLoaderImpl {
     // Prioritize active biome terrain textures & parallax backgrounds FIRST!
     this.getBiomeTextures(biomeId);
     this.getBiomeBackgroundLayer(biomeId, 'sky');
-    this.getBiomeBackgroundLayer(biomeId, 'hills_far');
-    this.getBiomeBackgroundLayer(biomeId, 'hills_mid');
-    const fluidKind = biomeId === 'lavender_tower' ? 'acid' : 'water';
-    this.getFluidFrame(fluidKind, 0);
-    this.getFluidFrame(fluidKind, 1);
+    if (!getBiomeById(biomeId).isLavaLike) {
+      const fluidKind = biomeId === 'lavender_tower' ? 'acid' : 'water';
+      this.getFluidFrame(fluidKind, 0);
+      this.getFluidFrame(fluidKind, 1);
+    }
     if (this.preloadedCoreMatchAssets) return;
     this.preloadedCoreMatchAssets = true;
 

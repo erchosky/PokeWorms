@@ -132,18 +132,25 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     ? getSkinById(activeWorm.skinId)
     : getSkinById('charizorm');
 
-  // Cache nearest enemy lookup (recomputed only when active worm or enemy positions move > 16px)
-  const neKey = activeWorm
-    ? `${activeWorm.id}:${Math.round(activeWorm.x / 16)}:${Math.round(activeWorm.y / 16)}:${engine.turnMachine.turnCount}`
-    : '';
-  if (neKey !== engine.cachedNearestEnemyKey) {
-    engine.cachedNearestEnemyKey = neKey;
-    let nearestEnemy: WormEntity | null = null;
-    let nearestDistSq = Infinity;
-    if (activeWorm) {
-      for (let i = 0; i < engine.worms.length; i++) {
-        const w = engine.worms[i];
-        if (!w.alive || w.hp <= 0 || w.teamId === activeWorm.teamId) continue;
+  // Enemies can move or die while the active worm stands still. Recompute during
+  // the existing HP pass and copy only team summaries whose values changed.
+  let nearestEnemy: WormEntity | undefined;
+  let nearestDistSq = Infinity;
+  const cached = engine.cachedTeamsSummary;
+  let teamsSummary = cached.length === engine.teams.length ? cached : [];
+  for (let ti = 0; ti < engine.teams.length; ti++) {
+    const t = engine.teams[ti];
+    let totalHp = 0;
+    let maxTotalHp = 0;
+    let aliveCount = 0;
+    for (const id of t.wormIds) {
+      const w = engine.wormById.get(id);
+      if (!w) continue;
+      maxTotalHp += w.maxHp;
+      if (!w.alive || w.hp <= 0) continue;
+      totalHp += w.hp;
+      aliveCount++;
+      if (activeWorm && w.teamId !== activeWorm.teamId) {
         const dx = w.x - activeWorm.x;
         const dy = w.y - activeWorm.y;
         const d2 = dx * dx + dy * dy;
@@ -153,63 +160,20 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
         }
       }
     }
-    engine.cachedNearestEnemy = {
-      type: nearestEnemy?.type ?? null,
-      name: nearestEnemy?.name ?? null,
+    const legendaryCharge = Math.round(t.legendaryCharge ?? 0);
+    const chessClockRemaining = t.chessClockRemaining === undefined ? undefined : Math.ceil(t.chessClockRemaining);
+    const old = teamsSummary[ti];
+    if (old && old.id === t.id && old.name === t.name && old.color === t.color &&
+        old.controller === t.controller && old.totalHp === totalHp && old.maxTotalHp === maxTotalHp &&
+        old.aliveCount === aliveCount && old.legendaryCharge === legendaryCharge &&
+        old.chessClockRemaining === chessClockRemaining) continue;
+    if (teamsSummary === cached) teamsSummary = cached.slice();
+    teamsSummary[ti] = {
+      id: t.id, name: t.name, color: t.color, controller: t.controller,
+      totalHp, maxTotalHp, aliveCount, legendaryCharge, chessClockRemaining,
     };
   }
-  const nearestEnemy = engine.cachedNearestEnemy;
-
-  // Cache teamsSummary when HP, alive counts, legendary charge, and chess clock haven't changed
-  let teamsKey = '';
-  for (let ti = 0; ti < engine.teams.length; ti++) {
-    const t = engine.teams[ti];
-    let totalHp = 0;
-    let maxTotalHp = 0;
-    let aliveCount = 0;
-    for (let i = 0; i < t.wormIds.length; i++) {
-      const w = engine.wormById.get(t.wormIds[i]);
-      if (!w) continue;
-      maxTotalHp += w.maxHp;
-      if (w.alive && w.hp > 0) {
-        totalHp += w.hp;
-        aliveCount++;
-      }
-    }
-    const leg = Math.round(t.legendaryCharge ?? 0);
-    const clk = t.chessClockRemaining !== undefined ? Math.ceil(t.chessClockRemaining) : -1;
-    teamsKey += `${t.id}:${totalHp}/${maxTotalHp}:${aliveCount}:${leg}:${clk}|`;
-  }
-  if (teamsKey !== engine.cachedTeamsSummaryKey) {
-    engine.cachedTeamsSummaryKey = teamsKey;
-    engine.cachedTeamsSummary = engine.teams.map((t) => {
-      let totalHp = 0;
-      let maxTotalHp = 0;
-      let aliveCount = 0;
-      for (let i = 0; i < t.wormIds.length; i++) {
-        const w = engine.wormById.get(t.wormIds[i]);
-        if (!w) continue;
-        maxTotalHp += w.maxHp;
-        if (w.alive && w.hp > 0) {
-          totalHp += w.hp;
-          aliveCount++;
-        }
-      }
-      return {
-        id: t.id,
-        name: t.name,
-        color: t.color,
-        controller: t.controller,
-        totalHp,
-        maxTotalHp,
-        aliveCount,
-        legendaryCharge: Math.round(t.legendaryCharge ?? 0),
-        chessClockRemaining:
-          t.chessClockRemaining !== undefined ? Math.ceil(t.chessClockRemaining) : undefined,
-      };
-    });
-  }
-  const teamsSummary = engine.cachedTeamsSummary;
+  engine.cachedTeamsSummary = teamsSummary;
 
   const { queue: turnQueue, turnsUntilMyTurn } = computeTurnQueue(engine);
   const grudgeWorm = activeWorm?.grudgeTargetWormId
@@ -260,8 +224,8 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     weatherTurnsLeft: engine.weatherTurnsLeft,
     combosTriggered: engine.combosTriggered,
     teams: teamsSummary,
-    nearestEnemyType: nearestEnemy.type,
-    nearestEnemyName: nearestEnemy.name,
+    nearestEnemyType: nearestEnemy?.type ?? null,
+    nearestEnemyName: nearestEnemy?.name ?? null,
     bannerText: engine.bannerText,
     bannerColor: engine.bannerColor,
     tickerText: engine.tickerText,

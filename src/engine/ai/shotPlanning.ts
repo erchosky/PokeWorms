@@ -1,3 +1,4 @@
+import { beamReach } from '../beamPath';
 import { getTypeEffectiveness } from '../../data/typeChart';
 import { getWeaponById, WEAPONS, WeaponId } from '../../data/weapons';
 import { getWeatherById, WeatherId } from '../../data/weather';
@@ -182,11 +183,18 @@ export function buildShotPlan(
       if (dist >= 95 && dist <= 415 && Math.abs(dy) < dist * 0.55) {
         const facing: 1 | -1 = dx >= 0 ? 1 : -1;
         const localAngle = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, -Math.atan2(dy, Math.abs(dx))));
-        const blockedByRock = terrain.raycast(worm.x, worm.y - 4, dx / dist, dy / dist, dist - 12, 4);
-        const allyInLine = allies.some(
-          (a) => Math.hypot(a.x - worm.x, a.y - worm.y) < dist && Math.abs((a.y - worm.y) * dx - (a.x - worm.x) * dy) / dist < 34,
-        );
-        if (!allyInLine && (!blockedByRock || enemy.hp <= 55) && rng.chance(0.55)) {
+        const beam = getWeaponById('hyper_beam');
+        const ux = dx / dist, uy = dy / dist;
+        const x = worm.x + ux * 22, y = worm.y - 4 + uy * 22;
+        const reach = beamReach(terrain, x, y, ux, uy, beam.beamLength ?? 450);
+        if (reach < dist - 34 || reach + 22 < beam.blastRadius + 16) continue;
+        const allyInLine = allies.some(a => {
+          const ax = a.x - x, ay = a.y - y;
+          const along = Math.max(0, Math.min(reach, ax * ux + ay * uy));
+          return Math.hypot(ax - ux * along, ay - uy * along) <= (beam.beamWidth ?? 34) / 2 + 16 ||
+            Math.hypot(ax - ux * reach, ay - uy * reach) <= beam.blastRadius + 16;
+        });
+        if (!allyInLine && !enemy.shieldActive && rng.chance(0.55)) {
           return {
             weaponId: 'hyper_beam',
             targetWormId: enemy.id,
@@ -214,6 +222,8 @@ export function buildShotPlan(
         dist <= 260 &&
         dy >= -25 &&
         dy <= 140 &&
+        !enemy.shieldActive &&
+        !allies.some(a => Math.hypot(a.x - enemy.x, a.y - enemy.y) < getWeaponById('rolling_voltorb').blastRadius + 16) &&
         moveSys.isDirectionSafeToWalk(terrain, worm, dir, waterLevel) &&
         rng.chance(0.32)
       ) {
@@ -231,17 +241,20 @@ export function buildShotPlan(
     }
   }
 
+  const safeColumn = (x: number) => Math.abs(worm.x - x) > 110 &&
+    !allies.some(a => Math.abs(a.x - x) <= 110);
+
   // 1d) Thunder airstrike (Lv3+) when 2+ enemies are bunched up: hits them all from above
   if (level >= 3 && hasWeapon('thunder') && !disallowTeleport && enemies.length >= 2) {
-    let best: { x: number; y: number; count: number; hp: number } | null = null;
+    let best: { id: string; x: number; y: number; count: number; hp: number } | null = null;
     for (const e of enemies) {
       const group = enemies.filter((o) => Math.abs(o.x - e.x) <= 95 && Math.abs(o.y - e.y) <= 120);
-      const allyNear = allies.some((a) => Math.abs(a.x - e.x) <= 110) || Math.abs(worm.x - e.x) <= 110;
-      if (group.length >= 2 && !allyNear) {
+      if (group.length >= 2) {
         const cx = group.reduce((acc, o) => acc + o.x, 0) / group.length;
+        if (!safeColumn(cx)) continue;
         const hp = group.reduce((acc, o) => acc + o.hp, 0);
         if (!best || group.length > best.count || (group.length === best.count && hp < best.hp)) {
-          best = { x: cx, y: e.y, count: group.length, hp };
+          best = { id: e.id, x: cx, y: e.y, count: group.length, hp };
         }
       }
     }
@@ -250,7 +263,7 @@ export function buildShotPlan(
       return {
         weaponId: 'thunder',
         personality,
-        targetWormId: enemies[0].id,
+        targetWormId: best.id,
         desiredFacing: dir,
         desiredAimAngle: 0,
         desiredPower: 0.5,
@@ -369,7 +382,9 @@ export function buildShotPlan(
       let score =
         wDef.baseDamage * eff.multiplier * weatherMod * (1 + nearbyEnemies * 0.65) -
         solved.missDist * 0.9;
-      if (wDef.baseDamage * eff.multiplier * weatherMod >= enemy.hp) score += 48;
+      const lethal = !enemy.shieldActive && wDef.baseDamage * eff.multiplier * weatherMod >= enemy.hp;
+      if (lethal) score += 48;
+      if (enemy.shieldActive && level >= 3) score -= wDef.initialAmmo === Infinity ? 16 : 54;
       if (enemy.id === worm.grudgeTargetWormId || enemy.id === worm.lastDamagedByWormId) {
         score += 18;
       }
@@ -397,7 +412,6 @@ export function buildShotPlan(
         }
       }
       if (dist < 130 && wDef.blastRadius > 55) score -= 60;
-      const lethal = wDef.baseDamage * eff.multiplier * weatherMod >= enemy.hp;
       if (wDef.initialAmmo !== Infinity && eff.multiplier <= 1.0 && nearbyEnemies === 0 && !lethal) {
         score -= 8;
       }
@@ -454,7 +468,7 @@ export function buildShotPlan(
   if (!bestShot || bestShot.score < 12) {
     const target = [...enemies].sort((a, b) => a.hp - b.hp)[0];
 
-    if (hasWeapon('thunder') && !disallowTeleport) {
+    if (hasWeapon('thunder') && !disallowTeleport && safeColumn(target.x)) {
       const dir: 1 | -1 = target.x >= worm.x ? 1 : -1;
       return {
         weaponId: 'thunder',

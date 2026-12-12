@@ -140,7 +140,14 @@ export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
   // so a removed biome/item/scheme can never crash match start.
   const defaults = createDefaultSetup();
   const base = raw && Array.isArray(raw.teams) && raw.teams.length >= 2 ? raw : defaults;
-  const cfg = cloneMatchConfig(base);
+  // This is the custom editor boundary. A previous run cannot grant special mode rules.
+  const cfg = { ...base };
+  delete cfg.isDailyChallenge;
+  delete cfg.dailyDateKey;
+  delete cfg.tutorial;
+  delete cfg.practice;
+  delete cfg.demoMode;
+  delete cfg.humanFirst;
   cfg.biome = BIOMES.some((b) => b.id === cfg.biome) ? cfg.biome : defaults.biome;
   cfg.topography = TOPOGRAPHIES.some((t) => t.id === cfg.topography) ? cfg.topography : defaults.topography;
   if (cfg.scheme !== undefined && !MATCH_SCHEMES.some((sc) => sc.id === cfg.scheme)) cfg.scheme = undefined;
@@ -153,6 +160,7 @@ export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
   if (cfg.timeOfDay !== undefined && !VALID_TIMES_OF_DAY.has(cfg.timeOfDay)) cfg.timeOfDay = undefined;
   const usedColors = new Set<string>();
   cfg.teams = cfg.teams.slice(0, 4).map((t, idx) => {
+    t ??= defaults.teams[idx % defaults.teams.length];
     let color = t.color;
     if (usedColors.has(color)) {
       color =

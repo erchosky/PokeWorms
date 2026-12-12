@@ -3,6 +3,26 @@ import { GameEngine } from '../../engine/GameEngine';
 import { WORLD_WIDTH, WORM_HALF_H, WORM_HALF_W } from '../../engine/types';
 import type { CanvasRenderer } from '../CanvasRenderer';
 
+type Haze = 'fog' | 'sun' | 'sandstorm';
+const hazeCache = new Map<Haze, HTMLCanvasElement>();
+function haze(kind: Haze): HTMLCanvasElement {
+  const cached = hazeCache.get(kind);
+  if (cached) return cached;
+  const tile = document.createElement('canvas');
+  tile.width = kind === 'sandstorm' ? 2 : 192;
+  tile.height = 192;
+  const g = tile.getContext('2d')!;
+  const gradient = kind === 'sandstorm'
+    ? g.createLinearGradient(0, 192, 0, 0)
+    : g.createRadialGradient(96, 96, 0, 96, 96, 96);
+  gradient.addColorStop(0, kind === 'fog' ? '#dbeafe60' : kind === 'sun' ? '#fff29c63' : '#d977063d');
+  gradient.addColorStop(1, 'transparent');
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, tile.width, tile.height);
+  hazeCache.set(kind, tile);
+  return tile;
+}
+
 export function drawWeatherOverlay(
   ctx: CanvasRenderingContext2D,
   weather: WeatherId,
@@ -37,8 +57,7 @@ export function drawWeatherOverlay(
     ctx.fill();
   } else if (weather === 'sandstorm') {
     // Batched streaming sand streaks + lower edge haze (1 fill call instead of 48 + no Math.sin!)
-    ctx.fillStyle = 'rgba(217, 119, 6, 0.14)';
-    ctx.fillRect(0, vh * 0.76, vw, vh * 0.24);
+    ctx.drawImage(haze('sandstorm'), 0, vh * 0.62, vw, vh * 0.38);
     ctx.fillStyle = 'rgba(251, 191, 36, 0.48)';
     ctx.beginPath();
     for (let i = 0; i < 36; i++) {
@@ -48,22 +67,15 @@ export function drawWeatherOverlay(
     }
     ctx.fill();
   } else if (weather === 'fog') {
-    // Two lightweight drifting fog bands instead of 4 overlapping large ellipses
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+    const mist = haze('fog');
     for (let b = 0; b < 2; b++) {
-      const bw = vw * 0.72;
-      const bx = (((b * 520 + t * (16 + b * 7)) % (vw + bw)) + (vw + bw)) % (vw + bw) - bw;
-      const by = vh * (0.24 + b * 0.36);
-      ctx.beginPath();
-      ctx.ellipse(bx + bw * 0.5, by, bw * 0.5, vh * 0.15, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const bw = vw * 0.9;
+      const bx = (b * vw + t * (16 + b * 7)) % (vw + bw) - bw;
+      ctx.drawImage(mist, bx, vh * (0.08 + b * 0.36), bw, vh * 0.42);
     }
   } else if (weather === 'sun') {
-    // Upper-corner solar glow instead of full-screen fillRect
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.12)';
-    ctx.beginPath();
-    ctx.arc(vw * 0.88, vh * 0.1, Math.min(vw, vh) * 0.22, 0, Math.PI * 2);
-    ctx.fill();
+    const radius = Math.min(vw, vh) * (0.32 + Math.sin(t * 0.75) * 0.012);
+    ctx.drawImage(haze('sun'), vw * 0.32 - radius, vh * 0.18 - radius, radius * 2, radius * 2);
   } else if (weather === 'gale') {
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
     ctx.lineWidth = 1.6;

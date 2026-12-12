@@ -1,3 +1,7 @@
+import type { WaterWaves } from './waterWaves';
+import type { Reflection } from './reflection';
+import { finishedObject } from '../spriteFinish';
+import { drawTreasure } from './treasure';
 import { BiomeDef } from '../../data/biomes';
 import { GameEngine } from '../../engine/GameEngine';
 import { SURFACE_ZONE_META } from '../../engine/SurfaceZoneManager';
@@ -128,7 +132,7 @@ export function drawCrate(
       ctx.lineTo(21, -28);
       ctx.stroke();
 
-      ctx.drawImage(chuteImg, -27, -64, 54, 46);
+      ctx.drawImage(finishedObject(chuteImg), -27, -64, 54, 46);
     } else {
       ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 1.5;
@@ -177,7 +181,7 @@ export function drawCrate(
       }
       // Pixel-locked bottom-anchored mine sprite (zero shift between idle & triggered!)
       const sz = 28;
-      ctx.drawImage(mineImg, -sz * 0.5, 11.5 - sz, sz, sz);
+      ctx.drawImage(finishedObject(mineImg), -sz * 0.5, 11.5 - sz, sz, sz);
     } else {
       ctx.strokeStyle = OUTLINE;
       ctx.lineWidth = 2.2;
@@ -206,7 +210,7 @@ export function drawCrate(
     const spr = assetLoader.getCrate('medkit');
     if (spr) {
       const sz = 29;
-      ctx.drawImage(spr, -sz * 0.5, 12.5 - sz, sz, sz);
+      ctx.drawImage(finishedObject(spr), -sz * 0.5, 12.5 - sz, sz, sz);
     } else {
       ctx.fillStyle = '#F8FAFC';
       ctx.strokeStyle = OUTLINE;
@@ -224,7 +228,7 @@ export function drawCrate(
     if (spr) {
       const pulse = 1 + Math.sin(t * 4.5 + crate.x * 0.1) * 0.04;
       const sz = 27 * pulse;
-      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+      ctx.drawImage(finishedObject(spr), -sz * 0.5, 12 - sz, sz, sz);
     } else {
       ctx.fillStyle = '#EC4899';
       ctx.strokeStyle = OUTLINE;
@@ -244,54 +248,13 @@ export function drawCrate(
       ctx.arc(0, 5, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (crate.kind === 'rare_weapon') {
-    const pulse = 1 + Math.sin(t * 5.5) * 0.06;
-    ctx.save();
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = '#7E22CE';
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.roundRect(-13, -12, 26, 23, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '900 13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('★', 0, 0);
-    ctx.restore();
-  } else if (crate.kind === 'weather') {
-    ctx.fillStyle = '#0284C7';
-    ctx.strokeStyle = '#E0F2FE';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.roundRect(-12, -11, 24, 22, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = '900 12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('⚡', 0, 0);
-  } else if (crate.kind === 'held_item') {
-    ctx.fillStyle = '#0F766E';
-    ctx.strokeStyle = '#5EEAD4';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.roundRect(-12, -11, 24, 22, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '900 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🎒', 0, 0);
+  } else if (crate.kind === 'rare_weapon' || crate.kind === 'weather' || crate.kind === 'held_item') {
+    drawTreasure(ctx, crate.kind, t + crate.x * 0.01);
   } else if (crate.kind === 'trap') {
     const spr = assetLoader.getCrate('ammo');
     if (spr) {
       const sz = 28;
-      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+      ctx.drawImage(finishedObject(spr), -sz * 0.5, 12 - sz, sz, sz);
     } else {
       ctx.fillStyle = '#B45309';
       ctx.strokeStyle = OUTLINE;
@@ -311,7 +274,7 @@ export function drawCrate(
     const spr = assetLoader.getCrate('ammo');
     if (spr) {
       const sz = 28;
-      ctx.drawImage(spr, -sz * 0.5, 12 - sz, sz, sz);
+      ctx.drawImage(finishedObject(spr), -sz * 0.5, 12 - sz, sz, sz);
     } else {
       ctx.fillStyle = '#D97706';
       ctx.strokeStyle = OUTLINE;
@@ -345,26 +308,41 @@ export function drawFluid(
   t: number,
   viewMinX: number,
   viewMaxX: number,
+  reflection?: Reflection,
+  waves?: WaterWaves,
 ): void {
+  const step = waves ? 7 : 28;
   const startX = Math.max(-200, Math.floor(viewMinX / 28) * 28 - 28);
   const endX = Math.min(WORLD_WIDTH + 200, Math.ceil(viewMaxX / 28) * 28 + 28);
 
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(startX, WORLD_HEIGHT + 240);
-  ctx.lineTo(startX, waterLevel);
-  for (let x = startX; x <= endX; x += 28) {
-    const wave =
-      Math.sin(x * 0.018 + t * 3.2) * 5 +
-      Math.cos(x * 0.042 - t * 2.1) * 2.5;
-    ctx.lineTo(x, waterLevel + wave);
+  const bottom = Math.max(WORLD_HEIGHT + 240, waterLevel + 1200);
+  ctx.moveTo(startX, bottom);
+  const crest = new Path2D();
+  for (let x = startX; x <= endX; x += step) {
+    const y = waterLevel + Math.sin(x * .018 + t * 3.2) * 5 +
+      Math.cos(x * .042 - t * 2.1) * 2.5 + (waves?.height(x, t) ?? 0);
+    ctx.lineTo(x, y);
+    crest.lineTo(x, y);
   }
-  ctx.lineTo(endX, WORLD_HEIGHT + 240);
+  ctx.lineTo(endX, bottom);
   ctx.closePath();
 
+  if (biome.isLavaLike) {
+    ctx.save();
+    const heat = ctx.createLinearGradient(0, waterLevel - 90, 0, waterLevel);
+    heat.addColorStop(0, '#ff430000');
+    heat.addColorStop(1, '#ff640078');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = heat;
+    ctx.fillRect(startX, waterLevel - 90, endX - startX, 94);
+    ctx.restore();
+  }
   ctx.fillStyle = biome.fluidColor;
   ctx.fill();
 
+  ctx.clip();
   // Animated custom Fluid Textures (Acid for Lavender Tower, Abyssal Blue Water for water biomes!)
   const fluidKind: 'acid' | 'water' | null =
     biome.id === 'lavender_tower'
@@ -377,7 +355,6 @@ export function drawFluid(
     const f1 = assetLoader.getFluidFrame(fluidKind, 1);
     if (f0) {
       ctx.save();
-      ctx.clip();
       const tileW = 256;
       const tileH = 74;
       const scrollSpeed = fluidKind === 'acid' ? 18 : 34;
@@ -397,17 +374,48 @@ export function drawFluid(
     }
   }
 
+  // Sink the tile edge and the submerged terrain into an opaque depth gradient.
+  const deep = biome.id === 'cinnabar_volcano' ? '#590c26'
+    : biome.id === 'viridian_ruins' ? '#053b32'
+    : biome.id === 'lavender_tower' ? '#2b125e' : '#071d50';
+  const depth = ctx.createLinearGradient(0, waterLevel - 6, 0, waterLevel + 100);
+  depth.addColorStop(0, biome.fluidHighlight);
+  depth.addColorStop(.14, biome.fluidSurface + '72');
+  depth.addColorStop(.38, deep + '94');
+  depth.addColorStop(.62, deep);
+  depth.addColorStop(1, '#060e29');
+  ctx.fillStyle = depth;
+  ctx.fillRect(startX, waterLevel - 28, endX - startX, bottom - waterLevel + 28);
+  reflection?.draw(ctx, waterLevel, t);
+  ctx.restore();
+  ctx.save();
+
   // Glowing wave crest line (visible slice only!)
   ctx.strokeStyle = biome.fluidSurface;
   ctx.lineWidth = 4;
-  ctx.beginPath();
-  for (let x = startX; x <= endX; x += 28) {
-    const wave =
-      Math.sin(x * 0.018 + t * 3.2) * 5 +
-      Math.cos(x * 0.042 - t * 2.1) * 2.5;
-    if (x === startX) ctx.moveTo(x, waterLevel + wave);
-    else ctx.lineTo(x, waterLevel + wave);
+  ctx.stroke(crest);
+  ctx.strokeStyle = biome.fluidHighlight;
+  ctx.lineWidth = 1.75;
+  ctx.stroke(crest);
+  if (waves) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = .7;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([12, 12, 3, 60, 30, 45]);
+    ctx.lineDashOffset = -t * 29 - startX;
+    ctx.stroke(crest);
+    ctx.restore();
   }
+  ctx.beginPath();
+  for (let x = startX; x < endX; x += 42) {
+    const phase = x * .43 + t * 1.6;
+    const px = x + Math.sin(phase) * 12;
+    const py = waterLevel + 17 + Math.cos(x * .18 - t * 2) * 6;
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 13 + Math.cos(phase) * 9, py - 1);
+  }
+  ctx.globalAlpha = .68;
   ctx.stroke();
 
   // Surface bubbles (single globalAlpha + frustum culled!)

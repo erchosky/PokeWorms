@@ -1,11 +1,14 @@
+import { HdSprites } from '../renderer/hdSprites';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Award, Crosshair, FastForward, Film, Home, Play, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
+import { computeLevelFromXp, getLevelRewardLabels, getRewardLevels, type MatchProgressionReward } from '../data/progression';
 import { getWeaponById } from '../data/weapons';
 import { MatchSummary } from '../engine/types';
 import { tr } from '../i18n';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import { getNextRankTierForElo } from '../net/protocol';
+import { assetLoader, getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
 import { WormRenderer } from '../renderer/WormRenderer';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
@@ -16,6 +19,39 @@ import { lazyWithPreload } from './lazyWithPreload';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 
 const ShotReplayModal = lazyWithPreload(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
+
+function TrainerProgress({ reward }: { reward: MatchProgressionReward }) {
+  const { level, currentLevelXp, nextLevelXp, progressRatio } = computeLevelFromXp(reward.profile.xp);
+  const next = getRewardLevels().find(lv => lv > level);
+  return (
+    <div className="space-y-2 text-xs font-bold text-slate-200">
+      {level < 50 ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span>{currentLevelXp} / {nextLevelXp} XP</span>
+            <span className="text-emerald-300">Faltan {nextLevelXp - currentLevelXp} XP para el nivel {level + 1}</span>
+          </div>
+          <div role="progressbar" aria-label="Experiencia del nivel" aria-valuenow={currentLevelXp}
+            aria-valuemin={0} aria-valuemax={nextLevelXp} className="h-2.5 rounded-full bg-slate-700 overflow-hidden">
+            <div className="h-full rounded-full bg-linear-to-r from-teal-500 to-lime-300 origin-left motion-safe:animate-[xpFill_700ms_ease-out]"
+              style={{ width: progressRatio * 100 + '%' }} />
+          </div>
+        </>
+      ) : <p className="text-amber-300">Nivel máximo · {reward.profile.xp} XP</p>}
+      {next && <p className="text-amber-200">Nivel {next} · {getLevelRewardLabels(next).join(' · ')}</p>}
+      <details>
+        <summary className="cursor-pointer text-sky-300 hover:text-white">Desglose de XP</summary>
+        <ul className="mt-1 divide-y divide-slate-700">
+          {reward.xpBreakdown.map(({ label, xp }) => (
+            <li key={label} className="flex justify-between gap-3 py-1">
+              <span>{label}</span><span className="text-emerald-300 tabular-nums">+{xp}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
 
 interface VictoryScreenProps {
   summary: MatchSummary;
@@ -29,6 +65,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const recentlyCompletedMissions = useGameStore((s) => s.recentlyCompletedMissions);
   const lastProgressionReward = useGameStore((s) => s.lastProgressionReward);
   const language = useGameStore((s) => s.language);
+  const ultra = useGameStore(s => s.particleQuality === 'ultra');
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const [exportingClip, setExportingClip] = useState(false);
@@ -124,9 +161,10 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
+    const portraits = ultra ? new HdSprites() : undefined;
     const w = 680;
     const h = 210;
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const dpr = ultra ? 2 : Math.min(1.5, window.devicePixelRatio || 1);
     canvas.width = w * dpr;
     canvas.height = h * dpr;
 
@@ -142,6 +180,12 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
       phase: Math.random() * Math.PI * 2,
     }));
 
+    const podium = ctx.createLinearGradient(0, 150, 0, 198);
+    podium.addColorStop(0, '#fff3a0');
+    podium.addColorStop(.24, '#facc15');
+    podium.addColorStop(.28, '#a8471a');
+    podium.addColorStop(.37, '#8a331b');
+    podium.addColorStop(1, '#43152f');
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#0F172A');
     grad.addColorStop(1, '#1E1B4B');
@@ -164,6 +208,14 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
 
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
+        if (activeMatchConfig) {
+          const sky = assetLoader.getBiomeBackgroundLayer(activeMatchConfig.biome, 'sky');
+          if (sky) {
+            ctx.globalAlpha = .68;
+            ctx.drawImage(sky, 0, -60, w, w / 2);
+            ctx.globalAlpha = 1;
+          }
+        }
         ctx.fillStyle = cone;
         ctx.fillRect(0, 0, w, h);
 
@@ -176,7 +228,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
           ctx.fillRect(c.x - c.size * 0.5, c.y - flutter * 0.25, c.size, flutter * 0.5);
         }
 
-        ctx.fillStyle = '#F59E0B';
+        ctx.fillStyle = podium;
         ctx.strokeStyle = '#1a1a1a';
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -184,9 +236,19 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#FDE047';
-        ctx.fillRect(w * 0.16, 154, w * 0.68, 10);
+        ctx.strokeStyle = '#ffd856';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(w * .14 + 4, 154, w * .72 - 8, 40, 8);
+        ctx.stroke();
+        ctx.fillStyle = '#ffe476';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 19px system-ui, sans-serif';
+        ctx.fillText('★   ★   ★', w / 2, 187);
+        ctx.fillRect(w * .18, 179, w * .21, 2);
+        ctx.fillRect(w * .61, 179, w * .21, 2);
 
+        portraits?.beginFrame();
         const survivors = summary.survivorSkins;
         if (survivors.length > 0) {
           const spacing = Math.min(110, (w * 0.6) / Math.max(1, survivors.length));
@@ -194,10 +256,11 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
           survivors.forEach((s, idx) => {
             WormRenderer.drawWorm(ctx, {
               x: startX + idx * spacing,
-              y: 122,
+              y: 119,
               facing: idx % 2 === 0 ? 1 : -1,
               aimAngle: 0.3,
               skinId: s.skinId,
+              hdSprite: portraits?.get(s.skinId, false, false),
               animState: 'victory',
               walkCycle: 0,
               slopeAngle: 0,
@@ -206,7 +269,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
               isCharging: false,
               airSpinAngle: 0,
               time: t + idx * 0.35,
-              scale: 1.45,
+              scale: Math.min(2.15, spacing / 45),
               teamColor: summary.winnerColor ?? '#FACC15',
               name: s.name,
               showOverhead: false,
@@ -227,8 +290,11 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
     };
 
     rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [summary]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      portraits?.clear();
+    };
+  }, [summary, activeMatchConfig, ultra]);
 
   // Compute ELO progress bar toward next rank tier
   const eloProgress = myRankingDelta
@@ -255,7 +321,8 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
     : null;
 
   return (
-    <div className="w-full h-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 overflow-y-auto overscroll-contain custom-scroll safe-screen">
+    <div style={activeMatchConfig ? { '--arena': `url("${getPublicAssetUrl(panoramaPath(activeMatchConfig.biome))}")` } as React.CSSProperties : undefined}
+      className="w-full h-full arcade-screen results overflow-y-auto overscroll-contain custom-scroll safe-screen">
       <div className="animate-fade-in-up max-w-5xl mx-auto space-y-5">
         {/* Title Banner */}
         <div className="text-center space-y-2">
@@ -343,6 +410,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
                     <span className="ml-2 text-amber-300">¡SUBISTE DE NIVEL!</span>
                   )}
                 </p>
+                <TrainerProgress reward={lastProgressionReward} />
                 {lastProgressionReward.newlyUnlockedSkins.length > 0 && (
                   <p className="text-xs font-bold text-sky-300">
                     Desbloqueados:{' '}

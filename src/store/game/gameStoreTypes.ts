@@ -34,7 +34,32 @@ export interface LiveToastNotice {
 
 export type AppScreen = 'menu' | 'setup' | 'online' | 'playing' | 'victory';
 
-export interface GameStoreState {
+export interface PersistedSettings {
+  // Audio, visuals & accessibility settings
+  sfxVolume: number;
+  musicVolume: number;
+  musicEnabled: boolean;
+  narratorEnabled: boolean;
+  particleQuality: GraphicsQuality;
+  showFps: boolean;
+  screenShake: number;
+  colorblindMode: boolean;
+  /** Close-up on each turn start and slightly closer while aiming (off = fixed zoom). */
+  cinematicCamera: boolean;
+  textScale: TextScaleOption;
+  uiScale: number;
+  chargeMode: ChargeModeOption;
+  overheadMode: OverheadModeOption;
+  touchScale: number;
+  touchOpacity: number;
+  touchOffsetY: number;
+  favoriteWeapons: WeaponId[];
+  adaptiveAi: boolean;
+  language: AppLanguage;
+  keyBindings: KeyBindings;
+}
+
+export interface GameStoreState extends PersistedSettings {
   screen: AppScreen;
   setupConfig: MatchConfig;
   activeMatchConfig: MatchConfig | null;
@@ -55,29 +80,7 @@ export interface GameStoreState {
   photoMode: boolean;
   photoFilter: PhotoFilterId;
 
-  // Audio, visuals & accessibility settings
-  sfxVolume: number;
-  musicVolume: number;
-  musicEnabled: boolean;
-  narratorEnabled: boolean;
-  particleQuality: GraphicsQuality;
-  showFps: boolean;
-  screenShake: number;
-  colorblindMode: boolean;
-  /** Close-up on each turn start and slightly closer while aiming (off = fixed zoom). */
-  cinematicCamera: boolean;
-  textScale: TextScaleOption;
-  uiScale: number;
-  chargeMode: ChargeModeOption;
-  overheadMode: OverheadModeOption;
-  touchScale: number;
-  touchOpacity: number;
-  touchOffsetY: number;
-  favoriteWeapons: WeaponId[];
   liveToast: LiveToastNotice | null;
-  adaptiveAi: boolean;
-  language: AppLanguage;
-  keyBindings: KeyBindings;
 
   // Actions
   setScreen: (screen: AppScreen) => void;

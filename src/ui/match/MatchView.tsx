@@ -3,9 +3,10 @@ import { POKEMON_SKINS } from '../../data/pokemonSkins';
 import { getEffectiveCosmetics, hasMasteryStar, isShinyActive, TrainerProfile } from '../../data/progression';
 import { getSchemeById } from '../../data/schemes';
 import { WeaponId, WEAPONS } from '../../data/weapons';
+import type { ShotReplayRecord } from '../../engine/ShotReplay';
 import { GameEngine } from '../../engine/GameEngine';
 import { GamepadPoller } from '../../engine/InputManager';
-import { saveLocalMatch } from '../../engine/MatchPersistence';
+import { saveLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
 import { InputState, TimeOfDay } from '../../engine/types';
 import { reportClientError } from '../../net/errorReporter';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
@@ -26,7 +27,7 @@ import { createTutorialDirector, TutorialDirector } from '../tutorialDirector';
 import { attachMatchInputHandlers } from './matchInputHandlers';
 import { reportOfflineMatchTelemetry } from './offlineTelemetry';
 import { attachOnlineMatchHandlers, HiddenTerrainBacklog } from './onlineMatchSync';
-import { PauseModal, TutorialOverlay } from './lazyMatchPanels';
+import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPanels';
 import { MatchHudLayer } from './MatchHudLayer';
 
 export function MatchView() {
@@ -37,15 +38,20 @@ export function MatchView() {
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const victoryTimeoutRef = useRef<number | null>(null);
   const pingsRef = useRef<MapPingPayload[]>([]);
+  const [pauseReplay, setPauseReplay] = useState<ShotReplayRecord | null>(null);
   const [loopError, setLoopError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(false);
+  const introVisible = useRef(false);
+  const closeIntro = useCallback(() => {
+    introVisible.current = false;
+    setShowIntro(false);
+  }, []);
   const [introTimeOfDay, setIntroTimeOfDay] = useState<TimeOfDay>('day');
 
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const matchRunId = useGameStore((s) => s.matchRunId);
   const pauseOpen = useGameStore((s) => s.pauseOpen);
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
-  const particleQuality = useGameStore((s) => s.particleQuality);
   const screenShake = useGameStore((s) => s.screenShake);
   const cinematicCamera = useGameStore((s) => s.cinematicCamera);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
@@ -83,6 +89,7 @@ export function MatchView() {
       rendererRef.current.masteryStarSkins = masteryLooks.stars;
       rendererRef.current.speechBubbleScale =
         textScale === 'xlarge' ? 1.32 : textScale === 'large' ? 1.16 : 1.0;
+      rendererRef.current.cleanFrame = photoMode;
       rendererRef.current.photoFilter = photoMode ? photoFilter : 'none';
     }
   }, [
@@ -134,6 +141,10 @@ export function MatchView() {
     let tutorialDirector: TutorialDirector | null = null;
     narratorEngine.setSuppressed(isTutorial);
     const renderer = new CanvasRenderer();
+    const onlineState = useOnlineStore.getState();
+    const isOnline = onlineState.inOnlineMatch;
+    const localPlayerId = isOnline ? onlineState.playerId : null;
+    const localMatch = usesLocalSave(activeMatchConfig, isOnline);
     const initStore = useGameStore.getState();
     renderer.particles.setQuality(initStore.particleQuality);
     renderer.colorblindMode = initStore.colorblindMode;
@@ -149,8 +160,7 @@ export function MatchView() {
         }
         // Auto-save local offline match asynchronously (never blocks onHudUpdate!) with full terrain RLE & PRNG
         if (
-          !isTutorial &&
-          !useOnlineStore.getState().inOnlineMatch &&
+          localMatch &&
           snapshot.phase === 'PLAYER_CONTROL' &&
           snapshot.turnCount !== lastSavedTurn
         ) {
@@ -176,13 +186,10 @@ export function MatchView() {
           useShotReplayStore.getState().setLastShotReplay(summary.bestShot ? engine.bestShotReplay : null);
           // Online balance telemetry is recorded authoritatively ONCE on the server. Offline matches
           // (vs CPU, most of the play time) are reported by the client — only with a registered account.
-          reportOfflineMatchTelemetry(summary, activeMatchConfig);
+          if (localMatch) reportOfflineMatchTelemetry(summary, activeMatchConfig);
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
-            const pid = useOnlineStore.getState().inOnlineMatch
-              ? useOnlineStore.getState().playerId
-              : null;
-            finishMatch(summary, pid);
+            finishMatch(summary, localPlayerId);
           }, 2000);
         }
       },
@@ -194,7 +201,7 @@ export function MatchView() {
           soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
         }
         // Live mid-match achievement toasts (offline / human matches)
-        if (!activeMatchConfig.tutorial && !activeMatchConfig.demoMode && !useOnlineStore.getState().inOnlineMatch) {
+        if (localMatch) {
           const liveId =
             ev.type === 'girder_place'
               ? 'girder_builder'
@@ -231,6 +238,7 @@ export function MatchView() {
 
     engine.camera.shakeScale = initStore.screenShake;
     engine.camera.autoZoomEnabled = initStore.cinematicCamera;
+    engine.camera.ultraCinematics = initStore.particleQuality === 'ultra';
     const initCos = getEffectiveCosmetics(initStore.trainerProfile);
     const initLooks = computeMasteryLooks(initStore.trainerProfile);
     renderer.shinySkins = initLooks.shiny;
@@ -239,35 +247,29 @@ export function MatchView() {
     renderer.tombstoneStyle = initCos.tombstoneStyle;
     renderer.shotTrailStyle = initCos.shotTrailStyle;
     engineRef.current = engine;
-    const isFreshLocalMatch =
-      !useOnlineStore.getState().inOnlineMatch &&
-      !initStore.pendingResumeSave &&
-      !activeMatchConfig.tutorial &&
-      !activeMatchConfig.demoMode;
+    preloadMatchPanels();
+    const isFreshLocalMatch = localMatch && !initStore.pendingResumeSave;
+    const manual = import.meta.env.DEV && !isOnline && new URLSearchParams(location.search).has('step');
+    introVisible.current = isFreshLocalMatch;
     setShowIntro(isFreshLocalMatch);
     setIntroTimeOfDay(engine.timeOfDay);
     soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
     if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave) {
       soundEngine.playMatchStart();
     }
-    if (initStore.pendingResumeSave && !useOnlineStore.getState().inOnlineMatch) {
+    if (initStore.pendingResumeSave && localMatch) {
       engine.restoreLocalSaveState(initStore.pendingResumeSave);
-      renderer.syncTerrain(engine);
       initStore.clearPendingResumeSave();
     }
     // Offline matches remember the state before each shot so the best one can be replayed
     useShotReplayStore.getState().setLastShotReplay(null);
-    engine.shotReplayCapture =
-      !useOnlineStore.getState().inOnlineMatch && !activeMatchConfig.tutorial && !activeMatchConfig.demoMode;
+    engine.shotReplayCapture = localMatch;
     if (activeMatchConfig.practice) {
       // Free practice: the whole arsenal, infinite
       engine.setTutorialLoadout(WEAPONS.map((w) => w.id), 'flamethrower');
     } else if (isTutorial) {
       tutorialDirector = createTutorialDirector(engine);
     }
-    const onlineState = useOnlineStore.getState();
-    const isOnline = onlineState.inOnlineMatch;
-    const localPlayerId = isOnline ? onlineState.playerId : null;
     const onlineClient = isOnline ? getLoadedOnlineClient() : null;
 
     // Terrain changes received while the tab is hidden are replayed (or fully rebuilt) on return.
@@ -295,7 +297,7 @@ export function MatchView() {
 
       attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef });
     } else {
-      renderer.syncTerrain(engine);
+      renderer.syncTerrain(engine, isFreshLocalMatch);
       setHud(engine.getHudSnapshot());
     }
 
@@ -365,7 +367,13 @@ export function MatchView() {
     let cachedMinimapCtx: CanvasRenderingContext2D | null = null;
     let minimapAccum = 0;
 
+    // Let the five texture decodes overlap the opaque VS intro. Physics and input
+    // continue normally and skipping the intro immediately enables the fallback.
+    let warmingUp = isFreshLocalMatch && !manual;
+    const warmupDeadline = performance.now() + 250;
+    let pendingDprChange = false;
     const resize = (renderNow: boolean = true) => {
+      pendingDprChange = false;
       const m = measureCanvas();
       logicalW = m.w;
       logicalH = m.h;
@@ -390,7 +398,7 @@ export function MatchView() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      if (renderNow) {
+      if (renderNow && !warmingUp) {
         renderer.render(ctx, engine, 0, logicalW, logicalH);
       }
     };
@@ -410,8 +418,16 @@ export function MatchView() {
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(canvas);
-    const unsubQuality = useGameStore.subscribe((st, prev) => {
-      if (st.particleQuality !== prev.particleQuality) scheduleResize();
+    const unsubSettings = useGameStore.subscribe((st, prev) => {
+      if (st.pauseOpen !== prev.pauseOpen) {
+        setPauseReplay(st.pauseOpen && localMatch ? engine.pendingShotReplay : null);
+      }
+      if (st.particleQuality === prev.particleQuality) return;
+      renderer.particles.setQuality(st.particleQuality);
+      engine.camera.ultraCinematics = st.particleQuality === 'ultra';
+      lowFpsStreak = highFpsStreak = dprDownscaleCount = dprUpscaleAllowedAt = 0;
+      fpsFrames = fpsRawAccum = 0;
+      scheduleResize();
     });
 
     // Prevent stuck keys AND safely cancel charging on blur/tab switch (never auto-fire online!)
@@ -453,7 +469,7 @@ export function MatchView() {
     const detachAllListeners = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
-      unsubQuality();
+      unsubSettings();
       window.removeEventListener('resize', scheduleResize);
       window.removeEventListener('orientationchange', scheduleResize);
       window.visualViewport?.removeEventListener('resize', scheduleResize);
@@ -492,6 +508,11 @@ export function MatchView() {
           ? document.hidden
           : store.pauseOpen || store.typeChartOpen || store.photoMode || document.hidden || rotateBlocked;
         engine.paused = pausedNow;
+        if (warmingUp) {
+          warmingUp = introVisible.current && !pausedNow && now < warmupDeadline
+            && renderer.warmUp(logicalW, logicalH, dpr);
+          if (pausedNow && !store.photoMode) renderer.render(ctx, engine, 0, logicalW, logicalH);
+        }
 
         // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
         if (store.photoMode && !document.hidden) {
@@ -534,7 +555,7 @@ export function MatchView() {
               if (gpModal.pausePressed || gpModal.cancelPressed) {
                 store.setTypeChartOpen(false);
               }
-            } else if (store.pauseOpen) {
+            } else if (store.pauseOpen && document.querySelectorAll('dialog[open]').length < 2) {
               if (gpModal.pausePressed || gpModal.cancelPressed) {
                 store.setPauseOpen(false);
               }
@@ -609,8 +630,11 @@ export function MatchView() {
             lastHeartbeatAt = now;
             soundEngine.playLowHealthHeartbeat();
           }
+          // Changing the backing size clears every pixel. Commit it right before
+          // drawing, never at the end of the frame or while paused.
+          if (pendingDprChange && !warmingUp) resize(false);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderer.render(ctx, engine, dt, logicalW, logicalH);
+          if (!warmingUp) renderer.render(ctx, engine, dt, logicalW, logicalH);
 
           // Render teammate tactical pings on top of world canvas (uses local clock!)
           if (isOnline && pingsRef.current.length > 0) {
@@ -663,7 +687,7 @@ export function MatchView() {
 
           // Throttled minimap (~12 Hz) using cached context & visibility flag (zero layout thrash!)
           minimapAccum += dt;
-          if (minimapVisible && minimapAccum >= 0.08) {
+          if (!warmingUp && minimapVisible && minimapAccum >= 0.08) {
             minimapAccum = 0;
             const miniCanvas = minimapRef.current;
             if (miniCanvas) {
@@ -695,7 +719,7 @@ export function MatchView() {
                 const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
                 dprUpscaleAllowedAt = performance.now() + backoffMs;
                 lowFpsStreak = 0;
-                resize(false);
+                pendingDprChange = true;
               }
             } else if (
               fps >= 58 &&
@@ -708,7 +732,7 @@ export function MatchView() {
               if (highFpsStreak >= 12) {
                 dynamicDprCap = targetHighDpr;
                 highFpsStreak = 0;
-                resize(false);
+                pendingDprChange = true;
               }
             } else {
               lowFpsStreak = 0;
@@ -739,9 +763,39 @@ export function MatchView() {
       }
     };
 
-    rafId = requestAnimationFrame(frame);
+    // Local development only. Opt in to manual stepping with ?step for repeatable input tests.
+    const debugWindow = window as Window & {
+      render_game_to_text?: () => string;
+      advanceTime?: (ms: number) => void;
+    };
+    if (import.meta.env.DEV && !isOnline) {
+      debugWindow.render_game_to_text = () => JSON.stringify({
+        phase: engine.turnMachine.phase, paused: engine.paused, timer: engine.turnMachine.turnTimer,
+        map: engine.config.topography, biome: engine.config.biome, active: engine.getActiveWorm()?.id,
+        ai: engine.isActiveWormAI() ? engine.ai.plan : null,
+        charge: engine.getActiveWorm()?.chargeRatio,
+        coordinates: 'world px, top left origin, right +x, down +y',
+        wind: engine.wind, water: engine.waterLevel,
+        worms: engine.worms.map(({ id, x, y, hp, teamId, alive, grounded, vx, vy, stamina }) => ({
+          id, x, y, hp, teamId, alive, grounded, vx, vy, stamina,
+        })),
+        projectiles: engine.projectiles.map(({ x, y }) => ({ x, y })),
+      });
+      if (manual) {
+        debugWindow.advanceTime = (ms) => {
+          const steps = Math.max(1, Math.round(ms * 0.06));
+          for (let i = 0; i < steps; i++) {
+            frame(lastTime + 1000 / 60);
+            cancelAnimationFrame(rafId);
+          }
+        };
+      }
+    }
+    if (!manual) rafId = requestAnimationFrame(frame);
 
     return () => {
+      if (import.meta.env.DEV && !isOnline) delete debugWindow.render_game_to_text;
+      if (manual) delete debugWindow.advanceTime;
       cancelAnimationFrame(rafId);
       soundEngine.stopBiomeAmbient();
       musicSequencer.setUrgency(false);
@@ -759,10 +813,6 @@ export function MatchView() {
       if (isTutorial) narratorEngine.setSuppressed(false);
     };
   }, [activeMatchConfig, matchRunId, setHud, finishMatch]);
-
-  useEffect(() => {
-    rendererRef.current?.particles.setQuality(particleQuality);
-  }, [particleQuality]);
 
   const handleSelectWeapon = useCallback(
     (id: WeaponId) => {
@@ -929,7 +979,7 @@ export function MatchView() {
         <MatchIntroOverlay
           config={activeMatchConfig}
           timeOfDay={introTimeOfDay}
-          onComplete={() => setShowIntro(false)}
+          onComplete={closeIntro}
         />
       )}
 
@@ -939,6 +989,7 @@ export function MatchView() {
         {pauseOpen && (
           <PauseModal
             open={pauseOpen}
+            replay={pauseReplay}
             onClose={handleClosePause}
             inMatch={true}
           />
