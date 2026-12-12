@@ -1,0 +1,56 @@
+{
+  "url": "http://localhost:5198",
+  "mode": "desktop",
+  "state": null,
+  "requestedState": null,
+  "appliedState": null,
+  "runId": "practice-dec12-b",
+  "seed": null,
+  "screenshotPath": "artifacts/practice-dec12-b/desktop.png",
+  "gpu": {
+    "renderer": null,
+    "vendor": null,
+    "softwareRendered": null
+  },
+  "result": {
+    "ok": true,
+    "reason": "nonblank",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 720
+    },
+    "drawingBuffer": {
+      "width": 1088,
+      "height": 612
+    },
+    "alphaPixels": 4096,
+    "variance": 255,
+    "colorBuckets": 295,
+    "metrics": {
+      "colorBuckets": 493,
+      "colorEntropyBits": 6.37,
+      "edgeDensity": 0.432,
+      "luminance": {
+        "mean": 65.3,
+        "p5": 22.7,
+        "p95": 115.2,
+        "contrast": 92.5
+      },
+      "dominantColorShare": 0.043,
+      "nonBackgroundShare": 0.957
+    },
+    "renderBudget": null,
+    "diagnostics": null
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "consoleErrorCount": 0,
+  "pageErrorCount": 0,
+  "webgl2Totals": {
+    "draws": 21,
+    "reads": 6,
+    "bytes": 638976
+  }
+}
