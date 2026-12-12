@@ -1,8 +1,9 @@
 import { useGameStore } from '../store/useGameStore';
 import { useEffect, useRef } from 'react';
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
+import { HdSprites } from '../renderer/hdSprites';
 import { spriteLoader } from '../renderer/SpriteLoader';
-import { WormRenderer } from '../renderer/WormRenderer';
+import { drawContactShadow, WormRenderer } from '../renderer/WormRenderer';
 
 type TickCallback = (timeSec: number) => void;
 
@@ -80,7 +81,7 @@ interface WormPreviewCanvasProps {
 }
 
 /**
- * Mini-Canvas showcasing any of the 10 Poké-Worms.
+ * Animated character portraits and static thumbnails.
  * Uses a SINGLE shared IntersectionObserver + 30Hz shared rAF ticker (or static mode for leaderboards).
  */
 export function WormPreviewCanvas({
@@ -108,16 +109,16 @@ export function WormPreviewCanvas({
     canvas.height = Math.round(size * dpr);
 
     const skin = getSkinById(skinId);
+    // Keep tiny team and leaderboard icons on the shared 128 px sprite.
+    const portrait = ultra && canvas.width > 144 ? new HdSprites() : null;
 
     const renderAt = (t: number) => {
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, size, size);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(size * 0.5, size * 0.87, size * 0.3, size * 0.08, 0, 0, Math.PI * 2);
-      ctx.fill();
+      drawContactShadow(ctx, size * 0.5, size * 0.85, size * 0.4, size * 0.085);
 
       WormRenderer.drawWorm(ctx, {
         x: size * 0.5,
@@ -125,6 +126,7 @@ export function WormPreviewCanvas({
         facing: 1,
         aimAngle: animate ? Math.sin(t * 1.6) * 0.25 : 0.15,
         skinId,
+        hdSprite: portrait?.get(skinId, shiny, canvas.width > 240),
         animState: celebrating ? 'victory' : 'idle',
         walkCycle: 0,
         slopeAngle: 0,
@@ -165,6 +167,7 @@ export function WormPreviewCanvas({
     renderAt(animate ? (performance.now() - startEpoch) / 1000 : 0);
 
     return () => {
+      portrait?.clear();
       unobserve();
       unsubTick?.();
       unsubSprite();
