@@ -73,6 +73,19 @@ export interface WormDrawOptions {
 const OUTLINE = '#141416';
 const BASE_SPRITE_DRAW_SIZE = 49;
 
+export function drawContactShadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w, h);
+  const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  shade.addColorStop(0, '#070820c4');
+  shade.addColorStop(.52, '#0f123482');
+  shade.addColorStop(1, '#10102e00');
+  ctx.fillStyle = shade;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+}
+
 // Draw in terrain space so the dust follows the slope without stretching with the body.
 function drawFootDust(ctx: CanvasRenderingContext2D, opts: WormDrawOptions, pose: ProceduralPose) {
   const impact = pose.landing;
@@ -142,10 +155,7 @@ export class WormRenderer {
       ctx.save();
       ctx.scale(scale, scale);
       ctx.rotate(opts.slopeAngle);
-      ctx.fillStyle = '#080c2590';
-      ctx.beginPath();
-      ctx.ellipse(0, 13, 19 * pose.scaleX, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      drawContactShadow(ctx, 0, 15, 23 * pose.scaleX, 5);
       drawFootDust(ctx, opts, pose);
       if (opts.isActive && opts.showOverhead) {
         const pulse = (Math.sin(t * 4) + 1) / 2;
@@ -177,14 +187,13 @@ export class WormRenderer {
 
     if (skin.visuals.backFeature === 'psychic_aura') {
       const pulse = 1 + Math.sin(t * 6) * 0.1;
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.16)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 26 * pulse * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.22)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 16 * pulse * scale, 0, Math.PI * 2);
-      ctx.fill();
+      const r = 30 * pulse * scale;
+      const aura = ctx.createRadialGradient(0, -6 * scale, 0, 0, -6 * scale, r);
+      aura.addColorStop(0, '#f9d1ffad');
+      aura.addColorStop(.6, '#b477ff66');
+      aura.addColorStop(1, '#914fff00');
+      ctx.fillStyle = aura;
+      ctx.fillRect(-r, -r - 6 * scale, 2 * r, 2 * r);
     }
 
     const hasOwnerLine = Boolean(opts.ownerName && opts.ownerName !== opts.name);
