@@ -109,6 +109,8 @@ self.addEventListener('fetch', (event) => {
 
   // Stale-While-Revalidate for unhashed sprites & icons so updated art reaches players promptly
   if (
+    url.pathname.includes('/art/') ||
+    url.pathname.includes('/fonts/') ||
     url.pathname.startsWith('/sprites/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/audio/sfx/') ||

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { getBiomeById } from '../data/biomes';
 import { MatchConfig, TimeOfDay } from '../engine/types';
+import { getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
 import { useGameStore } from '../store/useGameStore';
-import { WormPreviewCanvas } from './WormPreviewCanvas';
 
 interface Props {
   config: MatchConfig;
@@ -41,15 +41,13 @@ export const MatchIntroOverlay: React.FC<Props> = ({ config, timeOfDay, onComple
     };
   }, [onComplete]);
 
-  const leftTeam = config.teams[0];
-  const rightTeam = config.teams[1];
-
   return (
     <div
       onClick={onComplete}
       role="dialog"
       aria-label={language === 'en' ? 'Match introduction' : 'Introducción de partida'}
-      className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-[3px] cursor-pointer select-none transition-opacity duration-300 ${
+      style={{ backgroundImage: `linear-gradient(#07143280, #061331bb), url("${getPublicAssetUrl(panoramaPath(biome.id))}")` }}
+      className={`fixed inset-0 z-[41] bg-center bg-cover flex flex-col items-center justify-center bg-slate-950 cursor-pointer select-none transition-opacity duration-300 ${
         fading ? 'opacity-0' : 'opacity-100'
       }`}
     >
@@ -62,49 +60,29 @@ export const MatchIntroOverlay: React.FC<Props> = ({ config, timeOfDay, onComple
         </span>
       </div>
 
-      {leftTeam && rightTeam && (
-        <div className="flex items-center gap-5 sm:gap-8 px-6 py-4 rounded-2xl bg-slate-900/85 border-2 border-slate-700 shadow-2xl max-w-[92vw]">
-          <div className="flex flex-col items-center gap-1.5">
-            <div className="flex items-center -space-x-2">
-              {leftTeam.members.slice(0, 4).map((m, idx) => (
-                <div
-                  key={`${leftTeam.id}-${idx}`}
-                  className="w-12 h-12 rounded-xl bg-slate-800/90 border-2 flex items-center justify-center shadow"
-                  style={{ borderColor: leftTeam.color }}
-                >
-                  <WormPreviewCanvas skinId={m.skinId} size={42} />
-                </div>
+      <div className="versus" data-count={config.teams.length}>
+        {config.teams.map((team) => (
+          <div
+            className="versus-team"
+            key={team.id}
+            style={{ backgroundImage: `linear-gradient(150deg, ${team.color}, #0a163a 95%)` }}
+          >
+            <div className="versus-lineup">
+              {team.members.map((member, index) => (
+                <img
+                  key={index}
+                  alt={member.name}
+                  src={`${import.meta.env.BASE_URL}sprites/worms/${member.skinId}.webp`}
+                />
               ))}
             </div>
-            <span className="text-sm font-black tracking-wide" style={{ color: leftTeam.color }}>
-              {leftTeam.name}
-            </span>
+            <strong>{team.name}</strong>
           </div>
+        ))}
+        <span className="versus-title">VS</span>
+      </div>
 
-          <div className="text-3xl sm:text-4xl font-black italic text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 to-orange-500 drop-shadow-[0_3px_0_rgba(0,0,0,0.85)]">
-            VS
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
-            <div className="flex items-center -space-x-2">
-              {rightTeam.members.slice(0, 4).map((m, idx) => (
-                <div
-                  key={`${rightTeam.id}-${idx}`}
-                  className="w-12 h-12 rounded-xl bg-slate-800/90 border-2 flex items-center justify-center shadow"
-                  style={{ borderColor: rightTeam.color }}
-                >
-                  <WormPreviewCanvas skinId={m.skinId} size={42} />
-                </div>
-              ))}
-            </div>
-            <span className="text-sm font-black tracking-wide" style={{ color: rightTeam.color }}>
-              {rightTeam.name}
-            </span>
-          </div>
-        </div>
-      )}
-
-      <p className="mt-3 text-[0.6875rem] font-bold text-slate-300/85 tracking-wide">
+      <p className="mt-3 rounded-full px-3 py-1 text-xs font-bold text-white bg-slate-950/80 tracking-wide">
         {language === 'en' ? 'Click or press Space to skip' : 'Haz clic o pulsa Espacio para saltar'}
       </p>
     </div>

@@ -24,6 +24,7 @@ export class Camera {
    * move, never a cut. Any manual zoom (wheel / pinch / keys) suspends it until the next turn.
    */
   autoZoomEnabled: boolean = true;
+  ultraCinematics = false;
   autoZoom: number = 1;
   autoZoomTarget: number = 1;
   private userZoomedThisTurn: boolean = false;
@@ -129,6 +130,7 @@ export class Camera {
    */
   cinematicFactors(): { intro: number; aim: number; flight: number; ko: number } {
     const small = this.viewScale < 0.85 || this.viewportHeight < 480;
+    if (!small && this.ultraCinematics) return { intro: 1.54, aim: 1.12, flight: .92, ko: 1.31 };
     return small
       ? { intro: 1.45, aim: 1.06, flight: 0.94, ko: 1.12 }
       : { intro: 1.35, aim: 1.12, flight: 0.95, ko: 1.15 };

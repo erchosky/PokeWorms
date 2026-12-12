@@ -1,3 +1,4 @@
+import { TYPE_META } from '../../data/typeChart';
 import { getBiomeById } from '../../data/biomes';
 import { EngineEvent, FallingTerrainChunk } from '../../engine/types';
 import { TERRAIN_HARD, TERRAIN_ICE, TERRAIN_SOFT, TERRAIN_WOOD } from '../../engine/TerrainMask';
@@ -8,11 +9,14 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
     case 'explosion':
       if (event.x !== undefined && event.y !== undefined) {
         const r = event.radius ?? 40;
+        const tint = event.weaponId === 'super_pokeball' ? '#FDE047'
+          : event.attackType && event.attackType !== 'fire' && event.attackType !== 'normal'
+            ? TYPE_META[event.attackType].color : undefined;
         canvasRenderer.particles.spawnExplosion(
           event.x,
           event.y,
           r,
-          event.weaponId === 'super_pokeball' ? '#FDE047' : undefined,
+          tint,
           getMaterialDebrisPalette(canvasRenderer, event.material),
         );
         canvasRenderer.lightFlashes.push({
@@ -21,7 +25,7 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
           r: Math.max(95, r * 3.4),
           life: 0.34,
           maxLife: 0.34,
-          color: event.weaponId === 'super_pokeball' ? '#FEF08A' : '#FB923C',
+          color: tint ?? '#FB923C',
         });
       }
       break;

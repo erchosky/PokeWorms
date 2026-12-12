@@ -57,6 +57,7 @@ export const AchievementsModal = memo(function AchievementsModal({
 
   return (
     <ModalDialog
+      panorama="cinnabar_volcano"
       open={open}
       onClose={onClose}
       title="Logros y Progresión"

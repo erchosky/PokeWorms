@@ -56,7 +56,7 @@ function PracticeBanner() {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[4.5rem] z-30 flex justify-center px-3">
-      <div className="animate-fade-in-up pointer-events-auto w-full max-w-lg rounded-2xl comic-border px-3 py-1.5 bg-slate-950/94 text-white flex items-center justify-between gap-2">
+      <div className="animate-fade-in-up pointer-events-auto w-full max-w-lg rounded-2xl tutorial-card comic-border px-3 py-1.5 bg-slate-950/94 text-white flex items-center justify-between gap-2">
         <p className="min-w-0 text-xs font-bold leading-snug">
           <span className="inline-flex items-center gap-1 font-black text-amber-300 mr-1">
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" /> Práctica libre
@@ -99,7 +99,7 @@ function GuidedTutorialOverlay() {
         <div
           role="dialog"
           aria-labelledby="tutorial-done-title"
-          className="animate-pop-in w-full max-w-sm bg-slate-900 rounded-2xl comic-border p-5 short:p-4 text-center space-y-3 short:space-y-2"
+          className="animate-pop-in w-full max-w-sm bg-slate-900 rounded-2xl tutorial-card comic-border p-5 short:p-4 text-center space-y-3 short:space-y-2"
         >
           <div className="mx-auto w-12 h-12 short:w-10 short:h-10 rounded-full bg-emerald-400 flex items-center justify-center comic-border-sm">
             <Check className="w-7 h-7 text-slate-950" strokeWidth={3} aria-hidden="true" />
@@ -169,7 +169,7 @@ function GuidedTutorialOverlay() {
     <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[5rem] z-30 flex justify-center short:justify-start px-3 short:pl-[max(0.5rem,env(safe-area-inset-left))]">
       <div
         key={step.id}
-        className={`animate-fade-in-up w-full max-w-lg short:max-w-[21rem] rounded-2xl short:rounded-xl comic-border px-3 py-2 short:px-2.5 short:py-1 ${
+        className={`animate-fade-in-up w-full max-w-lg short:max-w-[21rem] rounded-2xl short:rounded-xl tutorial-card comic-border px-3 py-2 short:px-2.5 short:py-1 ${
           cleared ? 'bg-emerald-500 text-slate-950' : step.emphasis ? 'bg-amber-300 text-slate-950' : 'bg-slate-950/94 text-white'
         }`}
         aria-live="polite"

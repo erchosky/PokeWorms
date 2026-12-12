@@ -447,3 +447,39 @@ export function generateTwinTowers(
     );
   }
 }
+
+// Mirrored slopes lead to a sheltered crossing. The anchored roof doubles as high ground.
+export function generateSkyPass(
+  mask: TerrainMask, rng: PRNG, noise: ValueNoise, sx: number, sy: number,
+): void {
+  const center = WORLD_WIDTH / 2;
+  const halfGap = rng.int(285, 365);
+  const crest = rng.int(315, 390);
+  const offset = rng.range(0, 100);
+  const bottom = Math.min(mask.height, Math.round((INITIAL_WATER_LEVEL + 90) * sy));
+  for (let x = 0; x < mask.width; x++) {
+    const d = Math.abs((x + 0.5) / sx - center);
+    const variation = noise.fbm1D(offset + d * 0.004, 3) * 32;
+    if (d >= halfGap && d < center - 60) {
+      const descent = Math.min(1, (d - halfGap) / 490);
+      const shore = Math.max(0, (d - 985) / 155);
+      const y = 714 - descent * 310 + variation + 565 * shore ** 2;
+      for (let row = Math.round(y * sy); row < bottom; row++) {
+        mask.data[row * mask.width + x] = TERRAIN_EARTH;
+      }
+    }
+    const u = d / (halfGap + 48);
+    if (u < 1) {
+      const top = crest + 66 * u ** 2 + variation;
+      const base = top + 152 * Math.sqrt(1 - u ** 2);
+      for (let row = Math.round(top * sy); row < Math.round(base * sy); row++) {
+        mask.data[row * mask.width + x] = TERRAIN_EARTH;
+      }
+    }
+  }
+  mask.addAnchorPoint(center * sx, (crest + 75) * sy, Math.max(2, Math.round(34 * sy)));
+  const reach = (halfGap + 45) * sx;
+  const deck = 717 * sy;
+  shapeGen.buildAnchoredWoodBridge(mask, center * sx - reach, center * sx + reach,
+    deck, deck, Math.max(2, Math.round(15 * sy)), Math.round(80 * sx));
+}

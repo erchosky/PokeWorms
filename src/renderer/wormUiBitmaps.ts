@@ -63,7 +63,7 @@ export function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeba
     g.imageSmoothingQuality = 'high';
     const drawSize = 36;
     g.drawImage(tombImg, -drawSize * 0.5, 13 - drawSize, drawSize, drawSize);
-    g.font = '800 8.5px ui-rounded, system-ui, sans-serif';
+    g.font = '800 8.5px Nunito, ui-rounded, system-ui, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#F8FAFC';
     g.strokeStyle = OUTLINE;
@@ -170,7 +170,7 @@ export function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeba
     g.stroke();
   }
 
-  g.font = '800 8.5px ui-rounded, system-ui, sans-serif';
+  g.font = '800 8.5px Nunito, ui-rounded, system-ui, sans-serif';
   g.textAlign = 'center';
   g.fillStyle = '#E2E8F0';
   g.strokeStyle = OUTLINE;
@@ -199,8 +199,8 @@ export function getOrBakeEffBadge(label: string, color: string, highlight: boole
   if (!g) return null;
   g.scale(scale, scale);
   g.font = highlight
-    ? '900 11px ui-rounded, system-ui, sans-serif'
-    : '800 9.5px ui-rounded, system-ui, sans-serif';
+    ? '900 11px Nunito, ui-rounded, system-ui, sans-serif'
+    : '800 9.5px Nunito, ui-rounded, system-ui, sans-serif';
   const tw = Math.min(110, g.measureText(label).width + 12);
   const cx = cw * 0.5;
   const cy = ch * 0.5;
@@ -266,13 +266,13 @@ export function getOrBakeOverhead(
 
   let cursorY = 10;
   if (showOwner) {
-    g.font = '800 9.5px ui-rounded, system-ui, sans-serif';
+    g.font = '800 9.5px Nunito, ui-rounded, system-ui, sans-serif';
     g.lineWidth = 3;
     g.strokeStyle = OUTLINE;
     const ownerLabel = badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
-    g.strokeText(ownerLabel, cx, cursorY);
+    g.strokeText(ownerLabel, cx, cursorY, cw - 6);
     g.fillStyle = '#E2E8F0';
-    g.fillText(ownerLabel, cx, cursorY);
+    g.fillText(ownerLabel, cx, cursorY, cw - 6);
     cursorY += 13;
   }
 
@@ -284,24 +284,32 @@ export function getOrBakeOverhead(
         : `${shapePrefix}${name}`
     : `${shapePrefix}${name}`;
 
-  g.font = '900 11.5px ui-rounded, system-ui, sans-serif';
-  g.lineWidth = 3.5;
-  g.strokeStyle = OUTLINE;
-  g.strokeText(displayName, cx, cursorY);
-  g.fillStyle = teamColor;
-  g.fillText(displayName, cx, cursorY);
-
-  const hpText = `${hpInt}`;
-  const boxW = hpText.length >= 3 ? 36 : 30;
-  const boxH = 16;
-  const boxY = cursorY + 17;
-  g.fillStyle = '#0B1020';
+  g.font = '1000 12.5px Nunito, ui-rounded, system-ui, sans-serif';
+  const width = Math.min(cw - 4, Math.ceil(g.measureText(displayName).width) + 14);
+  const plate = g.createLinearGradient(0, cursorY - 8, 0, cursorY + 9);
+  plate.addColorStop(0, '#273e69');
+  plate.addColorStop(1, '#071330');
+  g.fillStyle = plate;
   g.strokeStyle = teamColor;
   g.lineWidth = 2;
-  g.fillRect(cx - boxW * 0.5, boxY - boxH * 0.5, boxW, boxH);
-  g.strokeRect(cx - boxW * 0.5, boxY - boxH * 0.5, boxW, boxH);
+  g.beginPath();
+  g.roundRect(cx - width / 2, cursorY - 8, width, 17, 8);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.fillText(displayName, cx, cursorY, width - 10);
 
-  g.font = '900 12px ui-rounded, system-ui, sans-serif';
+  const hpText = `${hpInt}`;
+  const boxY = cursorY + 18;
+  g.fillStyle = '#0b132b';
+  g.beginPath();
+  g.roundRect(cx - 19, boxY - 8, 38, 17, 4);
+  g.fill();
+  g.fillStyle = teamColor;
+  g.fillRect(cx - 18, boxY - 7, 3, 14);
+  g.fillRect(cx + 15, boxY - 7, 3, 14);
+
+  g.font = '1000 13px Nunito, ui-rounded, system-ui, sans-serif';
   g.fillStyle = low ? '#FCA5A5' : '#FFFFFF';
   g.fillText(hpText, cx, boxY + 0.5);
 
@@ -352,7 +360,7 @@ export function getOrBakeSpeechBubble(text: string, color: string, textScale: nu
 
   const fontSize = Math.round(13.5 * textScale);
   const lineH = Math.round(fontSize * 1.32);
-  const fontSpec = `800 ${fontSize}px ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif`;
+  const fontSpec = `800 ${fontSize}px Nunito, ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif`;
 
   const probe = document.createElement('canvas');
   const pctx = probe.getContext('2d');

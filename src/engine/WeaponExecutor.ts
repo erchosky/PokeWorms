@@ -1,3 +1,4 @@
+import { beamReach } from './beamPath';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { getWeatherById, WeatherId } from '../data/weather';
 import { CombatResolver, BlastHitResult } from './CombatResolver';
@@ -810,15 +811,7 @@ export class WeaponExecutor {
       const beamLen = weapon.beamLength ?? 450;
       const halfWidth = (weapon.beamWidth ?? 34) * 0.5;
 
-      let actualLen = beamLen;
-      for (let d = 16; d <= beamLen; d += 6) {
-        const px = beam.originX + beam.dirX * d;
-        const py = beam.originY + beam.dirY * d;
-        if (!host.terrain.inBounds(px, py) || host.terrain.get(px, py) === TERRAIN_ROCK) {
-          actualLen = d;
-          break;
-        }
-      }
+      const actualLen = beamReach(host.terrain, beam.originX, beam.originY, beam.dirX, beam.dirY, beamLen);
 
       const ox = Math.round(beam.originX);
       const oy = Math.round(beam.originY);

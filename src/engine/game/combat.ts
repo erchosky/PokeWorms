@@ -440,6 +440,7 @@ export function applyHitToWorm(
   target.compensatedReady = false;
   // Tutorial: the shielded training dummy takes the hit but never gets launched off the map
   const pinned = engine.isTutorialProtected(target) && target.teamId !== engine.getTutorialHumanTeamId();
+  if (target.id === engine.activeWormId) engine.jumps.reset();
   target.vx += pinned ? 0 : hit.knockbackVx;
   target.vy += pinned ? 0 : hit.knockbackVy;
   target.grounded = false;

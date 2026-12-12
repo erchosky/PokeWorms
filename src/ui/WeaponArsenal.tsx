@@ -116,7 +116,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
       <div
         role="dialog"
         aria-label="Arsenal de Armas"
-        className="w-full max-w-[29rem] short:max-w-[32rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
+        className="arsenal w-full max-w-[29rem] short:max-w-[32rem] max-h-full flex flex-col bg-slate-950/96 rounded-2xl comic-border text-slate-100 overflow-hidden select-none"
       >
         {/* Clean Header */}
         <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 short:py-1.5 bg-slate-900 border-b-2 border-black">

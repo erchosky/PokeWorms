@@ -28,8 +28,11 @@ export function startShotReplay(record: ShotReplayRecord, listeners: EngineListe
     };
   }
 
-  const engine = new GameEngine(record.save.config, muted);
-  engine.restoreLocalSaveState(record.save);
+  // Restoration reuses nested objects such as rope and status. Give every replay
+  // its own copy so a second viewing starts from exactly the same state.
+  const save = structuredClone(record.save);
+  const engine = new GameEngine(save.config, muted);
+  engine.restoreLocalSaveState(save);
   for (const team of engine.teams) team.controller = 'human';
   for (const worm of engine.worms) worm.botControlled = false;
   // Old chatter from before the shot would only cover the action
@@ -61,19 +64,14 @@ export function startShotReplay(record: ShotReplayRecord, listeners: EngineListe
       return elapsed;
     },
     step: (dt) => {
-      if (elapsed >= SHOT_REPLAY_MAX_SECONDS) return false;
-      engine.tick(dt);
-      elapsed += dt;
+      if (elapsed >= SHOT_REPLAY_MAX_SECONDS || settledFor >= SETTLE_TAIL_SECONDS) return false;
+      const delta = Math.min(dt, SHOT_REPLAY_MAX_SECONDS - elapsed);
+      engine.tick(delta);
+      elapsed += delta;
       const phase = engine.turnMachine.phase;
-      const busy =
-        phase === 'CHARGING' ||
-        phase === 'ACTION_ACTIVE' ||
-        engine.projectiles.some((p) => p.alive) ||
-        Boolean(engine.hyperBeam?.active) ||
-        engine.pendingLightnings.length > 0 ||
-        engine.worms.some((w) => w.dyingPhase === 'countdown');
-      settledFor = busy ? 0 : settledFor + dt;
-      return settledFor < SETTLE_TAIL_SECONDS;
+      const busy = phase === 'CHARGING' || phase === 'ACTION_ACTIVE' || engine.isShotSettling();
+      settledFor = busy ? 0 : settledFor + delta;
+      return elapsed < SHOT_REPLAY_MAX_SECONDS && settledFor < SETTLE_TAIL_SECONDS;
     },
   };
   return session;

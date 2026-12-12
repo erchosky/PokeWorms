@@ -1,3 +1,4 @@
+import { finishedObject } from './spriteFinish';
 import { getSkinById } from '../data/pokemonSkins';
 import { TYPE_META } from '../data/typeChart';
 import { getWeaponById, WeaponId } from '../data/weapons';
@@ -430,7 +431,7 @@ export class WeaponRenderer {
         ctx.restore();
       }
 
-      ctx.drawImage(heldImg, -rig.w * 0.5, -rig.h * 0.5, rig.w, rig.h);
+      ctx.drawImage(finishedObject(heldImg), -rig.w * 0.5, -rig.h * 0.5, rig.w, rig.h);
       ctx.restore();
 
       // Dynamic barrel muzzle energy/flame build-up while charging launchers!
@@ -730,7 +731,7 @@ export class WeaponRenderer {
         ctx.save();
         ctx.rotate(proj.rotation);
         const size = proj.radius * 2.55;
-        ctx.drawImage(spr, -size * 0.5, -size * 0.5, size, size);
+        ctx.drawImage(finishedObject(spr), -size * 0.5, -size * 0.5, size, size);
         ctx.restore();
         WeaponRenderer.drawFuseBadge(ctx, proj.fuse);
         ctx.restore();
@@ -800,7 +801,7 @@ export class WeaponRenderer {
         // Settle upright during divine choir countdown, spin while flying!
         ctx.rotate(proj.holyStopped ? Math.sin(time * 16) * 0.08 : proj.rotation);
         const size = proj.radius * 2.75;
-        ctx.drawImage(spr, -size * 0.5, -size * 0.5, size, size);
+        ctx.drawImage(finishedObject(spr), -size * 0.5, -size * 0.5, size, size);
         ctx.restore();
         ctx.restore();
         return;
@@ -865,7 +866,7 @@ export class WeaponRenderer {
         ctx.save();
         ctx.rotate(time * 8);
         const size = proj.radius * 2.7;
-        ctx.drawImage(spr, -size * 0.5, -size * 0.5, size, size);
+        ctx.drawImage(finishedObject(spr), -size * 0.5, -size * 0.5, size, size);
         ctx.restore();
       } else if (!aura) {
         ctx.fillStyle = '#7C3AED';
@@ -928,7 +929,7 @@ export class WeaponRenderer {
       }
       const mult = proj.kind === 'cluster_child' ? 2.5 : 2.85;
       const size = Math.max(14, proj.radius * mult);
-      ctx.drawImage(grenadeSpr, -size * 0.5, -size * 0.5, size, size);
+      ctx.drawImage(finishedObject(grenadeSpr), -size * 0.5, -size * 0.5, size, size);
       ctx.restore();
     } else {
       ctx.save();

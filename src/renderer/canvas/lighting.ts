@@ -92,6 +92,7 @@ export function drawWorldLights(
   darkness: number,
   view: LightingView,
 ): void {
+  const ultra = renderer.particles.graphicsQuality === 'ultra';
   const boost = 0.34 + darkness * 1.6; // 0.34 in daylight, up to ~0.9 in a night cave
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -108,11 +109,25 @@ export function drawWorldLights(
       continue;
     }
     const ratio = lf.life / lf.maxLife;
+    if (ultra) {
+      ctx.save();
+      ctx.translate(lf.x, lf.y);
+      ctx.scale(1, .075);
+      radialLight(ctx, 0, 0, lf.r * (1.7 - ratio * .5), lf.color, .55 * ratio ** 3);
+      ctx.restore();
+    }
     // Fast attack, eased decay: reads as a real burst of light rather than a fading disc.
     radialLight(ctx, lf.x, lf.y, lf.r * (0.85 + (1 - ratio) * 0.25), lf.color, ratio * ratio * boost * 1.2);
   }
 
-  // Persistent lights only matter when it is actually dark.
+  if (ultra) {
+    const active = engine.getActiveWorm();
+    if (active?.isCharging) {
+      const power = active.chargeRatio;
+      radialLight(ctx, active.x, active.y, 48 + 55 * power, '#ffd357', .08 + .2 * power);
+    }
+    darkness = Math.max(.14, darkness);
+  }
   if (darkness > 0.05) {
     const alpha = engine.renderAlpha;
     for (let i = 0; i < engine.projectiles.length; i++) {
@@ -137,5 +152,27 @@ export function drawWorldLights(
     }
   }
 
+  ctx.restore();
+}
+
+// Project onto the nearest solid surface, never onto water or across an open ledge.
+export function drawLandingShadow(ctx: CanvasRenderingContext2D, engine: GameEngine, x: number, y: number) {
+  const feet = y + 10;
+  const floor = engine.terrain.findSurfaceY(x, feet, Math.min(engine.waterLevel - 2, feet + 144));
+  if (floor === null) return;
+  const fade = Math.min(1, 1 - (floor - feet) / 144);
+  const reach = 9 + 9 * fade;
+  const left = engine.terrain.findSurfaceY(x - reach, floor - 10, floor + 10);
+  const right = engine.terrain.findSurfaceY(x + reach, floor - 10, floor + 10);
+  const lo = left === null ? 0 : -reach;
+  const hi = right === null ? 0 : reach;
+  if (hi <= lo) return;
+  ctx.save();
+  ctx.globalAlpha = .54 * fade;
+  ctx.fillStyle = '#090e26';
+  ctx.beginPath();
+  ctx.ellipse(x + (lo + hi) / 2, ((left ?? floor) + (right ?? floor)) / 2 + 1,
+    (hi - lo) / 2, 2 + fade * 2, Math.atan2((right ?? floor) - (left ?? floor), hi - lo), 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }

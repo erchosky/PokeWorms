@@ -1,3 +1,4 @@
+import { formatKeyCode } from '../engine/InputManager';
 import { memo, RefObject, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -29,7 +30,7 @@ import { getWeaponById, WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { tr } from '../i18n';
-import { PhotoFilterId } from '../renderer/CanvasRenderer';
+import { PHOTO_FILTERS } from './photoFilters';
 import { useGameStore } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
@@ -93,7 +94,7 @@ function useStickyBanner(text: string | null | undefined, color: string | undefi
 }
 
 /** How long the turn portrait card stays up (the engine's TURN_INTRO lasts 1 s; this reads better). */
-const TURN_CARD_MS = 2100;
+const TURN_CARD_MS = 750;
 
 interface TurnCardData {
   key: string;
@@ -185,7 +186,7 @@ function TurnPortraitCard({ card }: { card: TurnCardData }) {
       key={card.key}
       role="status"
       aria-live="polite"
-      className={`animate-pop-in max-w-[92vw] mb-[34vh] short:mb-0 short:mt-[38vh] flex items-center gap-3 short:gap-2 pl-2 pr-5 py-2 short:py-1 short:pr-3 rounded-2xl bg-slate-950/95 comic-border transition-opacity duration-500 ${
+      className={`animate-pop-in max-w-[92vw] mb-[34vh] short:mb-0 short:mt-[38vh] flex items-center gap-3 short:gap-2 pl-2 pr-5 py-2 short:py-1 short:pr-3 rounded-2xl bg-slate-950/95 comic-border transition-opacity duration-200 ${
         card.fading ? 'opacity-0' : 'opacity-100'
       }`}
       style={{ boxShadow: `0 0 0 3px ${card.color}55, 0 10px 30px rgba(0,0,0,0.45)` }}
@@ -294,14 +295,6 @@ interface GameHUDProps {
   onResetInputs: () => void;
 }
 
-const PHOTO_FILTERS: { id: PhotoFilterId; label: string }[] = [
-  { id: 'none', label: 'Normal' },
-  { id: 'comic', label: 'Cómic' },
-  { id: 'retro', label: 'Retro GB' },
-  { id: 'noir', label: 'Noir' },
-  { id: 'sunset', label: 'Atardecer' },
-];
-
 export const GameHUD = memo(function GameHUD({
   hud,
   minimapRef,
@@ -330,6 +323,7 @@ export const GameHUD = memo(function GameHUD({
   const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
   const liveToast = useGameStore((s) => s.liveToast);
   const dismissLiveToast = useGameStore((s) => s.dismissLiveToast);
+  const keys = useGameStore((s) => s.keyBindings);
   const photoMode = useGameStore((s) => s.photoMode);
   const photoFilter = useGameStore((s) => s.photoFilter);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
@@ -486,7 +480,7 @@ export const GameHUD = memo(function GameHUD({
             onClick={() => setPhotoMode(false)}
             className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir (P)
+            <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir ({formatKeyCode(keys.photoMode)})
           </button>
         </div>
         <p className="self-center text-[0.6875rem] font-bold text-white/80 bg-slate-950/70 px-3 py-1 rounded-full">
@@ -500,7 +494,7 @@ export const GameHUD = memo(function GameHUD({
     textScale === 'xlarge' ? 'text-[116%]' : textScale === 'large' ? 'text-[108%]' : '';
 
   return (
-    <div className={`pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}>
+    <div className={`battle-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}>
       {tensionLevel > 0 && (
         <div
           aria-hidden="true"
@@ -541,7 +535,7 @@ export const GameHUD = memo(function GameHUD({
             onClick={onCenterCamera}
             aria-label={tr('hud.centerWorm', language)}
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 pointer-coarse:min-w-[2.75rem] pointer-coarse:min-h-[2.75rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-emerald-400 text-xs font-black comic-border-sm cursor-pointer"
-            title={`${tr('hud.centerWorm', language)} (C)`}
+            title={`${tr('hud.centerWorm', language)} (${formatKeyCode(keys.centerCamera)})`}
           >
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden md:inline short:hidden">{tr('hud.centerWorm', language)}</span>
@@ -552,10 +546,10 @@ export const GameHUD = memo(function GameHUD({
               onClick={onRepeatLastShot}
               aria-label="Repetir ángulo del último disparo"
               className="inline-flex items-center justify-center gap-1 px-2 py-1.5 pointer-coarse:min-w-[2.5rem] pointer-coarse:min-h-[2.375rem] rounded-xl bg-slate-950/92 hover:bg-slate-800 text-amber-300 text-xs font-black comic-border-sm cursor-pointer"
-              title="Repetir último disparo (R)"
+              title={`Repetir último disparo (${formatKeyCode(keys.repeatShot)})`}
             >
               <History className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">Repetir (R)</span>
+              <span className="hidden lg:inline">Repetir ({formatKeyCode(keys.repeatShot)})</span>
             </button>
           )}
           {fullscreenSupported && (
@@ -579,7 +573,7 @@ export const GameHUD = memo(function GameHUD({
         {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina) */}
         <div className="flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
           {hud.tickerText && (
-            <div className="w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
+            <div className="battle-news w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
               <Megaphone className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <p className="text-xs sm:text-sm font-black text-amber-100 truncate tracking-wide">
                 {hud.tickerText}
@@ -725,17 +719,17 @@ export const GameHUD = memo(function GameHUD({
             ★ KILL-CAM · CÁMARA LENTA ★
           </div>
         )}
-        {turnCard && !hud.killCamActive && !inTutorial && <TurnPortraitCard card={turnCard} />}
+        {turnCard && hud.phase === 'TURN_INTRO' && !hud.killCamActive && !inTutorial && <TurnPortraitCard card={turnCard} />}
         {/* The portrait card replaces the engine's plain "Turno de X" banner */}
         {banner && !banner.text.startsWith('Turno de ') && (
           <div
             key={banner.key}
-            className={`animate-pop-in max-w-[92vw] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center transition-opacity duration-500 ${
+            className={`animate-pop-in max-w-[92vw] mb-[31vh] short:mb-[20vh] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center transition-opacity duration-500 ${
               banner.fading ? 'opacity-0' : 'opacity-100'
             }`}
           >
             <p
-              className="text-base sm:text-2xl short:text-lg font-black tracking-wide comic-outline-sm"
+              className="text-sm sm:text-xl short:text-sm font-black tracking-wide comic-outline-sm"
               style={{ color: banner.color }}
             >
               {banner.text}
@@ -854,7 +848,7 @@ export const GameHUD = memo(function GameHUD({
             {/* Chunky WA Turn Timer Box (pulses red & scales up on final 5 seconds!) */}
             <div
               aria-label={`Tiempo restante: ${secondsDisplay} segundos`}
-              className={`shrink-0 min-w-[3.25rem] h-[3.125rem] sm:min-w-[3.625rem] sm:h-[3.375rem] short:min-w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl comic-border font-black text-2xl sm:text-3xl short:text-2xl tabular-nums transition-transform ${
+              className={`turn-clock shrink-0 min-w-[3.25rem] h-[3.125rem] sm:min-w-[3.625rem] sm:h-[3.375rem] short:min-w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl comic-border font-black text-2xl sm:text-3xl short:text-2xl tabular-nums transition-transform ${
                 timerUrgent
                   ? 'bg-rose-600 text-white scale-110 animate-pulse ring-2 ring-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
                   : hud.phase === 'RETREAT'
@@ -870,7 +864,7 @@ export const GameHUD = memo(function GameHUD({
             </div>
 
             {/* Compact Stacked Team Bars */}
-            <div className="bg-slate-950/92 px-2.5 py-2 short:py-1.5 rounded-xl comic-border min-w-[9.375rem] sm:min-w-[13.4375rem] short:min-w-[11.25rem] space-y-1 short:space-y-0.5">
+            <div className="scoreboard bg-slate-950/92 px-2.5 py-2 short:py-1.5 rounded-xl comic-border min-w-[9.375rem] sm:min-w-[13.4375rem] short:min-w-[11.25rem] space-y-1 short:space-y-0.5">
               {hud.teams.map((t) => {
                 const pct = Math.max(
                   0,
@@ -881,7 +875,7 @@ export const GameHUD = memo(function GameHUD({
                   <div key={t.id} className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span
-                        className="text-[0.6875rem] font-black truncate w-[4rem] min-[400px]:w-[4.625rem] sm:w-[5.75rem]"
+                        className="text-[0.6875rem] font-black truncate w-[4rem] min-[400px]:w-[4.625rem] sm:w-[6.25rem] short:w-[5rem]"
                         style={{ color: t.color }}
                       >
                         {isTurn ? '▶ ' : ''}
@@ -889,7 +883,7 @@ export const GameHUD = memo(function GameHUD({
                       </span>
                       <div className="flex-1 h-3 rounded bg-slate-800 border border-black overflow-hidden">
                         <div
-                          className="h-full transition-[width] duration-200"
+                          className="team-life h-full transition-[width] duration-200"
                           style={{
                             width: `${pct}%`,
                             backgroundColor: t.color,
@@ -936,7 +930,8 @@ export const GameHUD = memo(function GameHUD({
           {/* Bottom-Right: Active Weapon + Classic Animated Wind Bar + Compact Minimap */}
           <div className="pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
             {/* Compact Weapon Pill + Right-Click Arsenal Button */}
-            <div className="flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0">
+            <div className="equipment flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0"
+              style={{ borderLeftColor: weaponType.color }}>
               <button
                 type="button"
                 onClick={() => setArsenalOpen(true)}
@@ -1005,7 +1000,7 @@ export const GameHUD = memo(function GameHUD({
                   </button>
                 ) : (
                   <p className="text-[0.625rem] text-slate-300 font-bold leading-tight">
-                    {showTouchControls ? 'Toca el arma para cambiar' : 'Clic Der. / Tab: cambiar'}
+                    {showTouchControls ? 'Toca el arma para cambiar' : `Clic Der. / ${formatKeyCode(keys.arsenal)}: cambiar`}
                   </p>
                 )}
               </div>
@@ -1067,7 +1062,7 @@ export const GameHUD = memo(function GameHUD({
                 disabled={!isHumanTurn}
                 aria-label="Coger otra arma (abrir arsenal)"
                 className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 short:pointer-coarse:px-2 short:max-w-[6rem] short:leading-tight short:text-left rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
-                title="Abrir Arsenal (Clic Derecho o Tab)"
+                title={`Abrir Arsenal (Clic Derecho o ${formatKeyCode(keys.arsenal)})`}
               >
                 <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Coger otra arma
               </button>

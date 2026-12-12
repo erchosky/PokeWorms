@@ -217,7 +217,14 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     eng1.terrain.carveCircle(w0.x, w0.y + 24, 52);
     eng1.rng.next();
     eng1.rng.next();
-    const saved = eng1.exportLocalSaveState();
+    eng1.aiRng.next();
+    eng1.dialogueRng.next();
+    eng1.lastFiredWeaponId = 'seed_bomb';
+    eng1.lastFiredWormId = w0.id;
+    eng1.lastFiredPower = .79;
+    eng1.stats.recordWeaponUse('seed_bomb', w0.teamId);
+    eng1.stats.recordWeaponUse('seed_bomb', w0.teamId);
+    const saved = JSON.parse(JSON.stringify(eng1.exportLocalSaveState()));
     const expectedNextRng = eng1.rng.next();
     expect(saved.terrainRle && saved.terrainRle.length).toBeGreaterThan(10);
 
@@ -226,6 +233,12 @@ describe('Audit Regression Suite (Security, Spectators, Tournaments, Save/Resume
     eng2.restoreLocalSaveState(saved);
     expect(eng2.terrain.isSolid(w0.x, w0.y + 24)).toBe(false);
     expect(eng2.rng.next()).toBe(expectedNextRng);
+    expect(eng2.aiRng.next()).toBe(eng1.aiRng.next());
+    expect(eng2.dialogueRng.next()).toBe(eng1.dialogueRng.next());
+    expect(eng2.lastFiredWormId).toBe(w0.id);
+    expect(eng2.lastFiredWeaponId).toBe('seed_bomb');
+    expect(eng2.lastFiredPower).toBe(.79);
+    expect(eng2.stats.weaponUsesByTeam(w0.teamId, 'seed_bomb')).toBe(2);
   });
 
   it('prevents Rock Girder from trapping worms across its full 92px span and normalizes all Ranked stats', () => {

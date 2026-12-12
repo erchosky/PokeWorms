@@ -1,9 +1,11 @@
+import { characterMotion, drawSignature, paintCharacter, paintFlash } from './characterRig';
+import { finishedObject } from './spriteFinish';
 import { getHeldItemById, HeldItemId } from '../data/heldItems';
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
 import { SpeechBubbleEntity, WormEntity } from '../engine/types';
 import { assetLoader } from './AssetLoader';
 import { spriteLoader } from './SpriteLoader';
-import { computeProceduralPose } from './wormAnimation';
+import { computeProceduralPose, type ProceduralPose } from './wormAnimation';
 import {
   getOrBakeEffBadge,
   getOrBakeOverhead,
@@ -32,6 +34,8 @@ export interface WormDrawOptions {
   airSpinAngle: number;
   hurtTimer?: number;
   skidding?: boolean;
+  tumbling?: boolean;
+  motionFps?: number;
   dyingPhase?: 'none' | 'countdown';
   dyingTimer?: number;
   status?: WormEntity['status'];
@@ -59,13 +63,38 @@ export interface WormDrawOptions {
   wormId?: string;
   chargeRatio?: number;
   grounded?: boolean;
+  vx?: number;
   vy?: number;
   /** Shiny (variocolor) palette: cosmetic only, earned through creature mastery. */
   shiny?: boolean;
+  hdSprite?: HTMLCanvasElement;
 }
 
 const OUTLINE = '#141416';
-const BASE_SPRITE_DRAW_SIZE = 44;
+const BASE_SPRITE_DRAW_SIZE = 49;
+
+// Draw in terrain space so the dust follows the slope without stretching with the body.
+function drawFootDust(ctx: CanvasRenderingContext2D, opts: WormDrawOptions, pose: ProceduralPose) {
+  const impact = pose.landing;
+  if (!impact && !pose.stride) return;
+  ctx.save();
+  ctx.scale(opts.facing, 1);
+  ctx.fillStyle = '#fff2ca';
+  const alpha = ctx.globalAlpha;
+  for (let i = 0; i < (impact ? 6 : 3); i++) {
+    const age = impact ? impact.age : (opts.walkCycle / Math.PI / 2 + i / 3) % 1;
+    const strength = impact ? impact.strength : pose.stride ?? 0;
+    const side = impact && i % 2 ? 1 : -1;
+    const x = side * (14 + age * (impact ? 22 : 14) * (.7 + (i % 3) * .17));
+    const y = 13 - Math.sin(age * 2.4) * (2 + (i % 3) * 2) * strength;
+    const r = (impact ? 3.4 : 2.1) * (1 - age * .8);
+    ctx.globalAlpha = alpha * strength * (impact ? .85 : .55) * Math.sin(age * Math.PI);
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 1.4, r, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
 
 export class WormRenderer {
   /** Two tiny twinkling stars around a shiny worm (cheap: a few paths, no allocations). */
@@ -103,10 +132,35 @@ export class WormRenderer {
     const scale = opts.scale ?? 1;
     const t = opts.time;
     const hurtTimer = opts.hurtTimer ?? 0;
+    const pose = computeProceduralPose(opts);
     const isDying = opts.dyingPhase === 'countdown';
 
     ctx.save();
     ctx.translate(opts.x, opts.y);
+
+    if (opts.grounded && !isDying) {
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.rotate(opts.slopeAngle);
+      ctx.fillStyle = '#080c2590';
+      ctx.beginPath();
+      ctx.ellipse(0, 13, 19 * pose.scaleX, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawFootDust(ctx, opts, pose);
+      if (opts.isActive && opts.showOverhead) {
+        const pulse = (Math.sin(t * 4) + 1) / 2;
+        ctx.strokeStyle = opts.teamColor ?? '#FACC15';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 21 + pulse * 3, 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha *= 0.3 + pulse * 0.4;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     if (opts.evolved) {
       const pulse = 1 + Math.sin(t * 8) * 0.12;
@@ -136,22 +190,26 @@ export class WormRenderer {
     const hasOwnerLine = Boolean(opts.ownerName && opts.ownerName !== opts.name);
     // Grow the plate + arrow upward from just above the head (the worm itself keeps its size)
     const overheadScale = opts.overheadScale ?? 1;
-    const scaleOverhead = overheadScale !== 1 && Boolean(opts.showOverhead && opts.name) && !isDying;
+    const scaleOverhead = Boolean(opts.showOverhead && opts.name) && !isDying;
     if (scaleOverhead) {
       ctx.save();
-      ctx.translate(0, -16);
+      ctx.translate(0, -33);
       ctx.scale(overheadScale, overheadScale);
       ctx.translate(0, 16);
     }
     if (opts.isActive && opts.showOverhead && !isDying) {
-      const ay = (hasOwnerLine ? -68 : -56) + Math.sin(t * 7) * 4;
-      ctx.fillStyle = opts.teamColor ?? '#FACC15';
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.2;
+      const ay = (hasOwnerLine ? -86 : -73) + Math.sin(t * 7) * 2;
+      ctx.fillStyle = '#ffdb35';
+      ctx.strokeStyle = '#0a1532';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(0, ay + 8);
-      ctx.lineTo(-6, ay - 2);
-      ctx.lineTo(6, ay - 2);
+      ctx.lineTo(-10, ay - 4);
+      ctx.lineTo(-10, ay - 9);
+      ctx.lineTo(0, ay - 5);
+      ctx.lineTo(10, ay - 9);
+      ctx.lineTo(10, ay - 4);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -232,7 +290,7 @@ export class WormRenderer {
           ctx.save();
           ctx.translate(bX, bY);
           ctx.rotate(bSway);
-          ctx.drawImage(balloonImg, -10, -11, 20, 20);
+          ctx.drawImage(finishedObject(balloonImg), -10, -11, 20, 20);
           ctx.restore();
         } else {
           ctx.fillStyle = '#EC4899';
@@ -249,13 +307,13 @@ export class WormRenderer {
           ctx.save();
           if (opts.heldItem === 'heavy_boots') {
             // Grounded heavy boots icon tucked cleanly beside the worm's base
-            ctx.drawImage(itemImg, 10, 1, 18, 18);
+            ctx.drawImage(finishedObject(itemImg), 10, 1, 18, 18);
           } else if (opts.heldItem === 'focus_sash') {
             // Fluttering red martial sash floating beside the worm
             const flutter = Math.sin(t * 6 + opts.x) * 0.1;
             ctx.translate(20, -11 + Math.sin(t * 4 + opts.x) * 1.4);
             ctx.rotate(flutter);
-            ctx.drawImage(itemImg, -9.5, -9.5, 19, 19);
+            ctx.drawImage(finishedObject(itemImg), -9.5, -9.5, 19, 19);
           } else {
             // Leftovers apple bobbing with subtle green heal glint when injured
             const bob = Math.sin(t * 3.8 + opts.x) * 1.8;
@@ -265,7 +323,7 @@ export class WormRenderer {
               ctx.arc(20, -11 + bob, 9.5 + Math.sin(t * 7) * 1.2, 0, Math.PI * 2);
               ctx.fill();
             }
-            ctx.drawImage(itemImg, 11.5, -19.5 + bob, 17, 17);
+            ctx.drawImage(finishedObject(itemImg), 11.5, -19.5 + bob, 17, 17);
           }
           ctx.restore();
         } else {
@@ -303,7 +361,7 @@ export class WormRenderer {
           // Sits above the name plate, so it grows with it (same pivot just above the head)
           if (scaleOverhead) {
             ctx.save();
-            ctx.translate(0, -16);
+            ctx.translate(0, -21);
             ctx.scale(overheadScale, overheadScale);
             ctx.translate(0, 16);
           }
@@ -314,8 +372,11 @@ export class WormRenderer {
     }
 
     const lowHp = opts.hp > 0 && opts.hp < 30;
-    const isFlying = opts.animState === 'flying';
-    const isWalking = opts.animState === 'walk';
+    const isFlying = opts.animState === 'flying' && opts.tumbling;
+    // The head and tail settle just after the body compresses on contact.
+    const impact = pose.landing;
+    const settle = impact ? Math.sin(impact.age * Math.PI * 2) * (1 - impact.age) * impact.strength : 0;
+    const motion = characterMotion(skin, opts, pose.zzz, pose.stride, pose.recoil, settle);
     const isVictory = opts.animState === 'victory';
 
     let scaleX = 1;
@@ -335,24 +396,17 @@ export class WormRenderer {
       scaleY = 1 + hop * 0.08 - 0.03;
       scaleX = 1 - hop * 0.05 + 0.02;
       extraTilt = Math.sin(t * 8.5) * 0.09;
-    } else if (isWalking) {
-      const wave = Math.sin(opts.walkCycle * 1.8);
-      bounceY = -Math.abs(Math.sin(opts.walkCycle)) * 3.5;
-      scaleX = 1 + wave * 0.1;
-      scaleY = 1 - wave * 0.085;
-      extraTilt = Math.cos(opts.walkCycle * 1.8) * 0.07;
     } else if (!isFlying) {
-      const breathFreq = lowHp ? 6.2 : 3.4;
-      const breath = Math.sin(t * breathFreq);
-      scaleY = 1 + breath * (lowHp ? 0.05 : 0.04);
-      scaleX = 1 - breath * 0.022;
+      const drive = Math.cos(opts.walkCycle) * motion.run;
+      scaleX = 1 + drive * .04 - motion.inhale * .013;
+      scaleY = 1 - drive * .05 + motion.inhale * (lowHp ? .035 : .019);
+      extraTilt = opts.facing * motion.run * (.07 + Math.sin(opts.walkCycle) * .065);
       if (opts.isCharging) {
         scaleY *= 0.94;
         scaleX *= 1.06;
       }
     }
 
-    const pose = computeProceduralPose(opts);
     scaleX *= pose.scaleX;
     scaleY *= pose.scaleY;
     bounceY += pose.bounceY;
@@ -365,30 +419,27 @@ export class WormRenderer {
       ctx.rotate(opts.airSpinAngle);
       ctx.scale(opts.facing * scale, scale);
     } else {
+      if (pose.flip) ctx.rotate(pose.flip);
       ctx.translate(pose.offsetX * scale, footPivotY + bounceY * scale);
       ctx.rotate(opts.slopeAngle * 0.8 + extraTilt);
       ctx.scale(opts.facing * scale * scaleX, scale * scaleY);
       ctx.translate(0, -16);
     }
 
-    const sprite = (opts.shiny ? spriteLoader.getShiny(opts.skinId) : null) ?? spriteLoader.getSprite(opts.skinId);
+    const sprite = opts.hdSprite ?? (opts.shiny ? spriteLoader.getShiny(opts.skinId) : null) ?? spriteLoader.getSprite(opts.skinId);
     const drawSize =
-      BASE_SPRITE_DRAW_SIZE * (opts.skinId === 'snorworm' ? 1.08 : 1.0);
+      BASE_SPRITE_DRAW_SIZE * (opts.wormId ? 1.065 : 1) * (opts.skinId === 'snorworm' ? 1.08 : 1.0);
 
     if (sprite) {
       const drawX = -drawSize * 0.5;
       const drawY = 17 - drawSize;
-      ctx.drawImage(sprite, drawX, drawY, drawSize, drawSize);
+      paintCharacter(ctx, sprite, skin, motion, drawX, drawY, drawSize);
 
+      if (!opts.shiny && !isDying) drawSignature(ctx, opts.skinId, motion, drawX, drawY, drawSize);
       const showFlash = hurtTimer > 0 || (isDying && Math.sin(t * 36) > 0);
       if (showFlash) {
-        const flashCanvas = spriteLoader.getWhiteFlash(opts.skinId);
-        if (flashCanvas) {
-          const prevAlpha = ctx.globalAlpha;
-          ctx.globalAlpha = isDying ? 0.75 : Math.min(0.85, (hurtTimer / 0.5) * 0.9);
-          ctx.drawImage(flashCanvas, drawX, drawY, drawSize, drawSize);
-          ctx.globalAlpha = prevAlpha;
-        }
+        paintFlash(ctx, sprite, drawX, drawY, drawSize,
+          isDying ? .75 : Math.min(.85, hurtTimer * 1.8));
       }
     } else {
       WormRenderer.drawFallbackSilhouette(ctx, skin.visuals.bodyColor, skin.visuals.bellyColor);

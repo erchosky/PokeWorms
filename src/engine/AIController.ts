@@ -13,6 +13,7 @@ import {
 } from './types';
 import { AIPlan, AIActionCommand, emptyInput, SerializedAIState, WEAPON_MEMORY } from './ai/aiShared';
 import * as shotSys from './ai/shotPlanning';
+import { choosePickup, mineAhead, spreadDirection } from './ai/positioning';
 import * as moveSys from './ai/movementSafety';
 export type { AiPersonality, AIPlan, AIActionCommand, SerializedAIState } from './ai/aiShared';
 export { getAiPersonality } from './ai/aiShared';
@@ -102,8 +103,9 @@ export class AIController {
     waterLevel: number = 980,
     wind: number = 0,
     weather?: WeatherId,
+    crates: readonly CrateEntity[] = [],
   ): InputState {
-    return moveSys.updateRetreat(this, controller, worm, dt, terrain, waterLevel, wind, weather);
+    return moveSys.updateRetreat(this, controller, worm, dt, terrain, waterLevel, wind, weather, crates);
   }
 
   /**
@@ -125,6 +127,7 @@ export class AIController {
     crates?: readonly CrateEntity[];
     surfaceZones?: SurfaceZoneManager;
     /** Weapon an enemy fired last turn: copying it every time looks robotic. */
+    repeatedBlastRadius?: number;
     lastEnemyWeaponId?: WeaponId;
   }): AIActionCommand {
     const {
@@ -166,34 +169,16 @@ export class AIController {
           ((b.x - worm.x) * (b.x - worm.x) + (b.y - worm.y) * (b.y - worm.y)),
       )[0];
       const towardEnemy: -1 | 1 = nearest && nearest.x < worm.x ? -1 : 1;
-      // Check for safe nearby crate pickup (medkit, berry, ammo) before committing to walking toward enemy!
-      let walkDirCandidate: -1 | 1 = towardEnemy;
-      let forceCrateWalk = false;
-      const nearbyCrate = crates.find(
-        (c) =>
-          c.alive &&
-          c.kind !== 'mine' &&
-          c.grounded &&
-          Math.abs(c.x - worm.x) <= 135 &&
-          Math.abs(c.y - worm.y) <= 45,
-      );
-      if (nearbyCrate) {
-        const cDir: -1 | 1 = nearbyCrate.x >= worm.x ? 1 : -1;
-        if (moveSys.isDirectionSafeToWalk(terrain, worm, cDir, waterLevel)) {
-          walkDirCandidate = cDir;
-          forceCrateWalk = true;
-        }
-      }
-      const canWalkSafely = moveSys.isDirectionSafeToWalk(
-        terrain,
-        worm,
-        walkDirCandidate,
-        waterLevel,
-      );
       const aiLevel = getAiDifficultyLevel(controller);
-      const shouldWalk =
-        (forceCrateWalk && aiLevel >= 2 && worm.stamina > 15) ||
-        (aiLevel >= 2 && worm.stamina > 25 && canWalkSafely && rng.chance(0.28 + aiLevel * 0.1));
+      const safe = (dir: -1 | 1) => !mineAhead(worm, dir, crates) &&
+        moveSys.isDirectionSafeToWalk(terrain, worm, dir, waterLevel);
+      const nearbyCrate = aiLevel >= 2 && worm.stamina > 15 ? choosePickup(worm, crates, safe) : undefined;
+      const spread = aiLevel >= 3 && worm.stamina > 25
+        ? spreadDirection(worm, worms, params.repeatedBlastRadius ?? 0) : 0;
+      const walkDirCandidate = nearbyCrate ? (nearbyCrate.x < worm.x ? -1 : 1) : spread || towardEnemy;
+      const shouldWalk = !!nearbyCrate ||
+        (aiLevel >= 2 && worm.stamina > 25 && safe(walkDirCandidate) &&
+          (!!spread || rng.chance(0.28 + aiLevel * 0.1)));
       this.plan = {
         weaponId: 'flamethrower',
         targetWormId: nearest?.id ?? worm.id,
@@ -201,10 +186,11 @@ export class AIController {
         desiredAimAngle: 0.45,
         desiredPower: 0.55,
         stage: shouldWalk ? 'walking' : 'planning',
-        stageTimer: forceCrateWalk
-          ? Math.min(1.2, Math.abs((nearbyCrate?.x ?? worm.x) - worm.x) / 68 + 0.15)
+        pickupId: nearbyCrate?.id,
+        stageTimer: nearbyCrate
+          ? Math.min(1.2, Math.abs(nearbyCrate.x - worm.x) / 68 + 0.15)
           : shouldWalk
-            ? rng.range(0.25, 0.55)
+            ? spread ? 0.85 : rng.range(0.25, 0.55)
             : 0.28,
         walkDir: shouldWalk ? walkDirCandidate : 0,
         retreatDir: (-towardEnemy) as -1 | 1,
@@ -221,7 +207,9 @@ export class AIController {
 
     if (plan.stage === 'walking') {
       if (
-        plan.walkDir !== 0 &&
+        plan.walkDir !== 0 && worm.stamina > 4 &&
+        (!plan.pickupId || crates.some(c => c.id === plan.pickupId && c.alive && (c.x - worm.x) * plan.walkDir > 0)) &&
+        !mineAhead(worm, plan.walkDir, crates) &&
         moveSys.isDirectionSafeToWalk(terrain, worm, plan.walkDir, waterLevel)
       ) {
         if (plan.walkDir < 0) cmd.input.left = true;

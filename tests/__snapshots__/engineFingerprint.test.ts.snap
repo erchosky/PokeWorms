@@ -2,46 +2,46 @@
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: cerulean cavern biome events 1`] = `
 {
-  "carves": "c828e58",
+  "carves": "ab93956c",
   "corruption": "null",
-  "eventCount": "295",
-  "events": "871ed7dd",
-  "final": "RETREAT|turn=12|alive=3",
-  "hud": "9f98b72b",
-  "mirror": "d3f5f394",
-  "net": "4b4e247a",
-  "restored": "baeb5b7e@3000",
-  "state": "6ec438de",
+  "eventCount": "236",
+  "events": "576ad407",
+  "final": "TURN_INTRO|turn=13|alive=4",
+  "hud": "dd544f84",
+  "mirror": "15bf4553",
+  "net": "c464f8f2",
+  "restored": "e19aae7@3000",
+  "state": "517ebea5",
 }
 `;
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: kanto islands classic human vs lv5 1`] = `
 {
-  "carves": "8e77ecfc",
+  "carves": "30ad7d47",
   "corruption": "null",
-  "eventCount": "274",
-  "events": "4ac9d65d",
-  "final": "CRATE_DROP|turn=14|alive=3",
-  "hud": "e798201",
-  "mirror": "844185e2",
-  "net": "bddc0755",
-  "restored": "3fdf630d@3500",
-  "state": "8152469b",
+  "eventCount": "301",
+  "events": "fb6bfafa",
+  "final": "TURN_INTRO|turn=15|alive=3",
+  "hud": "5a33351a",
+  "mirror": "a2f383c3",
+  "net": "8e53b165",
+  "restored": "17f53783@3500",
+  "state": "70dd2baf",
 }
 `;
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: lavender fortress roper 1`] = `
 {
-  "carves": "d1d0dea6",
+  "carves": "b48d6253",
   "corruption": "null",
-  "eventCount": "286",
-  "events": "5f58099a",
-  "final": "MATCH_OVER|turn=9|alive=2",
-  "hud": "149e535c",
-  "mirror": "cb26738",
-  "net": "a70fce2a",
-  "restored": "a72fcba0@3000",
-  "state": "cf44a8d4",
+  "eventCount": "172",
+  "events": "cf8bd0b1",
+  "final": "MATCH_OVER|turn=7|alive=2",
+  "hud": "98e3141a",
+  "mirror": "7303b2ed",
+  "net": "d8c0efe",
+  "restored": "bdb0f5e9@3000",
+  "state": "df511574",
 }
 `;
 
@@ -53,10 +53,10 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: seafo
   "events": "280dfb04",
   "final": "ACTION_ACTIVE|turn=13|alive=3",
   "hud": "fa75cf1",
-  "mirror": "c53d43ad",
+  "mirror": "825edc18",
   "net": "787b2c0b",
-  "restored": "65bed40b@3500",
-  "state": "73cd1137",
+  "restored": "e8440b0d@3500",
+  "state": "4a19113",
 }
 `;
 
@@ -67,11 +67,11 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: virid
   "eventCount": "203",
   "events": "fd7850cf",
   "final": "MATCH_OVER|turn=6|alive=1",
-  "hud": "11581774",
-  "mirror": "fcf67bf",
+  "hud": "e812b077",
+  "mirror": "45523afc",
   "net": "65569b7d",
   "restored": "8bce537@3000",
-  "state": "4853fe99",
+  "state": "201a138e",
 }
 `;
 
@@ -83,9 +83,9 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: volca
   "events": "5234c8fc",
   "final": "MATCH_OVER|turn=2|alive=1",
   "hud": "291a753b",
-  "mirror": "ad0c414a",
+  "mirror": "5fe6cce2",
   "net": "58d43649",
   "restored": "c46f0e9d@3500",
-  "state": "ba8925f2",
+  "state": "b7cbee4c",
 }
 `;

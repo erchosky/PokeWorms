@@ -1,3 +1,8 @@
+import { usesRelief } from './graphicsQuality';
+import { HdSprites } from './hdSprites';
+import { WaterWaves } from './canvas/waterWaves';
+import { UltraScene } from './canvas/ultraScene';
+import { Reflection } from './canvas/reflection';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { getTypeEffectiveness } from '../data/typeChart';
 import { getWeaponById } from '../data/weapons';
@@ -22,11 +27,17 @@ export type { PhotoFilterId } from './canvas/rendererShared';
 
 export class CanvasRenderer {
   readonly terrainVisuals: TerrainVisuals;
+  private pendingTerrain?: GameEngine;
+  private ultraScene?: UltraScene;
+  private readonly hd = new HdSprites();
+  private waves?: WaterWaves;
+  private readonly reflection = new Reflection();
   readonly particles: ParticleSystem;
   hoverWorldX: number | null = null;
   hoverWorldY: number | null = null;
   speechBubbleScale: number = 1.0;
   colorblindMode: boolean = false;
+  cleanFrame = false;
   photoFilter: PhotoFilterId = 'none';
   overheadMode: 'always' | 'aiming' = 'always';
   tombstoneStyle: TombstoneStyle = 'pokeball';
@@ -52,6 +63,7 @@ export class CanvasRenderer {
   }
 
   // Cached sky & parallax layers (zero per-frame gradient or sin/cos hill allocations!)
+  bgUltra = false;
   bgCanvas: HTMLCanvasElement | null = null;
   bgBiomeId: BiomeId | null = null;
   bgWidth: number = 0;
@@ -65,6 +77,10 @@ export class CanvasRenderer {
   hillTimeOfDay: TimeOfDay = 'day';
 
   dispose(): void {
+    this.releaseUltra();
+    if (this.minimapTerrainCanvas) this.minimapTerrainCanvas.width = 0;
+    this.minimapTerrainCanvas = null;
+    this.pendingTerrain = undefined;
     this.terrainVisuals.dispose();
     if (this.bgCanvas) {
       this.bgCanvas.width = 0;
@@ -136,13 +152,34 @@ export class CanvasRenderer {
     this.particles = new ParticleSystem();
   }
 
-  syncTerrain(engine: GameEngine): void {
+  private ensureTerrain() {
+    const engine = this.pendingTerrain;
+    if (!engine) return;
+    this.terrainVisuals.rebuildFromMask(engine.terrain, engine.config.biome, engine.config.seed);
+    this.pendingTerrain = undefined;
+  }
+
+  /** Prepare one expensive layer at a time under the local match intro. */
+  warmUp(vw: number, vh: number, dpr: number): boolean {
+    const engine = this.pendingTerrain;
+    if (!engine) return false;
+    const biome = engine.config.biome;
+    if (usesRelief(this.particles.graphicsQuality)) {
+      this.terrainVisuals.finish.prepare(this.terrainVisuals.canvas);
+    }
+    const pack = assetLoader.getBiomeTextures(biome);
+    if (pack.soil && pack.rock && pack.soft && pack.hard && pack.crust) {
+      this.ensureTerrain();
+    } else if (!this.bgCanvas && assetLoader.getBiomeBackgroundLayer(biome, 'sky')) {
+      skySys.ensureCachedSkyAndHills(this, vw, vh, getBiomeById(biome), dpr, engine.timeOfDay);
+    }
+    return true;
+  }
+
+  syncTerrain(engine: GameEngine, deferPaint = false): void {
     assetLoader.preloadMatchAssets(engine.config.biome);
-    this.terrainVisuals.rebuildFromMask(
-      engine.terrain,
-      engine.config.biome,
-      engine.config.seed,
-    );
+    this.pendingTerrain = engine;
+    if (!deferPaint) this.ensureTerrain();
     this.particles.clear();
     this.particles.initAmbient(engine.config.biome);
     this.particles.setTerrainCollisionCheck((x, y) => engine.terrain.isSolid(x, y));
@@ -161,10 +198,12 @@ export class CanvasRenderer {
   }
 
   handleTerrainRegionDirty(mask: TerrainMask, rect: DirtyRect, applyScorch: boolean = false): void {
+    this.ensureTerrain();
     this.terrainVisuals.syncRegionFromMask(mask, rect, applyScorch);
   }
 
   handleTerrainChunkDetached(chunk: FallingTerrainChunk): void {
+    this.ensureTerrain();
     const sprite = this.terrainVisuals.buildChunkSprite(chunk);
     if (sprite) {
       this.chunkSprites.set(chunk.id, sprite);
@@ -175,7 +214,16 @@ export class CanvasRenderer {
     return eventSys.handleTerrainChunkLanded(this, chunk, rewelded);
   }
 
+  private releaseUltra() {
+    this.reflection.dispose();
+    this.hd.clear();
+    this.wormDrawOpts.hdSprite = undefined;
+    this.ultraScene = undefined;
+    this.waves = undefined;
+  }
+
   handleEngineEvent(event: EngineEvent): void {
+    if (event.type === 'splash' && event.x !== undefined) this.waves?.add(event.x, event.intensity ?? 1);
     return eventSys.handleEngineEvent(this, event);
   }
 
@@ -186,6 +234,16 @@ export class CanvasRenderer {
     logicalWidth?: number,
     logicalHeight?: number,
   ): void {
+    this.ensureTerrain();
+    const ultra = this.particles.graphicsQuality === 'ultra';
+    if (ultra) {
+      this.ultraScene ??= new UltraScene();
+      this.waves ??= new WaterWaves();
+      this.waves.advance(dt);
+      this.hd.beginFrame();
+    } else if (this.ultraScene) {
+      this.releaseUltra();
+    }
     const vw = logicalWidth ?? ctx.canvas.width;
     const vh = logicalHeight ?? ctx.canvas.height;
     const biome = getBiomeById(engine.config.biome);
@@ -257,26 +315,23 @@ export class CanvasRenderer {
     const curDpr = logicalWidth ? ctx.canvas.width / Math.max(1, logicalWidth) : 1;
     skySys.ensureCachedSkyAndHills(this, vw, vh, biome, curDpr, engine.timeOfDay);
     const hasFilter = this.photoFilter !== 'none';
-    if (hasFilter) {
-      ctx.save();
-      ctx.filter =
-        this.photoFilter === 'noir'
-          ? 'grayscale(1) contrast(1.25)'
-          : this.photoFilter === 'retro'
-            ? 'sepia(0.85) hue-rotate(48deg) contrast(1.15) saturate(1.3)'
-            : this.photoFilter === 'comic'
-              ? 'contrast(1.32) saturate(1.45)'
-              : 'sepia(0.38) saturate(1.5) hue-rotate(-14deg)';
-    }
     if (this.bgCanvas) {
-      ctx.drawImage(this.bgCanvas, 0, 0, vw, vh);
+      // Small overscan lets the horizon follow the camera without wrapping or exposing seams.
+      const panX = Math.max(0, Math.min(1, cam.x / WORLD_WIDTH));
+      const panY = Math.max(0, Math.min(1, cam.y / WORLD_HEIGHT));
+      // A dolly on the distant plane follows cinematic/manual zoom at a fraction of world speed.
+      const push = Math.min(.09, Math.max(0, (cam.zoom / cam.viewScale - .55) * .075));
+      ctx.drawImage(this.bgCanvas, -vw * (.064 * panX + push * .5), -vh * (.04 * panY + push * .5),
+        vw * (1.064 + push), vh * (1.04 + push));
     }
-    if (biome.celestialType === 'aurora') {
+    if (biome.celestialType === 'aurora' && !this.bgHasSkySprite) {
       skySys.drawAurora(ctx, vw, vh, t);
     }
-    const hillTopY = vh - this.hillBandH;
-    skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, hillTopY, cam.x * 0.12);
-    skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26);
+    if (!this.bgHasSkySprite) {
+      const hillTopY = vh - this.hillBandH;
+      skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, vh - (this.farHillCanvas?.height ?? 0), cam.x * 0.12);
+      skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26);
+    }
 
     // 2. Enter Camera World Transform
     ctx.save();
@@ -298,8 +353,23 @@ export class CanvasRenderer {
     const sy = Math.max(0, Math.floor(viewMinY));
     const sw = Math.min(WORLD_WIDTH - sx, Math.ceil(viewMaxX - sx));
     const sh = Math.min(WORLD_HEIGHT - sy, Math.ceil(viewMaxY - sy));
+    let terrain = this.terrainVisuals.canvas;
     if (sw > 0 && sh > 0) {
-      ctx.drawImage(this.terrainVisuals.canvas, sx, sy, sw, sh, sx, sy, sw, sh);
+      terrain = this.terrainVisuals.finish.source(terrain,
+        usesRelief(this.particles.graphicsQuality) && !engine.config.demoMode, engine.timeOfDay, biome.id, ultra);
+      this.ultraScene?.shore(ctx, engine, terrain, this.terrainVisuals.visualVersion, sx, sy, sw, sh);
+      ctx.drawImage(terrain, sx, sy, sw, sh, sx, sy, sw, sh);
+    }
+
+    const visibleBottom = cam.y + (vh * .5 - cam.shakeOffsetY) / cam.zoom;
+    const showFluid = visibleBottom >= engine.waterLevel - (ultra ? 28 : 10);
+    const reflect = showFluid && viewMinY < engine.waterLevel && !biome.isLavaLike
+      && biome.id !== 'lavender_tower' && usesRelief(this.particles.graphicsQuality);
+    if (reflect) {
+      this.reflection.capture(ctx, engine.waterLevel, viewMinX, viewMaxX,
+        terrain, this.terrainVisuals.visualVersion, t, ultra);
+    } else {
+      this.reflection.reset();
     }
 
     // 3b. Surface Zones (fire, toxic, water, ice, bush, psychic, mud, cursed, smoke, steam)
@@ -399,9 +469,9 @@ export class CanvasRenderer {
     // 7. Poké-Worms & Equipped Weapon (interpolated + frustum culled!)
     const activeTeam = engine.getActiveTeam();
     const activeWorm = engine.getActiveWorm();
-    const showAim =
-      engine.turnMachine.phase === 'PLAYER_CONTROL' ||
-      engine.turnMachine.phase === 'CHARGING';
+    const showAim = !this.cleanFrame && (
+      engine.turnMachine.phase === 'PLAYER_CONTROL' || engine.turnMachine.phase === 'CHARGING'
+    );
     const selectedWeaponDef = activeTeam ? getWeaponById(activeTeam.selectedWeapon) : null;
     const weatherDef = getWeatherById(engine.weather);
     const fogHidesGuide =
@@ -449,6 +519,9 @@ export class CanvasRenderer {
         }
       }
 
+      if (!worm.grounded && worm.dyingPhase === 'none' && this.particles.graphicsQuality !== 'low') {
+        lightingSys.drawLandingShadow(ctx, engine, drawX, drawY);
+      }
       opts.x = drawX;
       opts.y = drawY;
       opts.facing = worm.facing;
@@ -466,10 +539,13 @@ export class CanvasRenderer {
       opts.chargeRatio = worm.chargeRatio;
       opts.wormId = worm.id;
       opts.grounded = worm.grounded;
+      opts.vx = worm.vx;
       opts.vy = worm.vy;
       opts.airSpinAngle = worm.airSpinAngle;
       opts.hurtTimer = worm.hurtTimer;
       opts.skidding = worm.skidding;
+      opts.tumbling = worm.tumbling;
+      opts.motionFps = ultra ? 60 : this.particles.graphicsQuality === 'low' ? (isActive ? 24 : 12) : undefined;
       opts.dyingPhase = worm.dyingPhase;
       opts.dyingTimer = worm.dyingTimer;
       opts.status = worm.status;
@@ -480,12 +556,15 @@ export class CanvasRenderer {
         ? worm.ownerPlayerId === engine.localPlayerId
         : engine.teamById.get(worm.teamId)?.controller === 'human';
       opts.shiny = isOwnWorm && this.shinySkins.has(worm.skinId);
+      const detail = cam.zoom * curDpr;
+      opts.hdSprite = ultra && (isActive || detail >= 1.65)
+        ? this.hd.get(worm.skinId, opts.shiny, detail >= (isActive ? 2.1 : 3.8)) : undefined;
       opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
       opts.ownerName = worm.ownerName;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);
       opts.showOverhead =
-        !engine.config.demoMode &&
+        !this.cleanFrame && !engine.config.demoMode &&
         (this.overheadMode === 'always' || isActive || Boolean(worm.aimedAt) || worm.hurtTimer > 0);
       opts.isActive = isActive && !engine.config.demoMode;
       opts.evolved = Boolean(worm.evolved);
@@ -567,7 +646,10 @@ export class CanvasRenderer {
     }
 
     // 10. Animated Water / Lava / Mist Fluid Layer (clipped to visible camera X!)
-    worldDraw.drawFluid(ctx, biome, engine.waterLevel, t, viewMinX, viewMaxX);
+    if (showFluid) {
+      worldDraw.drawFluid(ctx, biome, engine.waterLevel, t, viewMinX, viewMaxX,
+        reflect ? this.reflection : undefined, this.waves);
+    }
 
     // 10b. Interactive weather splashes/snow glints on terrain surfaces
     if (engine.weather === 'rain' || engine.weather === 'hail') {
@@ -576,14 +658,14 @@ export class CanvasRenderer {
 
     // 11. Explosions, splashes, debris, stars & floating texts
     this.particles.renderParticles(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
-    this.particles.renderFloatingTexts(ctx, overheadScale);
+    if (!this.cleanFrame) this.particles.renderFloatingTexts(ctx, overheadScale);
 
     ctx.restore();
 
     // 11a. Ambient darkness (caves, haunted tower, night) then additive dynamic lights on top of it:
     // explosion/ability flashes, glowing projectiles and burning zones.
     const darkness = lightingSys.drawAmbientDarkness(ctx, engine, vw, vh);
-    if (this.lightFlashes.length > 0 || darkness > 0.05) {
+    if (this.lightFlashes.length > 0 || darkness > 0.05 || ultra) {
       ctx.save();
       ctx.translate(vw * 0.5 + cam.shakeOffsetX, vh * 0.5 + cam.shakeOffsetY);
       ctx.scale(cam.zoom, cam.zoom);
@@ -602,7 +684,7 @@ export class CanvasRenderer {
     // 11b. Screen-space crisp HiDPI Comic Speech Bubbles (1:1 Retina sharp at any zoom level!)
     const clampedAlpha = Math.min(1, alpha);
     const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
-    if (showSpeechLod && engine.speechBubbles.length > 0) {
+    if (!this.cleanFrame && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
       // Layout pass: place every visible bubble, then nudge overlapping ones apart so
       // two worms talking side by side never cover each other's text.
       const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
@@ -614,7 +696,7 @@ export class CanvasRenderer {
         const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
         if (bx < viewMinX - 120 || bx > viewMaxX + 120) continue;
         const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
-        const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 58 - cam.y) * cam.zoom;
+        const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 75 - cam.y) * cam.zoom;
         const rect = WormRenderer.layoutSpeechBubble(b, sxScreen, syScreen, bubbleScale, vw, vh, uiScale);
         if (rect) placed.push({ b, ...rect });
       }
@@ -625,7 +707,7 @@ export class CanvasRenderer {
     }
 
     // 11c. Off-screen worm edge arrows (team color + distance in meters!)
-    if (!engine.config.demoMode) {
+    if (!this.cleanFrame && !engine.config.demoMode) {
       overlayDraw.drawOffscreenWormArrows(this, ctx, engine, vw, vh, cam);
     }
 
@@ -634,11 +716,24 @@ export class CanvasRenderer {
       overlayDraw.drawWeatherOverlay(ctx, engine.weather, engine.wind, vw, vh, t);
     }
     if (hasFilter) {
+      // Grade the composed frame once, including additive lights and transparent layers.
+      ctx.save();
+      ctx.resetTransform();
+      ctx.filter =
+        this.photoFilter === 'noir'
+          ? 'grayscale(1) contrast(1.25)'
+          : this.photoFilter === 'retro'
+            ? 'sepia(0.85) hue-rotate(48deg) contrast(1.15) saturate(1.3)'
+            : this.photoFilter === 'comic'
+              ? 'contrast(1.32) saturate(1.45)'
+              : 'sepia(0.38) saturate(1.5) hue-rotate(-14deg)';
+      ctx.drawImage(ctx.canvas, 0, 0);
       ctx.restore();
     }
   }
 
   renderMinimap(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    this.ensureTerrain();
     return minimapDraw.renderMinimap(this, ctx, engine);
   }
 }

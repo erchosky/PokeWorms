@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ReactNode, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -32,34 +32,19 @@ import {
   getUnlockedOfflineSkins,
 } from '../data/progression';
 import { hasCompletedTutorial } from '../data/tutorial';
-import { GameEngine } from '../engine/GameEngine';
 import { loadLocalMatch } from '../engine/MatchPersistence';
 import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
-import { CanvasRenderer } from '../renderer/CanvasRenderer';
-import { spriteLoader } from '../renderer/SpriteLoader';
-import { TEAM_PALETTE, useGameStore } from '../store/useGameStore';
-import { qualityProfile } from '../renderer/graphicsQuality';
+import { useGameStore } from '../store/useGameStore';
 import { PokeWormsLogo } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
 import { FullscreenTip } from './FullscreenTip';
-import { LoadingProgressBar } from './LoadingProgressBar';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
-
-// Cache the scenic demo engine & renderer across menu visits so returning from a match
-// never stalls the main thread regenerating & rebuilding a 2400x1100 terrain!
-let cachedMenuDemo: { engine: GameEngine; renderer: CanvasRenderer } | null = null;
-
-function getOrCreateDemoEngine(): { engine: GameEngine; renderer: CanvasRenderer } {
-  if (cachedMenuDemo) return cachedMenuDemo;
-  const renderer = new CanvasRenderer();
-  const engine = createDemoEngine(renderer);
-  cachedMenuDemo = { engine, renderer };
-  return cachedMenuDemo;
-}
+import { SummitLight } from './SummitLight';
+import { MenuCharacters } from './MenuCharacters';
+import './menu.css';
 
 export function MainMenu() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startQuickMatch = useGameStore((s) => s.startQuickMatch);
   const resumeSavedLocalMatch = useGameStore((s) => s.resumeSavedLocalMatch);
   const startDailyChallenge = useGameStore((s) => s.startDailyChallenge);
@@ -113,94 +98,6 @@ export function MainMenu() {
     });
   };
 
-  useEffect(() => {
-    spriteLoader.preloadAll();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
-
-    const { engine, renderer } = getOrCreateDemoEngine();
-    let logicalW = window.innerWidth;
-    let logicalH = window.innerHeight;
-    // Scenic menu background: resolution & frame rate follow the graphics preset
-    const menuDpr = () =>
-      Math.min(qualityProfile(useGameStore.getState().particleQuality).menuDpr, window.devicePixelRatio || 1);
-    let dpr = menuDpr();
-
-    const resize = () => {
-      const r = canvas.getBoundingClientRect();
-      const nextW = Math.max(1, Math.round(r.width || window.innerWidth));
-      const nextH = Math.max(1, Math.round(r.height || window.innerHeight));
-      const nextDpr = menuDpr();
-      const pw = Math.max(1, Math.round(nextW * nextDpr));
-      const ph = Math.max(1, Math.round(nextH * nextDpr));
-      if (canvas.width === pw && canvas.height === ph && logicalW === nextW && logicalH === nextH) {
-        return;
-      }
-      logicalW = nextW;
-      logicalH = nextH;
-      dpr = nextDpr;
-      canvas.width = pw;
-      canvas.height = ph;
-      engine.camera.setViewport(logicalW, logicalH);
-    };
-    resize();
-    const resizeObserver =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
-    if (resizeObserver) {
-      resizeObserver.observe(canvas);
-    } else {
-      window.addEventListener('resize', resize);
-    }
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let frameAccum = 0;
-    let consecutiveErrors = 0;
-
-    // Lightweight scenic menu background: gentle camera pan at ~30 FPS without burning CPU/battery on full AI combat!
-    const loop = (now: number) => {
-      try {
-        const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-        lastTime = now;
-
-        const store = useGameStore.getState();
-        if (!document.hidden && !store.typeChartOpen && !store.settingsOpen && !store.achievementsOpen) {
-          frameAccum += dt;
-          if (frameAccum >= 1 / qualityProfile(store.particleQuality).menuFps) {
-            if (menuDpr() !== dpr) resize();
-            const stepDt = frameAccum;
-            frameAccum = 0;
-            engine.elapsedTime += stepDt;
-            const panX = 1200 + Math.sin(engine.elapsedTime * 0.14) * 420;
-            const panY = 520 + Math.cos(engine.elapsedTime * 0.11) * 45;
-            engine.camera.follow(panX, panY, false);
-            engine.camera.update(stepDt);
-
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            renderer.render(ctx, engine, stepDt, logicalW, logicalH);
-          }
-        }
-        consecutiveErrors = 0;
-        rafId = requestAnimationFrame(loop);
-      } catch (err) {
-        consecutiveErrors++;
-        console.error('MainMenu background error:', err);
-        if (consecutiveErrors < 5) {
-          rafId = requestAnimationFrame(loop);
-        }
-      }
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(rafId);
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', resize);
-    };
-  }, []);
-
   // The click sound comes from the global listener (uiClickFeedback), like every other button
   const click = (fn: () => void) => () => {
     fn();
@@ -231,28 +128,32 @@ export function MainMenu() {
 
   return (
     <div className="relative w-full h-full overflow-hidden flex items-center justify-center">
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full block"
-      />
-      {/* Dim + vignette: keeps the scenic background alive while the menu stays readable */}
-      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/55 via-slate-950/35 to-slate-950/80" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(2,6,23,0.55)_100%)]" />
+      <div className="summit" aria-hidden="true">
+        <SummitLight />
+        <PokeWormsLogo className="summit-logo" />
+        <div className="summit-stage">
+          <div className="summit-shadow" />
+          <MenuCharacters />
+          <img src={`${import.meta.env.BASE_URL}sprites/worms/charizorm.webp`} alt="" />
+          <img src={`${import.meta.env.BASE_URL}sprites/worms/pikaworm.webp`} alt="" />
+          {Array.from({ length: 14 }, (_, i) => (
+            <i key={i} style={{ left: `${(i * 37) % 98}%`, animationDelay: `-${i * 0.63}s` }} />
+          ))}
+        </div>
+      </div>
 
       {/* Scrollable layer: menu never gets clipped on short/narrow screens (phones, landscape, split-screen) */}
       <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain custom-scroll safe-screen flex">
-        <div className="menu-zoom animate-fade-in-up relative w-full max-w-[25rem] short:max-w-[44rem] m-auto grid grid-cols-1 short:grid-cols-[minmax(0,0.82fr)_minmax(0,1fr)] gap-2.5 short:gap-4 items-center">
+        <div className="lobby menu-zoom animate-fade-in-up relative w-full max-w-[25rem] short:max-w-[44rem] m-auto grid grid-cols-1 short:grid-cols-[minmax(0,0.82fr)_minmax(0,1fr)] gap-2.5 short:gap-4 items-center">
           {/* ===== Brand + trainer progress (+ missions in landscape phones) ===== */}
           <div className="flex flex-col items-center text-center gap-2 min-w-0">
             <h1 className="sr-only">PokéWorms</h1>
-            <PokeWormsLogo className="h-14 sm:h-[4.5rem] short:h-12 w-auto drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]" />
-            <LoadingProgressBar />
+            <PokeWormsLogo className="lobby-logo h-14 sm:h-[4.5rem] short:h-12 w-auto drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]" />
 
             <button
               type="button"
               onClick={click(() => setAchievementsOpen(true))}
-              className="w-full flex flex-col gap-1 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-white/10 hover:border-white/20 cursor-pointer transition-colors text-left"
+              className="trainer w-full flex flex-col gap-1 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-white/10 hover:border-white/20 cursor-pointer transition-colors text-left"
               title={tr('menu.profileTitle', language)}
             >
               <div className="flex items-center gap-2 w-full">
@@ -269,7 +170,7 @@ export function MainMenu() {
                   {lvInfo.currentLevelXp}/{lvInfo.nextLevelXp} XP
                 </span>
               </div>
-              <span className="text-[0.625rem] font-bold text-slate-400 truncate">
+              <span className="text-[0.625rem] font-bold text-slate-400 leading-snug">
                 <span className="text-amber-300 font-black">{getTrainerTitle(lvInfo.level, language)}</span>
                 <span className="text-slate-600"> · </span>
                 {nextUnlock ? (
@@ -296,7 +197,7 @@ export function MainMenu() {
           </div>
 
           {/* ===== Actions ===== */}
-          <div className="w-full flex flex-col gap-2 min-w-0">
+          <div className="lobby-actions w-full flex flex-col gap-2 min-w-0">
             {view === 'home' ? (
               <>
                 {savedMatch && (
@@ -315,7 +216,7 @@ export function MainMenu() {
                   type="button"
                   onMouseEnter={() => soundEngine.playUiHover()}
                   onClick={launch(startQuickMatch)}
-                  className={`w-full flex flex-col items-center justify-center py-2.5 short:py-2 px-4 rounded-2xl bg-gradient-to-b from-emerald-300 via-emerald-400 to-green-600 text-slate-950 font-black ${TACTILE} border-[2.5px] border-[#141416] shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_3px_0_#141416,0_10px_26px_-8px_rgba(16,185,129,0.65)]`}
+                  className={`lobby-play w-full flex flex-col items-center justify-center py-2.5 short:py-2 px-4 rounded-2xl bg-gradient-to-b from-emerald-300 via-emerald-400 to-green-600 text-slate-950 font-black ${TACTILE} border-[2.5px] border-[#141416] shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_3px_0_#141416,0_10px_26px_-8px_rgba(16,185,129,0.65)]`}
                 >
                   <span className="inline-flex items-center gap-2 text-lg sm:text-xl tracking-wide leading-none">
                     <Play className="w-[1.1em] h-[1.1em] fill-slate-950" aria-hidden="true" /> {tr('menu.play', language)}
@@ -326,13 +227,12 @@ export function MainMenu() {
                 </button>
 
                 {/* Game modes */}
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="lobby-modes grid gap-1.5">
                   <ModeCard
                     icon={<Users className="w-4 h-4" aria-hidden="true" />}
                     title={tr('menu.online', language)}
                     subtitle={tr('menu.onlineSub', language)}
-                    className="from-sky-300 to-indigo-500 text-slate-950"
-                    subClassName="text-indigo-950/80"
+                    portrait="blastworm"
                     onClick={click(() => setView('multiplayer'))}
                   />
                   <ModeCard
@@ -343,8 +243,7 @@ export function MainMenu() {
                         ? `🏆 ${dailyRecord.bestScore} pts`
                         : `${todayKey.slice(8)}/${todayKey.slice(5, 7)} · ${tr('menu.dailySub', language)}`
                     }
-                    className="from-fuchsia-400 to-purple-600 text-white"
-                    subClassName="text-purple-100/90"
+                    portrait="gengworm"
                     onClick={launch(startDailyChallenge)}
                   />
                   <ModeCard
@@ -352,14 +251,13 @@ export function MainMenu() {
                     title={tr('menu.customShort', language)}
                     subtitle={tr('menu.customSub', language)}
                     tooltip={tr('menu.customMatch', language)}
-                    className="from-amber-200 to-amber-500 text-slate-950"
-                    subClassName="text-amber-950/80"
+                    portrait="venuworm"
                     onClick={click(() => setScreen('setup'))}
                   />
                 </div>
 
                 {/* Secondary navigation */}
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="lobby-nav grid grid-cols-4 gap-1.5">
                   <NavButton
                     icon={<GraduationCap className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />}
                     label={tr('menu.tutorial', language)}
@@ -441,16 +339,14 @@ function ModeCard({
   title,
   subtitle,
   tooltip,
-  className,
-  subClassName,
+  portrait,
   onClick,
 }: {
   icon: ReactNode;
   title: string;
   subtitle: string;
   tooltip?: string;
-  className: string;
-  subClassName: string;
+  portrait: string;
   onClick: () => void;
 }) {
   return (
@@ -459,11 +355,14 @@ function ModeCard({
       title={tooltip}
       onMouseEnter={() => soundEngine.playUiHover()}
       onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-0.5 py-2 short:py-1.5 px-1 rounded-xl bg-gradient-to-b font-black min-w-0 ${TACTILE} ${EDGE} ${className}`}
+      className={`lobby-mode rounded-xl font-black min-w-0 ${TACTILE}`}
     >
       {icon}
-      <span className="text-[0.75rem] lg:text-[0.8125rem] tracking-tight leading-tight truncate max-w-full">{title}</span>
-      <span className={`text-[0.5625rem] font-bold leading-tight line-clamp-2 ${subClassName}`}>{subtitle}</span>
+      <span className="min-w-0">
+        <strong className="block leading-tight">{title}</strong>
+        <span className="block leading-tight font-extrabold">{subtitle}</span>
+      </span>
+      <img alt="" src={`${import.meta.env.BASE_URL}sprites/worms/${portrait}.webp`} />
     </button>
   );
 }
@@ -528,7 +427,7 @@ function MultiplayerOption({
       autoFocus={autoFocus}
       onMouseEnter={() => soundEngine.playUiHover()}
       onClick={onClick}
-      className={`w-full flex items-center gap-3 p-2.5 rounded-xl bg-gradient-to-b text-slate-950 text-left ${TACTILE} ${EDGE} ${className}`}
+      className={`lobby-multiplayer w-full flex items-center gap-3 p-2.5 rounded-xl bg-gradient-to-b text-slate-950 text-left ${TACTILE} ${EDGE} ${className}`}
     >
       <span className="w-9 h-9 rounded-lg bg-slate-950/15 flex items-center justify-center shrink-0">{icon}</span>
       <span className="min-w-0">
@@ -586,7 +485,7 @@ function MissionsPass({
   ).length;
 
   return (
-    <div className="w-full bg-slate-950/85 rounded-xl border border-white/10 text-left overflow-hidden">
+    <div className="missions w-full bg-slate-950/85 rounded-xl border border-white/10 text-left overflow-hidden">
       <button
         type="button"
         onClick={onToggle}
@@ -658,47 +557,4 @@ function MissionsPass({
       )}
     </div>
   );
-}
-
-function createDemoEngine(renderer: CanvasRenderer): GameEngine {
-  const engine = new GameEngine(
-    {
-      teams: [
-        {
-          id: 'demo_1',
-          name: 'Kanto Demo',
-          color: TEAM_PALETTE[0],
-          controller: 'ai_trainer',
-          members: [
-            { name: 'Charizorm', skinId: 'charizorm' },
-            { name: 'Pikaworm', skinId: 'pikaworm' },
-          ],
-        },
-        {
-          id: 'demo_2',
-          name: 'Johto Demo',
-          color: TEAM_PALETTE[1],
-          controller: 'ai_trainer',
-          members: [
-            { name: 'Blastworm', skinId: 'blastworm' },
-            { name: 'Gengworm', skinId: 'gengworm' },
-          ],
-        },
-      ],
-      biome: 'kanto_meadow',
-      topography: 'islands',
-      seed: 424242,
-      turnTime: 18,
-      suddenDeathTurn: 5,
-      crateFrequency: 2,
-      demoMode: true,
-    },
-    {
-      onEvent: (ev) => renderer.handleEngineEvent(ev),
-      onTerrainRegionDirty: (rect, scorch) =>
-        renderer.handleTerrainRegionDirty(engine.terrain, rect, scorch),
-    },
-  );
-  renderer.syncTerrain(engine);
-  return engine;
 }

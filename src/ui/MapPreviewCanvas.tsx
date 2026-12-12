@@ -1,3 +1,4 @@
+import { useGameStore } from '../store/useGameStore';
 import { memo, useEffect, useRef } from 'react';
 import { BiomeId, TopographyId } from '../data/biomes';
 import { assetLoader } from '../renderer/AssetLoader';
@@ -20,6 +21,7 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
   height = 112,
   className = '',
 }: MapPreviewCanvasProps) {
+  const density = useGameStore(s => s.particleQuality === 'ultra' ? 2 : 1);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -42,13 +44,13 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
       if (debounceId !== null) window.clearTimeout(debounceId);
       unsub();
     };
-  }, [biome, topography, seed]);
+  }, [biome, topography, seed, width, height, density]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={width}
-      height={height}
+      width={width * density}
+      height={height * density}
       aria-label={`Vista previa del mapa ${biome}`}
       className={`block rounded-xl border-2 border-slate-950 bg-slate-900 ${className}`}
     />

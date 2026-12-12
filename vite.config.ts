@@ -59,6 +59,7 @@ export default defineConfig({
           // split them so they download in parallel and stay cached when only the UI changes.
           // engine <-> data import each other at runtime, so they share one chunk (no circular chunks)
           if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
+          if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
           if (id.includes('/src/renderer/')) return 'game-renderer';
           if (id.includes('/src/audio/')) return 'game-audio';
         },

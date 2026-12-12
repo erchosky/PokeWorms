@@ -6,7 +6,7 @@ export type BiomeId =
   | 'viridian_ruins'
   | 'cerulean_caverns';
 
-export type TopographyId = 'islands' | 'cavern' | 'floating' | 'fortress' | 'twin_towers';
+export type TopographyId = 'islands' | 'cavern' | 'floating' | 'fortress' | 'twin_towers' | 'sky_pass';
 
 export interface BiomeDef {
   id: BiomeId;
@@ -241,6 +241,11 @@ export const TOPOGRAPHIES: readonly {
     id: 'twin_towers',
     name: 'Torres Gemelas',
     description: 'Riscos verticales altos y pasarelas aéreas donde la altura decide la partida.',
+  },
+  {
+    id: 'sky_pass',
+    name: 'Paso del Eclipse',
+    description: 'Domina la cresta flotante o cruza bajo su abrigo por el puente de madera.',
   },
 ];
 

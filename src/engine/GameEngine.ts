@@ -41,6 +41,7 @@ import * as netOut from './game/networkSnapshot';
 import * as netIn from './game/networkApply';
 import * as combatSys from './game/combat';
 import * as turnSys from './game/turnFlow';
+import { JumpControls } from './game/jumpControls';
 import * as wormSys from './game/wormSystem';
 import * as crateSys from './game/crates';
 import * as envSys from './game/environment';
@@ -85,7 +86,7 @@ export class GameEngine {
   readonly surfaceZones = new SurfaceZoneManager();
   readonly replayRecorder = new ReplayRecorder();
   readonly skillshots = new SkillshotTracker();
-  private readonly aiRng: PRNG;
+  readonly aiRng: PRNG;
   /** Cosmetic-only randomness (quips, banter, ticker lines): never perturbs gameplay RNG (crates, crits…). */
   readonly dialogueRng: PRNG;
   readonly weaponExecutor: WeaponExecutor;
@@ -95,8 +96,7 @@ export class GameEngine {
   combatLog: CombatLogEntry[] = [];
   combatLogSeq: number = 1;
   lastFootstepAt: number = 0;
-  /** Last forward jump (worm + time): a quick second tap upgrades it into a back-flip mid-air. */
-  lastForwardJump: { wormId: string; at: number } | null = null;
+  readonly jumps = new JumpControls();
   firstBloodEmitted: boolean = false;
   private tickerTimer: number = 3.2;
   lastFiredWeaponId: WeaponId = 'flamethrower';
@@ -137,11 +137,6 @@ export class GameEngine {
     queue: NonNullable<HudSnapshot['turnQueue']>;
     turnsUntilMyTurn: number | null;
   } = { queue: [], turnsUntilMyTurn: null };
-  cachedNearestEnemyKey: string = '';
-  cachedNearestEnemy: { type: HudSnapshot['nearestEnemyType']; name: string | null } = {
-    type: null,
-    name: null,
-  };
   lastDeltaHadFallingChunks: boolean = false;
   activeTeamIndex: number = 0;
   activeWormId: string = '';
@@ -194,11 +189,7 @@ export class GameEngine {
   lastDeltaBaseline: EngineNetworkSnapshot | null = null;
   lastOnlineHudEmitAt: number = 0;
   pendingOnlineHudFlush: boolean = false;
-  cachedTeamsSummaryKey: string = '';
   cachedTeamsSummary: HudSnapshot['teams'] = [];
-  readonly prevProjMap = new Map<string, { x: number; y: number }>();
-  readonly prevCrateMap = new Map<string, { x: number; y: number }>();
-  readonly prevBubbleMap = new Map<string, { x: number; y: number }>();
   remoteGhostProjId: string | null = null;
   remoteGhostSampleTick: number = 0;
   /** Tutorial only: while true the training dummy can't drop below 1 HP nor be launched away. */
@@ -493,6 +484,7 @@ export class GameEngine {
   }
 
   resetInputs(cancelActiveCharge: boolean = false): void {
+    this.jumps.reset();
     this.input = {
       left: false,
       right: false,
@@ -514,13 +506,6 @@ export class GameEngine {
       }
       this.turnMachine.cancelChargingToControl();
     }
-  }
-
-  /** Last weapon fired by a worm of another team (lets the CPU avoid mirroring the player). */
-  private lastEnemyWeaponFor(teamId: string): WeaponId | undefined {
-    if (!this.lastFiredWeaponId || !this.lastFiredWormId) return undefined;
-    const shooter = this.worms.find((w) => w.id === this.lastFiredWormId);
-    return shooter && shooter.teamId !== teamId ? this.lastFiredWeaponId : undefined;
   }
 
   selectWeapon(weaponId: WeaponId, fromAI: boolean = false): boolean {
@@ -692,8 +677,20 @@ export class GameEngine {
   /** Called right before a weapon goes off: snapshots the world so the shot can be replayed. */
   captureShotReplay(worm: WormEntity, action: ShotReplayAction): void {
     if (!this.shotReplayCapture || this.remoteControlled) return;
+    const save = this.exportLocalSaveState();
+    // The wire snapshot rounds aim and positions. Keep full precision locally
+    // so a long flight cannot miss a ledge because of network compression.
+    for (const saved of save.snapshot.worms) {
+      const source = this.wormById.get(saved.id);
+      if (!source) continue;
+      saved.x = source.x;
+      saved.y = source.y;
+      saved.vx = source.vx;
+      saved.vy = source.vy;
+      saved.aimAngle = source.aimAngle;
+    }
     this.pendingShotReplay = {
-      save: this.exportLocalSaveState(),
+      save,
       wormId: worm.id,
       turn: this.turnMachine.turnCount,
       action,
@@ -947,6 +944,8 @@ export class GameEngine {
         (this.turnMachine.phase === 'PLAYER_CONTROL' ||
           this.turnMachine.phase === 'CHARGING')
       ) {
+        const shooter = this.worms.find(w => w.id === this.lastFiredWormId);
+        const lastEnemyWeaponId = shooter && shooter.teamId !== activeTeam.id ? this.lastFiredWeaponId : undefined;
         const aiCmd = this.ai.update({
           dt,
           turnCount: this.turnMachine.turnCount,
@@ -962,7 +961,10 @@ export class GameEngine {
           isCharging: activeWorm.isCharging,
           crates: this.crates,
           surfaceZones: this.surfaceZones,
-          lastEnemyWeaponId: this.lastEnemyWeaponFor(activeTeam.id),
+          lastEnemyWeaponId,
+          repeatedBlastRadius: shooter && lastEnemyWeaponId &&
+            this.stats.weaponUsesByTeam(shooter.teamId, lastEnemyWeaponId) >= 2
+            ? getWeaponById(lastEnemyWeaponId).blastRadius : 0,
         });
         if (aiCmd.selectWeapon) this.selectWeapon(aiCmd.selectWeapon, true);
         if (aiCmd.setGrenadeFuse) this.setGrenadeFuse(aiCmd.setGrenadeFuse, true);
@@ -989,6 +991,7 @@ export class GameEngine {
           this.waterLevel,
           this.wind,
           this.weather,
+          this.crates,
         );
       } else if (isAI) {
         frameInput = {
@@ -1085,6 +1088,12 @@ export class GameEngine {
   }
 
   // ==================== HELPERS & SNAPSHOTS ====================
+
+  /** A replay can still have chain reactions or falling victims after the projectile disappears. */
+  isShotSettling(): boolean {
+    return this.hasActiveActions() || !this.areAllWormsSettled() ||
+      this.worms.some((w) => w.dyingPhase === 'countdown');
+  }
 
   private hasActiveActions(): boolean {
     if (this.projectiles.some((p) => p.alive)) return true;

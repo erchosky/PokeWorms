@@ -24,7 +24,8 @@ interface ShownLine {
 export const GamemasterOverlay = memo(function GamemasterOverlay() {
   const language = useGameStore((s) => s.language);
   const narratorEnabled = useGameStore((s) => s.narratorEnabled);
-  const pauseOpen = useGameStore((s) => s.pauseOpen);
+  const onResults = useGameStore((s) => s.screen === 'victory');
+  const hidden = useGameStore((s) => s.pauseOpen || s.photoMode);
   // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const [line, setLine] = useState<ShownLine | null>(null);
@@ -50,19 +51,21 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
     return () => window.clearTimeout(timer);
   }, [line]);
 
-  if (!line || !narratorEnabled || pauseOpen || inTutorial) return null;
+  if (!line || !narratorEnabled || hidden || inTutorial) return null;
 
   return (
     <div
       key={line.id}
       role="status"
       aria-live="polite"
-      className={`pointer-events-none fixed z-40 left-[max(0.5rem,env(safe-area-inset-left))] top-[max(3.5rem,calc(env(safe-area-inset-top)+3rem))] short:top-[25%] w-[min(24rem,calc(100vw-1rem))] short:w-[min(15rem,38vw)] animate-fade-in-up transition-opacity duration-500 ${
+      className={`pointer-events-none fixed z-40 left-[max(0.5rem,env(safe-area-inset-left))] ${
+        onResults ? 'bottom-[max(0.5rem,env(safe-area-inset-bottom))]' : 'top-[max(3.5rem,calc(env(safe-area-inset-top)+3rem))] short:top-[25%]'
+      } w-[min(24rem,calc(100vw-1rem))] short:w-[min(15rem,38vw)] animate-fade-in-up transition-opacity duration-500 ${
         line.fading ? 'opacity-0' : 'opacity-100'
       }`}
     >
       <div
-        className="flex items-start gap-2.5 short:gap-2 p-2 short:p-1.5 rounded-2xl border-2 bg-[#0b0f0a]/95"
+        className="narrator-card flex items-start gap-2.5 short:gap-2 p-2 short:p-1.5 rounded-2xl border-2 bg-[#0b0f0a]/95"
         style={{ borderColor: '#4d7c0f', boxShadow: '0 0 0 2px #14161488, 0 0 22px rgba(132, 204, 22, 0.25)' }}
       >
         <div

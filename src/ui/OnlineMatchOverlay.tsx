@@ -345,7 +345,7 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
     activeWormBotControlled;
 
   return (
-    <div className="pointer-events-none fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+3.5rem)] left-[max(0.75rem,env(safe-area-inset-left))] short:top-[calc(max(0.5rem,env(safe-area-inset-top))+3rem)] z-20 flex flex-col items-start gap-2 max-w-[calc(100vw-1.5rem)]">
+    <div className="network-overlay pointer-events-none fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+3.5rem)] left-[max(0.75rem,env(safe-area-inset-left))] short:top-[calc(max(0.5rem,env(safe-area-inset-top))+3rem)] z-20 flex flex-col items-start gap-2 max-w-[calc(100vw-1.5rem)]">
       {/* Turn Status + Ping + Reconnecting Badge */}
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
         <div

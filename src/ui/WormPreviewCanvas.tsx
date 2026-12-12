@@ -1,3 +1,4 @@
+import { useGameStore } from '../store/useGameStore';
 import { useEffect, useRef } from 'react';
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
 import { spriteLoader } from '../renderer/SpriteLoader';
@@ -90,6 +91,7 @@ export function WormPreviewCanvas({
   className = '',
   shiny = false,
 }: WormPreviewCanvasProps) {
+  const ultra = useGameStore(s => s.particleQuality === 'ultra');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -101,7 +103,7 @@ export function WormPreviewCanvas({
 
     // Previews are sized in rem: render sharper when the UI is scaled up on big monitors
     const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const dpr = Math.min(2.5, (window.devicePixelRatio || 1) * Math.max(1, rootPx / 16));
+    const dpr = Math.min(2.5, Math.max(ultra ? 2 : 1, window.devicePixelRatio || 1) * Math.max(1, rootPx / 16));
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
 
@@ -167,7 +169,7 @@ export function WormPreviewCanvas({
       unsubTick?.();
       unsubSprite();
     };
-  }, [skinId, size, celebrating, animate, shiny]);
+  }, [skinId, size, celebrating, animate, shiny, ultra]);
 
   return (
     <canvas

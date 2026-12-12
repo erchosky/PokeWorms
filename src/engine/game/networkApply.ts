@@ -353,12 +353,18 @@ export function applyNetworkDelta(engine: GameEngine, delta: EngineDeltaSnapshot
 
   if (delta.pr !== undefined) {
     applyProjectilesInPlace(engine, delta.pr, clampedAlpha);
+  } else {
+    advanceOrigins(engine.projectiles, clampedAlpha);
   }
   if (delta.cr !== undefined) {
     applyCratesInPlace(engine, delta.cr, clampedAlpha);
+  } else {
+    advanceOrigins(engine.crates, clampedAlpha);
   }
   if (delta.sb !== undefined) {
     applySpeechBubblesInPlace(engine, delta.sb, clampedAlpha);
+  } else {
+    advanceOrigins(engine.speechBubbles, clampedAlpha);
   }
   if (delta.sz !== undefined) engine.surfaceZones.zones = delta.sz.map((z) => ({ ...z }));
   if (delta.wth !== undefined) engine.weather = delta.wth;
@@ -457,27 +463,57 @@ export function reconcileWormPosition(
   }
 }
 
+type MovingEntity = Pick<ProjectileEntity, 'id' | 'x' | 'y' | 'prevX' | 'prevY'>;
+
+// A timer-only packet resets the shared interpolation clock too. Keep objects
+// omitted from the delta at their current draw position instead of replaying motion.
+function advanceOrigins(entities: MovingEntity[], alpha: number): void {
+  for (const e of entities) {
+    if (e.prevX !== undefined && e.prevX !== e.x) e.prevX += (e.x - e.prevX) * alpha;
+    if (e.prevY !== undefined && e.prevY !== e.y) e.prevY += (e.y - e.prevY) * alpha;
+  }
+}
+
+// Most packets keep entity order. Only index by ID when a spawn or removal shifts it.
+function interpolateEntities(
+  previous: MovingEntity[],
+  incoming: MovingEntity[],
+  alpha: number,
+  limit: number,
+): void {
+  let byId: Map<string, MovingEntity> | undefined;
+  for (let i = 0; i < incoming.length; i++) {
+    const next = incoming[i];
+    let prev: MovingEntity | undefined = previous[i];
+    if (prev?.id !== next.id) {
+      if (!byId && previous.length) {
+        byId = new Map();
+        for (const entity of previous) byId.set(entity.id, entity);
+      }
+      prev = byId?.get(next.id);
+    }
+    if (prev) {
+      const x = prev.prevX === undefined ? prev.x : prev.prevX + (prev.x - prev.prevX) * alpha;
+      const y = prev.prevY === undefined ? prev.y : prev.prevY + (prev.y - prev.prevY) * alpha;
+      const dx = next.x - x;
+      const dy = next.y - y;
+      if (dx * dx + dy * dy < limit * limit) {
+        next.prevX = x;
+        next.prevY = y;
+        continue;
+      }
+    }
+    next.prevX = next.x;
+    next.prevY = next.y;
+  }
+}
+
 export function applyProjectilesInPlace(
   engine: GameEngine,
   incoming: ProjectileEntity[],
   alpha: number,
 ): void {
-  const prevMap = engine.prevProjMap;
-  prevMap.clear();
-  for (let i = 0; i < engine.projectiles.length; i++) {
-    const p = engine.projectiles[i];
-    const curX = p.prevX !== undefined ? p.prevX + (p.x - p.prevX) * alpha : p.x;
-    const curY = p.prevY !== undefined ? p.prevY + (p.y - p.prevY) * alpha : p.y;
-    prevMap.set(p.id, { x: curX, y: curY });
-  }
-  for (let i = 0; i < incoming.length; i++) {
-    const sp = incoming[i];
-    const prev = prevMap.get(sp.id);
-    const jumpDist = prev ? Math.hypot(sp.x - prev.x, sp.y - prev.y) : 9999;
-    sp.prevX = prev && jumpDist < 220 ? prev.x : sp.x;
-    sp.prevY = prev && jumpDist < 220 ? prev.y : sp.y;
-  }
-
+  interpolateEntities(engine.projectiles, incoming, alpha, 220);
   // Restore Ghost Shot (Tiro Fantasma) in online mode locally without sending 18 KB trajectories on the wire!
   if (engine.remoteControlled && incoming.length > 0) {
     const lead = incoming[0];
@@ -516,21 +552,7 @@ export function applyCratesInPlace(
   incoming: CrateEntity[],
   alpha: number,
 ): void {
-  const prevMap = engine.prevCrateMap;
-  prevMap.clear();
-  for (let i = 0; i < engine.crates.length; i++) {
-    const c = engine.crates[i];
-    const curX = c.prevX !== undefined ? c.prevX + (c.x - c.prevX) * alpha : c.x;
-    const curY = c.prevY !== undefined ? c.prevY + (c.y - c.prevY) * alpha : c.y;
-    prevMap.set(c.id, { x: curX, y: curY });
-  }
-  for (let i = 0; i < incoming.length; i++) {
-    const sc = incoming[i];
-    const prev = prevMap.get(sc.id);
-    const jumpDist = prev ? Math.hypot(sc.x - prev.x, sc.y - prev.y) : 9999;
-    sc.prevX = prev && jumpDist < 180 ? prev.x : sc.x;
-    sc.prevY = prev && jumpDist < 180 ? prev.y : sc.y;
-  }
+  interpolateEntities(engine.crates, incoming, alpha, 180);
   engine.crates = incoming;
 }
 
@@ -539,21 +561,7 @@ export function applySpeechBubblesInPlace(
   incoming: SpeechBubbleEntity[],
   alpha: number,
 ): void {
-  const prevMap = engine.prevBubbleMap;
-  prevMap.clear();
-  for (let i = 0; i < engine.speechBubbles.length; i++) {
-    const b = engine.speechBubbles[i];
-    const curX = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * alpha : b.x;
-    const curY = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * alpha : b.y;
-    prevMap.set(b.id, { x: curX, y: curY });
-  }
-  for (let i = 0; i < incoming.length; i++) {
-    const sb = incoming[i];
-    const prev = prevMap.get(sb.id);
-    const jumpDist = prev ? Math.hypot(sb.x - prev.x, sb.y - prev.y) : 9999;
-    sb.prevX = prev && jumpDist < 180 ? prev.x : sb.x;
-    sb.prevY = prev && jumpDist < 180 ? prev.y : sb.y;
-  }
+  interpolateEntities(engine.speechBubbles, incoming, alpha, 180);
   engine.speechBubbles = incoming;
 }
 

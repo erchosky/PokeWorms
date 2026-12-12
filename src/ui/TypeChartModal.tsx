@@ -62,6 +62,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
 
   return (
     <ModalDialog
+      panorama="viridian_ruins"
       open={open}
       onClose={onClose}
       title="Pokédex, Bestiario y Tabla de Tipos"

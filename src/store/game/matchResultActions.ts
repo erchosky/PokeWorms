@@ -1,7 +1,7 @@
 import { recordMissionMatchResult } from '../../data/missions';
 import { getSkinById } from '../../data/pokemonSkins';
 import { applyMatchProgression, loadTrainerProfile } from '../../data/progression';
-import { clearLocalMatch } from '../../engine/MatchPersistence';
+import { clearLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
 import { saveBalanceTelemetry } from '../../engine/MatchStats';
 import { MatchSummary } from '../../engine/types';
 import { soundEngine } from '../../audio/SoundEngine';
@@ -14,15 +14,15 @@ export function createMatchResultActions(
 ): Pick<GameStoreState, 'finishMatch'> {
   return {
     finishMatch: (summary, localPlayerId) => {
-      clearLocalMatch();
       const cfg = get().activeMatchConfig;
       // In online matches (localPlayerId provided), ONLY match teams containing localPlayerId.
       // Spectators & non-duelist tournament observers have NO team and MUST NOT earn Red Team XP/wins!
-      const isOnlineSession = typeof localPlayerId === 'string' && localPlayerId.length > 0;
+      const isOnlineSession = typeof localPlayerId === 'string';
+      if (cfg && usesLocalSave(cfg, isOnlineSession)) clearLocalMatch();
       // Offline: the first human team. None at all = spectator mode (CPU vs CPU): nobody earns anything,
       // otherwise watching two CPUs would farm wins, XP and achievement Poké-Worms.
       const humanTeam = isOnlineSession
-        ? cfg?.teams.find((t) => t.members.some((m) => m.ownerPlayerId === localPlayerId))
+        ? cfg?.teams.find((t) => t.members.some((m) => localPlayerId && m.ownerPlayerId === localPlayerId))
         : cfg?.teams.find((t) => t.controller === 'human');
       // Same-device multiplayer: no single player owns the result (see applyMatchProgression)
       const isFriendly = !isOnlineSession && (cfg?.teams.filter((t) => t.controller === 'human').length ?? 0) >= 2;

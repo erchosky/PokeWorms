@@ -1,4 +1,4 @@
-import { POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
+import { getSkinById, POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
 import { MatchConfig, MatchSummary } from '../engine/types';
 import { BIOMES } from './biomes';
 import { loadWithMigration, saveVersioned } from '../store/storageMigration';
@@ -649,6 +649,7 @@ export function unlockLiveAchievement(
 
 export interface MatchProgressionReward {
   xpEarned: number;
+  xpBreakdown: { label: string; xp: number }[];
   leveledUp: boolean;
   newLevel: number;
   newlyUnlockedAchievements: AchievementDef[];
@@ -769,7 +770,7 @@ export function applyMatchProgression(params: {
       profile.adaptiveAiDelta = Math.min(2, profile.adaptiveAiDelta + 1);
       profile.offlineStreak = 0;
     }
-  } else if (vsCpuSolo) {
+  } else if (vsCpuSolo && !summary.isDraw) {
     profile.offlineStreak = profile.offlineStreak <= 0 ? profile.offlineStreak - 1 : -1;
     if (profile.offlineStreak <= -2) {
       profile.adaptiveAiDelta = Math.max(-2, profile.adaptiveAiDelta - 1);
@@ -793,35 +794,44 @@ export function applyMatchProgression(params: {
     profile.weaponsUsed = Array.from(new Set([...(profile.weaponsUsed ?? []), ...weaponsThisMatch]));
 
     // Update per-creature mastery progress (only the Poké-Worms on the player's team)
-    const humanSkins = new Set(humanWorms.map((w) => w.skinId));
-    if (summary.skinTelemetry) {
-      const mastery = { ...(profile.creatureMastery ?? {}) };
-      for (const [skinId, st] of Object.entries(summary.skinTelemetry)) {
-        if (humanSkins.size > 0 && !humanSkins.has(skinId as PokemonSkinId)) continue;
-        const prev = mastery[skinId] ?? { matches: 0, kos: 0, damage: 0 };
-        const shotThisMatch = Math.max(
-          0,
-          ...humanWorms.filter((w) => w.skinId === skinId).map((w) => Math.round(w.bestShot ?? 0)),
-        );
-        mastery[skinId] = {
-          matches: prev.matches + 1,
-          kos: prev.kos + (st.kos ?? 0),
-          damage: prev.damage + Math.round(st.damage ?? 0),
-          wins: (prev.wins ?? 0) + (won ? 1 : 0),
-          bestShot: Math.max(prev.bestShot ?? 0, shotThisMatch),
-        };
-      }
-      profile.creatureMastery = mastery;
+    // Aggregate by skin only AFTER filtering by team. Mirror matches share skinTelemetry.
+    const mastery = { ...profile.creatureMastery };
+    for (const id of new Set(humanWorms.map(w => w.skinId))) {
+      const members = humanWorms.filter(w => w.skinId === id);
+      const prev = mastery[id] ?? { matches: 0, kos: 0, damage: 0 };
+      mastery[id] = {
+        matches: prev.matches + 1,
+        kos: prev.kos + members.reduce((sum, w) => sum + w.kos, 0),
+        damage: prev.damage + members.reduce((sum, w) => sum + Math.round(w.damageDealt), 0),
+        wins: (prev.wins ?? 0) + (won ? 1 : 0),
+        bestShot: Math.max(prev.bestShot ?? 0, ...members.map(w => Math.round(w.bestShot))),
+      };
     }
+    profile.creatureMastery = mastery;
   }
 
-  let xpEarned = won ? 110 : 45;
+  const xpBreakdown: MatchProgressionReward['xpBreakdown'] = [];
+  const award = (label: string, xp: number) => {
+    if (xp > 0) xpBreakdown.push({ label, xp });
+  };
+  award(won ? 'Victoria' : 'Participación', won ? 110 : 45);
   if (!friendly) {
-    xpEarned += Math.min(80, Math.round((teamStat?.totalDamageDealt ?? 0) * 0.2));
-    xpEarned += (teamStat?.kos ?? 0) * 20;
-    xpEarned += (summary.combosTriggered ?? 0) * 15;
-    xpEarned += Math.min(250, summary.skillshotBonusXp ?? 0);
-    if (summary.isDailyChallenge && won) xpEarned += 85;
+    award('Daño', Math.min(80, Math.round((teamStat?.totalDamageDealt ?? 0) * 0.2)));
+    award('KO', (teamStat?.kos ?? 0) * 20);
+    award('Combos de la partida', (summary.combosTriggered ?? 0) * 15);
+    award('Jugadas de la partida', Math.min(250, summary.skillshotBonusXp ?? 0));
+    if (summary.isDailyChallenge && won) award('Reto diario', 85);
+  }
+  const masteryUps: NonNullable<MatchProgressionReward['masteryUps']> = [];
+  for (const [id, entry] of Object.entries(profile.creatureMastery ?? {})) {
+    const { tier } = getMasteryTier(entry);
+    const previous = MASTERY_RANK[tiersBefore.get(id) ?? 'none'];
+    if (MASTERY_RANK[tier] <= previous) continue;
+    const skinId = id as PokemonSkinId;
+    masteryUps.push({ skinId, tier });
+    // Cumulative milestones pay each rank once, even when skipping a tier.
+    const cumulative = [0, 20, 60, 140];
+    award('Maestría de ' + getSkinById(skinId).name, cumulative[MASTERY_RANK[tier]] - cumulative[previous]);
   }
 
   const unlockedSet = new Set(profile.unlockedAchievements);
@@ -836,7 +846,7 @@ export function applyMatchProgression(params: {
     unlockedSet.add(id);
     profile.unlockedAchievements.push(id);
     newlyUnlockedAchievements.push(def);
-    xpEarned += def.xpReward;
+    award(def.title, def.xpReward);
   };
 
   const wt = summary.weaponTelemetry ?? {};
@@ -880,13 +890,14 @@ export function applyMatchProgression(params: {
   check('big_battle', won && (config?.teams.length ?? summary.teamStats.length) >= 4);
 
   const prevLevel = profile.level;
-  const res = grantTrainerXp(xpEarned, profile);
+  const totalXp = () => xpBreakdown.reduce((sum, row) => sum + row.xp, 0);
+  const res = grantTrainerXp(totalXp(), profile);
 
   // Totals, level and collection achievements depend on the post-XP profile
   const after = evaluateProfileAchievements(res.profile);
   for (const def of after.newlyUnlocked) {
     newlyUnlockedAchievements.push(def);
-    xpEarned += def.xpReward;
+    award(def.title, def.xpReward);
   }
 
   const finalProfile = after.profile;
@@ -894,19 +905,13 @@ export function applyMatchProgression(params: {
   for (let lv = prevLevel + 1; lv <= finalProfile.level; lv++) {
     levelRewards.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('Poké-Worms:')));
   }
-  const masteryUps: { skinId: PokemonSkinId; tier: MasteryTier }[] = [];
-  for (const [id, entry] of Object.entries(finalProfile.creatureMastery ?? {})) {
-    const tier = getMasteryTier(entry).tier;
-    if (MASTERY_RANK[tier] > MASTERY_RANK[tiersBefore.get(id) ?? 'none']) {
-      masteryUps.push({ skinId: id as PokemonSkinId, tier });
-    }
-  }
   const newShinies = POKEMON_SKINS.filter((s) => !shiniesBefore.has(s.id) && isShinyUnlocked(finalProfile, s.id)).map(
     (s) => s.id,
   );
 
   return {
-    xpEarned,
+    xpEarned: totalXp(),
+    xpBreakdown,
     leveledUp: finalProfile.level > prevLevel,
     newLevel: finalProfile.level,
     newlyUnlockedAchievements,
