@@ -25,6 +25,7 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
   const language = useGameStore((s) => s.language);
   const narratorEnabled = useGameStore((s) => s.narratorEnabled);
   const onResults = useGameStore((s) => s.screen === 'victory');
+  const shotActive = useGameStore((s) => s.hud?.phase === 'CHARGING' || s.hud?.phase === 'ACTION_ACTIVE');
   const hidden = useGameStore((s) => s.pauseOpen || s.photoMode);
   // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
@@ -58,7 +59,7 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
       key={line.id}
       role="status"
       aria-live="polite"
-      className={`pointer-events-none fixed z-40 left-[max(0.5rem,env(safe-area-inset-left))] ${
+      className={`${shotActive && !onResults ? 'short:hidden' : ''} pointer-events-none fixed z-40 left-[max(0.5rem,env(safe-area-inset-left))] ${
         onResults ? 'bottom-[max(0.5rem,env(safe-area-inset-bottom))]' : 'top-[max(3.5rem,calc(env(safe-area-inset-top)+3rem))] short:top-[25%]'
       } w-[min(24rem,calc(100vw-1rem))] short:w-[min(15rem,38vw)] animate-fade-in-up transition-opacity duration-500 ${
         line.fading ? 'opacity-0' : 'opacity-100'

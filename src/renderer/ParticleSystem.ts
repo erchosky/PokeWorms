@@ -367,7 +367,8 @@ export class ParticleSystem {
     );
     ring.animated = animated;
 
-    const fireCount = Math.max(6, Math.round(radius * 0.36 * mult));
+    // Let the illustrated burst carry the core, keeping small embers around its edges.
+    const fireCount = Math.max(animated ? 4 : 6, Math.round(radius * (animated ? 0.2 : 0.36) * mult));
     for (let i = 0; i < fireCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 40 + Math.random() * radius * 4.5;
@@ -376,7 +377,7 @@ export class ParticleSystem {
         y + Math.sin(ang) * (Math.random() * radius * 0.25),
         Math.cos(ang) * spd,
         Math.sin(ang) * spd - 35,
-        6 + Math.random() * (radius * 0.24),
+        animated ? 2 + Math.random() * radius * 0.09 : 6 + Math.random() * (radius * 0.24),
         colorOverride
           ? (i % 4 === 0 ? '#fffbe3' : colorOverride)
           : (i % 3 === 0 ? '#FEF08A' : i % 3 === 1 ? '#F97316' : '#EF4444'),
@@ -388,7 +389,7 @@ export class ParticleSystem {
       );
     }
 
-    const smokeCount = Math.max(4, Math.round(radius * 0.18 * mult));
+    const smokeCount = Math.max(animated ? 2 : 4, Math.round(radius * (animated ? 0.08 : 0.18) * mult));
     for (let i = 0; i < smokeCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 20 + Math.random() * 70;
@@ -831,12 +832,16 @@ export class ParticleSystem {
     ctx.globalAlpha = 1;
     for (let k = 0; k < this.blastCount; k++) {
       const b = this.blasts[k];
-      const half = b.size * 0.5;
+      const progress = 1 - b.life / b.maxLife;
+      // Fast expansion into the third cell, then a slow drift as the fragments fade.
+      const size = b.size * (1 - 0.32 * (1 - progress) ** 6 + 0.08 * progress);
+      const half = size * 0.5;
       if (b.x + half < minX || b.x - half > maxX || b.y + half < minY || b.y - half > maxY) continue;
       const sheetImg = assetLoader.getExplosionSheet(b.sheet);
       if (!sheetImg) continue;
-      const frame = Math.min(7, Math.floor((1 - b.life / b.maxLife) * 8));
-      ctx.drawImage(sheetImg, (frame % 4) * 256, Math.floor(frame / 4) * 256, 256, 256, b.x - half, b.y - half, b.size, b.size);
+      const frame = Math.min(7, Math.floor(progress * 8));
+      ctx.globalAlpha = Math.min(1, (1 - progress) * 5);
+      ctx.drawImage(sheetImg, (frame % 4) * 256, Math.floor(frame / 4) * 256, 256, 256, b.x - half, b.y - half, size, size);
     }
 
     ctx.restore();

@@ -5,6 +5,8 @@ import { EngineEvent, FallingTerrainChunk } from '../../engine/types';
 import { TERRAIN_HARD, TERRAIN_ICE, TERRAIN_SOFT, TERRAIN_WOOD } from '../../engine/TerrainMask';
 import type { CanvasRenderer } from '../CanvasRenderer';
 
+export const POISON_TINT = '#C467F6';
+
 /** Which animated explosion an impact uses: poison for Bomba Lodo, otherwise the attack's element. */
 function explosionSheetFor(weaponId: string | undefined, attackType: ElementType | undefined): ExplosionSheetId {
   if (weaponId === 'sludge_bomb') return 'poison';
@@ -29,16 +31,17 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
     case 'explosion':
       if (event.x !== undefined && event.y !== undefined) {
         const r = event.radius ?? 40;
-        const tint = event.weaponId === 'super_pokeball' ? '#FDE047'
-          : event.attackType && event.attackType !== 'fire' && event.attackType !== 'normal'
-            ? TYPE_META[event.attackType].color : undefined;
+        const sheet = explosionSheetFor(event.weaponId, event.attackType);
+        const tint = sheet === 'poison' ? POISON_TINT
+          : event.weaponId === 'super_pokeball' ? '#FDE047'
+          : sheet === 'fire' ? undefined : TYPE_META[sheet].color;
         canvasRenderer.particles.spawnExplosion(
           event.x,
           event.y,
           r,
           tint,
           getMaterialDebrisPalette(canvasRenderer, event.material),
-          explosionSheetFor(event.weaponId, event.attackType),
+          sheet,
         );
         canvasRenderer.lightFlashes.push({
           x: event.x,

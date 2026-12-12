@@ -268,17 +268,21 @@ export class WeaponRenderer {
 
     // 1. Directional Crosshair Reticle
     if (showAim && !weapon.requiresTargetClick && !worm.rope.active) {
-      const reticleDist = 56;
+      // Leave room for the power gauge, including its rounded end at full charge.
+      const reticleDist = worm.isCharging ? 100 : 56;
       const rx = pivotX + dirX * reticleDist;
       const ry = pivotY + dirY * reticleDist;
       const pulse = 1 + Math.sin(time * 9) * 0.1;
 
       ctx.save();
       // Draw crisp aim guide dots without calling setLineDash every frame!
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      for (let d = 20; d <= 44; d += 8) {
+      ctx.strokeStyle = 'rgba(17, 24, 49, 0.72)';
+      ctx.lineWidth = 1.3;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      for (let d = 20; d < reticleDist - 14; d += 8) {
         ctx.beginPath();
         ctx.arc(pivotX + dirX * d, pivotY + dirY * d, 1.8, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.fill();
       }
 
@@ -287,7 +291,7 @@ export class WeaponRenderer {
       ctx.scale(pulse, pulse);
       const reticleImg = assetLoader.getUiSprite('crosshair');
       if (reticleImg) {
-        ctx.drawImage(reticleImg, -13, -13, 26, 26);
+        ctx.drawImage(reticleImg, 0, 0, 250, 250, -13, -13, 26, 26);
         // Centre dot keeps the weapon's element colour
         ctx.fillStyle = OUTLINE;
         ctx.beginPath();
@@ -661,12 +665,12 @@ export class WeaponRenderer {
     }
     if (anchorImg) {
       const aw = 20;
-      const ah = (aw * anchorImg.naturalHeight) / anchorImg.naturalWidth;
+      const ah = aw * 174 / 242;
       ctx.save();
       ctx.translate(endX, endY);
       ctx.rotate(ropeAngle);
       // Bud (right side of the art) points along the rope, toward the anchor point
-      ctx.drawImage(anchorImg, -aw * 0.7, -ah * 0.5, aw, ah);
+      ctx.drawImage(anchorImg, 0, 0, 242, 174, -aw * 0.7, -ah * 0.5, aw, ah);
       ctx.restore();
       ctx.restore();
       return;
@@ -717,7 +721,7 @@ export class WeaponRenderer {
         if (spr) ctx.drawImage(spr, beam.originX - r * 1.25, beam.originY - r * 1.25, r * 2.5, r * 2.5);
         ctx.translate(beam.originX, beam.originY);
         ctx.rotate(time * 3);
-        ctx.drawImage(orb, -r, -r, r * 2, r * 2);
+        ctx.drawImage(orb, 0, 0, 244, 244, -r, -r, r * 2, r * 2);
       } else if (spr) {
         ctx.drawImage(spr, beam.originX - r, beam.originY - r, r * 2, r * 2);
       } else {
@@ -966,8 +970,9 @@ export class WeaponRenderer {
       const jetImg = assetLoader.getExtraProjectile('hydro_pump');
       if (jetImg) {
         const w = 32;
-        const h = (w * jetImg.naturalHeight) / jetImg.naturalWidth;
-        ctx.drawImage(jetImg, -w * 0.7, -h * 0.5, w, h);
+        // The bottom half of the source is transparent. Centre the jet on its trajectory.
+        const h = w * 98 / 244;
+        ctx.drawImage(jetImg, 0, 0, 244, 98, -w * 0.78, -h * 0.5, w, h);
         ctx.restore();
         return;
       }
@@ -994,7 +999,7 @@ export class WeaponRenderer {
         const heading = Math.atan2(proj.vy, proj.vx);
         ctx.rotate(heading - Math.PI * 0.75);
         const size = Math.max(16, proj.radius * 3.4);
-        ctx.drawImage(fragImg, -size * 0.5, -size * 0.5, size, size);
+        ctx.drawImage(fragImg, 33, 29, 132, 132, -size * 0.32, -size * 0.68, size, size);
         if (proj.fuse > 0) {
           ctx.rotate(-(heading - Math.PI * 0.75));
           WeaponRenderer.drawFuseBadge(ctx, proj.fuse);
