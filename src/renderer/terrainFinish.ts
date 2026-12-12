@@ -27,6 +27,13 @@ export class TerrainFinish {
     }
   }
 
+  clearCharacterMaps() { this.pass?.clearCharacterMaps(); }
+
+  characterPass() {
+    if (this.pending || this.failed) return;
+    return this.pass?.characterPass();
+  }
+
   prepare(raw: HTMLCanvasElement) {
     if (this.pass || this.failed || this.pending || typeof WebGL2RenderingContext === 'undefined') return;
     // Some browsers expose the constructor even when WebGL is disabled.
