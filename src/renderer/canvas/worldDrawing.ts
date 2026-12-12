@@ -356,20 +356,11 @@ export function drawFluid(
     const scrollSpeed = lava ? 9 : stripId === 'mist' ? 14 : 24;
     const bobY = Math.sin(t * (lava ? 1.4 : 2.6)) * 3;
     const scrollX = (t * scrollSpeed) % tileW;
-    const firstTileX = Math.floor((startX - tileW) / tileW) * tileW - scrollX;
-    ctx.globalAlpha = lava ? 0.92 : 0.84;
-    for (let tx = firstTileX; tx < endX + tileW; tx += tileW) {
+    const firstTileX = Math.floor((startX + scrollX) / tileW) * tileW - scrollX;
+    // Keep a single sharp silhouette. A second moving copy doubles ice floes and foam.
+    ctx.globalAlpha = lava ? 0.96 : 0.91;
+    for (let tx = firstTileX; tx < endX; tx += tileW) {
       ctx.drawImage(strip, tx, surfaceY + bobY, tileW + 1, tileH);
-    }
-    // Second, slower layer half a tile apart so the repeat never lines up and the surface shimmers.
-    const shimmer = (Math.sin(t * (lava ? 1.7 : 3.1)) + 1) * 0.5;
-    if (shimmer > 0.05) {
-      const backX = (t * scrollSpeed * -0.45) % tileW;
-      const firstBackX = Math.floor((startX - tileW) / tileW) * tileW + backX - tileW * 0.5;
-      ctx.globalAlpha = shimmer * (lava ? 0.38 : 0.3);
-      for (let tx = firstBackX; tx < endX + tileW; tx += tileW) {
-        ctx.drawImage(strip, tx, surfaceY - bobY * 0.7 + 3, tileW + 1, tileH);
-      }
     }
     ctx.restore();
   }
@@ -402,11 +393,12 @@ export function drawFluid(
   const deep = biome.id === 'cinnabar_volcano' ? '#590c26'
     : biome.id === 'viridian_ruins' ? '#053b32'
     : biome.id === 'lavender_tower' ? '#2b125e' : '#071d50';
+  // Fade to opaque before the shortest strip ends, even at the top of its bob.
   const depth = ctx.createLinearGradient(0, waterLevel - 6, 0, waterLevel + 100);
   depth.addColorStop(0, biome.fluidHighlight);
-  depth.addColorStop(.14, biome.fluidSurface + '72');
-  depth.addColorStop(.38, deep + '94');
-  depth.addColorStop(.62, deep);
+  depth.addColorStop(.12, biome.fluidSurface + (strip ? '38' : '72'));
+  depth.addColorStop(.36, deep + (strip ? '66' : '94'));
+  depth.addColorStop(biome.isLavaLike ? .58 : .65, deep);
   depth.addColorStop(1, '#060e29');
   ctx.fillStyle = depth;
   ctx.fillRect(startX, waterLevel - 28, endX - startX, bottom - waterLevel + 28);
@@ -439,7 +431,7 @@ export function drawFluid(
     ctx.moveTo(px, py);
     ctx.lineTo(px + 13 + Math.cos(phase) * 9, py - 1);
   }
-  ctx.globalAlpha = .68;
+  ctx.globalAlpha = stripId === 'mist' ? 0 : strip ? .32 : .68;
   ctx.stroke();
 
   // Surface bubbles (single globalAlpha + frustum culled!)

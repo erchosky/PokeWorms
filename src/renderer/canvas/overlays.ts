@@ -111,7 +111,7 @@ export function drawTargetOverlay(
     const strikeImg = assetLoader.getUiSprite('thunder_target');
     if (strikeImg) {
       const size = 42 * pulse;
-      ctx.drawImage(strikeImg, -size / 2, -size / 2, size, size);
+      ctx.drawImage(strikeImg, 0, 1, 236, 236, -size / 2, -size / 2, size, size);
     } else {
       ctx.strokeStyle = '#FACC15';
       ctx.lineWidth = 3;
@@ -172,7 +172,7 @@ export function drawTargetOverlay(
       ctx.rotate(t * 1.6);
       ctx.globalAlpha = valid ? 1 : 0.45;
       const size = 40 * pulse;
-      ctx.drawImage(portalImg, -size / 2, -size / 2, size, size);
+      ctx.drawImage(portalImg, 0, 1, 240, 240, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
   } else if (weaponId === 'rock_girder') {

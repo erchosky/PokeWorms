@@ -340,7 +340,7 @@ export class WormRenderer {
         if (grudgeImg) {
           const throb = 1 + Math.max(0, Math.sin(t * 7)) * 0.14;
           const sz = 12 * throb;
-          ctx.drawImage(grudgeImg, -19 - sz * 0.5, -18 - sz * 0.5, sz, sz);
+          ctx.drawImage(grudgeImg, 0, 0, 106, 106, -19 - sz * 0.5, -18 - sz * 0.5, sz, sz);
         } else {
           ctx.font = '12px sans-serif';
           ctx.textAlign = 'center';
@@ -355,7 +355,7 @@ export class WormRenderer {
         const sweatY = -20 + drip * 8;
         const prevAlpha = ctx.globalAlpha;
         ctx.globalAlpha = prevAlpha * (1 - drip * 0.6);
-        ctx.drawImage(sweatImg, -14 * opts.facing - 4, sweatY - 4.5, 8, 8);
+        ctx.drawImage(sweatImg, 6, 0, 76, 104, -14 * opts.facing - 3, sweatY - 4.5, 6, 8);
         ctx.globalAlpha = prevAlpha;
       } else if (opts.aimedAt) {
         const sweatY = -18 + ((t * 24) % 8);
@@ -685,7 +685,7 @@ export class WormRenderer {
         const by = 8 - cycle * 28;
         const sz = 8 + cycle * 5;
         ctx.globalAlpha = prevAlpha * Math.sin(cycle * Math.PI);
-        ctx.drawImage(poisonImg, bx - sz * 0.5, by - sz * 0.5, sz, sz);
+        ctx.drawImage(poisonImg, 27, 41, 74, 74, bx - sz * 0.5, by - sz * 0.5, sz, sz);
       }
       ctx.globalAlpha = prevAlpha;
     } else if (status.poisonTurns > 0) {
@@ -707,8 +707,8 @@ export class WormRenderer {
       const flick = Math.floor(t * 9) % 2;
       const jitter = Math.sin(t * 35) * 3;
       const sz = 13;
-      ctx.drawImage(paralyzeImg, (flick ? -17 : 11) - sz * 0.5 + 3, -8 + jitter - sz * 0.5, sz, sz);
-      ctx.drawImage(paralyzeImg, (flick ? 14 : -15) - sz * 0.35, 2 - jitter - sz * 0.35, sz * 0.7, sz * 0.7);
+      ctx.drawImage(paralyzeImg, 0, 0, 110, 110, (flick ? -17 : 11) - sz * 0.5 + 3, -8 + jitter - sz * 0.5, sz, sz);
+      ctx.drawImage(paralyzeImg, 0, 0, 110, 110, (flick ? 14 : -15) - sz * 0.35, 2 - jitter - sz * 0.35, sz * 0.7, sz * 0.7);
     } else if (status.paralyzeTurns > 0) {
       ctx.strokeStyle = '#FACC15';
       ctx.lineWidth = 2.2;

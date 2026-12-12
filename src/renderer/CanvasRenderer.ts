@@ -5,7 +5,7 @@ import { UltraScene } from './canvas/ultraScene';
 import { Reflection } from './canvas/reflection';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { getTypeEffectiveness } from '../data/typeChart';
-import { getWeaponById } from '../data/weapons';
+import { getWeaponById, type WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineEvent, FallingTerrainChunk, TimeOfDay, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
@@ -24,6 +24,16 @@ import * as minimapDraw from './canvas/minimap';
 import * as eventSys from './canvas/rendererEvents';
 import * as lightingSys from './canvas/lighting';
 export type { PhotoFilterId } from './canvas/rendererShared';
+
+const TRAIL_COLORS: Partial<Record<WeaponId, string>> = {
+  flamethrower: '#FB923C',
+  hydro_pump: '#7DD3FC',
+  shadow_ball: '#A855F7',
+  draco_meteor: '#818CF8',
+  sludge_bomb: eventSys.POISON_TINT,
+  thunder: '#FEF08A',
+  seed_bomb: '#91DC59',
+};
 
 export class CanvasRenderer {
   readonly terrainVisuals: TerrainVisuals;
@@ -267,18 +277,9 @@ export class CanvasRenderer {
       const last = this.lastTrailEmit.get(proj.id) ?? -1;
       if (t - last >= 0.035) {
         this.lastTrailEmit.set(proj.id, t);
-        let trailColor =
-          proj.weaponId === 'flamethrower'
-            ? '#FB923C'
-            : proj.weaponId === 'hydro_pump'
-              ? '#7DD3FC'
-              : proj.weaponId === 'shadow_ball'
-                ? '#A855F7'
-                : proj.weaponId === 'draco_meteor'
-                  ? '#818CF8'
-                  : proj.weaponId === 'thunder'
-                    ? '#FEF08A'
-                    : '#CBD5E1';
+        let trailColor = proj.weaponId === 'draco_meteor' && proj.kind === 'cluster_child'
+          ? '#FF923D'
+          : TRAIL_COLORS[proj.weaponId] ?? '#CBD5E1';
         if (this.shotTrailStyle === 'rainbow') {
           const hue = Math.round((t * 320 + i * 65) % 360);
           trailColor = `hsl(${hue}, 95%, 65%)`;
@@ -685,11 +686,15 @@ export class CanvasRenderer {
     const clampedAlpha = Math.min(1, alpha);
     const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
     if (!this.cleanFrame && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
+      // Keep short screens clear during the shot without suppressing player messages.
+      const hideBanter = vh <= 520 &&
+        (engine.turnMachine.phase === 'CHARGING' || engine.turnMachine.phase === 'ACTION_ACTIVE');
       // Layout pass: place every visible bubble, then nudge overlapping ones apart so
       // two worms talking side by side never cover each other's text.
       const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
       for (let i = 0; i < engine.speechBubbles.length; i++) {
         const b = engine.speechBubbles[i];
+        if (hideBanter && !b.ownerPlayerId) continue;
         if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
         if (WormRenderer.speechBubbleAlpha(b) <= 0.02) continue;
         const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
