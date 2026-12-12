@@ -2,7 +2,7 @@ import { WeatherId } from '../../data/weather';
 import { GameEngine } from '../../engine/GameEngine';
 import { WORLD_WIDTH, WORM_HALF_H, WORM_HALF_W } from '../../engine/types';
 import type { CanvasRenderer } from '../CanvasRenderer';
-
+import { assetLoader } from '../AssetLoader';
 type Haze = 'fog' | 'sun' | 'sandstorm';
 const hazeCache = new Map<Haze, HTMLCanvasElement>();
 function haze(kind: Haze): HTMLCanvasElement {
@@ -108,11 +108,17 @@ export function drawTargetOverlay(
   if (weaponId === 'thunder') {
     const activeTeam = engine.getActiveTeam();
     const dir = activeTeam?.airstrikeDirection ?? 1;
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, 18 * pulse, 0, Math.PI * 2);
-    ctx.stroke();
+    const strikeImg = assetLoader.getUiSprite('thunder_target');
+    if (strikeImg) {
+      const size = 42 * pulse;
+      ctx.drawImage(strikeImg, -size / 2, -size / 2, size, size);
+    } else {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
     ctx.lineWidth = 2;
@@ -159,6 +165,16 @@ export function drawTargetOverlay(
     ctx.arc(0, 0, 16 * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    const portalImg = assetLoader.getUiSprite('teleport_target');
+    if (portalImg) {
+      // Swirling portal on top; the green/red disc underneath still says whether the spot is valid
+      ctx.save();
+      ctx.rotate(t * 1.6);
+      ctx.globalAlpha = valid ? 1 : 0.45;
+      const size = 40 * pulse;
+      ctx.drawImage(portalImg, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
   } else if (weaponId === 'rock_girder') {
     const cos = Math.cos(engine.girderAngle);
     const sin = Math.sin(engine.girderAngle);

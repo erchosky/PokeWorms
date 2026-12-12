@@ -10,7 +10,16 @@ export type CrateSpriteId =
   | 'berry'
   | 'mine_idle'
   | 'mine_triggered'
-  | 'parachute';
+  | 'parachute'
+  | 'rare_weapon'
+  | 'weather'
+  | 'held_item';
+
+/** 8-frame explosion sheets (4x2 grid of 256 px cells), one per element family. */
+export type ExplosionSheetId = 'fire' | 'water' | 'electric' | 'grass' | 'ghost' | 'poison' | 'rock' | 'psychic';
+export const EXPLOSION_SHEET_IDS: readonly ExplosionSheetId[] = [
+  'fire', 'water', 'electric', 'grass', 'ghost', 'poison', 'rock', 'psychic',
+];
 
 export type ProjectileSpriteId =
   | 'seed_bomb'
@@ -19,6 +28,21 @@ export type ProjectileSpriteId =
   | 'draco_meteor'
   | 'rolling_voltorb'
   | 'super_pokeball';
+
+/** Sprites for beams, bolts and fragments that are not regular grenades (drawn with their own aspect). */
+export type ExtraProjectileSpriteId =
+  | 'flamethrower'
+  | 'hydro_pump'
+  | 'thunder'
+  | 'hyper_beam'
+  | 'vine_leaf'
+  | 'vine_anchor'
+  | 'draco_meteor_cluster';
+
+export type UiSpriteId = 'crosshair' | 'thunder_target' | 'teleport_target';
+
+/** Per-biome fluid surfaces: animated water/acid pairs or single seamless strips. */
+export type FluidStripId = 'lava' | 'ice_water' | 'mist' | 'acid_swamp' | 'abyss';
 
 export type FxSpriteId =
   | 'explosion_puff'
@@ -30,7 +54,15 @@ export type FxSpriteId =
 
 export type BackgroundLayerId = 'sky' | 'hills_far' | 'hills_mid';
 
-export type WormFxSpriteId = 'tombstone' | 'status_burn';
+export type WormFxSpriteId =
+  | 'tombstone'
+  | 'status_burn'
+  | 'status_poison'
+  | 'status_paralyze'
+  | 'sweat_drop'
+  | 'grudge_badge'
+  | 'badge_bot'
+  | 'badge_disconnected';
 
 export type ActiveHeldItemId = Exclude<HeldItemId, 'none'>;
 
@@ -68,7 +100,8 @@ const SVG_HELD_ITEMS = new Set<string>([
 ]);
 
 const SVG_WEAPONS = new Set<string>(['rock_girder']);
-const WEAPONS_WITHOUT_SPRITES = new Set<WeaponId>(['protect', 'heal_pulse']);
+/** Arsenal icons exist for every weapon; these two still have no in-hand sprite. */
+const WEAPONS_WITHOUT_HELD_SPRITES = new Set<WeaponId>(['protect', 'heal_pulse']);
 
 /** Parallax background layers currently shipped on disk (avoids speculative 404s for pending biomes). */
 const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId>>> = {
@@ -77,7 +110,38 @@ const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId
   cerulean_caverns: new Set<BackgroundLayerId>(['hills_far']),
 };
 
-const AVAILABLE_WORM_FX = new Set<WormFxSpriteId>(['tombstone', 'status_burn']);
+const AVAILABLE_WORM_FX = new Set<WormFxSpriteId>([
+  'tombstone',
+  'status_burn',
+  'status_poison',
+  'status_paralyze',
+  'sweat_drop',
+  'grudge_badge',
+  'badge_bot',
+  'badge_disconnected',
+]);
+
+/** Terrain slots a biome draws from its own files instead of the shared prefix pack. */
+const BIOME_SLOT_OVERRIDES: Partial<Record<BiomeId, Partial<Record<keyof BiomeTexturePack, string>>>> = {
+  cerulean_caverns: { crust: 'cerulean' },
+};
+
+/** Fluid surface texture of each biome (kanto keeps the animated water pair). */
+export const BIOME_FLUID_STRIP: Partial<Record<BiomeId, FluidStripId>> = {
+  cinnabar_volcano: 'lava',
+  seafoam_islands: 'ice_water',
+  lavender_tower: 'mist',
+  viridian_ruins: 'acid_swamp',
+  cerulean_caverns: 'abyss',
+};
+
+function texturePackKey(biomeId: BiomeId): string {
+  const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
+  const overrides = BIOME_SLOT_OVERRIDES[biomeId];
+  if (!overrides) return prefix;
+  const parts = Object.entries(overrides).map(([slot, file]) => `${slot}=${file}`).sort();
+  return `${prefix}|${parts.join(',')}`;
+}
 
 const TERRAIN_TILE_SIZE = 256;
 const TERRAIN_CRUST_WIDTH = 512;
@@ -95,7 +159,6 @@ export function panoramaPath(id: BiomeId): string {
 }
 
 export function getWeaponIconUrl(weaponId: WeaponId): string | null {
-  if (WEAPONS_WITHOUT_SPRITES.has(weaponId)) return null;
   const ext = SVG_WEAPONS.has(weaponId) ? 'svg' : 'webp';
   return getPublicAssetUrl(`sprites/weapons/icons/${weaponId}.${ext}`);
 }
@@ -220,7 +283,7 @@ class AssetLoaderImpl {
   }
 
   getHeldWeapon(weaponId: WeaponId): HTMLImageElement | null {
-    if (WEAPONS_WITHOUT_SPRITES.has(weaponId)) return null;
+    if (WEAPONS_WITHOUT_HELD_SPRITES.has(weaponId)) return null;
     if (SVG_WEAPONS.has(weaponId)) {
       return this.requestImage(`weapon_held:${weaponId}`, `sprites/weapons/held/${weaponId}.svg`);
     }
@@ -235,6 +298,22 @@ class AssetLoaderImpl {
       `projectile:${weaponId}`,
       `sprites/projectiles/${weaponId}.webp`,
     );
+  }
+
+  getExtraProjectile(id: ExtraProjectileSpriteId): HTMLImageElement | null {
+    return this.requestImage(`projectile:${id}`, `sprites/projectiles/${id}.webp`);
+  }
+
+  getExplosionSheet(id: ExplosionSheetId): HTMLImageElement | null {
+    return this.requestImage(`explosion:${id}`, `sprites/fx/explosions/${id}.webp`);
+  }
+
+  getUiSprite(id: UiSpriteId): HTMLImageElement | null {
+    return this.requestImage(`ui:${id}`, `sprites/ui/${id}.webp`);
+  }
+
+  getFluidStrip(id: FluidStripId): HTMLImageElement | null {
+    return this.requestImage(`fluid_strip:${id}`, `sprites/terrain/fluid_${id}.webp`);
   }
 
   getCrate(crateId: CrateSpriteId): HTMLImageElement | null {
@@ -312,28 +391,31 @@ class AssetLoaderImpl {
   getBiomeTextures(biomeId: BiomeId): BiomeTexturePack {
     // Share decoded texture packs by canonical prefix (viridian_ruins shares kanto, cerulean_caverns shares seafoam!)
     const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
-    let pack = this.biomePacksByPrefix.get(prefix);
+    const packKey = texturePackKey(biomeId);
+    const overrides = BIOME_SLOT_OVERRIDES[biomeId] ?? {};
+    const fileFor = (slot: keyof BiomeTexturePack) => overrides[slot] ?? prefix;
+    let pack = this.biomePacksByPrefix.get(packKey);
     if (!pack) {
       pack = { soil: null, rock: null, soft: null, hard: null, crust: null };
-      this.biomePacksByPrefix.set(prefix, pack);
+      this.biomePacksByPrefix.set(packKey, pack);
     }
-    if (!this.biomeRequestedPrefixes.has(prefix) && typeof Image !== 'undefined') {
-      this.biomeRequestedPrefixes.add(prefix);
+    if (!this.biomeRequestedPrefixes.has(packKey) && typeof Image !== 'undefined') {
+      this.biomeRequestedPrefixes.add(packKey);
       const slots: Array<{
         slot: keyof BiomeTexturePack;
         webp: string;
         w: number;
         h: number;
       }> = [
-        { slot: 'soil', webp: `sprites/terrain/${prefix}_soil.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'rock', webp: `sprites/terrain/${prefix}_rock.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'soft', webp: `sprites/terrain/${prefix}_soft.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'hard', webp: `sprites/terrain/${prefix}_hard.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
-        { slot: 'crust', webp: `sprites/terrain/${prefix}_crust.webp`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
+        { slot: 'soil', webp: `sprites/terrain/${fileFor('soil')}_soil.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'rock', webp: `sprites/terrain/${fileFor('rock')}_rock.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'soft', webp: `sprites/terrain/${fileFor('soft')}_soft.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'hard', webp: `sprites/terrain/${fileFor('hard')}_hard.webp`, w: TERRAIN_TILE_SIZE, h: TERRAIN_TILE_SIZE },
+        { slot: 'crust', webp: `sprites/terrain/${fileFor('crust')}_crust.webp`, w: TERRAIN_CRUST_WIDTH, h: TERRAIN_CRUST_HEIGHT },
       ];
 
       for (const entry of slots) {
-        const key = `terrain:${prefix}:${entry.slot}`;
+        const key = `terrain:${packKey}:${entry.slot}`;
         this.requestImage(
           key,
           entry.webp,
@@ -341,9 +423,9 @@ class AssetLoaderImpl {
             const decoded = this.decodeImageToPixels(img, entry.w, entry.h);
             if (decoded) {
               pack![entry.slot] = decoded;
-              // Notify for every biome sharing this prefix
-              for (const [bId, bPref] of Object.entries(BIOME_PREFIX)) {
-                if (bPref === prefix) {
+              // Notify for every biome sharing this texture pack
+              for (const bId of Object.keys(BIOME_PREFIX) as BiomeId[]) {
+                if (texturePackKey(bId) === packKey) {
                   this.notifyBiomeListeners(bId as BiomeId);
                 }
               }
@@ -360,10 +442,12 @@ class AssetLoaderImpl {
     // Prioritize active biome terrain textures & parallax backgrounds FIRST!
     this.getBiomeTextures(biomeId);
     this.getBiomeBackgroundLayer(biomeId, 'sky');
-    if (!getBiomeById(biomeId).isLavaLike) {
-      const fluidKind = biomeId === 'lavender_tower' ? 'acid' : 'water';
-      this.getFluidFrame(fluidKind, 0);
-      this.getFluidFrame(fluidKind, 1);
+    const strip = BIOME_FLUID_STRIP[biomeId];
+    if (strip) {
+      this.getFluidStrip(strip);
+    } else if (!getBiomeById(biomeId).isLavaLike) {
+      this.getFluidFrame('water', 0);
+      this.getFluidFrame('water', 1);
     }
     if (this.preloadedCoreMatchAssets) return;
     this.preloadedCoreMatchAssets = true;
@@ -376,8 +460,12 @@ class AssetLoaderImpl {
         'mine_idle',
         'mine_triggered',
         'parachute',
+        'rare_weapon',
+        'weather',
+        'held_item',
       ];
       for (const c of crates) this.getCrate(c);
+      for (const sheet of EXPLOSION_SHEET_IDS) this.getExplosionSheet(sheet);
 
       const items: ActiveHeldItemId[] = [
         'focus_sash',
@@ -400,8 +488,19 @@ class AssetLoaderImpl {
         'smoke_puff',
       ];
       for (const fx of fxList) this.getFx(fx);
-      this.getWormFx('tombstone');
-      this.getWormFx('status_burn');
+      for (const fx of AVAILABLE_WORM_FX) this.getWormFx(fx);
+      for (const ui of ['crosshair', 'thunder_target', 'teleport_target'] as UiSpriteId[]) this.getUiSprite(ui);
+      for (const id of [
+        'flamethrower',
+        'hydro_pump',
+        'thunder',
+        'hyper_beam',
+        'vine_leaf',
+        'vine_anchor',
+        'draco_meteor_cluster',
+      ] as ExtraProjectileSpriteId[]) {
+        this.getExtraProjectile(id);
+      }
 
       const coreWeapons: WeaponId[] = [
         'flamethrower',

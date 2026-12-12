@@ -336,13 +336,28 @@ export class WormRenderer {
 
       // Grudge rivalry badge
       if (opts.hasGrudge) {
-        ctx.font = '12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('💢', -19, -14);
+        const grudgeImg = assetLoader.getWormFx('grudge_badge');
+        if (grudgeImg) {
+          const throb = 1 + Math.max(0, Math.sin(t * 7)) * 0.14;
+          const sz = 12 * throb;
+          ctx.drawImage(grudgeImg, -19 - sz * 0.5, -18 - sz * 0.5, sz, sz);
+        } else {
+          ctx.font = '12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('💢', -19, -14);
+        }
       }
 
       // Aim panic sweat drop when an enemy aims straight at this worm!
-      if (opts.aimedAt) {
+      const sweatImg = opts.aimedAt ? assetLoader.getWormFx('sweat_drop') : null;
+      if (sweatImg) {
+        const drip = (t * 3) % 1;
+        const sweatY = -20 + drip * 8;
+        const prevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = prevAlpha * (1 - drip * 0.6);
+        ctx.drawImage(sweatImg, -14 * opts.facing - 4, sweatY - 4.5, 8, 8);
+        ctx.globalAlpha = prevAlpha;
+      } else if (opts.aimedAt) {
         const sweatY = -18 + ((t * 24) % 8);
         ctx.fillStyle = '#38BDF8';
         ctx.strokeStyle = OUTLINE;
@@ -661,7 +676,19 @@ export class WormRenderer {
         }
       }
     }
-    if (status.poisonTurns > 0) {
+    const poisonImg = status.poisonTurns > 0 ? assetLoader.getWormFx('status_poison') : null;
+    if (poisonImg) {
+      const prevAlpha = ctx.globalAlpha;
+      for (let i = 0; i < 3; i++) {
+        const cycle = (t * 0.95 + i * 0.333) % 1;
+        const bx = Math.sin(t * 3.2 + i * 1.8) * 14;
+        const by = 8 - cycle * 28;
+        const sz = 8 + cycle * 5;
+        ctx.globalAlpha = prevAlpha * Math.sin(cycle * Math.PI);
+        ctx.drawImage(poisonImg, bx - sz * 0.5, by - sz * 0.5, sz, sz);
+      }
+      ctx.globalAlpha = prevAlpha;
+    } else if (status.poisonTurns > 0) {
       for (let i = 0; i < 4; i++) {
         const bx = Math.sin(t * 3.2 + i * 1.8) * 15;
         const by = 8 - ((t * 22 + i * 8) % 28);
@@ -674,7 +701,15 @@ export class WormRenderer {
         ctx.stroke();
       }
     }
-    if (status.paralyzeTurns > 0) {
+    const paralyzeImg = status.paralyzeTurns > 0 ? assetLoader.getWormFx('status_paralyze') : null;
+    if (paralyzeImg) {
+      // Two sparks that snap between sides like an electric twitch
+      const flick = Math.floor(t * 9) % 2;
+      const jitter = Math.sin(t * 35) * 3;
+      const sz = 13;
+      ctx.drawImage(paralyzeImg, (flick ? -17 : 11) - sz * 0.5 + 3, -8 + jitter - sz * 0.5, sz, sz);
+      ctx.drawImage(paralyzeImg, (flick ? 14 : -15) - sz * 0.35, 2 - jitter - sz * 0.35, sz * 0.7, sz * 0.7);
+    } else if (status.paralyzeTurns > 0) {
       ctx.strokeStyle = '#FACC15';
       ctx.lineWidth = 2.2;
       const jitter = Math.sin(t * 35) * 4;

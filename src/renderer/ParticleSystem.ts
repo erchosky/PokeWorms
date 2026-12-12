@@ -1,7 +1,7 @@
 import { GraphicsQuality, usesRelief } from './graphicsQuality';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
-import { assetLoader } from './AssetLoader';
+import { assetLoader, ExplosionSheetId } from './AssetLoader';
 
 type ParticleKind = 'circle' | 'smoke' | 'spark' | 'ring' | 'debris' | 'splash' | 'star';
 
@@ -18,7 +18,21 @@ interface Particle {
   gravity: number;
   kind: ParticleKind;
   bouncesLeft: number;
+  /** Ring whose burst is drawn by an animated explosion sheet (skips the generic puff and rays). */
+  animated: boolean;
 }
+
+interface Blast {
+  x: number;
+  y: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  sheet: ExplosionSheetId;
+}
+
+const MAX_BLASTS = 12;
+const BLAST_DURATION = 0.62;
 
 interface CachedFloatingSprite {
   canvas: HTMLCanvasElement;
@@ -175,6 +189,11 @@ export class ParticleSystem {
   private textCount: number = 0;
   private textOverwriteCursor: number = 0;
 
+  // Animated explosion sheets (fixed pool, oldest overwritten)
+  private readonly blasts: Blast[] = [];
+  private blastCount: number = 0;
+  private blastCursor: number = 0;
+
   private ambient: AmbientParticle[] = [];
   private quality: GraphicsQuality = 'high';
   private biomeId: BiomeId = 'kanto_meadow';
@@ -195,7 +214,11 @@ export class ParticleSystem {
         gravity: 0,
         kind: 'circle',
         bouncesLeft: 0,
+        animated: false,
       });
+    }
+    for (let i = 0; i < MAX_BLASTS; i++) {
+      this.blasts.push({ x: 0, y: 0, size: 0, life: 0, maxLife: 1, sheet: 'fire' });
     }
     for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
       this.texts.push({
@@ -233,7 +256,7 @@ export class ParticleSystem {
     gravity: number,
     kind: ParticleKind,
     bouncesLeft: number = 0,
-  ): void {
+  ): Particle {
     const limit = this.maxParticles;
     let p: Particle;
     if (this.activeCount < limit) {
@@ -255,6 +278,8 @@ export class ParticleSystem {
     p.gravity = gravity;
     p.kind = kind;
     p.bouncesLeft = bouncesLeft;
+    p.animated = false;
+    return p;
   }
 
   get graphicsQuality(): GraphicsQuality {
@@ -294,6 +319,7 @@ export class ParticleSystem {
 
   clear(): void {
     this.activeCount = 0;
+    this.blastCount = 0;
     this.textCount = 0;
     this.textOverwriteCursor = 0;
   }
@@ -304,11 +330,29 @@ export class ParticleSystem {
     radius: number,
     colorOverride?: string,
     debrisPalette?: readonly string[],
+    sheet?: ExplosionSheetId,
   ): void {
     const mult = usesRelief(this.quality) ? 1 : this.quality === 'medium' ? 0.75 : 0.45;
     const biome = getBiomeById(this.biomeId);
+    const animated = sheet !== undefined && assetLoader.getExplosionSheet(sheet) !== null;
+    if (animated) {
+      let b: Blast;
+      if (this.blastCount < MAX_BLASTS) {
+        b = this.blasts[this.blastCount++];
+      } else {
+        b = this.blasts[this.blastCursor % MAX_BLASTS];
+        this.blastCursor = (this.blastCursor + 1) % MAX_BLASTS;
+      }
+      b.x = x;
+      b.y = y;
+      // Cell art fills ~70% of the frame at its peak: about 2.1x the blast radius across
+      b.size = Math.max(48, radius * 3);
+      b.life = BLAST_DURATION;
+      b.maxLife = BLAST_DURATION;
+      b.sheet = sheet!;
+    }
 
-    this.allocParticle(
+    const ring = this.allocParticle(
       x,
       y,
       0,
@@ -321,6 +365,7 @@ export class ParticleSystem {
       0,
       'ring',
     );
+    ring.animated = animated;
 
     const fireCount = Math.max(6, Math.round(radius * 0.36 * mult));
     for (let i = 0; i < fireCount; i++) {
@@ -579,6 +624,21 @@ export class ParticleSystem {
     }
     this.activeCount = write;
 
+    let bWrite = 0;
+    for (let k = 0; k < this.blastCount; k++) {
+      const b = this.blasts[k];
+      b.life -= dt;
+      if (b.life <= 0) continue;
+      if (bWrite !== k) {
+        const tmp = this.blasts[bWrite];
+        this.blasts[bWrite] = b;
+        this.blasts[k] = tmp;
+      }
+      bWrite++;
+    }
+    this.blastCount = bWrite;
+    if (this.blastCursor >= this.blastCount) this.blastCursor = 0;
+
     let tWrite = 0;
     const drag = this.textCount ? Math.pow(.2, dt) : 1;
     for (let j = 0; j < this.textCount; j++) {
@@ -655,7 +715,7 @@ export class ParticleSystem {
     minY: number = -100,
     maxY: number = WORLD_HEIGHT + 100,
   ): void {
-    if (this.activeCount === 0) return;
+    if (this.activeCount === 0 && this.blastCount === 0) return;
     ctx.save();
 
     const starSprite = assetLoader.getFx('star_bounce') ?? getStarSprite();
@@ -712,7 +772,7 @@ export class ParticleSystem {
         // Fast initial expansion, then deceleration as the smoke takes over.
         const travel = 1 - (1 - progress) ** 2;
         const r = Math.max(4, p.size * (0.2 + travel));
-        if (this.quality !== 'low' && progress < 0.58) {
+        if (this.quality !== 'low' && progress < 0.58 && !p.animated) {
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.globalAlpha = alpha * (1 - progress / 0.58);
@@ -734,7 +794,7 @@ export class ParticleSystem {
           ctx.fill();
           ctx.restore();
         }
-        if (explosionSprite && progress < 0.72) {
+        if (explosionSprite && progress < 0.72 && !p.animated) {
           ctx.globalAlpha = alpha * (1 - progress * 1.15);
           const puffSz = r * 2.05;
           ctx.drawImage(explosionSprite, p.x - puffSz * 0.5, p.y - puffSz * 0.5, puffSz, puffSz);
@@ -765,6 +825,18 @@ export class ParticleSystem {
         const drawSz = p.size * 2.4 * (1 - progress * 0.35);
         ctx.drawImage(starSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
       }
+    }
+
+    // Animated elemental explosions on top of the burst particles (8 frames, 4x2 sheet of 256 px cells)
+    ctx.globalAlpha = 1;
+    for (let k = 0; k < this.blastCount; k++) {
+      const b = this.blasts[k];
+      const half = b.size * 0.5;
+      if (b.x + half < minX || b.x - half > maxX || b.y + half < minY || b.y - half > maxY) continue;
+      const sheetImg = assetLoader.getExplosionSheet(b.sheet);
+      if (!sheetImg) continue;
+      const frame = Math.min(7, Math.floor((1 - b.life / b.maxLife) * 8));
+      ctx.drawImage(sheetImg, (frame % 4) * 256, Math.floor(frame / 4) * 256, 256, 256, b.x - half, b.y - half, b.size, b.size);
     }
 
     ctx.restore();

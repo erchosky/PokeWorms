@@ -6,7 +6,7 @@ import { BiomeDef } from '../../data/biomes';
 import { GameEngine } from '../../engine/GameEngine';
 import { SURFACE_ZONE_META } from '../../engine/SurfaceZoneManager';
 import { CrateEntity, LastShotRecord, SurfaceZoneEntity, WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
-import { assetLoader } from '../AssetLoader';
+import { assetLoader, BIOME_FLUID_STRIP } from '../AssetLoader';
 import { OUTLINE } from './rendererShared';
 
 export function drawSurfaceZone(
@@ -343,13 +343,37 @@ export function drawFluid(
   ctx.fill();
 
   ctx.clip();
-  // Animated custom Fluid Textures (Acid for Lavender Tower, Abyssal Blue Water for water biomes!)
-  const fluidKind: 'acid' | 'water' | null =
-    biome.id === 'lavender_tower'
-      ? 'acid'
-      : biome.isLavaLike
-        ? null
-        : 'water';
+  // Per-biome seamless strip (lava, ice water, mist, acid swamp, abyss); Kanto keeps the animated water pair.
+  const stripId = BIOME_FLUID_STRIP[biome.id];
+  const strip = stripId ? assetLoader.getFluidStrip(stripId) : null;
+  if (strip && strip.naturalWidth > 0) {
+    ctx.save();
+    const tileW = 512;
+    const tileH = Math.round((tileW * strip.naturalHeight) / strip.naturalWidth);
+    // The strip's surface sits at 16% of its height: line it up with the wave crest like the water pair.
+    const surfaceY = waterLevel + 1.5 - tileH * 0.16;
+    const lava = biome.isLavaLike;
+    const scrollSpeed = lava ? 9 : stripId === 'mist' ? 14 : 24;
+    const bobY = Math.sin(t * (lava ? 1.4 : 2.6)) * 3;
+    const scrollX = (t * scrollSpeed) % tileW;
+    const firstTileX = Math.floor((startX - tileW) / tileW) * tileW - scrollX;
+    ctx.globalAlpha = lava ? 0.92 : 0.84;
+    for (let tx = firstTileX; tx < endX + tileW; tx += tileW) {
+      ctx.drawImage(strip, tx, surfaceY + bobY, tileW + 1, tileH);
+    }
+    // Second, slower layer half a tile apart so the repeat never lines up and the surface shimmers.
+    const shimmer = (Math.sin(t * (lava ? 1.7 : 3.1)) + 1) * 0.5;
+    if (shimmer > 0.05) {
+      const backX = (t * scrollSpeed * -0.45) % tileW;
+      const firstBackX = Math.floor((startX - tileW) / tileW) * tileW + backX - tileW * 0.5;
+      ctx.globalAlpha = shimmer * (lava ? 0.38 : 0.3);
+      for (let tx = firstBackX; tx < endX + tileW; tx += tileW) {
+        ctx.drawImage(strip, tx, surfaceY - bobY * 0.7 + 3, tileW + 1, tileH);
+      }
+    }
+    ctx.restore();
+  }
+  const fluidKind: 'water' | null = stripId || biome.isLavaLike ? null : 'water';
   if (fluidKind) {
     const f0 = assetLoader.getFluidFrame(fluidKind, 0);
     const f1 = assetLoader.getFluidFrame(fluidKind, 1);
@@ -357,7 +381,7 @@ export function drawFluid(
       ctx.save();
       const tileW = 256;
       const tileH = 74;
-      const scrollSpeed = fluidKind === 'acid' ? 18 : 34;
+      const scrollSpeed = 34;
       const scrollX = (t * scrollSpeed) % tileW;
       const bobY = Math.sin(t * 2.6) * 3;
       const blend = (Math.sin(t * 3.8) + 1) * 0.5;
