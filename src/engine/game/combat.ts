@@ -662,11 +662,11 @@ export function applyHitToWorm(
       hit.effectivenessCategory === 'super' ? 1.18 : 0.92,
     );
   } else if (hit.effectivenessCategory === 'super') {
-    engine.emitFloatingText(target.x, target.y - 44, '⚡ ¡SÚPER EFICAZ! ×2', '#4ADE80', 1.22);
+    engine.emitFloatingText(target.x, target.y - 44, `⚡ ¡SÚPER EFICAZ! ×${hit.typeMultiplier}`, '#4ADE80', 1.22);
   } else if (hit.effectivenessCategory === 'weak') {
-    engine.emitFloatingText(target.x, target.y - 44, '↓ Poco eficaz ×0.5', '#94A3B8', 0.92);
+    engine.emitFloatingText(target.x, target.y - 44, `↓ Poco eficaz ×${hit.typeMultiplier}`, '#94A3B8', 0.92);
   } else if (hit.effectivenessCategory === 'immune') {
-    engine.emitFloatingText(target.x, target.y - 44, '🚫 ¡INMUNE!', '#E2E8F0', 1.1);
+    engine.emitFloatingText(target.x, target.y - 44, `Resiste ×${hit.typeMultiplier}`, '#E2E8F0', 1.1);
   }
 
   if (hit.passiveTriggered) {

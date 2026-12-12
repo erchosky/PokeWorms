@@ -1,5 +1,6 @@
 import { memo, RefObject, Suspense, useEffect, useRef } from 'react';
 import { WeaponId } from '../../data/weapons';
+import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState } from '../../engine/types';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
@@ -59,10 +60,10 @@ export const MatchHudLayer = memo(function MatchHudLayer({
 
   // Auto-close Arsenal when local player loses turn control
   useEffect(() => {
-    if (!isLocalPlayersTurn && arsenalOpen) {
+    if (arsenalOpen && (!isLocalPlayersTurn || !hud?.phase || !canSwitchWeapon(hud.phase))) {
       setArsenalOpen(false);
     }
-  }, [isLocalPlayersTurn, arsenalOpen, setArsenalOpen]);
+  }, [isLocalPlayersTurn, arsenalOpen, setArsenalOpen, hud?.phase]);
 
   // "¡Es tu turno!" alert: audio chime + mobile vibrate + flashing document.title!
   const prevTurnActiveRef = useRef(false);
@@ -103,6 +104,7 @@ export const MatchHudLayer = memo(function MatchHudLayer({
   return (
     <>
       <GameHUD
+        unlockAllTurn1={unlockAllTurn1}
         hud={hud}
         minimapRef={minimapRef}
         fpsRef={fpsRef}

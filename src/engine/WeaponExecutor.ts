@@ -127,21 +127,9 @@ export class WeaponExecutor {
     }
   }
 
-  fireChargedWeapon(
-    host: WeaponHostContext,
-    worm: WormEntity,
-    team: TeamState,
-    power: number,
-  ): boolean {
+  /** Build a detached projectile. Practice can step it without spending ammo or advancing IDs. */
+  static createChargedProjectile(worm: WormEntity, team: TeamState, safePower: number, id: string): ProjectileEntity {
     const weapon = getWeaponById(team.selectedWeapon);
-    if (!WeaponExecutor.hasAmmo(team, weapon.id)) return false;
-
-    const safePower = Number.isFinite(power) ? Math.max(0.05, Math.min(1, power)) : 0.5;
-    if (!Number.isFinite(worm.aimAngle)) worm.aimAngle = 0.35;
-
-    WeaponExecutor.consumeAmmo(team, weapon.id);
-    host.setLastShotNoRetreat(Boolean(weapon.noRetreat));
-
     const { dirX, dirY, worldAngle } = WeaponExecutor.getAimVector(worm);
     const minSpeed = weapon.minSpeed ?? 220;
     const maxSpeed = weapon.maxSpeed ?? 860;
@@ -168,8 +156,8 @@ export class WeaponExecutor {
       ? team.grenadeFuse
       : weapon.defaultFuse ?? 0;
 
-    const proj: ProjectileEntity = {
-      id: host.nextId('proj'),
+    return {
+      id,
       weaponId: weapon.id,
       kind,
       ownerWormId: worm.id,
@@ -204,7 +192,25 @@ export class WeaponExecutor {
       bounces: 0,
       perfectShot: isPerfectShot,
     };
+  }
 
+  fireChargedWeapon(
+    host: WeaponHostContext,
+    worm: WormEntity,
+    team: TeamState,
+    power: number,
+  ): boolean {
+    const weapon = getWeaponById(team.selectedWeapon);
+    if (!WeaponExecutor.hasAmmo(team, weapon.id)) return false;
+
+    const safePower = Number.isFinite(power) ? Math.max(0.05, Math.min(1, power)) : 0.5;
+    if (!Number.isFinite(worm.aimAngle)) worm.aimAngle = 0.35;
+
+    WeaponExecutor.consumeAmmo(team, weapon.id);
+    host.setLastShotNoRetreat(Boolean(weapon.noRetreat));
+
+    const proj = WeaponExecutor.createChargedProjectile(worm, team, safePower, host.nextId('proj'));
+    const { x: muzzleX, y: muzzleY, perfectShot: isPerfectShot } = proj;
     if (isPerfectShot) {
       host.emitEvent({ type: 'perfect_shot', x: worm.x, y: worm.y - 18, weaponId: weapon.id });
       host.emitFloatingText(worm.x, worm.y - 46, '✨ ¡DISPARO PERFECTO! +15%', '#FACC15', 1.12);

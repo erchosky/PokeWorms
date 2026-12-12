@@ -188,6 +188,25 @@ describe('UI Components (jsdom)', () => {
     expect(el.textContent).toContain('↓×0.6');
   });
 
+  it('does not label a remote human as CPU or offer the arsenal during their shot', () => {
+    useGameStore.setState({ photoMode: false });
+    const engine = new GameEngine(createPracticeConfig());
+    const el = mount(React.createElement(GameHUD, {
+      hud: { ...engine.getHudSnapshot(), phase: 'ACTION_ACTIVE', activeTeamController: 'human' },
+      canControlOverride: false,
+      minimapRef: { current: null },
+      fpsRef: { current: null },
+      onMinimapClick: vi.fn(),
+      onCenterCamera: vi.fn(),
+      onSetFuse: vi.fn(),
+      onToggleAirstrikeDir: vi.fn(),
+      onTouchInput: vi.fn(),
+      onResetInputs: vi.fn(),
+    }));
+    expect(el.textContent).not.toContain('(CPU)');
+    expect(el.querySelector<HTMLButtonElement>('[aria-label*="abrir arsenal"]')?.disabled).toBe(true);
+  });
+
   it('renders GameHUD without a Turn-1 controls bar, with Repeat Last Shot button, and Photo Mode toolbar', () => {
     useGameStore.setState({
       photoMode: false,

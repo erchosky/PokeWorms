@@ -1,10 +1,11 @@
 import { usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
+import { drawPracticeArc } from './canvas/practiceArc';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
 import { Reflection } from './canvas/reflection';
 import { BiomeId, getBiomeById } from '../data/biomes';
-import { getTypeEffectiveness } from '../data/typeChart';
+import { getTypeEffectiveness, TYPE_META } from '../data/typeChart';
 import { getWeaponById, type WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
 import { GameEngine } from '../engine/GameEngine';
@@ -480,7 +481,9 @@ export class CanvasRenderer {
 
     // 6b. Ghost Shot (Tiro Fantasma): draw previous shot trajectory in translucent grey!
     if (showAim && activeTeam && activeTeam.controller === 'human' && !fogHidesGuide) {
-      const ghost = activeWorm?.lastShot ?? activeTeam.lastShot;
+      const preview = engine.config.practice && activeWorm?.isCharging && selectedWeaponDef?.chargeable;
+      if (preview) drawPracticeArc(ctx, engine, activeWorm, activeTeam);
+      const ghost = preview ? null : activeWorm?.lastShot ?? activeTeam.lastShot;
       if (ghost && ghost.points.length >= 2) {
         worldDraw.drawGhostShot(ctx, ghost);
       }
@@ -561,6 +564,7 @@ export class CanvasRenderer {
       opts.hdSprite = ultra && (isActive || detail >= 1.65)
         ? this.hd.get(worm.skinId, opts.shiny, detail >= (isActive ? 2.1 : 3.8)) : undefined;
       opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
+      if (engine.config.practice && !isOwnWorm) opts.name = TYPE_META[worm.type].label;
       opts.ownerName = worm.ownerName;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);
@@ -579,7 +583,8 @@ export class CanvasRenderer {
       );
       opts.aimedAt = Boolean(worm.aimedAt);
       opts.overheadScale = overheadScale;
-      opts.effectivenessHint = effHint;
+      opts.effectivenessHint = effHint && engine.config.practice
+        ? { ...effHint, label: effHint.label.split(' ')[0] } : effHint;
 
       WormRenderer.drawWorm(ctx, opts);
 
@@ -604,6 +609,7 @@ export class CanvasRenderer {
           activeTeam.controller === 'human' &&
           !fogHidesGuide &&
           selectedWeaponDef &&
+          !(engine.config.practice && worm.isCharging) &&
           selectedWeaponDef.blastRadius >= 24 &&
           !selectedWeaponDef.requiresTargetClick &&
           (selectedWeaponDef.gravityScale ?? 1) <= 0.35
@@ -694,7 +700,7 @@ export class CanvasRenderer {
       const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
       for (let i = 0; i < engine.speechBubbles.length; i++) {
         const b = engine.speechBubbles[i];
-        if (hideBanter && !b.ownerPlayerId) continue;
+        if ((hideBanter || engine.config.practice) && !b.ownerPlayerId) continue;
         if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
         if (WormRenderer.speechBubbleAlpha(b) <= 0.02) continue;
         const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;

@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
+  Crosshair,
   Gift,
   Globe,
   GraduationCap,
@@ -48,6 +49,7 @@ export function MainMenu() {
   const startQuickMatch = useGameStore((s) => s.startQuickMatch);
   const resumeSavedLocalMatch = useGameStore((s) => s.resumeSavedLocalMatch);
   const startDailyChallenge = useGameStore((s) => s.startDailyChallenge);
+  const startPractice = useGameStore((s) => s.startPractice);
   const startTutorial = useGameStore((s) => s.startTutorial);
   const tutorialDone = useMemo(() => hasCompletedTutorial(), []);
   const setScreen = useGameStore((s) => s.setScreen);
@@ -257,13 +259,19 @@ export function MainMenu() {
                 </div>
 
                 {/* Secondary navigation */}
-                <div className="lobby-nav grid grid-cols-4 gap-1.5">
+                <div className="lobby-nav grid grid-cols-5 gap-1.5">
                   <NavButton
                     icon={<GraduationCap className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />}
                     label={tr('menu.tutorial', language)}
                     badge={!tutorialDone ? '1 min' : undefined}
                     onClick={launch(startTutorial)}
                     title="Tutorial jugable de 1 minuto"
+                  />
+                  <NavButton
+                    icon={<Crosshair className="text-cyan-300" aria-hidden="true" />}
+                    label={language === 'en' ? 'Practice' : 'Práctica'}
+                    title={language === 'en' ? 'Hit three targets with unlimited ammo' : 'Acierta a tres blancos con munición infinita'}
+                    onClick={launch(startPractice)}
                   />
                   <NavButton
                     icon={<BookOpen className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />}

@@ -1,7 +1,11 @@
+import type { ElementType } from '../data/typeChart';
 import { create } from 'zustand';
 import { TUTORIAL_STEPS, TutorialStepDef } from '../data/tutorial';
 
 interface TutorialStoreState {
+  practiceHits: readonly ElementType[];
+  hitTarget: (type: ElementType) => void;
+  resetTargets: () => void;
   /** Steps for this run (depends on the device: see getTutorialSteps). */
   steps: readonly TutorialStepDef[];
   /** Index into `steps` of the step being played. */
@@ -20,6 +24,10 @@ interface TutorialStoreState {
 }
 
 export const useTutorialStore = create<TutorialStoreState>((set) => ({
+  practiceHits: [],
+  hitTarget: (type) => set((s) => s.practiceHits.includes(type)
+    ? s : { practiceHits: [...s.practiceHits, type] }),
+  resetTargets: () => set({ practiceHits: [] }),
   steps: TUTORIAL_STEPS,
   stepIndex: 0,
   stepJustCleared: false,
