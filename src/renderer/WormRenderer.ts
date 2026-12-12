@@ -1,3 +1,6 @@
+import { characterLight, type CharacterFlash, type CharacterPass } from './characterLight';
+import type { BiomeId } from '../data/biomes';
+import type { TimeOfDay } from '../engine/types';
 import { characterMotion, drawSignature, paintCharacter, paintFlash } from './characterRig';
 import { finishedObject } from './spriteFinish';
 import { getHeldItemById, HeldItemId } from '../data/heldItems';
@@ -68,6 +71,10 @@ export interface WormDrawOptions {
   /** Shiny (variocolor) palette: cosmetic only, earned through creature mastery. */
   shiny?: boolean;
   hdSprite?: HTMLCanvasElement;
+  biome?: BiomeId;
+  daylight?: TimeOfDay;
+  flashes?: readonly CharacterFlash[];
+  shader?: CharacterPass;
 }
 
 const OUTLINE = '#141416';
@@ -457,13 +464,18 @@ export class WormRenderer {
     if (sprite) {
       const drawX = -drawSize * 0.5;
       const drawY = 17 - drawSize;
-      paintCharacter(ctx, sprite, skin, motion, drawX, drawY, drawSize);
+      const angle = isFlying || opts.skidding ? opts.airSpinAngle
+        : (pose.flip ?? 0) + opts.slopeAngle * .8 + extraTilt;
+      const light = opts.biome && opts.daylight && opts.flashes
+        ? characterLight(opts.biome, opts.daylight, opts.x, opts.y, opts.facing, angle,
+          opts.flashes, opts.isCharging ? opts.chargeRatio ?? 0 : 0) : undefined;
+      paintCharacter(ctx, sprite, skin, motion, drawX, drawY, drawSize, light, opts.shader);
 
       if (!opts.shiny && !isDying) drawSignature(ctx, opts.skinId, motion, drawX, drawY, drawSize);
       const showFlash = hurtTimer > 0 || (isDying && Math.sin(t * 36) > 0);
       if (showFlash) {
         paintFlash(ctx, sprite, drawX, drawY, drawSize,
-          isDying ? .75 : Math.min(.85, hurtTimer * 1.8));
+          isDying ? .75 : Math.min(.85, hurtTimer * 1.8) * (1 - .6 * (light?.power ?? 0)));
       }
     } else {
       WormRenderer.drawFallbackSilhouette(ctx, skin.visuals.bodyColor, skin.visuals.bellyColor);

@@ -1,3 +1,4 @@
+import { sameLighting, type CharacterLight, type CharacterPass } from './characterLight';
 import type { PokemonSkinDef, PokemonSkinId } from '../data/pokemonSkins';
 import type { WormDrawOptions } from './WormRenderer';
 
@@ -79,6 +80,9 @@ export function characterMotion(skin: PokemonSkinDef, opts: WormDrawOptions, sle
   const lids = hurt || sleeping > .6 ? 1 : Math.min(1, blink * 1.9);
   return {
     inhale, run, lids, time, phase,
+    expression: hurt ? 'hurt' : victory ? 'joy' : opts.isCharging ? 'focus'
+      : opts.aimedAt || (opts.hp > 0 && opts.hp <= opts.maxHp * .25) ? 'worry' : 'idle',
+    intensity: opts.isCharging ? .55 + charge * .45 : 1,
     // Passive bodies update more slowly, with staggered ticks to spread the cost.
     tick: Math.floor(time * (opts.motionFps ?? (run || jumping || opts.isActive ? 60 : 24)) + phase),
     key: opts.wormId,
@@ -143,6 +147,8 @@ interface Puppet {
   points: Float32Array;
   size: number;
   lastPose?: CharacterMotion;
+  lastLight?: CharacterLight;
+  usedShader?: boolean;
   lidColor?: string;
 }
 const puppets = new WeakMap<HTMLCanvasElement, Puppet | null>();
@@ -168,7 +174,7 @@ function prepare(canvas: HTMLCanvasElement): Puppet | null {
 
 // Interpolate source coordinates across a cell with two additions per pixel.
 // Source pixels are read once and the same output buffer is reused for every pose.
-function sample({ source, frame, points, size, ctx }: Puppet) {
+function sample({ frame, points, size, ctx }: Puppet, source: Uint8ClampedArray) {
   const cell = size / CELLS;
   const scale = size / 200;
   const out = frame.data;
@@ -284,9 +290,76 @@ export function paintFlash(
   g.globalAlpha = prev;
 }
 
+// Keep expressions on the artist's eye anchors. Armour and lenses have a zero radius.
+function drawExpression(g: CanvasRenderingContext2D, eye: Eye, far: boolean, pose: CharacterMotion, tone: string) {
+  const [x, y, rx, ry] = eye;
+  if (!rx) return;
+  const closed = pose.expression === 'joy' || pose.expression === 'hurt';
+  if (!closed && pose.lids > .06) drawLid(g, eye, pose.lids, tone);
+  if (pose.expression === 'idle' || (!closed && pose.lids > .6)) return;
+  g.save();
+  g.translate(x, y);
+  if (far) g.scale(-1, 1);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(2, Math.min(3.6, ry * .42));
+  g.strokeStyle = '#21142d';
+  g.fillStyle = tone;
+  if (closed) {
+    g.beginPath();
+    g.ellipse(0, 0, rx + 1, ry + 1, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    if (pose.expression === 'joy') {
+      g.moveTo(-rx, ry * .25);
+      g.quadraticCurveTo(0, -ry, rx, ry * .25);
+    } else {
+      g.moveTo(-rx * .78, -ry * .58);
+      g.lineTo(rx * .65, 0);
+      g.lineTo(-rx * .78, ry * .58);
+    }
+    g.stroke();
+  } else {
+    const focus = pose.expression === 'focus';
+    const slope = (focus ? .5 : -.36) * pose.intensity * ry;
+    g.beginPath();
+    g.moveTo(-rx, -ry * .78 - slope);
+    g.quadraticCurveTo(0, -ry * (focus ? .8 : 1.22), rx * .9, -ry * .78 + slope);
+    g.stroke();
+  }
+  g.restore();
+}
+
+// Tint only the isolated sprite when the GPU is unavailable.
+function tintFallback(ctx: CanvasRenderingContext2D, light: CharacterLight) {
+  const side = ctx.canvas.width;
+  const rgb = (color: readonly number[], alpha: number) =>
+    `rgba(${color.map(v => Math.round(v * 255)).join(',')},${alpha})`;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const wash = ctx.createLinearGradient(0, 0, 0, side);
+  wash.addColorStop(0, rgb(light.sky, .14));
+  wash.addColorStop(.52, 'rgba(0,0,0,0)');
+  wash.addColorStop(1, rgb(light.ground, .26));
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, side, side);
+  if (light.power > 0) {
+    const [dx, dy] = light.direction;
+    const k = .48 / Math.max(1, Math.hypot(dx, dy));
+    const x = side * (.5 + dx * k), y = side * (.5 + dy * k);
+    const flash = ctx.createRadialGradient(x, y, 0, x, y, side);
+    flash.addColorStop(0, rgb(light.flash, light.power * .88));
+    flash.addColorStop(1, rgb(light.flash, 0));
+    ctx.fillStyle = flash;
+    ctx.fillRect(0, 0, side, side);
+  }
+  ctx.restore();
+}
+
 export function paintCharacter(
   g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
   skin: PokemonSkinDef, pose: CharacterMotion, x: number, y: number, size: number,
+  light?: CharacterLight, shader?: CharacterPass,
 ) {
   if (!(sprite instanceof HTMLCanvasElement)) {
     g.drawImage(sprite, x, y, size, size);
@@ -301,17 +374,24 @@ export function paintCharacter(
     g.drawImage(sprite, x, y, size, size);
     return;
   }
-  if (rig.lastPose && rig.lastPose.tick === pose.tick && rig.lastPose.key === pose.key
-    && rig.lastPose.staticFrame === pose.staticFrame) {
-    pose = rig.lastPose;
+  const last = rig.lastPose;
+  const prev = rig.lastLight;
+  const samePose = last && last.tick === pose.tick && last.key === pose.key
+    && last.staticFrame === pose.staticFrame && last.expression === pose.expression;
+  if (samePose && sameLighting(prev, light) && rig.usedShader === Boolean(shader)) {
+    pose = last;
   } else {
     articulate(rig.points, skin.id, pose);
-    sample(rig);
+    const lit = light && shader?.paint(sprite, rig.source, light);
+    sample(rig, lit ?? rig.source);
+    if (light && !lit) tintFallback(rig.ctx, light);
+    rig.usedShader = Boolean(shader);
     rig.lastPose = pose;
+    rig.lastLight = light;
   }
   const pad = size / CELLS;
   g.drawImage(rig.ctx.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
-  if (pose.lids > .06) {
+  if (pose.lids > .06 || pose.expression !== 'idle') {
     const [eye, far] = faces[skin.id];
     const [cx, cy] = eye;
     g.save();
@@ -321,8 +401,8 @@ export function paintCharacter(
     g.rotate(pose.nod);
     g.translate(-cx, -cy);
     rig.lidColor ??= templeColor(rig, eye, skin.visuals.bodyColor);
-    drawLid(g, eye, pose.lids, rig.lidColor);
-    if (far) drawLid(g, far, pose.lids, rig.lidColor);
+    drawExpression(g, eye, false, pose, rig.lidColor);
+    if (far) drawExpression(g, far, true, pose, rig.lidColor);
     g.restore();
   }
 }

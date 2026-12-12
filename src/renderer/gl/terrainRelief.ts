@@ -1,3 +1,4 @@
+import { CharacterShader } from './characterShader';
 import type { BiomeId } from '../../data/biomes';
 import {
   CanvasTexture, Mesh, NearestFilter, NoBlending, OrthographicCamera,
@@ -105,6 +106,14 @@ export class TerrainRelief {
   private biome?: BiomeId;
   private light?: TimeOfDay;
   private broken = false;
+  private characters?: CharacterShader;
+
+  clearCharacterMaps() { this.characters?.clearMaps(); }
+
+  characterPass() {
+    if (this.broken || this.renderer.getContext().isContextLost()) return;
+    return this.characters ??= new CharacterShader(this.renderer);
+  }
 
   constructor(private readonly raw: HTMLCanvasElement, context: WebGL2RenderingContext) {
     this.output = surface(raw.width, raw.height);
@@ -113,6 +122,7 @@ export class TerrainRelief {
     quad.frustumCulled = false;
     this.scene.add(quad);
     this.renderer = new WebGLRenderer({ canvas: context.canvas, context, premultipliedAlpha: false });
+    this.renderer.setClearAlpha(0);
     this.renderer.setSize(TILE, TILE, false);
     this.renderer.setScissorTest(true);
     this.renderer.debug.onShaderError = () => { this.broken = true; };
@@ -162,6 +172,7 @@ export class TerrainRelief {
   }
 
   dispose() {
+    this.characters?.dispose();
     this.small.texture.dispose();
     this.large.texture.dispose();
     this.geometry.dispose();

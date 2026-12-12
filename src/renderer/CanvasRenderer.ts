@@ -1,3 +1,4 @@
+import type { CharacterFlash } from './characterLight';
 import { usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { drawPracticeArc } from './canvas/practiceArc';
@@ -53,7 +54,7 @@ export class CanvasRenderer {
   overheadMode: 'always' | 'aiming' = 'always';
   tombstoneStyle: TombstoneStyle = 'pokeball';
   shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma' = 'classic';
-  lightFlashes: { x: number; y: number; r: number; life: number; maxLife: number; color: string }[] = [];
+  lightFlashes: CharacterFlash[] = [];
   bgTimeOfDay: TimeOfDay = 'day';
   private lastTrailEmit = new Map<string, number>();
   teamColorMap = new Map<string, string>();
@@ -227,6 +228,8 @@ export class CanvasRenderer {
 
   private releaseUltra() {
     this.reflection.dispose();
+    this.terrainVisuals.finish.clearCharacterMaps();
+    this.wormDrawOpts.shader = undefined;
     this.hd.clear();
     this.wormDrawOpts.hdSprite = undefined;
     this.ultraScene = undefined;
@@ -490,6 +493,11 @@ export class CanvasRenderer {
     }
 
     const opts = this.wormDrawOpts;
+    const lit = usesRelief(this.particles.graphicsQuality) && !engine.config.demoMode;
+    opts.biome = lit ? biome.id : undefined;
+    opts.daylight = engine.timeOfDay;
+    opts.flashes = this.lightFlashes;
+    opts.shader = lit ? this.terrainVisuals.finish.characterPass() : undefined;
     for (let i = 0; i < engine.worms.length; i++) {
       const worm = engine.worms[i];
       if (!worm.alive) continue;
