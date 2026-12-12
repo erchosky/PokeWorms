@@ -32,7 +32,7 @@ import {
   getTrainerTitle,
   getUnlockedOfflineSkins,
 } from '../data/progression';
-import { hasCompletedTutorial } from '../data/tutorial';
+import { bestPracticeStars, hasCompletedTutorial } from '../data/tutorial';
 import { loadLocalMatch } from '../engine/MatchPersistence';
 import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
@@ -51,6 +51,7 @@ export function MainMenu() {
   const startDailyChallenge = useGameStore((s) => s.startDailyChallenge);
   const startPractice = useGameStore((s) => s.startPractice);
   const startTutorial = useGameStore((s) => s.startTutorial);
+  const practiceBest = useMemo(() => bestPracticeStars(), []);
   const tutorialDone = useMemo(() => hasCompletedTutorial(), []);
   const setScreen = useGameStore((s) => s.setScreen);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
@@ -271,6 +272,7 @@ export function MainMenu() {
                     icon={<Crosshair className="text-cyan-300" aria-hidden="true" />}
                     label={language === 'en' ? 'Practice' : 'Práctica'}
                     title={language === 'en' ? 'Hit three targets with unlimited ammo' : 'Acierta a tres blancos con munición infinita'}
+                    badge={practiceBest ? `${practiceBest}/3 ★` : undefined}
                     onClick={launch(startPractice)}
                   />
                   <NavButton

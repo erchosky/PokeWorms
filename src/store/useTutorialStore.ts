@@ -1,10 +1,11 @@
 import type { ElementType } from '../data/typeChart';
 import { create } from 'zustand';
-import { TUTORIAL_STEPS, TutorialStepDef } from '../data/tutorial';
+import { PRACTICE_DUMMY_TYPES, recordPracticeStars, TUTORIAL_STEPS, TutorialStepDef } from '../data/tutorial';
 
 interface TutorialStoreState {
   practiceHits: readonly ElementType[];
-  hitTarget: (type: ElementType) => void;
+  practiceStars: readonly ElementType[];
+  hitTarget: (type: ElementType, superEffective?: boolean) => void;
   resetTargets: () => void;
   /** Steps for this run (depends on the device: see getTutorialSteps). */
   steps: readonly TutorialStepDef[];
@@ -25,9 +26,19 @@ interface TutorialStoreState {
 
 export const useTutorialStore = create<TutorialStoreState>((set) => ({
   practiceHits: [],
-  hitTarget: (type) => set((s) => s.practiceHits.includes(type)
-    ? s : { practiceHits: [...s.practiceHits, type] }),
-  resetTargets: () => set({ practiceHits: [] }),
+  practiceStars: [],
+  hitTarget: (type, superEffective) => set((s) => {
+    if (!PRACTICE_DUMMY_TYPES.some(target => target === type)) return s;
+    const hit = s.practiceHits.includes(type);
+    const star = superEffective && !s.practiceStars.includes(type);
+    if (hit && !star) return s;
+    if (star) recordPracticeStars(s.practiceStars.length + 1);
+    return {
+      practiceHits: hit ? s.practiceHits : [...s.practiceHits, type],
+      practiceStars: star ? [...s.practiceStars, type] : s.practiceStars,
+    };
+  }),
+  resetTargets: () => set({ practiceHits: [], practiceStars: [] }),
   steps: TUTORIAL_STEPS,
   stepIndex: 0,
   stepJustCleared: false,

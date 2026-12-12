@@ -202,7 +202,7 @@ export function MatchView() {
         if (activeMatchConfig.practice && ev.type === 'damage' && (ev.value ?? 0) > 0) {
           const target = engine.worms.find(w => w.id === ev.wormId);
           if (target && target.teamId !== engine.getTutorialHumanTeamId()) {
-            useTutorialStore.getState().hitTarget(target.type);
+            useTutorialStore.getState().hitTarget(target.type, ev.effectiveness === 'super');
           }
         }
         if (ev.type === 'weather_change') {
@@ -784,6 +784,7 @@ export function MatchView() {
         ai: engine.isActiveWormAI() ? engine.ai.plan : null,
         charge: engine.getActiveWorm()?.chargeRatio,
         weapon: engine.getActiveTeam()?.selectedWeapon,
+        practiceStars: engine.config.practice ? useTutorialStore.getState().practiceStars : undefined,
         practiceHits: engine.config.practice ? useTutorialStore.getState().practiceHits : undefined,
         coordinates: 'world px, top left origin, right +x, down +y',
         wind: engine.wind, water: engine.waterLevel,
@@ -995,7 +996,7 @@ export function MatchView() {
       )}
 
       <Suspense fallback={null}>
-        {activeMatchConfig?.tutorial && <TutorialOverlay />}
+        {activeMatchConfig?.tutorial && <TutorialOverlay onSelectWeapon={handleSelectWeapon} />}
 
         {pauseOpen && (
           <PauseModal

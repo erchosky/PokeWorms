@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createPracticeConfig } from '../src/data/tutorial';
-import { WEAPONS } from '../src/data/weapons';
+import { getTypeEffectiveness } from '../src/data/typeChart';
+import { createPracticeConfig, PRACTICE_COUNTERS, PRACTICE_DUMMY_TYPES } from '../src/data/tutorial';
+import { getWeaponById, WEAPONS } from '../src/data/weapons';
 import { GameEngine } from '../src/engine/GameEngine';
 import { FIXED_DT } from '../src/engine/types';
 import { practiceArc } from '../src/renderer/canvas/practiceArc';
@@ -48,6 +49,33 @@ describe('Free practice', () => {
       expect(arc.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
       expect(JSON.stringify([engine.worms, engine.teams, engine.projectiles])).toBe(before);
     }
+  });
+
+  it('offers an effective, usable weapon for each target', () => {
+    const engine = training();
+    for (const type of PRACTICE_DUMMY_TYPES) {
+      const weapon = getWeaponById(PRACTICE_COUNTERS[type]);
+      expect(engine.selectWeapon(weapon.id)).toBe(true);
+      expect(weapon.baseDamage).toBeGreaterThan(0);
+      expect(getTypeEffectiveness(weapon.type, type).category).toBe('super');
+    }
+  });
+
+  it('upgrades prior hits to stars once per dummy, and clears both on retry', () => {
+    const { resetTargets, hitTarget } = useTutorialStore.getState();
+    resetTargets();
+    hitTarget('grass', false);
+    hitTarget('ghost', true);
+    expect(useTutorialStore.getState().practiceStars).toEqual([]);
+    for (const type of PRACTICE_DUMMY_TYPES) {
+      hitTarget(type, true);
+      hitTarget(type, true);
+      hitTarget(type, false);
+    }
+    expect(useTutorialStore.getState().practiceHits).toEqual(PRACTICE_DUMMY_TYPES);
+    expect(useTutorialStore.getState().practiceStars).toEqual(PRACTICE_DUMMY_TYPES);
+    resetTargets();
+    expect(useTutorialStore.getState().practiceStars).toEqual([]);
   });
 
   it('counts unique targets and supports another attempt', () => {

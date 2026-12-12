@@ -307,6 +307,29 @@ export function createPracticeConfig(playerSkinId?: PokemonSkinId): MatchConfig 
   };
 }
 
+export const PRACTICE_COUNTERS: Record<typeof PRACTICE_DUMMY_TYPES[number], WeaponId> = {
+  grass: 'flamethrower', fire: 'hydro_pump', water: 'thunder',
+};
+
+const STAR_KEY = 'pokeworms_practice_best_v1';
+
+export function bestPracticeStars() {
+  try {
+    const value = Number(globalThis.localStorage?.getItem(STAR_KEY));
+    return Number.isInteger(value) && value > 0 && value <= PRACTICE_DUMMY_TYPES.length ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordPracticeStars(count: number) {
+  try {
+    if (count > bestPracticeStars()) globalThis.localStorage?.setItem(STAR_KEY, String(count));
+  } catch {
+    // Progress in the current run still works in private browsing.
+  }
+}
+
 const TUTORIAL_DONE_KEY = 'pokeworms_tutorial_done_v1';
 
 export function hasCompletedTutorial(): boolean {
