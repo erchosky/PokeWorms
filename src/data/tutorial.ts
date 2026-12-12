@@ -281,7 +281,7 @@ export function createTutorialConfig(cast?: { playerSkinId: PokemonSkinId; dummy
 }
 
 /** One training dummy per lesson type: Grass (weak to Fire), Fire (weak to Water), Water (weak to Grass/Electric). */
-const PRACTICE_DUMMY_TYPES = ['grass', 'fire', 'water'] as const;
+export const PRACTICE_DUMMY_TYPES = ['grass', 'fire', 'water'] as const;
 
 /**
  * Free practice: the tutorial island with every weapon (infinite), no timer and three dummies

@@ -16,7 +16,7 @@ import {
 import { CombatResolver } from '../CombatResolver';
 import { applyWormWalkStep } from '../MovementPhysics';
 import { Physics } from '../Physics';
-import { InputState, TeamState, WORLD_WIDTH, WORM_HALF_H, WormEntity } from '../types';
+import { CHARGE_PER_SECOND, InputState, TeamState, WORLD_WIDTH, WORM_HALF_H, WormEntity } from '../types';
 import { WeaponExecutor } from '../WeaponExecutor';
 import type { GameEngine } from '../GameEngine';
 import * as combatSys from './combat';
@@ -70,7 +70,7 @@ export function processWormControls(
       return;
     }
     worm.isCharging = true;
-    worm.chargeRatio = Math.min(1, worm.chargeRatio + dt * 0.92);
+    worm.chargeRatio = Math.min(1, worm.chargeRatio + dt * CHARGE_PER_SECOND);
     if (
       input.fireJustReleased ||
       !input.fireHeld ||

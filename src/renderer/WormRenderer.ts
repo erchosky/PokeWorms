@@ -376,11 +376,11 @@ export class WormRenderer {
           // Sits above the name plate, so it grows with it (same pivot just above the head)
           if (scaleOverhead) {
             ctx.save();
-            ctx.translate(0, -21);
+            ctx.translate(0, -33);
             ctx.scale(overheadScale, overheadScale);
             ctx.translate(0, 16);
           }
-          ctx.drawImage(badge.canvas, -badge.w * 0.5, -80 - (hasOwnerLine ? 12 : 0), badge.w, badge.h);
+          ctx.drawImage(badge.canvas, -badge.w * 0.5, -87 - (hasOwnerLine ? 14 : 0), badge.w, badge.h);
           if (scaleOverhead) ctx.restore();
         }
       }

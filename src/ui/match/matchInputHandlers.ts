@@ -1,6 +1,7 @@
 import { getWeaponById, quickSlotOrder } from '../../data/weapons';
 import { GameEngine } from '../../engine/GameEngine';
 import { isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
+import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState } from '../../engine/types';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
 import type { CanvasRenderer } from '../../renderer/CanvasRenderer';
@@ -31,6 +32,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   const { engine, renderer, canvas, isOnline, onlineClient, canControlNow, sendOrSetInput, getCanvasRect } =
     deps;
 
+  const canEquip = () => canControlNow() && canSwitchWeapon(engine.turnMachine.phase);
   let audioUnlockedOnce = false;
   const ensureAudioUnlocked = () => {
     if (!audioUnlockedOnce) {
@@ -82,8 +84,9 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     if (matchesActionKey(e.code, 'arsenal', bindings)) {
       if (store.pauseOpen || store.typeChartOpen) return;
       e.preventDefault();
+      if (e.repeat) return;
       if (store.arsenalOpen) store.setArsenalOpen(false);
-      else if (canControlNow()) store.setArsenalOpen(true);
+      else if (canEquip()) store.setArsenalOpen(true);
       return;
     }
 
@@ -135,11 +138,11 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       engine.centerCameraOnActiveWorm();
     } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
       if (!e.repeat) engine.repeatLastShot();
-    } else if (code === 'KeyQ' && canControlNow()) {
+    } else if (code === 'KeyQ' && canEquip() && !e.repeat) {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent('pokeworms:toggle-favorites'));
     } else if (/^Digit[1-9]$/.test(code)) {
-      if (canControlNow()) {
+      if (canEquip()) {
         const num = Number(code.slice(5));
         const selDef = activeTeamNow ? getWeaponById(activeTeamNow.selectedWeapon) : null;
         if (selDef?.configurableFuse && num <= 5) {
@@ -288,7 +291,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     e.preventDefault();
     const store = useGameStore.getState();
     if (store.pauseOpen || store.typeChartOpen) return;
-    if (canControlNow()) {
+    if (canEquip()) {
       store.setArsenalOpen(!store.arsenalOpen);
     }
   };

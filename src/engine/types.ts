@@ -8,6 +8,7 @@ import { WeatherId } from '../data/weather';
 export const WORLD_WIDTH = 2400;
 export const WORLD_HEIGHT = 1100;
 export const INITIAL_WATER_LEVEL = 980;
+export const CHARGE_PER_SECOND = 0.92;
 export const FIXED_DT = 1 / 60;
 export const GRAVITY = 520; // px/s^2
 export const WORM_WIDTH = 24;

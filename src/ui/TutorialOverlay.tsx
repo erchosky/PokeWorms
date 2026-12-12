@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Check, Crosshair, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
 import { POKEMON_SKINS } from '../data/pokemonSkins';
 import { getUnlockedOfflineSkins } from '../data/progression';
-import { resolveTutorialKey } from '../data/tutorial';
+import { TypeSpriteIcon } from './AssetIcons';
+import { getWeaponById } from '../data/weapons';
+import { PRACTICE_DUMMY_TYPES, resolveTutorialKey } from '../data/tutorial';
 import { isGamepadConnected, TOUCH_UI_QUERIES } from './inputMode';
 import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
@@ -54,22 +56,42 @@ export function TutorialOverlay() {
 /** Free practice: a slim banner with what you can do and a way out. */
 function PracticeBanner() {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
+  const hits = useTutorialStore(s => s.practiceHits);
+  const reset = useTutorialStore(s => s.resetTargets);
+  const english = useGameStore(s => s.language === 'en');
+  const charged = useGameStore(s => s.hud && getWeaponById(s.hud.selectedWeapon).chargeable);
+  const complete = hits.length === PRACTICE_DUMMY_TYPES.length;
+  const title = complete ? (english ? 'Challenge cleared' : 'Reto superado')
+    : (english ? 'Hit all three' : 'Acierta a los tres');
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] short:top-[4.5rem] z-30 flex justify-center px-3">
-      <div className="animate-fade-in-up pointer-events-auto w-full max-w-lg rounded-2xl tutorial-card comic-border px-3 py-1.5 bg-slate-950/94 text-white flex items-center justify-between gap-2">
-        <p className="min-w-0 text-xs font-bold leading-snug">
-          <span className="inline-flex items-center gap-1 font-black text-amber-300 mr-1">
-            <Crosshair className="w-3.5 h-3.5" aria-hidden="true" /> Práctica libre
-          </span>
-          Todas las armas son infinitas. Los muñecos (Planta, Fuego y Agua) se curan cada turno.
-        </p>
-        <button
-          type="button"
-          onClick={returnToMenu}
-          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-[2.25rem] rounded-lg text-xs font-black cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-200"
-          title="Salir de la práctica y volver al menú"
-        >
-          <X className="w-3.5 h-3.5" aria-hidden="true" /> Salir
+    <div className="pointer-events-none fixed inset-x-0 top-[3.5rem] short:top-[2.6rem] z-30 flex justify-center">
+      <div className="flex items-center gap-3 short:gap-2 rounded-2xl border border-cyan-300/50 bg-slate-950/95 shadow-lg px-3 py-1.5 text-white">
+        <div>
+          <p role="status" className="flex items-center gap-1 text-xs font-black text-amber-300">
+            {complete ? <Check size={16} /> : <Crosshair size={15} />} {title} · {hits.length}/3
+          </p>
+          <p className="text-[0.6875rem] font-bold text-sky-100 short:hidden">
+            {english ? 'Unlimited ammo' : 'Munición infinita'}
+            {charged && (english ? ' · Charge to see the arc' : ' · Carga para ver la trayectoria')}
+          </p>
+        </div>
+        <div className="flex gap-1.5">
+          {PRACTICE_DUMMY_TYPES.map(type => (
+            <span key={type} className={`relative rounded-full border-2 p-0.5 ${hits.includes(type) ? 'border-emerald-300 bg-emerald-900' : 'border-slate-600'}`}>
+              <TypeSpriteIcon type={type} size={19} decorative={false} />
+              {hits.includes(type) && <Check size={14} strokeWidth={4} className="absolute -bottom-1 -right-1 rounded-full bg-emerald-300 text-slate-950" />}
+            </span>
+          ))}
+        </div>
+        {hits.length > 0 && (
+          <button type="button" onClick={reset} title={english ? 'Reset targets' : 'Reiniciar contador'}
+            className="pointer-events-auto p-2 rounded-lg bg-cyan-900 hover:bg-cyan-700 cursor-pointer">
+            <RotateCcw size={16} />
+          </button>
+        )}
+        <button type="button" onClick={returnToMenu} title={english ? 'Exit practice' : 'Salir de la práctica'}
+          className="pointer-events-auto inline-flex items-center gap-1 p-2 rounded-lg text-xs font-black cursor-pointer bg-slate-800 hover:bg-slate-700">
+          <X size={15} /> {english ? 'Exit' : 'Salir'}
         </button>
       </div>
     </div>

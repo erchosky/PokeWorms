@@ -1,3 +1,4 @@
+import { canSwitchWeapon } from '../engine/TurnMachine';
 import { formatKeyCode } from '../engine/InputManager';
 import { memo, RefObject, useEffect, useRef, useState } from 'react';
 import {
@@ -279,6 +280,7 @@ function TouchJumpButton({ onTouchInput }: { onTouchInput: (patch: Partial<Input
 }
 
 interface GameHUDProps {
+  unlockAllTurn1?: boolean;
   hud: HudSnapshot;
   minimapRef: RefObject<HTMLCanvasElement | null>;
   fpsRef: RefObject<HTMLSpanElement | null>;
@@ -303,6 +305,7 @@ export const GameHUD = memo(function GameHUD({
   onMinimapClick,
   onCenterCamera,
   onSetFuse,
+  unlockAllTurn1 = false,
   onToggleAirstrikeDir,
   onSelectWeapon,
   onRepeatLastShot,
@@ -328,19 +331,21 @@ export const GameHUD = memo(function GameHUD({
   const photoFilter = useGameStore((s) => s.photoFilter);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
-  const [favWheelOpen, setFavWheelOpen] = useState(false);
+  const [favoritesTurn, setFavoritesTurn] = useState<number | null>(null);
+  const favWheelOpen = favoritesTurn === hud.turnCount && canSwitchWeapon(hud.phase);
   const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
   const turnCard = useTurnCard(hud);
   // Tutorial: its own guide card replaces the turn portrait
+  const practice = useGameStore(s => Boolean(s.activeMatchConfig?.practice));
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
 
   useEffect(() => {
-    const onToggleFav = () => setFavWheelOpen((v) => !v);
+    const onToggleFav = () => setFavoritesTurn(turn => turn === hud.turnCount ? null : hud.turnCount);
     window.addEventListener('pokeworms:toggle-favorites', onToggleFav);
     return () => {
       window.removeEventListener('pokeworms:toggle-favorites', onToggleFav);
     };
-  }, []);
+  }, [hud.turnCount]);
 
   // Show touch controls on touch/coarse-pointer devices or narrow screens (via matchMedia listener, zero resize spam!)
   const [showTouchControls, setShowTouchControls] = useState(false);
@@ -379,6 +384,7 @@ export const GameHUD = memo(function GameHUD({
     canControlOverride !== undefined
       ? canControlOverride
       : hud.activeTeamController === 'human' && !hud.activeWormBotControlled;
+  const canEquip = isHumanTurn && canSwitchWeapon(hud.phase);
   const canControl =
     isHumanTurn &&
     (hud.phase === 'PLAYER_CONTROL' ||
@@ -409,6 +415,10 @@ export const GameHUD = memo(function GameHUD({
   const weaponType = TYPE_META[weapon.type];
   const ammoCount = hud.activeTeamAmmo[weapon.id] ?? 0;
   const secondsDisplay = Math.ceil(hud.turnTimer);
+  const untimed = practice && (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING');
+  const clockText = untimed ? '∞' : secondsDisplay >= 60
+    ? `${Math.floor(secondsDisplay / 60)}:${String(secondsDisplay % 60).padStart(2, '0')}`
+    : secondsDisplay;
   const timerUrgent =
     (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING') &&
     secondsDisplay <= 5;
@@ -417,7 +427,7 @@ export const GameHUD = memo(function GameHUD({
   // active worm is close to fainting, or it is the team's last worm standing.
   const humanTurn = hud.activeTeamController === 'human';
   const activeTeamHud = hud.teams.find((tm) => tm.id === hud.activeTeamId);
-  const lastWormStanding = Boolean(activeTeamHud && activeTeamHud.aliveCount === 1 && hud.teams.length > 1);
+  const lastWormStanding = Boolean(!inTutorial && activeTeamHud && activeTeamHud.aliveCount === 1 && hud.teams.length > 1);
   const activeLowHp = hud.activeWormHp > 0 && hud.activeWormHp <= Math.max(20, hud.activeWormMaxHp * 0.25);
   const tensionLevel = !humanTurn
     ? 0
@@ -572,7 +582,7 @@ export const GameHUD = memo(function GameHUD({
 
         {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina) */}
         <div className="flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
-          {hud.tickerText && (
+          {!practice && hud.tickerText && (
             <div className="battle-news w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
               <Megaphone className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <p className="text-xs sm:text-sm font-black text-amber-100 truncate tracking-wide">
@@ -619,7 +629,7 @@ export const GameHUD = memo(function GameHUD({
               <span className="truncate max-w-[8.5rem]">
                 {hud.activeWormName}
               </span>
-              {!isHumanTurn && <span className="text-slate-400">(CPU)</span>}
+              {(hud.activeTeamController !== 'human' || hud.activeWormBotControlled) && <span className="text-slate-400">(CPU)</span>}
               <span className="text-slate-600">|</span>
               <span className="text-sky-300 tabular-nums" title="Estamina restante">
                 STM {hud.activeWormStamina}/{hud.activeWormMaxStamina}
@@ -721,7 +731,7 @@ export const GameHUD = memo(function GameHUD({
         )}
         {turnCard && hud.phase === 'TURN_INTRO' && !hud.killCamActive && !inTutorial && <TurnPortraitCard card={turnCard} />}
         {/* The portrait card replaces the engine's plain "Turno de X" banner */}
-        {banner && !banner.text.startsWith('Turno de ') && (
+        {!practice && banner && !banner.text.startsWith('Turno de ') && (
           <div
             key={banner.key}
             className={`animate-pop-in max-w-[92vw] mb-[31vh] short:mb-[20vh] px-5 py-2 short:px-3 short:py-1 rounded-xl bg-slate-950/95 comic-border text-center transition-opacity duration-500 ${
@@ -847,7 +857,7 @@ export const GameHUD = memo(function GameHUD({
           <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2 min-w-0">
             {/* Chunky WA Turn Timer Box (pulses red & scales up on final 5 seconds!) */}
             <div
-              aria-label={`Tiempo restante: ${secondsDisplay} segundos`}
+              aria-label={untimed ? (language === 'en' ? 'No time limit' : 'Sin límite de tiempo') : `Tiempo restante: ${secondsDisplay} segundos`}
               className={`turn-clock shrink-0 min-w-[3.25rem] h-[3.125rem] sm:min-w-[3.625rem] sm:h-[3.375rem] short:min-w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl comic-border font-black text-2xl sm:text-3xl short:text-2xl tabular-nums transition-transform ${
                 timerUrgent
                   ? 'bg-rose-600 text-white scale-110 animate-pulse ring-2 ring-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
@@ -859,7 +869,7 @@ export const GameHUD = memo(function GameHUD({
               {hud.phase === 'PLAYER_CONTROL' ||
               hud.phase === 'CHARGING' ||
               hud.phase === 'RETREAT'
-                ? secondsDisplay
+                ? <span className={!untimed && secondsDisplay >= 60 ? 'text-[0.58em] px-1' : undefined}>{clockText}</span>
                 : `R${hud.roundCount}`}
             </div>
 
@@ -935,7 +945,7 @@ export const GameHUD = memo(function GameHUD({
               <button
                 type="button"
                 onClick={() => setArsenalOpen(true)}
-                disabled={!isHumanTurn}
+                disabled={!canEquip}
                 aria-label={`${weapon.name}: toca para cambiar de arma`}
                 title="Cambiar de arma"
                 className="w-9 h-9 pointer-coarse:w-11 pointer-coarse:h-11 rounded-lg border-2 border-black/70 shrink-0 flex items-center justify-center p-0.5 cursor-pointer disabled:cursor-default hover:ring-2 hover:ring-amber-300 active:scale-95 transition-transform"
@@ -957,7 +967,7 @@ export const GameHUD = memo(function GameHUD({
                   <button
                     type="button"
                     onClick={() => setArsenalOpen(true)}
-                    disabled={!isHumanTurn}
+                    disabled={!canEquip}
                     className="font-black text-xs sm:text-sm text-white truncate cursor-pointer disabled:cursor-default hover:text-amber-200 text-left"
                   >
                     {weapon.name}
@@ -976,7 +986,7 @@ export const GameHUD = memo(function GameHUD({
                       <button
                         key={s}
                         type="button"
-                        disabled={!isHumanTurn}
+                        disabled={!canEquip}
                         onClick={() => onSetFuse(s)}
                         title={`Explota a los ${s} segundos`}
                         className={`shrink-0 px-1.5 py-0.5 pointer-coarse:px-2 short:pointer-coarse:px-1.5 pointer-coarse:py-1 rounded text-[0.6875rem] font-black disabled:opacity-40 cursor-pointer ${
@@ -992,7 +1002,7 @@ export const GameHUD = memo(function GameHUD({
                 ) : weapon.id === 'thunder' ? (
                   <button
                     type="button"
-                    disabled={!isHumanTurn}
+                    disabled={!canEquip}
                     onClick={onToggleAirstrikeDir}
                     className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 pointer-coarse:py-1 rounded bg-amber-400/20 hover:bg-amber-400/35 disabled:opacity-40 border border-amber-400 text-[0.625rem] font-black text-amber-200 cursor-pointer"
                   >
@@ -1006,7 +1016,7 @@ export const GameHUD = memo(function GameHUD({
               </div>
 
               {/* Quick Favorites Wheel Popover */}
-              {favWheelOpen && isHumanTurn && onSelectWeapon && (
+              {favWheelOpen && canEquip && onSelectWeapon && (
                 <div
                   role="menu"
                   aria-label={tr('hud.favorites', language)}
@@ -1015,7 +1025,7 @@ export const GameHUD = memo(function GameHUD({
                   {favoriteWeapons.map((wid, idx) => {
                     const wDef = getWeaponById(wid);
                     const cnt = hud.activeTeamAmmo[wid] ?? 0;
-                    const disabled = cnt <= 0 || wDef.unlockTurn > hud.activeTeamTurnNumber;
+                    const disabled = cnt <= 0 || (!unlockAllTurn1 && wDef.unlockTurn > hud.activeTeamTurnNumber);
                     return (
                       <button
                         key={wid}
@@ -1024,7 +1034,7 @@ export const GameHUD = memo(function GameHUD({
                         disabled={disabled}
                         onClick={() => {
                           onSelectWeapon(wid);
-                          setFavWheelOpen(false);
+                          setFavoritesTurn(null);
                         }}
                         className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs font-black cursor-pointer disabled:opacity-40 ${
                           hud.selectedWeapon === wid
@@ -1044,8 +1054,8 @@ export const GameHUD = memo(function GameHUD({
               {onSelectWeapon && (
                 <button
                   type="button"
-                  onClick={() => setFavWheelOpen((v) => !v)}
-                  disabled={!isHumanTurn}
+                  onClick={() => setFavoritesTurn(favWheelOpen ? null : hud.turnCount)}
+                  disabled={!canEquip}
                   aria-label={tr('hud.favorites', language)}
                   className={`shrink-0 inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.75rem] pointer-coarse:min-h-[2.75rem] rounded-lg border border-black font-black text-xs cursor-pointer disabled:opacity-45 ${
                     favWheelOpen ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
@@ -1059,7 +1069,7 @@ export const GameHUD = memo(function GameHUD({
               <button
                 type="button"
                 onClick={() => setArsenalOpen(true)}
-                disabled={!isHumanTurn}
+                disabled={!canEquip}
                 aria-label="Coger otra arma (abrir arsenal)"
                 className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 short:pointer-coarse:px-2 short:max-w-[6rem] short:leading-tight short:text-left rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
                 title={`Abrir Arsenal (Clic Derecho o ${formatKeyCode(keys.arsenal)})`}

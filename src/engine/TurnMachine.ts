@@ -1,8 +1,13 @@
 import { TurnPhase } from './types';
 
+export function canSwitchWeapon(phase: TurnPhase): boolean {
+  return phase === 'PLAYER_CONTROL' || phase === 'TURN_INTRO';
+}
+
 export interface TurnMachineConfig {
   turnTime: number;
   suddenDeathTurn: number; // Rounds until Sudden Death (0 = off)
+  untimedAim?: boolean;
   disableSafetySuddenDeath?: boolean; // True in Tutorial so round-40 safety net never interferes
 }
 
@@ -143,6 +148,7 @@ export class TurnMachine {
           this.transitionTo('SETTLING', SETTLING_FAILSAFE_TIMEOUT);
           break;
         }
+        if (this.config.untimedAim) break;
         this.turnTimer -= dt;
         const ceilSec = Math.ceil(this.turnTimer);
         if (ceilSec <= 5 && ceilSec >= 1 && ceilSec < this.lastCountdownInt) {
@@ -161,6 +167,7 @@ export class TurnMachine {
           this.transitionTo('SETTLING', SETTLING_FAILSAFE_TIMEOUT);
           break;
         }
+        if (this.config.untimedAim) break;
         this.turnTimer -= dt;
         if (this.turnTimer <= 0) {
           this.turnTimer = 0;

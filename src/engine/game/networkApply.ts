@@ -7,6 +7,7 @@
 import { createInitialAmmo, getWeaponById } from '../../data/weapons';
 import { applyWormWalkStep } from '../MovementPhysics';
 import {
+  CHARGE_PER_SECOND,
   CrateEntity,
   FallingTerrainChunk,
   ProjectileEntity,
@@ -581,7 +582,7 @@ export function predictLocalControls(engine: GameEngine, dt: number): void {
   if (phase === 'CHARGING' || worm.isCharging) {
     if (engine.input.fireHeld) {
       worm.isCharging = true;
-      worm.chargeRatio = Math.min(1, worm.chargeRatio + dt * 0.92);
+      worm.chargeRatio = Math.min(1, worm.chargeRatio + dt * CHARGE_PER_SECOND);
     }
     return;
   }

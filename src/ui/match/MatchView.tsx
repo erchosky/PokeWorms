@@ -7,6 +7,7 @@ import type { ShotReplayRecord } from '../../engine/ShotReplay';
 import { GameEngine } from '../../engine/GameEngine';
 import { GamepadPoller } from '../../engine/InputManager';
 import { saveLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
+import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState, TimeOfDay } from '../../engine/types';
 import { reportClientError } from '../../net/errorReporter';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
@@ -23,6 +24,7 @@ import { useShotReplayStore } from '../../store/useShotReplayStore';
 import { useOnlineStore } from '../../store/useOnlineStore';
 import { MatchIntroOverlay } from '../MatchIntroOverlay';
 import { isPhonePortrait } from '../orientation';
+import { useTutorialStore } from '../../store/useTutorialStore';
 import { createTutorialDirector, TutorialDirector } from '../tutorialDirector';
 import { attachMatchInputHandlers } from './matchInputHandlers';
 import { reportOfflineMatchTelemetry } from './offlineTelemetry';
@@ -197,6 +199,12 @@ export function MatchView() {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
         tutorialDirector?.onEvent(ev);
+        if (activeMatchConfig.practice && ev.type === 'damage' && (ev.value ?? 0) > 0) {
+          const target = engine.worms.find(w => w.id === ev.wormId);
+          if (target && target.teamId !== engine.getTutorialHumanTeamId()) {
+            useTutorialStore.getState().hitTarget(target.type);
+          }
+        }
         if (ev.type === 'weather_change') {
           soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
         }
@@ -265,6 +273,7 @@ export function MatchView() {
     useShotReplayStore.getState().setLastShotReplay(null);
     engine.shotReplayCapture = localMatch;
     if (activeMatchConfig.practice) {
+      useTutorialStore.getState().resetTargets();
       // Free practice: the whole arsenal, infinite
       engine.setTutorialLoadout(WEAPONS.map((w) => w.id), 'flamethrower');
     } else if (isTutorial) {
@@ -589,7 +598,7 @@ export function MatchView() {
                   jumpBack: gp.jumpBack,
                 });
               }
-              if (gp.toggleArsenal && canControlNow()) {
+              if (gp.toggleArsenal && canControlNow() && (canSwitchWeapon(engine.turnMachine.phase) || engine.turnMachine.phase === 'CHARGING')) {
                 sendOrResetInputs(true);
                 store.setArsenalOpen(true);
               }
@@ -774,6 +783,8 @@ export function MatchView() {
         map: engine.config.topography, biome: engine.config.biome, active: engine.getActiveWorm()?.id,
         ai: engine.isActiveWormAI() ? engine.ai.plan : null,
         charge: engine.getActiveWorm()?.chargeRatio,
+        weapon: engine.getActiveTeam()?.selectedWeapon,
+        practiceHits: engine.config.practice ? useTutorialStore.getState().practiceHits : undefined,
         coordinates: 'world px, top left origin, right +x, down +y',
         wind: engine.wind, water: engine.waterLevel,
         worms: engine.worms.map(({ id, x, y, hp, teamId, alive, grounded, vx, vy, stamina }) => ({

@@ -12,7 +12,7 @@ import { ReplayRecorder } from './ReplayRecorder';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
 import { TerrainGenerator } from './TerrainGenerator';
 import { DirtyRect, TerrainMask } from './TerrainMask';
-import { TurnMachine } from './TurnMachine';
+import { canSwitchWeapon, TurnMachine } from './TurnMachine';
 import {
   CombatLogEntry,
   CrateEntity,
@@ -233,6 +233,7 @@ export class GameEngine {
         turnTime: config.turnTime,
         suddenDeathTurn: config.suddenDeathTurn,
         disableSafetySuddenDeath: Boolean(config.tutorial),
+        untimedAim: Boolean(config.practice),
       },
       {
         onPhaseEnter: (phase, prev) => turnSys.handlePhaseEnter(this, phase, prev),
@@ -512,12 +513,7 @@ export class GameEngine {
     const team = this.getActiveTeam();
     if (!team) return false;
     if (!fromAI && this.isActiveWormAI()) return false;
-    if (
-      this.turnMachine.phase !== 'PLAYER_CONTROL' &&
-      this.turnMachine.phase !== 'TURN_INTRO'
-    ) {
-      return false;
-    }
+    if (!canSwitchWeapon(this.turnMachine.phase)) return false;
     const def = getWeaponById(weaponId);
     const scheme = getSchemeById(this.config.scheme);
     if (!scheme.unlockAllTurn1 && def.unlockTurn > Math.max(1, team.turnsTaken)) return false;
@@ -1151,7 +1147,11 @@ export class GameEngine {
       if (activeWorm && activeWorm.alive) {
         const wx = activeWorm.prevX + (activeWorm.x - activeWorm.prevX) * a;
         const wy = activeWorm.prevY + (activeWorm.y - activeWorm.prevY) * a;
-        this.camera.follow(wx, wy);
+        // Frame the practice lane while aiming. Keep manual camera control and close-ups intact.
+        const aiming = this.turnMachine.phase === 'PLAYER_CONTROL' || this.turnMachine.phase === 'CHARGING';
+        const lead = this.config.practice && aiming && !this.usingKeyboardTarget
+          ? Math.min(290, this.camera.viewportWidth * 0.21 / this.camera.zoom) * activeWorm.facing : 0;
+        this.camera.follow(wx + lead, wy);
       }
     }
     this.camera.update(dt);
