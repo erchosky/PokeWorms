@@ -1,8 +1,8 @@
-# Qué falta de verdad — PokéWorms (revisado contra `public/` el 2026-12-08)
+# Qué falta de verdad — PokéWorms (revisado contra `public/` y `src/` el 2026-12-12, rama `graficos-fase-1`)
 
 Este archivo sustituye a leer `ASSETS_CHECKLIST.md` y `MEJORAS_CHECKLIST.md` a ojo: las casillas de esos archivos están desactualizadas (por ejemplo, los 40 gusanos, tipos, roles, fx y logo aparecen sin marcar pero **ya existen** como `.webp`).
 
-> Gemini suele devolver **PNG**. Los fondos y los efectos de gusanos que usa el juego están registrados como `.webp`. Para dar de alta un recurso nuevo, conviértelo y regístralo en el cargador. Las texturas de terreno admiten los respaldos JPEG o PNG indicados en el código.
+> Gemini suele devolver **PNG**. El juego carga **`.webp`**, también para el terreno (los `.jpg` de `terrain/` son solo respaldos). Para dar de alta un recurso nuevo, conviértelo a WebP y regístralo en `AssetLoader.ts`.
 
 ---
 
@@ -11,13 +11,19 @@ Este archivo sustituye a leer `ASSETS_CHECKLIST.md` y `MEJORAS_CHECKLIST.md` a o
 | Bloque | Estado |
 | :-- | :-- |
 | 40 Poké-Worms + 2 extra (`gloomworm`, `ludicoworm`) | Completo |
-| Armas en mano (16) e iconos del arsenal (16) | Completo |
-| Cajas, minas, paracaídas (6) y objetos equipables (4 + 4 SVG) | Completo |
+| Armas en mano e iconos del arsenal (incluidos Protección y Pulso Cura) | Completo |
+| Cajas (medkit, munición, baya, arma rara, clima, objeto), minas, paracaídas | Completo |
+| Objetos equipables (4 + 4 SVG) | Completo |
 | Iconos de tipos (10) y roles (6) | Completo |
 | FX: estrella, explosión, humo, chispa, salpicadura agua/lava | Completo |
-| Logo | Completo |
+| **Explosiones animadas por elemento** (8 hojas de 8 fotogramas: fuego, agua, eléctrico, planta, fantasma, veneno, roca, psíquico) | Completo |
+| **Los 13 proyectiles**, incluidos lanzallamas, hidrobomba, rayo, orbe de Hiperrayo, hoja y ancla del látigo y fragmento de Draco Meteoro | Completo |
 | Terreno de **4 biomas** (kanto, volcano, seafoam, lavender): 5 texturas cada uno | Completo |
-| Agua y ácido animados (`fluid_water_1/2`, `fluid_acid_1/2`) | Completo |
+| Costra propia de Cueva Celeste (`cerulean_crust`) | Completo |
+| **Superficies de fluido de los 6 biomas**: agua animada (Kanto), lava, agua helada, niebla, pantano ácido y abismo | Completo |
+| **Efectos sobre los gusanos**: lápida, quemadura, veneno, parálisis, gota de sudor, rivalidad, bot y desconectado | Completo |
+| **UI de puntería**: mira, objetivo de rayo y portal de Teletransporte | Completo |
+| Logo e icono de la app (180, 192 y 512 px) | Completo |
 | **Sonido** | **Prácticamente completo** (ver el final) |
 
 ---
@@ -27,58 +33,49 @@ Este archivo sustituye a leer `ASSETS_CHECKLIST.md` y `MEJORAS_CHECKLIST.md` a o
 Cada tanda es una conversación nueva en Gemini. Pega primero el **Prompt Maestro de Estilo** (sección 0 de `ASSETS_CHECKLIST.md`) y luego el texto de la tanda.
 
 ### Tanda 1 — Fondos parallax (el mayor salto visual) · 11 imágenes pendientes + 6 opcionales
-Carpeta: `public/sprites/backgrounds/<bioma>/` · **6 biomas** (el checklist original solo contaba 4).
+Carpeta: `public/sprites/backgrounds/<bioma>/` · **6 biomas**.
 
-Los archivos WebP que ya usa el juego son las tres capas de Kanto, el cielo de Cinnabar, el cielo y la capa media de Lavender y la capa lejana de Cerulean.
+Por bioma: `sky` (1920×1080), `hills_far` (2048×512, seamless en X), `hills_mid` (2048×512, seamless en X). Opcional: `ambient` (64×64, partícula flotante).
 
-Por bioma: `sky.png` (1920×1080), `hills_far.png` (2048×512, seamless en X), `hills_mid.png` (2048×512, seamless en X). Opcional: `ambient.png` (64×64, partícula flotante).
-
-| Bioma | Cielo | Capa lejana | Capa media |
-| :-- | :-- | :-- | :-- |
-| `kanto_meadow` | Azul luminoso, nubes esponjosas, sol arriba a la derecha | Montañas suaves azul-verdosas | Colinas verdes con arbolitos |
-| `cinnabar_volcano` | Rojo oscuro a naranja fuego, humo lejano | Picos volcánicos humeantes | Riscos de basalto con ríos de lava |
-| `seafoam_islands` | Noche ártica azul profundo con aurora turquesa/violeta | Icebergs y montañas nevadas | Glaciares y colinas nevadas |
-| `lavender_tower` | Noche violeta con luna llena enorme | Montañas sombrías y torres lejanas | Colinas tétricas con árboles retorcidos y lápidas |
-| `viridian_ruins` | Selva verde húmeda, rayos de sol entre nubes | Pirámides y templos lejanos entre selva | Selva densa con lianas y muros rotos |
-| `cerulean_caverns` | Interior de cueva azul oscuro con vetas de cristal | Estalagmitas gigantes en índigo | Paredes de roca con cristales cian |
+| Bioma | Cielo | Capa lejana | Capa media | Falta |
+| :-- | :-- | :-- | :-- | :-- |
+| `kanto_meadow` | ✅ | ✅ | ✅ | — |
+| `cinnabar_volcano` | ✅ | Picos volcánicos humeantes | Riscos de basalto con ríos de lava | 2 |
+| `seafoam_islands` | Noche ártica azul profundo con aurora turquesa/violeta | Icebergs y montañas nevadas | Glaciares y colinas nevadas | 3 |
+| `lavender_tower` | ✅ | Montañas sombrías y torres lejanas | ✅ | 1 |
+| `viridian_ruins` | Selva verde húmeda, rayos de sol entre nubes | Pirámides y templos lejanos entre selva | Selva densa con lianas y muros rotos | 3 |
+| `cerulean_caverns` | Interior de cueva azul oscuro con vetas de cristal | ✅ | Paredes de roca con cristales cian | 2 |
 
 Prompt tipo (cámbialo por bioma):
 > Capa de fondo parallax 2D para un juego side-scroller, bioma "<nombre>": <descripción de la tabla>. Panorámica de **2048×512**, **fondo transparente por arriba**, **tiene que repetirse sin costura en horizontal** (el borde izquierdo y el derecho encajan). Sin primer plano, sin suelo, sin texto. Mismo estilo cartoon con contorno suave que los demás assets.
 
-Para los `sky.png`: igual pero 1920×1080, opaco, **sin terreno**.
+Para los `sky`: igual pero 1920×1080, opaco, **sin terreno**.
 
-### Tanda 2 — Terreno de los 2 biomas que faltan · 10 imágenes
-Carpeta: `public/sprites/terrain/` · Ahora Viridian reutiliza las texturas de Kanto y Cerulean las de Seafoam.
+### Tanda 2 — Terreno de los 2 biomas que faltan · 9 imágenes
+Carpeta: `public/sprites/terrain/` · Ahora Viridian reutiliza las texturas de Kanto, y Cueva Celeste las de Islas Espuma salvo la costra, que ya es propia.
 
-- `viridian_soil.jpg`, `viridian_soft.jpg`, `viridian_hard.jpg`, `viridian_rock.jpg` (512×512, **seamless**) y `viridian_crust.png` (1024×105, seamless en X, transparente): tierra de selva con musgo, piedra de templo tallada.
-- `cerulean_soil.jpg`, `cerulean_soft.jpg`, `cerulean_hard.jpg`, `cerulean_rock.jpg` y `cerulean_crust.png`: roca azul pizarra con vetas de cristal cian.
+- `viridian_soil`, `viridian_soft`, `viridian_hard`, `viridian_rock` (512×512, **seamless**) y `viridian_crust` (1024×105, seamless en X, transparente): tierra de selva con musgo, piedra de templo tallada.
+- `cerulean_soil`, `cerulean_soft`, `cerulean_hard`, `cerulean_rock` (512×512, seamless): roca azul pizarra con vetas de cristal cian.
 
 Truco: pídele "el mismo set que el de kanto pero con esta temática" y adjúntale `kanto_soil.jpg` como referencia de estilo y tamaño.
 
-### Tanda 3 — Superficies de fluido · 6 imágenes
-Carpeta: `public/sprites/backgrounds/` · 512×128, transparente arriba, seamless en X.
-`fluid_lava.png` (la lava hoy es color plano), `fluid_ice_water.png`, `fluid_mist.png`, `fluid_acid_swamp.png`, `fluid_abyss.png`, y `fluid_water.png` solo si quieres rehacer el agua actual.
-
-### Tanda 4 — Zonas elementales sobre el suelo · 11 imágenes
-Carpeta: `public/sprites/zones/`. Hoy se dibujan con formas de Canvas.
+### Tanda 3 — Zonas elementales sobre el suelo · 11 imágenes
+Carpeta: `public/sprites/zones/` (todavía no existe). Hoy se dibujan con formas de Canvas.
 `zone_fire`, `zone_toxic`, `zone_water`, `zone_ice`, `zone_mud` (256×128) · `zone_smoke`, `zone_steam`, `zone_psychic` (256×256) · `zone_bush_small` (256×160) · `zone_bush_grown` (256×192) · `zone_cursed` (256×160). Detalle de cada una en la sección 4C de `ASSETS_CHECKLIST.md`.
 
-### Tanda 5 — Proyectiles que faltan · 7 imágenes
-Carpeta: `public/sprites/projectiles/` · 256×256 (las dos del látigo 128×128).
-**Ojo con los nombres:** el código carga `projectiles/<id-del-arma>.webp`, no `..._proj.png`. Los nombres correctos son:
-`flamethrower`, `hydro_pump`, `thunder`, `hyper_beam` (orbe de carga), `vine_anchor`, `vine_leaf`, y `draco_meteor_cluster` (fragmento pequeño).
-Los 6 que ya tienes: `seed_bomb`, `sludge_bomb`, `shadow_ball`, `draco_meteor`, `rolling_voltorb`, `super_pokeball`.
+### Tanda 4 — Iconos de clima · 7 imágenes
+Carpeta: `public/sprites/weather/` (todavía no existe) · 128×128.
+`clear`, `rain`, `sun`, `fog`, `sandstorm`, `hail`, `gale`.
 
-### Tanda 6 — UI y estados · 17 imágenes
-- `public/sprites/weather/` (128×128): `clear`, `rain`, `sun`, `fog`, `sandstorm`, `hail`, `gale` (7).
-- `public/sprites/worms_fx/`: `status_poison`, `status_paralyze`, `grudge_badge`, `sweat_drop`, `badge_bot`, `badge_disconnected` (128) (6). `tombstone.webp` y `status_burn.webp` ya están en uso.
-- `public/sprites/ui/`: `crosshair` (128), `airstrike_target`, `teleport_target` (256), `app_icon` (512) (4).
+### Tanda 5 — Extras de ambientación · 6 imágenes (opcional)
+`fossils/` (`fossil_helix`, `fossil_bone`, `fossil_pokeball`, `fossil_amber`, 256×256). Hoy los fósiles se dibujan por código en `TerrainVisuals.ts`, así que solo mejorarían el acabado.
+Terreno compartido `wood_bridge`, `glacier_ice` (512×512 seamless).
 
-### Tanda 7 — Extras de ambientación · 6 imágenes
-`fossils/` (`fossil_helix`, `fossil_bone`, `fossil_pokeball`, `fossil_amber`, 256×256) y terreno compartido `wood_bridge.png`, `glacier_ice.png` (512×512 seamless).
-
-### Tanda 8 — Decoración, fauna y peligros · 44 imágenes (**opcional, decide tú**)
+### Tanda 6 — Decoración, fauna y peligros · 44 imágenes (**opcional, decide tú**)
 `props/<bioma>/` (30, 5 por bioma), `fauna/` (7 tiras de 4 fotogramas) y `hazards/` (7). Son lo que más "llena" el mapa, pero **hoy no hay nada en el código que los use**: antes de generarlos tienes que decidir las preguntas de la sección 6 de `MEJORAS_CHECKLIST.md` (peligros en online, si la decoración vuela con las explosiones, densidad). Si quieres, empiezo por los props y dejo fauna y peligros para más adelante.
+
+### Opcional — Rehacer el agua de Kanto
+`fluid_water` solo si quieres sustituir el par animado actual (`fluid_water_1/2`) por una franja como la de los demás biomas.
 
 ---
 
@@ -94,18 +91,34 @@ De la lista antigua, esto **ya está cubierto con otro nombre**:
 
 Lo único que de verdad no tienes, **y solo si implementas esas funciones**:
 - `crowd_cheer.mp3`, `crowd_ooh.mp3` — público tras un K.O. espectacular o un fallo (puedo conectarlos cuando los tengas).
-- `geyser.mp3`, `ice_crack.mp3`, `barrel_explode.mp3`, `bird_flock.mp3` — solo si haces peligros/fauna (Tanda 8).
+- `geyser.mp3`, `ice_crack.mp3`, `barrel_explode.mp3`, `bird_flock.mp3` — solo si haces peligros/fauna (Tanda 6).
+
+Falta también eco o reverberación en Cueva Celeste y Torre Lavanda. Es un efecto de código, no hace falta ningún archivo nuevo.
 
 ---
 
 ## 💻 Lo que va por mi cuenta
 
-`AssetLoader.ts` ya registra las siete capas parallax entregadas y los efectos `tombstone` y `status_burn` de `worms_fx/`. Para conectar más capas o efectos hay que ampliar sus listas de recursos. Las demás familias pendientes requieren integrar sus imágenes en el cargador y el renderizado. Las texturas propias de Viridian y Cerulean requieren actualizar el mapa de prefijos de terreno.
+- **Texturas propias de Viridian y Cueva Celeste:** basta con añadir sus entradas en `BIOME_SLOT_OVERRIDES` de `AssetLoader.ts` (o cambiar su prefijo en `BIOME_PREFIX`) cuando lleguen los archivos.
+- **Fondos parallax nuevos:** ampliar `AVAILABLE_BG_LAYERS` en `AssetLoader.ts` con cada capa entregada.
+- **Zonas elementales e iconos de clima:** hay que conectarlos en el cargador y en el dibujo, porque hoy no existe código que los cargue.
+- **Rendimiento de las explosiones animadas** (ver `docs/ANALISIS_RENDIMIENTO_GRAFICOS_FASE_1.md`):
+  - Calentar cada hoja en el lienzo de la partida para evitar un tirón de 5–11 ms la primera vez que sale cada elemento.
+  - Precargar solo los elementos de las armas de la partida (unos 0,9 MB y 10 MiB menos).
+
+## 🧩 Lo que falta en el juego (no son imágenes)
+
+- **Bucle offline con objetivo:** no hay campaña ni desafíos tipo puzle. Hay que decidir la sección 6 de `MEJORAS_CHECKLIST.md`.
+- **Peligros interactivos y decoración por bioma:** dependen de la Tanda 6 y de esas mismas decisiones.
+- **Traducción:** según `AUDITORIA_PDF.md` quedan unos 73 textos fijos en español, así que en inglés el juego sale mezclado.
+- **Identidad propia:** el juego depende de la marca Pokémon. Si va a ser público, es el primer bloqueo (ver `AUDITORIA_PDF.md`).
+- **Pruebas pendientes:** móvil físico, Safari en iOS, partida en red entre dos equipos reales y pruebas con jugadores.
 
 ## Resumen en números
 
 | | Imágenes |
 | :-- | :-: |
-| Tandas 1–7 (lo que pediría ya) | **68** (+6 partículas `ambient.png` opcionales) |
-| Tanda 8 (decoración, fauna, peligros; opcional) | 44 |
+| Tandas 1–4 (lo que pediría ya) | **38** (+6 partículas `ambient` opcionales) |
+| Tanda 5 (fósiles y terreno compartido; opcional) | 6 |
+| Tanda 6 (decoración, fauna, peligros; opcional) | 44 |
 | Sonidos obligatorios | **0** |
