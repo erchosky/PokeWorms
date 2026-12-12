@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Check, Crosshair, GraduationCap, Home, Play, RotateCcw, X } from 'lucide-react';
+import { Check, Crosshair, GraduationCap, Home, Play, RotateCcw, Star, Trophy, X } from 'lucide-react';
 import { POKEMON_SKINS } from '../data/pokemonSkins';
 import { getUnlockedOfflineSkins } from '../data/progression';
 import { TypeSpriteIcon } from './AssetIcons';
-import { getWeaponById } from '../data/weapons';
-import { PRACTICE_DUMMY_TYPES, resolveTutorialKey } from '../data/tutorial';
+import { getTypeEffectiveness, TYPE_META } from '../data/typeChart';
+import { getWeaponById, type WeaponId } from '../data/weapons';
+import { PRACTICE_COUNTERS, PRACTICE_DUMMY_TYPES, resolveTutorialKey } from '../data/tutorial';
 import { isGamepadConnected, TOUCH_UI_QUERIES } from './inputMode';
 import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
@@ -48,40 +49,64 @@ function useGamepadConnected(): boolean {
   return connected;
 }
 
-export function TutorialOverlay() {
+type PracticeProps = { onSelectWeapon: (id: WeaponId) => void };
+
+export function TutorialOverlay(props: PracticeProps) {
   const practice = useGameStore((s) => Boolean(s.activeMatchConfig?.practice));
-  return practice ? <PracticeBanner /> : <GuidedTutorialOverlay />;
+  return practice ? <PracticeBanner {...props} /> : <GuidedTutorialOverlay />;
 }
 
 /** Free practice: a slim banner with what you can do and a way out. */
-function PracticeBanner() {
+function PracticeBanner({ onSelectWeapon }: PracticeProps) {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const hits = useTutorialStore(s => s.practiceHits);
   const reset = useTutorialStore(s => s.resetTargets);
   const english = useGameStore(s => s.language === 'en');
-  const charged = useGameStore(s => s.hud && getWeaponById(s.hud.selectedWeapon).chargeable);
+  const stars = useTutorialStore(s => s.practiceStars);
+  const mastered = stars.length === PRACTICE_DUMMY_TYPES.length;
+  const weapon = useGameStore(s => s.hud && getWeaponById(s.hud.selectedWeapon));
+  const ready = useGameStore(s => s.hud?.phase === 'PLAYER_CONTROL');
   const complete = hits.length === PRACTICE_DUMMY_TYPES.length;
-  const title = complete ? (english ? 'Challenge cleared' : 'Reto superado')
+  const hint = mastered ? (english ? 'All three weaknesses exploited!' : '¡Tres golpes súper eficaces!')
+    : complete ? (english ? 'Earn a star per super effective hit' : '★ por cada blanco con golpe súper eficaz')
+    : (english ? 'Tap a target to equip its counter' : 'Toca un tipo para equipar un ataque eficaz');
+  const title = mastered ? (english ? 'Type master' : 'Maestro de tipos') : complete ? (english ? 'Challenge cleared' : 'Reto superado')
     : (english ? 'Hit all three' : 'Acierta a los tres');
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[3.5rem] short:top-[2.6rem] z-30 flex justify-center">
-      <div className="flex items-center gap-3 short:gap-2 rounded-2xl border border-cyan-300/50 bg-slate-950/95 shadow-lg px-3 py-1.5 text-white">
+    <div className="pointer-events-none fixed inset-x-0 top-[3.5rem] short:top-[54px] z-30 flex justify-center">
+      <div className="flex items-center gap-3 short:gap-2 rounded-2xl border border-cyan-300/50 bg-slate-950/95 shadow-lg px-3 py-1.5 short:py-0.5 text-white">
         <div>
           <p role="status" className="flex items-center gap-1 text-xs font-black text-amber-300">
-            {complete ? <Check size={16} /> : <Crosshair size={15} />} {title} · {hits.length}/3
+            {mastered ? <Trophy size={16} /> : complete ? <Check size={16} /> : <Crosshair size={15} />}
+            {title} · {mastered ? '3/3' : complete ? `★ ${stars.length}/3` : `${hits.length}/3`}
           </p>
-          <p className="text-[0.6875rem] font-bold text-sky-100 short:hidden">
-            {english ? 'Unlimited ammo' : 'Munición infinita'}
-            {charged && (english ? ' · Charge to see the arc' : ' · Carga para ver la trayectoria')}
-          </p>
+          <p className="text-[0.6875rem] font-bold text-sky-100 max-[540px]:hidden">{hint}</p>
+          {weapon?.chargeable && !complete && (
+            <p className="text-[0.6875rem] font-bold text-cyan-200 short:hidden">
+              {english ? 'Unlimited ammo · Charge to see the arc' : 'Munición infinita · Carga para ver la trayectoria'}
+            </p>
+          )}
         </div>
-        <div className="flex gap-1.5">
-          {PRACTICE_DUMMY_TYPES.map(type => (
-            <span key={type} className={`relative rounded-full border-2 p-0.5 ${hits.includes(type) ? 'border-emerald-300 bg-emerald-900' : 'border-slate-600'}`}>
-              <TypeSpriteIcon type={type} size={19} decorative={false} />
-              {hits.includes(type) && <Check size={14} strokeWidth={4} className="absolute -bottom-1 -right-1 rounded-full bg-emerald-300 text-slate-950" />}
-            </span>
-          ))}
+        <div className="flex gap-2">
+          {PRACTICE_DUMMY_TYPES.map(type => {
+            const counter = getWeaponById(PRACTICE_COUNTERS[type]);
+            const hit = hits.includes(type);
+            const star = stars.includes(type);
+            const advantage = weapon && weapon.baseDamage > 0 && getTypeEffectiveness(weapon.type, type).category === 'super';
+            const label = english ? `Against ${type} · Equip ${counter.name}` : `Contra ${TYPE_META[type].label} · Equipar ${counter.name}`;
+            return (
+              <button key={type} type="button" disabled={!ready} title={label}
+                aria-label={label + (star ? ' ★' : hit ? ' ✓' : '')}
+                onClick={() => onSelectWeapon(counter.id)}
+                className={`pointer-events-auto relative grid place-items-center rounded-full size-9 before:absolute before:-inset-1 before:content-[''] border-2 enabled:cursor-pointer enabled:hover:bg-cyan-800 focus-visible:outline-white
+                  ${star ? 'border-amber-300 bg-amber-950' : hit ? 'border-emerald-300 bg-emerald-900' : 'border-slate-600 bg-slate-900'}
+                  ${advantage && ready ? 'ring-2 ring-cyan-300 ring-offset-1 ring-offset-slate-950' : ''}`}>
+                <TypeSpriteIcon type={type} size={21} />
+                {star ? <Star size={17} className="absolute -bottom-1 -right-1 rounded-full bg-amber-300 p-0.5 fill-amber-950 text-amber-950 motion-safe:animate-pop-in" />
+                  : hit && <Check size={14} strokeWidth={4} className="absolute -bottom-1 -right-1 rounded-full bg-emerald-300 text-slate-950" />}
+              </button>
+            );
+          })}
         </div>
         {hits.length > 0 && (
           <button type="button" onClick={reset} title={english ? 'Reset targets' : 'Reiniciar contador'}
