@@ -60,9 +60,11 @@ const TRAIL_COLORS: Partial<Record<WeaponId, string>> = {
 
 export class CanvasRenderer {
   readonly terrainVisuals: TerrainVisuals;
+  /** Fires when async WebGL shaders or HD sprites finish loading so a paused frame can repaint. */
+  onAsyncVisualReady?: () => void;
   private pendingTerrain?: GameEngine;
   private ultraScene?: UltraScene;
-  private readonly hd = new HdSprites();
+  private readonly hd: HdSprites;
   private waves?: WaterWaves;
   private readonly reflection = new Reflection();
   readonly particles: ParticleSystem;
@@ -179,6 +181,8 @@ export class CanvasRenderer {
 
   constructor() {
     this.terrainVisuals = new TerrainVisuals(WORLD_WIDTH, WORLD_HEIGHT);
+    this.terrainVisuals.finish.onReady = () => this.onAsyncVisualReady?.();
+    this.hd = new HdSprites(() => this.onAsyncVisualReady?.());
     this.particles = new ParticleSystem();
   }
 
@@ -254,10 +258,10 @@ export class CanvasRenderer {
 
   private releaseUltra() {
     this.reflection.dispose();
-    this.terrainVisuals.finish.clearCharacterMaps();
+    this.hd.clear((sprite) => this.terrainVisuals.finish.deleteCharacterMap(sprite));
     this.wormDrawOpts.shader = undefined;
-    this.hd.clear();
     this.wormDrawOpts.hdSprite = undefined;
+    this.ultraScene?.dispose();
     this.ultraScene = undefined;
     this.waves = undefined;
   }
@@ -280,7 +284,9 @@ export class CanvasRenderer {
       this.ultraScene ??= new UltraScene();
       this.waves ??= new WaterWaves();
       this.waves.advance(dt);
-      this.hd.beginFrame();
+      // On paused local quality-switch repaints, upgrade visible worms in one frame;
+      // during live play (including online pause), keep staggering to 1/frame to avoid hitches.
+      this.hd.beginFrame(engine.paused && dt === 0 ? 6 : 1);
     } else if (this.ultraScene) {
       this.releaseUltra();
     }
@@ -352,8 +358,13 @@ export class CanvasRenderer {
       const panY = Math.max(0, Math.min(1, cam.y / WORLD_HEIGHT));
       // A dolly on the distant plane follows cinematic/manual zoom at a fraction of world speed.
       const push = Math.min(.09, Math.max(0, (cam.zoom / cam.viewScale - .55) * .075));
+      // bgCanvas is already pre-baked with high smoothing; bilinear avoids a full-screen
+      // 16-tap bicubic pass on every Retina/4K frame with identical visual quality.
+      const skySmoothing = ctx.imageSmoothingQuality;
+      ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(this.bgCanvas, -vw * (.064 * panX + push * .5), -vh * (.04 * panY + push * .5),
         vw * (1.064 + push), vh * (1.04 + push));
+      ctx.imageSmoothingQuality = skySmoothing;
     }
     if (biome.celestialType === 'aurora' && !this.bgHasSkySprite) {
       skySys.drawAurora(ctx, vw, vh, t);

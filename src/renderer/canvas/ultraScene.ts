@@ -62,11 +62,29 @@ export class UltraScene {
     if (!g) return;
     if (version !== this.version) {
       this.version = version;
-      g.globalCompositeOperation = 'copy';
-      g.drawImage(terrain, 0, 0, g.canvas.width, g.canvas.height);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = '#090f36';
-      g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+      // Pre-composite both soft offset layers once per terrain edit so each Ultra frame
+      // blits a single shadow pass instead of two full-viewport alpha passes.
+      const sil = document.createElement('canvas');
+      sil.width = g.canvas.width;
+      sil.height = g.canvas.height;
+      const sg = sil.getContext('2d');
+      if (sg) {
+        sg.globalCompositeOperation = 'copy';
+        sg.drawImage(terrain, 0, 0, sil.width, sil.height);
+        sg.globalCompositeOperation = 'source-in';
+        sg.fillStyle = '#090f36';
+        sg.fillRect(0, 0, sil.width, sil.height);
+        g.save();
+        g.globalCompositeOperation = 'source-over';
+        g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+        g.globalAlpha = .26;
+        g.drawImage(sil, 7 / 4, 15 / 4);
+        g.globalAlpha = .42;
+        g.drawImage(sil, 3 / 4, 6 / 4);
+        g.restore();
+      }
+      sil.width = 0;
+      sil.height = 0;
       this.anchors.length = 0;
       for (let i = 16; i < mask.width; i += 23 + (i % 13)) {
         const surface = mask.findSurfaceY(i);
@@ -76,14 +94,10 @@ export class UltraScene {
       }
     }
     ctx.save();
-    // This is a soft quarter-resolution alpha mask. Bicubic enlargement of
-    // both layers can cost more than drawing the detailed landscape itself.
+    // This is a soft quarter-resolution alpha mask. Bicubic enlargement costs
+    // far more than bilinear with no extra detail.
     ctx.imageSmoothingQuality = 'medium';
-    ctx.globalAlpha = .26;
-    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x + 7, y + 15, w, h);
-    ctx.globalAlpha = .42;
-    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x + 3, y + 6, w, h);
-    ctx.globalAlpha = 1;
+    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x, y, w, h);
     const id = engine.config.biome;
     const lush = id === 'viridian_ruins' || id === 'kanto_meadow';
     const [, dark, light] = palettes[id];
@@ -116,5 +130,15 @@ export class UltraScene {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  dispose() {
+    if (this.shadow) {
+      this.shadow.canvas.width = 0;
+      this.shadow.canvas.height = 0;
+      this.shadow = undefined;
+    }
+    this.anchors.length = 0;
+    this.version = -1;
   }
 }

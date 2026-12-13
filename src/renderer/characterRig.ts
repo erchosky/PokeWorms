@@ -141,40 +141,68 @@ function articulate(points: Float32Array, id: PokemonSkinId, pose: CharacterMoti
 }
 
 interface Puppet {
-  source: Uint8ClampedArray;
   frame: ImageData;
   ctx: CanvasRenderingContext2D;
   points: Float32Array;
-  size: number;
   lastPose?: CharacterMotion;
   lastLight?: CharacterLight;
   usedShader?: boolean;
-  lidColor?: string;
 }
-const puppets = new WeakMap<HTMLCanvasElement, Puppet | null>();
+interface SpriteData {
+  source: Uint8ClampedArray;
+  size: number;
+  lidColor?: string;
+  instances: Map<string, Puppet>;
+}
+const MAX_INSTANCES_PER_SPRITE = 12;
+const spriteCache = new WeakMap<HTMLCanvasElement, SpriteData | null>();
 
-function prepare(canvas: HTMLCanvasElement): Puppet | null {
+function prepareSpriteData(canvas: HTMLCanvasElement): SpriteData | null {
   const size = canvas.width;
   if (size % CELLS || size !== canvas.height) return null;
-  const out = document.createElement('canvas');
-  out.width = out.height = size + 2 * (size / CELLS);
-  const ctx = out.getContext('2d');
   const src = canvas.getContext('2d');
-  if (!ctx || !src) return null;
+  if (!src) return null;
   try {
     return {
-      ctx, size, source: src.getImageData(0, 0, size, size).data,
-      frame: ctx.createImageData(out.width, out.height),
-      points: new Float32Array(ROW * ROW * 2),
+      size,
+      source: src.getImageData(0, 0, size, size).data,
+      instances: new Map(),
     };
   } catch {
     return null;
   }
 }
 
+function getOrCreatePuppet(data: SpriteData, key: string): Puppet | null {
+  const existing = data.instances.get(key);
+  if (existing) return existing;
+  const out = document.createElement('canvas');
+  out.width = out.height = data.size + 2 * (data.size / CELLS);
+  const ctx = out.getContext('2d');
+  if (!ctx) return null;
+  if (data.instances.size >= MAX_INSTANCES_PER_SPRITE) {
+    const oldestKey = data.instances.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = data.instances.get(oldestKey);
+      if (oldest) {
+        oldest.ctx.canvas.width = 0;
+        oldest.ctx.canvas.height = 0;
+      }
+      data.instances.delete(oldestKey);
+    }
+  }
+  const puppet: Puppet = {
+    ctx,
+    frame: ctx.createImageData(out.width, out.height),
+    points: new Float32Array(ROW * ROW * 2),
+  };
+  data.instances.set(key, puppet);
+  return puppet;
+}
+
 // Interpolate source coordinates across a cell with two additions per pixel.
 // Source pixels are read once and the same output buffer is reused for every pose.
-function sample({ frame, points, size, ctx }: Puppet, source: Uint8ClampedArray) {
+function sample({ frame, points, ctx }: Puppet, size: number, source: Uint8ClampedArray) {
   const cell = size / CELLS;
   const scale = size / 200;
   const out = frame.data;
@@ -220,9 +248,9 @@ function sample({ frame, points, size, ctx }: Puppet, source: Uint8ClampedArray)
 }
 
 // Sample the best lit non-ink cheek pixel near the temple, also for shiny palettes.
-function templeColor(rig: Puppet, eye: Eye, fallback: string) {
+function templeColor(data: SpriteData, eye: Eye, fallback: string) {
   const [x, y, rx, ry] = eye;
-  const { size, source } = rig;
+  const { size, source } = data;
   let best = -1;
   let color = fallback;
   for (let k = 0; k < 10; k++) {
@@ -267,9 +295,10 @@ function drawLid(g: CanvasRenderingContext2D, eye: Eye, amount: number, color: s
 let flashMask: CanvasRenderingContext2D | null = null;
 export function paintFlash(
   g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
-  x: number, y: number, size: number, alpha: number,
+  x: number, y: number, size: number, alpha: number, wormId?: string,
 ) {
-  const rig = sprite instanceof HTMLCanvasElement ? puppets.get(sprite) : null;
+  const data = sprite instanceof HTMLCanvasElement ? spriteCache.get(sprite) : null;
+  const rig = data?.instances.get(wormId ?? '') ?? data?.instances.values().next().value ?? null;
   const source = rig?.ctx.canvas ?? sprite;
   flashMask ??= document.createElement('canvas').getContext('2d');
   if (!flashMask) return;
@@ -365,12 +394,13 @@ export function paintCharacter(
     g.drawImage(sprite, x, y, size, size);
     return;
   }
-  let rig = puppets.get(sprite);
-  if (rig === undefined) {
-    rig = prepare(sprite);
-    puppets.set(sprite, rig);
+  let data = spriteCache.get(sprite);
+  if (data === undefined) {
+    data = prepareSpriteData(sprite);
+    spriteCache.set(sprite, data);
   }
-  if (!rig) {
+  const rig = data ? getOrCreatePuppet(data, pose.key ?? '') : null;
+  if (!data || !rig) {
     g.drawImage(sprite, x, y, size, size);
     return;
   }
@@ -378,16 +408,18 @@ export function paintCharacter(
   const prev = rig.lastLight;
   const samePose = last && last.tick === pose.tick && last.key === pose.key
     && last.staticFrame === pose.staticFrame && last.expression === pose.expression;
-  if (samePose && sameLighting(prev, light) && rig.usedShader === Boolean(shader)) {
+  const wantShader = Boolean(light && shader);
+  if (samePose && sameLighting(prev, light) && rig.usedShader === wantShader) {
     pose = last;
   } else {
     articulate(rig.points, skin.id, pose);
     // High and Ultra light and deform on the GPU without reading pixels back.
-    if (!light || !shader?.draw(sprite, rig.source, light, rig.points, CELLS, rig.ctx)) {
-      sample(rig, rig.source);
+    const shaded = wantShader && Boolean(shader?.draw(sprite, data.source, light!, rig.points, CELLS, rig.ctx));
+    if (!shaded) {
+      sample(rig, data.size, data.source);
       if (light) tintFallback(rig.ctx, light);
     }
-    rig.usedShader = Boolean(shader);
+    rig.usedShader = shaded;
     rig.lastPose = pose;
     rig.lastLight = light;
   }
@@ -402,9 +434,9 @@ export function paintCharacter(
     g.translate(cx + pose.headX, cy + pose.headY);
     g.rotate(pose.nod);
     g.translate(-cx, -cy);
-    rig.lidColor ??= templeColor(rig, eye, skin.visuals.bodyColor);
-    drawExpression(g, eye, false, pose, rig.lidColor);
-    if (far) drawExpression(g, far, true, pose, rig.lidColor);
+    data.lidColor ??= templeColor(data, eye, skin.visuals.bodyColor);
+    drawExpression(g, eye, false, pose, data.lidColor);
+    if (far) drawExpression(g, far, true, pose, data.lidColor);
     g.restore();
   }
 }

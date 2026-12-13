@@ -153,6 +153,20 @@ export class CharacterShader implements CharacterPass {
     }
   }
 
+  deleteMap(sprite: HTMLCanvasElement) {
+    const pair = this.maps.get(sprite);
+    if (!pair) return;
+    if (this.material.uniforms.paint.value === pair.paint) {
+      this.material.uniforms.paint.value = null;
+    }
+    if (this.material.uniforms.normals.value === pair.normals) {
+      this.material.uniforms.normals.value = null;
+    }
+    pair.paint.dispose();
+    pair.normals.dispose();
+    this.maps.delete(sprite);
+  }
+
   clearMaps() {
     for (const pair of this.maps.values()) {
       pair.paint.dispose();

@@ -161,7 +161,8 @@ export function ensureCachedSkyAndHills(
   // Bucket sky dimensions to 64px increments so dragging window edges doesn't rebake every resize pixel!
   const rw = Math.max(128, Math.ceil(vw / 64) * 64);
   const rh = Math.max(128, Math.ceil(vh / 64) * 64);
-  const effDpr = Math.max(1, Math.min(2, dpr));
+  const minSkyDpr = canvasRenderer.particles.graphicsQuality === 'low' ? 0.75 : 1;
+  const effDpr = Math.max(minSkyDpr, Math.min(2, dpr));
 
   const skyImg = assetLoader.getBiomeBackgroundLayer(biome.id, 'sky');
   const hasSkyImg = skyImg !== null;
