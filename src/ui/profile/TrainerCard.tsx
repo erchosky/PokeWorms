@@ -19,6 +19,7 @@ import { getCloudSyncStatus, subscribeCloudSync } from '../../net/cloudSync';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
 import { useOnlineStore } from '../../store/useOnlineStore';
+import { GloomwormPortrait } from '../GloomwormPortrait';
 
 const wormSrc = (id: string) => getPublicAssetUrl(`sprites/worms/${id}.webp`);
 const num = (n: number | undefined) => (n ?? 0).toLocaleString('es-ES');
@@ -219,10 +220,17 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
 function FossilArchive() {
   useSyncExternalStore(subscribeFossils, getFossilsVersion, getFossilsVersion);
   const found = new Set(loadFoundFossils());
+  const archiveMood =
+    found.size >= STORY_FOSSILS.length ? 'psychedelic' : found.size > 0 ? 'chill' : 'zoned';
   return (
     <details className="p-3 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
       <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-yellow-200">
-        <span>🦴 Archivo de Gloomworm</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="rounded-lg border border-lime-700/60 bg-[#0b0f0a] overflow-hidden shrink-0">
+            <GloomwormPortrait mood={archiveMood} size={28} />
+          </span>
+          🦴 Archivo de Gloomworm
+        </span>
         <span className="text-slate-300 normal-case tracking-normal">
           {found.size}/{STORY_FOSSILS.length} páginas ▾
         </span>

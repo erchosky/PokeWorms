@@ -217,9 +217,12 @@ export function SeasonFinale({
                 <p key={p}>{p}</p>
               ))}
             </div>
-            <p className="mt-2 p-2 rounded-lg bg-lime-950/60 border border-lime-500/40 text-xs font-bold italic text-lime-100">
-              {SEASON_2_TEASER.gloomReaction}
-            </p>
+            <div className="mt-2 p-2 rounded-lg bg-lime-950/60 border border-lime-500/40 flex items-center gap-2.5">
+              <span className="story-gloom-face"><GloomwormPortrait mood="wired" size={40} /></span>
+              <p className="text-xs font-bold italic text-lime-100">
+                {SEASON_2_TEASER.gloomReaction}
+              </p>
+            </div>
             <ul className="mt-2 grid sm:grid-cols-2 gap-1 text-[0.7rem] font-black text-amber-200">
               {SEASON_2_TEASER.features.map((f) => (
                 <li key={f} className="flex items-center gap-1.5">
