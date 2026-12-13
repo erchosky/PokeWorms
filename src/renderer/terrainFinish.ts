@@ -4,6 +4,7 @@ import type { TerrainRelief } from './gl/terrainRelief';
 
 // Keep Three and the extra backing store out of low/medium quality and the menu.
 export class TerrainFinish {
+  onReady?: () => void;
   private context?: WebGL2RenderingContext;
   private pass?: TerrainRelief;
   private pending = false;
@@ -28,6 +29,8 @@ export class TerrainFinish {
   }
 
   clearCharacterMaps() { this.pass?.clearCharacterMaps(); }
+
+  deleteCharacterMap(sprite: HTMLCanvasElement) { this.pass?.deleteCharacterMap(sprite); }
 
   characterPass() {
     if (this.pending || this.failed) return;
@@ -58,7 +61,10 @@ export class TerrainFinish {
       if (token !== this.generation) return;
       this.pass = new TerrainRelief(raw, context);
       await this.pass.prepare();
-      if (token === this.generation) this.pending = false;
+      if (token === this.generation) {
+        this.pending = false;
+        this.onReady?.();
+      }
     }).catch(() => {
       if (token === this.generation) this.disable();
     });
@@ -81,6 +87,11 @@ export class TerrainFinish {
     this.pass = undefined;
     if (this.context && !this.context.isContextLost()) {
       this.context.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+    const glCanvas = this.context?.canvas;
+    if (glCanvas && 'width' in glCanvas) {
+      glCanvas.width = 0;
+      glCanvas.height = 0;
     }
     this.context = undefined;
   }

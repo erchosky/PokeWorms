@@ -88,7 +88,36 @@ const footLine: Partial<Record<PokemonSkinId, number>> = {
   gloomworm: 120 / 128,
 };
 
+let contactShadowSprite: HTMLCanvasElement | null | undefined;
+function getContactShadowSprite(): HTMLCanvasElement | null {
+  if (contactShadowSprite !== undefined) return contactShadowSprite;
+  if (typeof document === 'undefined') {
+    contactShadowSprite = null;
+    return null;
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) {
+    contactShadowSprite = null;
+    return null;
+  }
+  const shade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  shade.addColorStop(0, '#070820c4');
+  shade.addColorStop(.52, '#0f123482');
+  shade.addColorStop(1, '#10102e00');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, 64, 64);
+  contactShadowSprite = c;
+  return c;
+}
+
 export function drawContactShadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  const sprite = getContactShadowSprite();
+  if (sprite) {
+    ctx.drawImage(sprite, x - w, y - h, w * 2, h * 2);
+    return;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(w, h);
@@ -485,7 +514,7 @@ export class WormRenderer {
       const showFlash = hurtTimer > 0 || (isDying && Math.sin(t * 36) > 0);
       if (showFlash) {
         paintFlash(ctx, sprite, drawX, drawY, drawSize,
-          isDying ? .75 : Math.min(.85, hurtTimer * 1.8) * (1 - .6 * (light?.power ?? 0)));
+          isDying ? .75 : Math.min(.85, hurtTimer * 1.8) * (1 - .6 * (light?.power ?? 0)), opts.wormId);
       }
     } else {
       WormRenderer.drawFallbackSilhouette(ctx, skin.visuals.bodyColor, skin.visuals.bellyColor);

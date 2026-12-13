@@ -118,6 +118,8 @@ export class TerrainRelief {
 
   clearCharacterMaps() { this.characters?.clearMaps(); }
 
+  deleteCharacterMap(sprite: HTMLCanvasElement) { this.characters?.deleteMap(sprite); }
+
   characterPass() {
     if (this.broken || this.renderer.getContext().isContextLost()) return;
     return this.characters ??= new CharacterShader(this.renderer);
