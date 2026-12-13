@@ -3,7 +3,8 @@ import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../../src/ui/ModalDialog';
-import { WeaponSpriteIcon } from '../../src/ui/AssetIcons';
+import { PokeWormsLogo, WeaponSpriteIcon } from '../../src/ui/AssetIcons';
+import { getMenuHeroUrl } from '../../src/renderer/AssetLoader';
 import { WeaponArsenal } from '../../src/ui/WeaponArsenal';
 import { GameHUD } from '../../src/ui/GameHUD';
 import { GamemasterOverlay } from '../../src/ui/GamemasterOverlay';
@@ -217,6 +218,32 @@ describe('UI Components (jsdom)', () => {
     expect(sources[0]).toContain('/weapons/icons/protect.webp');
     expect(sources[1]).toContain('/weapons/icons/heal_pulse.webp');
     expect(sources[2]).toContain('/weapons/icons/rock_girder.webp');
+  });
+
+  it('switches the main menu logo and hero URLs to 4K Ultra HD assets when particleQuality is ultra', () => {
+    const prevQuality = useGameStore.getState().particleQuality;
+    try {
+      useGameStore.setState({ particleQuality: 'high' });
+      const el = mount(<PokeWormsLogo />);
+      expect(el.querySelector('img')?.getAttribute('src')).toContain('sprites/ui/logo.webp');
+
+      act(() => {
+        useGameStore.setState({ particleQuality: 'ultra' });
+      });
+      expect(el.querySelector('img')?.getAttribute('src')).toContain('sprites/ui/logo_ultra.webp');
+
+      // Falls back cleanly to standard logo if ultra asset errors
+      act(() => {
+        el.querySelector('img')?.dispatchEvent(new Event('error'));
+      });
+      expect(el.querySelector('img')?.getAttribute('src')).toContain('sprites/ui/logo.webp');
+
+      expect(getMenuHeroUrl('charizorm', false)).toContain('sprites/worms/charizorm.webp');
+      expect(getMenuHeroUrl('charizorm', true)).toContain('sprites/worms/charizorm_ultra.webp');
+      expect(getMenuHeroUrl('pikaworm', true)).toContain('sprites/worms/pikaworm_ultra.webp');
+    } finally {
+      useGameStore.setState({ particleQuality: prevQuality });
+    }
   });
 
   it('renders ConfirmDialog and invokes onCancel / onConfirm callbacks', () => {
