@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { targetDprFor, usesRelief, qualityProfile } from '../../src/renderer/graphicsQuality';
+import { adaptiveDprFloor, targetDprFor, usesRelief, qualityProfile } from '../../src/renderer/graphicsQuality';
 import { WaterWaves } from '../../src/renderer/canvas/waterWaves';
 import { Reflection } from '../../src/renderer/canvas/reflection';
 import { ReliefRegions, TILE } from '../../src/renderer/gl/reliefRegions';
@@ -94,10 +94,15 @@ describe('water reflection cache', () => {
 
 describe('Ultra quality', () => {
   it('supersamples without increasing the 4K budget or dropping High relief', () => {
-    expect(targetDprFor('ultra', 1)).toBe(1.5);
+    expect(targetDprFor('ultra', 1)).toBe(1.25);
     expect(targetDprFor('ultra', 2)).toBe(2);
     expect(targetDprFor('high', 1)).toBe(1);
     expect(qualityProfile('ultra').maxPixels).toBe(3840 * 2160);
+    // FPS back-off: Ultra sheds supersampling but never goes below native pixels
+    expect(adaptiveDprFloor('ultra', targetDprFor('ultra', 1), 1)).toBe(1);
+    expect(adaptiveDprFloor('ultra', targetDprFor('ultra', 2), 2)).toBe(1.5);
+    expect(adaptiveDprFloor('high', targetDprFor('high', 1), 1)).toBe(0.75);
+    expect(adaptiveDprFloor('low', targetDprFor('low', 1), 1)).toBe(0.75);
     expect(usesRelief('high') && usesRelief('ultra')).toBe(true);
     expect(usesRelief('medium') || usesRelief('low')).toBe(false);
   });

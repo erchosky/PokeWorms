@@ -15,7 +15,7 @@ import { MapPingPayload } from '../../net/protocol';
 import { CanvasRenderer } from '../../renderer/CanvasRenderer';
 import { assetLoader } from '../../renderer/AssetLoader';
 import { spriteLoader } from '../../renderer/SpriteLoader';
-import { qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
+import { adaptiveDprFloor, qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
@@ -397,7 +397,7 @@ export function MatchView() {
       const pixelBudgetDpr = Math.sqrt(qualityProfile(qual).maxPixels / area);
       // FPS back-off, never below the Low floor
       const adaptiveDpr = Math.max(
-        Math.min(targetHighDpr, 0.75),
+        adaptiveDprFloor(qual, targetHighDpr, window.devicePixelRatio || 1),
         Math.sqrt(adaptivePixelBudget / area),
       );
       dpr = Math.max(0.5, Math.min(targetHighDpr, pixelBudgetDpr, adaptiveDpr));
@@ -778,7 +778,7 @@ export function MatchView() {
             if (introVisible.current) dprSettleUntil = now + 2000;
             const settling = now < dprSettleUntil;
             // Adaptive DPR backoff (x0.75 steps) only if FPS stays under 40, never below the Low floor
-            const dprFloor = Math.min(targetHighDpr, 0.75);
+            const dprFloor = adaptiveDprFloor(appliedQuality, targetHighDpr, window.devicePixelRatio || 1);
             if (settling) {
               lowFpsStreak = 0;
               highFpsStreak = 0;

@@ -439,7 +439,7 @@ export class CanvasRenderer {
       ) {
         continue;
       }
-      worldDraw.drawSurfaceZone(ctx, z, t);
+      worldDraw.drawSurfaceZone(ctx, z, t, engine.terrain);
     }
 
     // 3c. Collapsing floating terrain chunks (tumbling & falling — fallback vector slab if synced remotely!)
@@ -612,7 +612,9 @@ export class CanvasRenderer {
       opts.hurtTimer = worm.hurtTimer;
       opts.skidding = worm.skidding;
       opts.tumbling = worm.tumbling;
-      opts.motionFps = ultra ? 60 : this.particles.graphicsQuality === 'low' ? (isActive ? 24 : 12) : undefined;
+      // Ultra: 60 Hz for whoever moves, 30 Hz breathing for the rest (each tick is a GPU deform pass)
+      opts.motionFps = ultra ? (isActive || worm.isCharging || !worm.grounded ? 60 : 30)
+        : this.particles.graphicsQuality === 'low' ? (isActive ? 24 : 12) : undefined;
       opts.dyingPhase = worm.dyingPhase;
       opts.dyingTimer = worm.dyingTimer;
       opts.status = worm.status;

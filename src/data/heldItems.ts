@@ -167,3 +167,36 @@ export function getHeldItemById(id?: HeldItemId): HeldItemDef {
   if (!id || !(id in HELD_ITEM_MAP)) return HELD_ITEM_MAP.none;
   return HELD_ITEM_MAP[id];
 }
+
+const pct = (mod: number) => `${mod > 1 ? '+' : '−'}${Math.round(Math.abs(mod - 1) * 100)}%`;
+
+/**
+ * Every effect an item really applies in the simulation, derived from its numbers (so the text
+ * can never drift from the balance): what it adds (`up`) and what it costs (`down`).
+ */
+export function heldItemEffects(item: HeldItemDef, language: 'es' | 'en' = 'es'): { text: string; good: boolean }[] {
+  const en = language === 'en';
+  const out: { text: string; good: boolean }[] = [];
+  const add = (text: string, good: boolean) => out.push({ text, good });
+  if (item.id === 'focus_sash') add(en ? 'Survives one lethal hit at 1 HP (once, not drowning)' : 'Aguanta un golpe mortal con 1 HP (1 uso, no al ahogarse)', true);
+  if (item.id === 'air_balloon') add(en ? 'Bounces out of water/lava once' : 'Rebota fuera del agua/lava 1 vez', true);
+  if (item.damageDealtMod && item.damageDealtMod !== 1) add(`${pct(item.damageDealtMod)} ${en ? 'damage dealt' : 'daño causado'}`, item.damageDealtMod > 1);
+  if (item.recoilDamage) add(`−${item.recoilDamage} HP ${en ? 'per shot' : 'por disparo'}`, false);
+  if (item.damageTakenMod && item.damageTakenMod !== 1) add(`${pct(item.damageTakenMod)} ${en ? 'damage taken' : 'daño recibido'}`, item.damageTakenMod < 1);
+  if (item.maxHpBonus) add(`${item.maxHpBonus > 0 ? '+' : '−'}${Math.abs(item.maxHpBonus)} HP ${en ? 'max' : 'máx.'}`, item.maxHpBonus > 0);
+  if (item.turnHeal) add(`+${item.turnHeal} HP ${en ? 'each own turn' : 'cada turno propio'}`, true);
+  if (item.reflectRatio) add(`${Math.round(item.reflectRatio * 100)}% ${en ? 'of close hits back to the attacker' : 'del daño cercano devuelto'}`, true);
+  if (item.speedMod && item.speedMod !== 1) add(`${pct(item.speedMod)} ${en ? 'walk speed' : 'velocidad'}`, item.speedMod > 1);
+  if (item.staminaMod && item.staminaMod !== 1) add(`${pct(item.staminaMod)} ${en ? 'stamina' : 'estamina'}`, item.staminaMod > 1);
+  if (item.jumpMod !== 1) add(`${pct(item.jumpMod)} ${en ? 'jump' : 'salto'}`, item.jumpMod > 1);
+  if (item.knockbackMod !== 1) add(`${pct(item.knockbackMod)} ${en ? 'knockback taken' : 'empuje recibido'}`, item.knockbackMod < 1);
+  if (item.windResistMod !== 1) add(`${pct(item.windResistMod)} ${en ? 'wind drift' : 'arrastre del viento'}`, item.windResistMod < 1);
+  if (item.weightBonus) add(`${item.weightBonus > 0 ? '+' : '−'}${Math.round(Math.abs(item.weightBonus) * 100)}% ${en ? 'weight' : 'peso'}`, item.weightBonus > 0);
+  return out;
+}
+
+/** One-line summary for tooltips and compact labels. */
+export function heldItemEffectsText(item: HeldItemDef, language: 'es' | 'en' = 'es'): string {
+  const fx = heldItemEffects(item, language);
+  return fx.length ? fx.map((e) => e.text).join(' · ') : language === 'en' ? 'No effect' : 'Sin efecto';
+}

@@ -199,6 +199,8 @@ export interface ServerHealthInfo {
   ok: boolean;
   protocolVersion?: number;
   seasonId?: string;
+  /** Time (ms) of the last full account wipe: devices with older local progress reset it. */
+  progressEpoch?: number;
   activeRooms: number;
   onlinePlayers: number;
   queue1v1: number;

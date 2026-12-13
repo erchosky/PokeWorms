@@ -45,6 +45,7 @@ export function mountPublicRoutes(app: Application): void {
       ok: true,
       protocolVersion: PROTOCOL_VERSION,
       seasonId: CURRENT_SEASON_ID,
+      progressEpoch: accountStore.getProgressEpoch() || undefined,
       activeRooms: stats.activeRooms,
       onlinePlayers: stats.onlinePlayers,
       queue1v1: queues.queue1v1,

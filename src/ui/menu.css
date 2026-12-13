@@ -139,8 +139,8 @@
   text-shadow: 0 2px 1px #0213316b;
   box-shadow: inset 0 -4px 0 #07133042, var(--rim);
 }
-.lobby-mode:nth-child(2) { background: linear-gradient(115deg,#6724b7, #9345de 65%, #ec98ff); }
-.lobby-mode:nth-child(3) { background: linear-gradient(115deg,#006366, #03967d 65%, #55f593); }
+.lobby-mode.lobby-daily { background: linear-gradient(115deg,#6724b7, #9345de 65%, #ec98ff); }
+.lobby-mode.lobby-custom { background: linear-gradient(115deg,#006366, #03967d 65%, #55f593); }
 .lobby-mode strong { font-size: 1.24rem; letter-spacing: .018em; }
 .lobby-mode span span { font-size: .735rem; text-wrap: balance; }
 .lobby-mode svg { width: 1.55rem; height: 1.55rem; flex-shrink: 0; stroke-width: 2.6; }
@@ -153,8 +153,8 @@
   filter: drop-shadow(2px 2px 0 #ffffffac);
   transition: transform .24s;
 }
-.lobby-mode:nth-child(2) img { top: -19%; }
-.lobby-mode:nth-child(3) img { top: -26%; }
+.lobby-mode.lobby-daily img { top: -19%; }
+.lobby-mode.lobby-custom img { top: -26%; }
 /* Story: Gloomworm's game (dark lime board, crimson edge) */
 .lobby-mode.lobby-story {
   background:

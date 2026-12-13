@@ -1,7 +1,8 @@
 /**
  * Graphics presets shared by the match renderer, and the particle system.
  *
- * - ultra: opt-in supersampling, HD characters and dynamic lighting.
+ * - ultra: opt-in light supersampling (1.25x on 1x screens), HD characters and dynamic lighting.
+ *   When FPS drops it sheds the supersampling first and never renders below native resolution.
  * - high:   native resolution (Retina/4K) and terrain relief; backs off only if FPS really drops.
  * - medium: capped resolution (1.5x) and fewer particles: the sweet spot for most phones/laptops.
  * - low:    renders below 1x and keeps effects minimal so old PCs and budget phones stay smooth.
@@ -26,10 +27,25 @@ export function qualityProfile(q: GraphicsQuality): QualityProfile {
   return PROFILES[q] ?? PROFILES.high;
 }
 
+/**
+ * Ultra's supersampling on 1x screens. 1.5x cost 2.25x the pixels of native for a soft edge that
+ * is barely visible on a 2K monitor; 1.25x keeps most of it for ~1.56x.
+ */
+const ULTRA_SUPERSAMPLE = 1.25;
+
+/**
+ * Lowest resolution the FPS back-off may reach. Ultra never drops below the screen's native pixels
+ * (that read as pixelated characters "on the best preset"); the others may go down to 0.75x.
+ */
+export function adaptiveDprFloor(q: GraphicsQuality, target: number, deviceDpr: number = 1): number {
+  if (q === 'ultra') return Math.min(target, Math.max(1, deviceDpr * 0.75));
+  return Math.min(target, 0.75);
+}
+
 /** Device DPR clamped by the quality preset (low may go below 1 to save fill-rate). */
 export function targetDprFor(q: GraphicsQuality, deviceDpr: number = 1): number {
   const p = qualityProfile(q);
-  if (q === 'ultra') return Math.min(p.maxDpr, Math.max(1.5, deviceDpr));
+  if (q === 'ultra') return Math.min(p.maxDpr, Math.max(ULTRA_SUPERSAMPLE, deviceDpr));
   if (q === 'low') return Math.min(p.maxDpr, Math.max(0.5, deviceDpr * 0.8));
   return Math.min(p.maxDpr, Math.max(1, deviceDpr));
 }
