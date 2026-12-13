@@ -1,5 +1,5 @@
 import type { BiomeId } from '../../data/biomes';
-import { TERRAIN_WOOD, type TerrainMask } from '../../engine/TerrainMask';
+import { TERRAIN_ROCK, TERRAIN_WOOD, type TerrainMask } from '../../engine/TerrainMask';
 
 const motifs = new Map<BiomeId, HTMLCanvasElement>();
 const secondary = new Map<BiomeId, HTMLCanvasElement>();
@@ -69,7 +69,10 @@ export function stampSurface(
   for (let k = Math.max(0, Math.floor((left - 40) / 48)); k * 48 < right + 16; k++) {
     const x = k * 48 + (k * 73 % 29);
     const y = mask.findSurfaceY(x, 40);
-    if (y === null || y < top - 4 || y > bottom + 21 || mask.get(x, y) === TERRAIN_WOOD ||
+    if (y === null || y < top - 4 || y > bottom + 21) continue;
+    const mat = mask.get(x, y);
+    if (mat === TERRAIN_WOOD ||
+        ((id === 'kanto_meadow' || id === 'viridian_ruins') && mat === TERRAIN_ROCK) ||
         scorch[y * mask.width + x] || !mask.isSolid(x - 5, y + 5) || !mask.isSolid(x + 5, y + 5)) continue;
     const w = 14 + (k * 13 % 18);
     ctx.drawImage((k * 17 % 11) < 5 ? accent : tile, x - w / 2, y + 2 - w * 0.75, w, w * 0.75);

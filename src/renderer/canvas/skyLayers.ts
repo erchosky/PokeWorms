@@ -204,11 +204,17 @@ export function ensureCachedSkyAndHills(
         bctx.fillRect(0, 0, rw, rh);
         if (timeOfDay === 'night') {
           const nightOverlay = bctx.createLinearGradient(0, 0, 0, rh);
-          nightOverlay.addColorStop(0, 'rgba(7, 11, 34, 0.62)');
-          nightOverlay.addColorStop(1, 'rgba(30, 27, 75, 0.48)');
+          if (biome.id === 'cerulean_caverns') {
+            // Subterranean cave: deepen ambient cavern blue slightly instead of outdoor night sky.
+            nightOverlay.addColorStop(0, 'rgba(2, 6, 23, 0.28)');
+            nightOverlay.addColorStop(1, 'rgba(15, 23, 62, 0.22)');
+          } else {
+            nightOverlay.addColorStop(0, 'rgba(7, 11, 34, 0.62)');
+            nightOverlay.addColorStop(1, 'rgba(30, 27, 75, 0.48)');
+          }
           bctx.fillStyle = nightOverlay;
           bctx.fillRect(0, 0, rw, rh);
-        } else if (timeOfDay === 'dawn') {
+        } else if (timeOfDay === 'dawn' && biome.id !== 'cerulean_caverns') {
           const dawnOverlay = bctx.createLinearGradient(0, 0, 0, rh);
           dawnOverlay.addColorStop(0, 'rgba(49, 46, 129, 0.34)');
           dawnOverlay.addColorStop(0.55, 'rgba(219, 39, 119, 0.24)');
@@ -235,7 +241,8 @@ export function ensureCachedSkyAndHills(
 
       lightPanorama(bctx, biome, timeOfDay, rw, rh);
       if (ultra) UltraScene.bakeSky(bctx, biome.id, timeOfDay, rw, rh);
-      if (timeOfDay === 'night') {
+      // Never paint outdoor stars onto an enclosed cave roof or thick volcanic ash plume.
+      if (timeOfDay === 'night' && biome.id !== 'cerulean_caverns' && biome.id !== 'cinnabar_volcano') {
         bctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
         for (let s = 0; s < 55; s++) {
           const sx = (s * 193 + 37) % rw;
