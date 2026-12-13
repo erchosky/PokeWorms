@@ -42,6 +42,7 @@ import { useMenuGamepadNav } from './useMenuGamepadNav';
 import type { ShotReplayRecord } from '../engine/ShotReplay';
 import { getTombstoneIconUrl } from '../renderer/AssetLoader';
 import { getWeaponById } from '../data/weapons';
+import { GloomwormPortrait } from './GloomwormPortrait';
 
 const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
 
@@ -344,15 +345,23 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
             </div>
 
             <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-slate-700/70">
-              <div>
-                <p className="text-xs font-black text-white">
-                  🎙️ {language === 'en' ? 'Game Master Gloomworm (Spanish voice)' : 'Maestro del Juego: Gloomworm'}
-                </p>
-                <p className="text-[0.6875rem] text-slate-400">
-                  {language === 'en'
-                    ? 'Gloomworm, the Game Master, comments on KOs, weather, sudden death and more (voice + on-screen line).'
-                    : 'Gloomworm, el Maestro del Juego, comenta bajas, clima, muerte súbita y más (voz + frase en pantalla).'}
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="shrink-0 rounded-xl border border-lime-700/70 overflow-hidden"
+                  style={{ background: 'radial-gradient(circle at 50% 35%, rgba(190,18,60,0.35) 0%, rgba(10,12,9,0.95) 70%)' }}
+                >
+                  <GloomwormPortrait mood={narratorEnabled ? 'smug' : 'sleeping'} size={40} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-white">
+                    {language === 'en' ? 'Game Master Gloomworm (Spanish voice)' : 'Maestro del Juego: Gloomworm'}
+                  </p>
+                  <p className="text-[0.6875rem] text-slate-400">
+                    {language === 'en'
+                      ? 'Gloomworm, the Game Master, comments on KOs, weather, sudden death and more (voice + on-screen line).'
+                      : 'Gloomworm, el Maestro del Juego, comenta bajas, clima, muerte súbita y más (voz + frase en pantalla).'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
