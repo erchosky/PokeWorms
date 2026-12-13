@@ -35,6 +35,39 @@ function cspPlugin(): Plugin {
   };
 }
 
+const CHUNK_NAMES = [
+  'vendor-icons',
+  'vendor-react',
+  'three-core',
+  'three-webgl',
+  'game-engine',
+  'story-levels',
+  'game-audio',
+  'terrain-relief',
+  'game-renderer',
+] as const;
+
+function chunkFor(id: string): (typeof CHUNK_NAMES)[number] | undefined {
+  if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+  if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor-react';
+  // The main menu's demo battle needs the engine at first paint, so these load eagerly anyway:
+  // split them so they download in parallel and stay cached when only the UI changes.
+  // engine <-> data import each other at runtime, so they share one chunk (no circular chunks)
+  // The twenty story chapters and their runtime are fetched when the story opens (loadStoryLevels)
+  if (/\/src\/data\/story\/(chapter\d+|storyLevels)\.ts$/.test(id) || id.includes('/src/engine/story/')) {
+    return 'story-levels';
+  }
+  if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
+  // Keep the optional WebGL runtime cached across shader edits. Both
+  // pieces remain behind TerrainFinish's successful context probe.
+  if (id.endsWith('/node_modules/three/build/three.core.js')) return 'three-core';
+  if (id.includes('/node_modules/three/')) return 'three-webgl';
+  if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
+  if (id.includes('/src/renderer/')) return 'game-renderer';
+  if (id.includes('/src/audio/')) return 'game-audio';
+  return undefined;
+}
+
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), cspPlugin()],
@@ -43,33 +76,18 @@ export default defineConfig({
     // Samsung Internet, Firefox ESR). CSS from Tailwind already ships its own fallbacks.
     target: ['es2020', 'safari15', 'ios15', 'chrome90', 'edge90', 'firefox90'],
     cssTarget: ['safari15', 'ios15', 'chrome90', 'edge90', 'firefox90'],
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/lucide-react')) {
-            return 'vendor-icons';
-          }
-          if (
-            id.includes('node_modules/react') ||
-            id.includes('node_modules/zustand')
-          ) {
-            return 'vendor-react';
-          }
-          // The main menu's demo battle needs the engine at first paint, so these load eagerly anyway:
-          // split them so they download in parallel and stay cached when only the UI changes.
-          // engine <-> data import each other at runtime, so they share one chunk (no circular chunks)
-          // The twenty story chapters and their runtime are fetched when the story opens (loadStoryLevels)
-          if (/\/src\/data\/story\/(chapter\d+|storyLevels)\.ts$/.test(id) || id.includes('/src/engine/story/')) {
-            return 'story-levels';
-          }
-          if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
-          // Keep the optional WebGL runtime cached across shader edits. Both
-          // pieces remain behind TerrainFinish's successful context probe.
-          if (id.endsWith('/node_modules/three/build/three.core.js')) return 'three-core';
-          if (id.includes('/node_modules/three/')) return 'three-webgl';
-          if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
-          if (id.includes('/src/renderer/')) return 'game-renderer';
-          if (id.includes('/src/audio/')) return 'game-audio';
+        codeSplitting: {
+          // A Rolldown group also takes the modules it imports, unless an earlier group already
+          // claimed them. CHUNK_NAMES runs from libraries to app code, so each group gets a higher
+          // priority than the ones after it: Three.js stays out of terrain-relief and the engine
+          // stays out of story-levels, without breaking module execution order.
+          groups: CHUNK_NAMES.map((name, i) => ({
+            name,
+            test: (id: string) => chunkFor(id) === name,
+            priority: CHUNK_NAMES.length - i,
+          })),
         },
       },
     },
