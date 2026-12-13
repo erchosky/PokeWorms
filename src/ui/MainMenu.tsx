@@ -1,7 +1,6 @@
 import { ReactNode, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
-  Award,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -17,6 +16,7 @@ import {
   Sliders,
   Skull,
   Smartphone,
+  Trophy,
   Users,
 } from 'lucide-react';
 import {
@@ -51,7 +51,7 @@ import { PokeWormsLogo } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
 import { FullscreenTip } from './FullscreenTip';
 import { JoinByCodeOption } from './JoinByCodeOption';
-import { AccountMenuChip } from './profile/AccountMenuChip';
+import { AccountNavButton } from './profile/AccountMenuChip';
 import { lazyWithPreload } from './lazyWithPreload';
 
 const ProfileModal = lazyWithPreload(() => import('./profile/ProfileModal'));
@@ -222,6 +222,13 @@ export function MainMenu() {
                 <span className="text-[0.625rem] font-black text-slate-300 tabular-nums shrink-0">
                   {lvInfo.currentLevelXp}/{lvInfo.nextLevelXp} XP
                 </span>
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-md bg-slate-900/90 border border-amber-300/50 text-amber-300 text-[0.625rem] font-black tabular-nums shrink-0"
+                  title={tr('menu.achievements', language)}
+                >
+                  <Trophy className="w-2.5 h-2.5" aria-hidden="true" />
+                  {achievementCount}/{ACHIEVEMENTS.length}
+                </span>
               </div>
               <span className="text-[0.625rem] font-bold text-slate-400 leading-snug">
                 <span className="text-amber-300 font-black">{getTrainerTitle(lvInfo.level, language)}</span>
@@ -246,13 +253,6 @@ export function MainMenu() {
               </span>
             </button>
 
-            <AccountMenuChip
-              language={language}
-              onOpen={click(() => {
-                void ProfileModal.preload();
-                setProfileOpen(true);
-              })}
-            />
             {isShort && missionsPass}
           </div>
 
@@ -317,32 +317,6 @@ export function MainMenu() {
                 {/* Game modes */}
                 <div className="lobby-modes grid gap-1.5">
                   <ModeCard
-                    icon={<Users className="w-4 h-4" aria-hidden="true" />}
-                    title={tr('menu.online', language)}
-                    subtitle={tr('menu.onlineSub', language)}
-                    portrait="blastworm"
-                    onClick={click(() => setView('multiplayer'))}
-                  />
-                  <ModeCard
-                    icon={<Calendar className="w-4 h-4" aria-hidden="true" />}
-                    title={tr('menu.daily', language)}
-                    subtitle={
-                      dailyRecord?.completed
-                        ? `🏆 ${dailyRecord.bestScore} pts`
-                        : `${todayKey.slice(8)}/${todayKey.slice(5, 7)} · ${tr('menu.dailySub', language)}`
-                    }
-                    portrait="gengworm"
-                    onClick={launch(startDailyChallenge)}
-                  />
-                  <ModeCard
-                    icon={<Sliders className="w-4 h-4" aria-hidden="true" />}
-                    title={tr('menu.customShort', language)}
-                    subtitle={tr('menu.customSub', language)}
-                    tooltip={tr('menu.customMatch', language)}
-                    portrait="venuworm"
-                    onClick={click(() => setScreen('setup'))}
-                  />
-                  <ModeCard
                     className="lobby-story"
                     icon={<Skull className="w-4 h-4" aria-hidden="true" />}
                     title={language === 'en' ? 'Story' : 'Historia'}
@@ -355,6 +329,35 @@ export function MainMenu() {
                     }
                     portrait={storyNext?.started && storyNextBossSkin ? storyNextBossSkin : 'gloomworm'}
                     onClick={click(openStory)}
+                  />
+                  <ModeCard
+                    className="lobby-online"
+                    icon={<Users className="w-4 h-4" aria-hidden="true" />}
+                    title={tr('menu.online', language)}
+                    subtitle={tr('menu.onlineSub', language)}
+                    portrait="blastworm"
+                    onClick={click(() => setView('multiplayer'))}
+                  />
+                  <ModeCard
+                    className="lobby-daily"
+                    icon={<Calendar className="w-4 h-4" aria-hidden="true" />}
+                    title={tr('menu.daily', language)}
+                    subtitle={
+                      dailyRecord?.completed
+                        ? `🏆 ${dailyRecord.bestScore} pts`
+                        : `${todayKey.slice(8)}/${todayKey.slice(5, 7)} · ${tr('menu.dailySub', language)}`
+                    }
+                    portrait="gengworm"
+                    onClick={launch(startDailyChallenge)}
+                  />
+                  <ModeCard
+                    className="lobby-custom"
+                    icon={<Sliders className="w-4 h-4" aria-hidden="true" />}
+                    title={tr('menu.customShort', language)}
+                    subtitle={tr('menu.customSub', language)}
+                    tooltip={tr('menu.customMatch', language)}
+                    portrait="venuworm"
+                    onClick={click(() => setScreen('setup'))}
                   />
                 </div>
 
@@ -380,11 +383,12 @@ export function MainMenu() {
                     onClick={click(() => setTypeChartOpen(true))}
                     title={tr('menu.pokedex', language)}
                   />
-                  <NavButton
-                    icon={<Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />}
-                    label={tr('menu.achievements', language)}
-                    sub={`${achievementCount}/${ACHIEVEMENTS.length}`}
-                    onClick={click(() => setAchievementsOpen(true))}
+                  <AccountNavButton
+                    language={language}
+                    onOpen={click(() => {
+                      void ProfileModal.preload();
+                      setProfileOpen(true);
+                    })}
                   />
                   <NavButton
                     icon={<Settings className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />}

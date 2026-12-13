@@ -3,6 +3,8 @@ import { balanceTelemetryStore } from '../balanceTelemetryStore';
 import { connectionGuard } from '../security/ConnectionGuard';
 import { securityLogger } from '../security/SecurityLogger';
 import { accountStore } from '../storage/AccountStore';
+import { WIPE_CONFIRM_PHRASE } from '../storage/account/wipe';
+import { roomRegistry } from '../roomRegistry';
 import { getClientIp, verifyAdminRequest, ClientErrorLog, publicErrorMessage } from './apiHelpers';
 
 /** Admin moderation: bans and reports (ADMIN_API_KEY + rate limit). */
@@ -120,6 +122,33 @@ export function mountAdminInsightRoutes(app: Application, recentClientErrors: Cl
       res.json(result);
     } catch (err) {
       res.status(404).json({ error: publicErrorMessage(err, 'No se pudo generar el código.') });
+    }
+  });
+
+  // Full reset: every account, friend list, ranking and cloud save goes (a `prewipe-*` backup is
+  // written first). Devices clear their local progress on their next start (progress epoch).
+  app.post('/api/admin/wipe-accounts', (req, res) => {
+    if (!verifyAdminRequest(req, res)) return;
+    const { confirm, force } = (req.body ?? {}) as { confirm?: string; force?: boolean };
+    if (confirm !== WIPE_CONFIRM_PHRASE) {
+      res.status(400).json({ error: `Escribe exactamente "${WIPE_CONFIRM_PHRASE}" en confirm.` });
+      return;
+    }
+    const stats = roomRegistry.getStats();
+    if ((stats.activeRooms > 0 || stats.onlinePlayers > 0) && force !== true) {
+      res.status(409).json({
+        error: 'Hay salas o jugadores conectados. Espera a que terminen o envía force: true.',
+        ...stats,
+      });
+      return;
+    }
+    try {
+      const result = accountStore.wipeAllAccounts();
+      securityLogger.log('ADMIN_ACTION', 'high', { action: 'wipe_accounts', ...result }, { ip: getClientIp(req) });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(500).json({ error: publicErrorMessage(err, 'No se pudo hacer la copia previa; no se ha borrado nada.') });
     }
   });
 

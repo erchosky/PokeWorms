@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
 import { startCloudSync } from './net/cloudSync';
+import { startProgressEpochCheck } from './net/progressEpochSync';
 import { startStoryGuardianSync } from './store/storyGuardianSync';
 import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
@@ -53,6 +54,7 @@ export default function App() {
   // Switch mastered soundtrack tracks smoothly by screen, biome, Victory & Pokédex!
   // Story guardians unlock their Poké-Worm everywhere; signed-in trainers keep their saves in the cloud
   useEffect(() => {
+    startProgressEpochCheck();
     startStoryGuardianSync();
     startCloudSync();
   }, []);

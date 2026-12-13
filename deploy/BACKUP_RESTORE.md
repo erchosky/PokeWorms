@@ -23,3 +23,21 @@ Caddy bloquea `/api/admin/*` hacia Internet por seguridad. Para consultar teleme
    curl -fsS -H "X-Admin-Key: $ADMIN_API_KEY" http://127.0.0.1:2567/api/admin/telemetry
    curl -fsS -H "X-Admin-Key: $ADMIN_API_KEY" http://127.0.0.1:2567/api/health
    ```
+
+## 4. Reinicio total de cuentas ("todos empezamos igual")
+Borra **todas** las cuentas y todo lo que cuelga de ellas: sesiones, amigos, solicitudes, historial, ranking ELO, insignias de temporada, actividad y guardados en la nube. Se conservan los baneos, los reportes, la temporada actual y la telemetría de equilibrio de armas.
+
+Antes de borrar, el servidor crea `POKEWORMS_DATA_DIR/backups/prewipe-<fecha-hora>.sqlite`. Esa copia no entra en la rotación de 7 backups automáticos. Si la copia falla, no se borra nada.
+
+Después, `/api/health` publica `progressEpoch`. Cada dispositivo que abra el juego con progreso anterior lo borra: nivel, desbloqueos, logros, historia, fósiles, misiones, reto diario, partida guardada y sesión. Después muestra el aviso «Nuevo comienzo». Se mantienen los ajustes (gráficos, sonido, idioma, controles), el tutorial completado, los esquemas de reglas y el nombre online. Si hay una partida en curso, el reinicio espera a que el jugador vuelva al menú.
+
+1. Despliega esta versión del servidor y del cliente. Los dispositivos solo se limpian con un cliente que ya incluye la comprobación.
+2. Abre un túnel SSH como en la sección 3.
+3. Lanza el borrado. Si hay salas o jugadores conectados responde 409; espera, o añade `"force": true`:
+   ```bash
+   curl -fsS -X POST http://127.0.0.1:2567/api/admin/wipe-accounts \
+     -H "X-Admin-Key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+     -d '{"confirm":"BORRAR TODAS LAS CUENTAS"}'
+   ```
+   La respuesta indica `backupPath`, `accountsDeleted` y `progressEpoch`.
+4. Para deshacerlo, restaura `prewipe-*.sqlite` como en la sección 2. Los dispositivos que ya se limpiaron no recuperan su progreso local; lo recuperan al iniciar sesión, desde la nube restaurada.

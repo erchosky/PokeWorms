@@ -31,6 +31,7 @@ import * as moderationSys from './account/moderation';
 import * as socialSys from './account/social';
 import * as rankedSys from './account/ranked';
 import * as progressSys from './account/progress';
+import * as wipeSys from './account/wipe';
 export type { RankedParticipantInput, RankedMatchOptions } from './account/accountShared';
 export { getDynamicEloKFactor, applySeasonSoftReset, applyInactivityDecay } from './account/accountShared';
 
@@ -494,6 +495,16 @@ export class AccountStore {
 
   writeMeta(key: string, value: string): void {
     this.stmt('INSERT OR REPLACE INTO server_meta (key, value) VALUES (?, ?)').run(key, value);
+  }
+
+  /** Last full account wipe (ms), published to clients so they reset their local progress too. 0 = never. */
+  getProgressEpoch(): number {
+    return wipeSys.readProgressEpoch(this);
+  }
+
+  /** Backs up, deletes every account and publishes a new progress epoch. See account/wipe.ts. */
+  wipeAllAccounts(now?: number): wipeSys.WipeResult {
+    return wipeSys.wipeAllAccounts(this, now);
   }
 
   /** Logs what a registered player did (e.g. an offline match) so the server owner can follow it. */

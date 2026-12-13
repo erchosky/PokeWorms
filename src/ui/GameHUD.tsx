@@ -20,7 +20,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { getHeldItemById } from '../data/heldItems';
+import { getHeldItemById, heldItemEffectsText } from '../data/heldItems';
 import { findStoryLevel } from '../data/story/storyCampaign';
 import { ROLE_META } from '../data/pokemonSkins';
 import { isShinyActive } from '../data/progression';
@@ -568,7 +568,7 @@ export const GameHUD = memo(function GameHUD({
                     ? 'border-slate-700 text-slate-500 line-through opacity-60'
                     : 'border-amber-500/60 text-amber-200'
                 }`}
-                title={activeItem.description}
+                title={`${activeItem.name}: ${heldItemEffectsText(activeItem, language)}`}
               >
                 <HeldItemSpriteIcon itemId={activeItem.id} size={14} className="w-3.5 h-3.5" />
                 {activeItem.shortName}

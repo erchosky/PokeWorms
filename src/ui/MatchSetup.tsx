@@ -1,13 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
-import { MapPreviewCanvas } from './MapPreviewCanvas';
+import { DraftRoster } from './setup/DraftRoster';
+import { MapPicker } from './setup/MapPicker';
 import {
   ArrowLeft,
   BookmarkPlus,
-  Check,
   ChevronDown,
   Dices,
-  Lock,
   Map as MapIcon,
   TriangleAlert,
   Shuffle,
@@ -17,7 +16,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
 import { BIOMES, TOPOGRAPHIES } from '../data/biomes';
-import { HELD_ITEMS, HeldItemId } from '../data/heldItems';
+import { getHeldItemById, HELD_ITEMS, heldItemEffects, heldItemEffectsText, HeldItemId } from '../data/heldItems';
 import {
   ALL_ROLES,
   getSkinById,
@@ -28,7 +27,7 @@ import {
   teamBudget,
   teamCost,
 } from '../data/pokemonSkins';
-import { getSkinUnlockHint, getSkinUnlockLabel, getUnlockedOfflineSkins } from '../data/progression';
+import { getUnlockedOfflineSkins } from '../data/progression';
 import {
   CustomSchemeRecord,
   deleteCustomScheme,
@@ -45,7 +44,7 @@ import {
   useGameStore,
 } from '../store/useGameStore';
 import { getSetupIssues } from '../store/game/matchConfigFactory';
-import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
+import { HeldItemSpriteIcon } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
@@ -68,8 +67,6 @@ export function MatchSetup() {
   const updateTeam = useGameStore((s) => s.updateTeam);
   const setTeamMember = useGameStore((s) => s.setTeamMember);
   const randomizeTeam = useGameStore((s) => s.randomizeTeam);
-  const setBiome = useGameStore((s) => s.setBiome);
-  const setTopography = useGameStore((s) => s.setTopography);
   const setSeed = useGameStore((s) => s.setSeed);
   const setTurnTime = useGameStore((s) => s.setTurnTime);
   const setSuddenDeathTurn = useGameStore((s) => s.setSuddenDeathTurn);
@@ -83,7 +80,7 @@ export function MatchSetup() {
   const saveTeamPreset = useGameStore((s) => s.saveTeamPreset);
   const loadTeamPreset = useGameStore((s) => s.loadTeamPreset);
   const deleteTeamPreset = useGameStore((s) => s.deleteTeamPreset);
-  const unlockedOffline = getUnlockedOfflineSkins(trainerProfile);
+  const unlockedOffline = useMemo(() => getUnlockedOfflineSkins(trainerProfile), [trainerProfile]);
   const savedPresets = trainerProfile.savedTeamPresets ?? [];
 
   const [requestedSlot, setSelectedSlot] = useState<{
@@ -120,11 +117,15 @@ export function MatchSetup() {
   const memberIdx = Math.min(requestedSlot.memberIdx, activeTeam.members.length - 1);
   const activeMember = activeTeam.members[memberIdx];
 
-  const handleAssignSkin = (skinId: PokemonSkinId) => {
-    soundEngine.playUi('pick_worm');
-    soundEngine.playCry(skinId);
-    setTeamMember(teamIdx, memberIdx, { skinId });
-  };
+  // Stable while the edited slot stays the same, so map or rule changes never redraw the roster grid
+  const handleAssignSkin = useCallback(
+    (skinId: PokemonSkinId) => {
+      soundEngine.playUi('pick_worm');
+      soundEngine.playCry(skinId);
+      setTeamMember(teamIdx, memberIdx, { skinId });
+    },
+    [setTeamMember, teamIdx, memberIdx],
+  );
 
   const advancedSummary = [
     setupConfig.suddenDeathTurn ? `Muerte súbita R${setupConfig.suddenDeathTurn}` : 'Sin muerte súbita',
@@ -415,10 +416,11 @@ export function MatchSetup() {
                                 })
                               }
                               aria-label={`Objeto de ${member.name}`}
+                              title={`${getHeldItemById(member.heldItem).name}: ${heldItemEffectsText(getHeldItemById(member.heldItem), language)}`}
                               className="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-[0.625rem] font-bold text-amber-200 cursor-pointer max-w-[5.125rem]"
                             >
                               {HELD_ITEMS.map((item) => (
-                                <option key={item.id} value={item.id}>
+                                <option key={item.id} value={item.id} title={heldItemEffectsText(item, language)}>
                                   {item.shortName}
                                 </option>
                               ))}
@@ -527,6 +529,17 @@ export function MatchSetup() {
                             <span className="text-sky-300">STM {curSkin.maxStamina}</span>
                             <span className="text-amber-300">Peso {curSkin.weight}</span>
                           </div>
+                          {activeMember.heldItem && activeMember.heldItem !== 'none' && (
+                            <div className="text-[0.6875rem] leading-snug" aria-live="polite">
+                              <span className="font-black text-amber-300">{getHeldItemById(activeMember.heldItem).name}:</span>{' '}
+                              {heldItemEffects(getHeldItemById(activeMember.heldItem), language).map((fx, i) => (
+                                <span key={fx.text} className={fx.good ? 'text-emerald-300' : 'text-rose-300'}>
+                                  {i > 0 && <span className="text-slate-600"> · </span>}
+                                  {fx.text}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <div className="text-[0.6875rem] text-slate-300">
                             <span className="text-rose-300 font-black">Débil ×1.75:</span>{' '}
                             {weakTo.length > 0 ? weakTo.map((t) => TYPE_META[t].shortLabel).join(', ') : '—'}
@@ -622,70 +635,12 @@ export function MatchSetup() {
                 })}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-[21.25rem] overflow-y-auto custom-scroll pr-1">
-                {POKEMON_SKINS.filter(
-                  (s) => roleFilter === 'all' || s.role === roleFilter,
-                ).map((skin) => {
-                  const tMeta = TYPE_META[skin.type];
-                  const isCurrent = activeMember?.skinId === skin.id;
-                  const isUnlocked = unlockedOffline.has(skin.id);
-                  return (
-                    <button
-                      key={skin.id}
-                      type="button"
-                      data-own-sound
-                      disabled={!isUnlocked}
-                      onClick={() => handleAssignSkin(skin.id)}
-                      title={
-                        isUnlocked
-                          ? `${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
-                          : `Bloqueado. ${getSkinUnlockHint(skin.id)}`
-                      }
-                      style={{ backgroundImage: `radial-gradient(ellipse at 50% 34%, ${tMeta.color}52, transparent 68%)` }}
-                      className={`draft-skin relative p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
-                        !isUnlocked
-                          ? 'bg-slate-900/70 border-slate-800 opacity-50 cursor-not-allowed'
-                          : isCurrent
-                            ? 'bg-amber-400/20 border-amber-400 scale-[1.02] cursor-pointer'
-                            : 'bg-slate-800/80 border-slate-700 hover:border-sky-400 cursor-pointer'
-                      }`}
-                    >
-                      <div className="w-full flex items-center justify-between text-[0.5625rem] font-black">
-                        <RoleSpriteIcon role={skin.role} size={14} className="w-3.5 h-3.5" />
-                        <span className="text-amber-300 inline-flex items-center gap-0.5">
-                          {!isUnlocked && <Lock className="w-2.5 h-2.5 text-slate-400" aria-hidden="true" />}
-                          {isUnlocked ? `${skin.cost}pt` : getSkinUnlockLabel(skin.id)}
-                        </span>
-                      </div>
-                      <WormPreviewCanvas skinId={skin.id} size={57} animate={isCurrent} />
-                      <span className="font-black text-xs text-white mt-0.5 truncate w-full">
-                        {skin.name}
-                      </span>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        <span
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5625rem] font-black uppercase"
-                          style={{
-                            backgroundColor: tMeta.color,
-                            color: tMeta.textColor,
-                          }}
-                        >
-                          <TypeSpriteIcon type={skin.type} size={10} className="w-2.5 h-2.5" />
-                          {tMeta.shortLabel}
-                        </span>
-                        <span className="text-[0.625rem] font-bold text-emerald-300">
-                          {skin.baseHp}
-                        </span>
-                      </div>
-                      <span
-                        className="text-[0.625rem] text-sky-300 font-semibold mt-0.5 line-clamp-1"
-                        title={skin.passiveDescription}
-                      >
-                        {skin.passiveName}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <DraftRoster
+                roleFilter={roleFilter}
+                activeSkinId={activeMember?.skinId}
+                unlockedOffline={unlockedOffline}
+                onAssign={handleAssignSkin}
+              />
             </div>
           </div>
 
@@ -699,63 +654,7 @@ export function MatchSetup() {
                 </h2>
               </div>
 
-              {/* Biomes */}
-              <div className="grid grid-cols-2 gap-2.5">
-                {BIOMES.map((b) => {
-                  const selected = setupConfig.biome === b.id;
-                  return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setBiome(b.id)}
-                      aria-pressed={selected}
-                      className={`biome-tile text-left p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                        selected
-                          ? 'border-amber-400 ring-2 ring-amber-400/40'
-                          : 'border-slate-700 hover:border-slate-500'
-                      }`}
-                      style={{
-                        backgroundColor: b.skyTop,
-                        backgroundImage: `linear-gradient(0deg, #04102afc, #04102a9c 50%, transparent 85%), url("${getPublicAssetUrl(panoramaPath(b.id))}")`,
-                      }}
-                    >
-                      {selected && <Check aria-hidden className="absolute top-1 right-1 w-5 h-5 p-0.5 rounded-full bg-amber-300 text-slate-950 stroke-[4]" />}
-                      <span className="biome-name text-white comic-outline-sm block">
-                        {b.name}
-                      </span>
-                      <span className="text-[0.6875rem] font-bold text-white/90 drop-shadow block mt-0.5">
-                        {b.subtitle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <h3 className="text-xs font-black uppercase tracking-wide text-sky-200">Relieve</h3>
-                  <span className="text-xs font-bold text-slate-300 tabular-nums">Semilla {setupConfig.seed}</span>
-                </div>
-                <div className="terrain-options">
-                  {TOPOGRAPHIES.map((top) => (
-                    <button
-                      key={top.id}
-                      type="button"
-                      aria-pressed={setupConfig.topography === top.id}
-                      onClick={() => setTopography(top.id)}
-                      title={top.description}
-                    >
-                      <MapPreviewCanvas gallery biome={setupConfig.biome} topography={top.id}
-                        seed={setupConfig.seed} width={176} height={78} />
-                      {top.name}
-                      {setupConfig.topography === top.id && <Check aria-hidden />}
-                    </button>
-                  ))}
-                </div>
-                <p className="terrain-detail" aria-live="polite">
-                  {TOPOGRAPHIES.find(t => t.id === setupConfig.topography)?.description}
-                </p>
-              </div>
+              <MapPicker />
 
               {showAdvanced && (
               <>

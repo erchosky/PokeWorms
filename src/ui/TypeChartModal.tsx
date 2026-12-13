@@ -23,6 +23,7 @@ import {
   TYPE_META,
 } from '../data/typeChart';
 import { loadBalanceTelemetry } from '../engine/MatchStats';
+import type { MatchConfig } from '../engine/types';
 import { useGameStore } from '../store/useGameStore';
 import { RoleSpriteIcon, TypeSpriteIcon } from './AssetIcons';
 import { BalanceStatsPanel } from './BalanceStatsPanel';
@@ -41,10 +42,39 @@ function searchTerm(value: string) {
   return value.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-const indexedSkins = POKEMON_SKINS.map((skin) => ({
-  skin,
-  terms: searchTerm([skin.name, skin.inspiration, TYPE_META[skin.type].label, ROLE_META[skin.role].label].join(' ')),
-}));
+type DexSkin = (typeof POKEMON_SKINS)[number];
+interface DexEntry {
+  skin: DexSkin;
+  terms: string;
+  /** Teams fielding this Poké-Worm in the current match (empty outside a match). */
+  teams: { name: string; color: string }[];
+}
+
+function indexSkin(skin: DexSkin, teams: DexEntry['teams'] = []): DexEntry {
+  return {
+    skin,
+    teams,
+    terms: searchTerm([skin.name, skin.inspiration, TYPE_META[skin.type].label, ROLE_META[skin.role].label].join(' ')),
+  };
+}
+
+const indexedSkins = POKEMON_SKINS.map((skin) => indexSkin(skin));
+
+/** The Poké-Worms fielded in a match (any mode), in team order, each listed once. */
+export function matchRosterEntries(config: Pick<MatchConfig, 'teams'> | null | undefined): DexEntry[] | null {
+  if (!config?.teams?.length) return null;
+  const byId = new Map<string, DexEntry>();
+  for (const team of config.teams) {
+    for (const member of team.members) {
+      const skin = POKEMON_SKINS.find((s) => s.id === member.skinId);
+      if (!skin) continue;
+      const entry = byId.get(skin.id) ?? indexSkin(skin);
+      if (!entry.teams.some((t) => t.name === team.name)) entry.teams.push({ name: team.name, color: team.color });
+      byId.set(skin.id, entry);
+    }
+  }
+  return byId.size ? [...byId.values()] : null;
+}
 
 export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: TypeChartModalProps) {
   const [showAllCards, setShowAllCards] = useState(false);
@@ -59,9 +89,11 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
   const [tab, setTab] = useState<'pokedex' | 'matrix' | 'telemetry'>('pokedex');
   const [query, setQuery] = useState('');
   const term = searchTerm(query);
-  const matches = term
-    ? indexedSkins.filter((entry) => entry.terms.includes(term)).map(({ skin }) => skin)
-    : POKEMON_SKINS;
+  // In a match (local, story or online) the Pokédex only lists who is actually on the field
+  const matchConfig = useGameStore((s) => (s.screen === 'playing' ? s.activeMatchConfig : null));
+  const roster = useMemo(() => matchRosterEntries(matchConfig), [matchConfig]);
+  const pool = roster ?? indexedSkins;
+  const matches = term ? pool.filter((entry) => entry.terms.includes(term)) : pool;
   const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
   const language = useGameStore((s) => s.language);
@@ -79,8 +111,14 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
       panorama="viridian_ruins"
       open={open}
       onClose={onClose}
-      title="Pokédex, Bestiario y Tabla de Tipos"
-      subtitle={`Los ${POKEMON_SKINS.length} Poké-Worms con estadísticas personales, matriz elemental 10×10 y telemetría de armas`}
+      title={roster ? (language === 'en' ? 'Pokédex · This match' : 'Pokédex · Esta partida') : 'Pokédex, Bestiario y Tabla de Tipos'}
+      subtitle={
+        roster
+          ? language === 'en'
+            ? `The ${roster.length} Poké-Worms on the field, their type, role and passive`
+            : `Los ${roster.length} Poké-Worms en el campo, con su tipo, rol y pasiva`
+          : `Los ${POKEMON_SKINS.length} Poké-Worms con estadísticas personales, matriz elemental 10×10 y telemetría de armas`
+      }
       maxWidthClass="max-w-5xl"
     >
       {/* Tabs */}
@@ -95,7 +133,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
           }`}
         >
-          Bestiario ({POKEMON_SKINS.length})
+          {roster ? (language === 'en' ? 'In match' : 'En partida') : 'Bestiario'} ({pool.length})
         </button>
         <button
           type="button"
@@ -144,7 +182,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
               {language === 'en' ? 'No matches. Try another name, type or role.' : 'Sin resultados. Prueba otro nombre, tipo o rol.'}
             </p>
           )}
-          {(showAllCards ? matches : matches.slice(0, FIRST_FRAME_CARDS)).map((skin) => {
+          {(showAllCards ? matches : matches.slice(0, FIRST_FRAME_CARDS)).map(({ skin, teams }) => {
             const tMeta = TYPE_META[skin.type];
             const rMeta = ROLE_META[skin.role];
             const st = telemetry?.skins[skin.id];
@@ -210,6 +248,15 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                       <span className="text-xs text-slate-400">
                         ({skin.inspiration})
                       </span>
+                      {teams.map((t) => (
+                        <span
+                          key={t.name}
+                          className="px-1.5 py-px rounded-md text-[0.625rem] font-black bg-slate-950/80 border"
+                          style={{ borderColor: t.color, color: t.color }}
+                        >
+                          {t.name}
+                        </span>
+                      ))}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span

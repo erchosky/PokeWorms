@@ -287,6 +287,7 @@ export class CombatResolver {
       const defItem = getHeldItemById(worm.heldItem);
       if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
         defenderDamageMod *= defItem.damageTakenMod;
+        passiveTriggered = passiveTriggered ?? defItem.name;
       }
 
       // First-hit damage reduction (Dragoworm Compensación, Mimiworm Disfraz)
@@ -462,6 +463,7 @@ export class CombatResolver {
       const defItem = getHeldItemById(worm.heldItem);
       if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
         defenderDamageMod *= defItem.damageTakenMod;
+        passiveTriggered = passiveTriggered ?? defItem.name;
       }
 
       const damage = Math.max(

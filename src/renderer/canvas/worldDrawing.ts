@@ -9,10 +9,129 @@ import { CrateEntity, LastShotRecord, SurfaceZoneEntity, WORLD_HEIGHT, WORLD_WID
 import { assetLoader, BIOME_FLUID_STRIP, type SurfaceZoneSpriteId } from '../AssetLoader';
 import { OUTLINE } from './rendererShared';
 
+/** Ground lookup for zones that hug the terrain (fire). */
+export interface ZoneGround {
+  findSurfaceY(x: number, startY?: number, maxY?: number): number | null;
+}
+
+const FIRE_SLICES = 16;
+const fireGround = new Float32Array(FIRE_SLICES + 1);
+
+function zoneSeed(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 997) / 997;
+}
+
+/**
+ * Burning ground: the flame strip is cut into slices that stand on the real terrain profile,
+ * each one breathing on its own, with tapered ends, a scorch mark, a warm floor glow, a dimmer
+ * flame row behind for depth and a few embers. It reads as fire *on* the ground, not a decal.
+ */
+function drawGroundFire(
+  ctx: CanvasRenderingContext2D,
+  spr: HTMLImageElement,
+  z: SurfaceZoneEntity,
+  t: number,
+  ground: ZoneGround | undefined,
+): void {
+  const cursed = z.kind === 'cursed';
+  const seed = zoneSeed(z.id) * 40;
+  const aspect = spr.naturalWidth / Math.max(1, spr.naturalHeight);
+  const w = z.radius * 2.3;
+  const left = z.x - w * 0.5;
+  const sliceW = w / FIRE_SLICES;
+  const baseH = (w / aspect) * 1.08;
+  const srcW = spr.naturalWidth / FIRE_SLICES;
+  const srcH = spr.naturalHeight;
+
+  // Terrain profile under the flames (falls back to the zone line over gaps or without terrain)
+  for (let i = 0; i <= FIRE_SLICES; i++) {
+    const gx = left + i * sliceW;
+    // Start above the zone so steep slopes find their top face, not a ledge further down
+    const found = ground?.findSurfaceY(gx, z.y - 44, z.y + 34) ?? null;
+    fireGround[i] = found === null ? (i > 0 ? fireGround[i - 1] : z.y + 4) : found;
+  }
+  const groundAt = (i: number) => (fireGround[i] + fireGround[i + 1]) * 0.5;
+
+  ctx.save();
+
+  // 1) Scorch: soot darkening the floor right under the flames
+  ctx.fillStyle = cursed ? 'rgba(24, 6, 40, 0.42)' : 'rgba(26, 10, 4, 0.46)';
+  ctx.beginPath();
+  ctx.moveTo(left - sliceW, fireGround[0] + 1);
+  for (let i = 0; i <= FIRE_SLICES; i++) ctx.lineTo(left + i * sliceW, fireGround[i] - 2);
+  ctx.lineTo(left + w + sliceW, fireGround[FIRE_SLICES] + 1);
+  for (let i = FIRE_SLICES; i >= 0; i--) ctx.lineTo(left + i * sliceW, fireGround[i] + 7);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2) Warm light pooling on the floor and lighting the flame base
+  ctx.globalCompositeOperation = 'lighter';
+  const breathe = 0.85 + Math.sin(t * 9 + seed) * 0.09 + Math.sin(t * 23.1 + seed * 2) * 0.06;
+  const cy = groundAt(FIRE_SLICES >> 1);
+  ctx.save();
+  ctx.translate(z.x, cy - 4);
+  ctx.scale(1, 0.42);
+  const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.62);
+  pool.addColorStop(0, cursed ? `rgba(168, 85, 247, ${0.42 * breathe})` : `rgba(255, 150, 40, ${0.45 * breathe})`);
+  pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = pool;
+  ctx.fillRect(-w * 0.62, -w * 0.62, w * 1.24, w * 1.24);
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+
+  // 3) Back row: mirrored, shorter and darker, out of phase (depth instead of one flat strip)
+  // 4) Front row: each slice stands on its own ground point and flickers on its own
+  for (let layer = 0; layer < 2; layer++) {
+    const back = layer === 0;
+    ctx.globalAlpha = back ? 0.5 : cursed ? 0.9 : 0.97;
+    for (let i = 0; i < FIRE_SLICES; i++) {
+      const u = (i + 0.5) / FIRE_SLICES;
+      const xc = left + u * w;
+      const taper = Math.pow(Math.sin(Math.PI * u), back ? 0.8 : 0.55);
+      const flick = 1
+        + Math.sin(t * (back ? 7.3 : 10.7) + xc * 0.11 + seed) * 0.12
+        + Math.sin(t * (back ? 12.9 : 17.3) - xc * 0.07 + seed * 1.7) * 0.07;
+      const h = baseH * (back ? 0.78 : 1) * (0.42 + 0.58 * taper) * flick;
+      const sway = Math.sin(t * 6.1 + xc * 0.09 + seed) * (back ? 1.6 : 1.1);
+      const srcIndex = back ? FIRE_SLICES - 1 - i : i;
+      // Shear the slice along the ground between its two edges: the flame base stays one
+      // continuous line on slopes instead of a staircase of rectangles.
+      const slope = (fireGround[i + 1] - fireGround[i]) / sliceW;
+      ctx.save();
+      ctx.translate(left + i * sliceW + sway, fireGround[i] + (back ? 1 : 4));
+      ctx.transform(1, slope, 0, 1, 0, 0);
+      if (back) {
+        // Mirror the slice in place so the back row is a different flame pattern
+        ctx.translate(sliceW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(spr, srcIndex * srcW, 0, srcW, srcH, -0.35, -h, sliceW + 0.7, h);
+      ctx.restore();
+    }
+  }
+
+  // 5) Embers drifting up from the flames
+  ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 5; k++) {
+    const life = (t * (0.55 + k * 0.07) + k * 0.23 + seed) % 1;
+    const ex = left + w * ((k * 0.193 + seed * 0.37) % 1) + Math.sin(t * 3 + k * 2.3) * 5;
+    const ey = groundAt(Math.min(FIRE_SLICES - 1, Math.floor(((ex - left) / w) * FIRE_SLICES))) - baseH * (0.45 + life * 1.15);
+    ctx.globalAlpha = Math.sin(life * Math.PI) * 0.9;
+    ctx.fillStyle = cursed ? '#e9b8ff' : k % 2 ? '#ffd166' : '#ff8a3d';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 1.1 + (1 - life) * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function drawSurfaceZone(
   ctx: CanvasRenderingContext2D,
   z: SurfaceZoneEntity,
   t: number,
+  ground?: ZoneGround,
 ): void {
   const meta = SURFACE_ZONE_META[z.kind];
   const zx = z.x;
@@ -46,11 +165,7 @@ export function drawSurfaceZone(
       ctx.globalAlpha = z.grown ? 0.92 : 0.88;
       ctx.drawImage(spr, -w * 0.5, -h + 4, w, h);
     } else if (z.kind === 'fire' || z.kind === 'cursed') {
-      const flicker = 1 + Math.sin(t * 11 + zx * 0.1) * 0.05;
-      const w = z.radius * 2.15 * pulse;
-      const h = (w / aspect) * flicker;
-      ctx.globalAlpha = z.kind === 'fire' ? 0.95 : 0.9;
-      ctx.drawImage(spr, zx - w * 0.5, zy + 6 - h, w, h);
+      drawGroundFire(ctx, spr, z, t, ground);
     } else {
       // Ground puddles / patches: water, ice, toxic, mud
       const w = z.radius * 2.15 * pulse;

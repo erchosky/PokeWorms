@@ -35,8 +35,16 @@ export class HdSprites {
       recolorShiny(pixels.data, shinyHueShift(id));
       g.putImageData(pixels, 0, 0);
     }
-    this.ready.set(key, canvas);
-    return canvas;
+    // The bake reads pixels back, which keeps that canvas in CPU memory. The match draws the
+    // sprite every frame, so hand it a plain (GPU-backed) copy instead of re-uploading each time.
+    const sprite = document.createElement('canvas');
+    sprite.width = sprite.height = size;
+    const out = sprite.getContext('2d');
+    if (!out) return;
+    out.drawImage(canvas, 0, 0);
+    canvas.width = 0;
+    this.ready.set(key, sprite);
+    return sprite;
   }
 
   clear() {
