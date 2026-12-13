@@ -11,6 +11,9 @@ import {
 } from '../../data/progression';
 import { storyOverview } from '../../data/story/storyProgress';
 import { STORY_EXCLUSIVE_SKINS, STORY_GUARDIANS } from '../../data/storyGuardians';
+import { STORY_FOSSILS } from '../../data/story/storyFossils';
+import { loadFoundFossils } from '../../data/story/storyFossilSave';
+import { getFossilsVersion, subscribeFossils } from '../../store/storyGuardianSync';
 import { RANK_TIERS, getRankTierForElo } from '../../net/protocol';
 import { getCloudSyncStatus, subscribeCloudSync } from '../../net/cloudSync';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
@@ -25,7 +28,7 @@ const num = (n: number | undefined) => (n ?? 0).toLocaleString('es-ES');
  * Poké-Worms, career and ranked badges. Every number comes from the real saves (trainer profile,
  * story save, online account), nothing is decorative.
  */
-export function TrainerCard() {
+export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean } = {}) {
   const profile = useGameStore((s) => s.trainerProfile);
   const story = useGameStore((s) => s.storyProgress);
   const account = useOnlineStore((s) => s.account);
@@ -53,9 +56,9 @@ export function TrainerCard() {
     <div className="space-y-3">
       {/* Who */}
       <section className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/90 border border-slate-700">
-        <img src={wormSrc(avatar)} alt="" className="w-16 h-16 object-contain -scale-x-100 shrink-0" />
+        {!hideIdentity && <img src={wormSrc(avatar)} alt="" className="w-16 h-16 object-contain -scale-x-100 shrink-0" />}
         <div className="flex-1 min-w-0">
-          <p className="text-lg font-black text-white truncate leading-tight">{name}</p>
+          {!hideIdentity && <p className="text-lg font-black text-white truncate leading-tight">{name}</p>}
           <p className="text-xs font-bold text-amber-300">
             Nivel {lv.level} · {getTrainerTitle(lv.level)}
           </p>
@@ -109,6 +112,9 @@ export function TrainerCard() {
           })}
         </ul>
       </section>
+
+      {/* Gloomworm's archive: pages from the fossils dug up in the story */}
+      <FossilArchive />
 
       {/* Collection + favourites */}
       <section className="p-3 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
@@ -205,6 +211,42 @@ export function TrainerCard() {
         </section>
       )}
     </div>
+  );
+}
+
+function FossilArchive() {
+  useSyncExternalStore(subscribeFossils, getFossilsVersion, getFossilsVersion);
+  const found = new Set(loadFoundFossils());
+  return (
+    <section className="p-3 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
+      <h3 className="flex items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-yellow-200">
+        <span>🦴 Archivo de Gloomworm</span>
+        <span className="text-slate-300 normal-case tracking-normal">
+          {found.size}/{STORY_FOSSILS.length} páginas
+        </span>
+      </h3>
+      <p className="text-[0.6875rem] font-bold text-slate-400">
+        Cada capítulo esconde un fósil en su segundo nivel. Vuela la roca donde destella para leer su pasado.
+      </p>
+      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {STORY_FOSSILS.map((f) =>
+          found.has(f.id) ? (
+            <li key={f.id}>
+              <details className="rounded-xl bg-yellow-400/10 border border-yellow-300/40 px-2.5 py-1.5">
+                <summary className="cursor-pointer text-xs font-black text-yellow-100">
+                  {f.chapter}. {f.title}
+                </summary>
+                <p className="mt-1 text-[0.75rem] font-semibold leading-snug text-slate-200">{f.lore}</p>
+              </details>
+            </li>
+          ) : (
+            <li key={f.id} className="rounded-xl bg-slate-800/70 border border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-500">
+              {f.chapter}. Página sin desenterrar · nivel {f.levelId}
+            </li>
+          ),
+        )}
+      </ul>
+    </section>
   );
 }
 
