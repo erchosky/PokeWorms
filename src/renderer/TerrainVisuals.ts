@@ -777,12 +777,17 @@ export class TerrainVisuals {
       ) {
         continue;
       }
-      const kind = attempt & 3;
+      const kind = (attempt & 3) as 0 | 1 | 2 | 3;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
       ctx.setTransform(cos, sin, -sin, cos, fx, fy);
 
-      ctx.drawImage(this.fossilSprite(kind), -20, -20);
+      const fossilImg = assetLoader.getFossil(kind);
+      if (fossilImg && fossilImg.naturalWidth > 0) {
+        ctx.drawImage(fossilImg, -20, -20, 40, 40);
+      } else {
+        ctx.drawImage(this.fossilSprite(kind), -20, -20);
+      }
     }
 
     ctx.restore();

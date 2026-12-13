@@ -1,6 +1,8 @@
 import type { GameEngine } from '../../engine/GameEngine';
 import type { StoryProp } from '../../engine/story/StoryRuntime';
 import { WORM_HALF_H } from '../../engine/types';
+import { assetLoader } from '../AssetLoader';
+import { finishedObject } from '../spriteFinish';
 
 /**
  * Story mode props, drawn in Canvas 2D after the worms (a cage's bars cover its prisoner) so the
@@ -39,8 +41,29 @@ function drawCage(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void 
   const w = 50;
   const h = 56;
   const dmg = 1 - p.hp / Math.max(1, p.maxHp);
+  const cageImg = assetLoader.getStoryProp(dmg > 0.01 ? 'cage_damaged' : 'cage');
   ctx.save();
   ctx.translate(p.x, p.y);
+  if (cageImg && cageImg.naturalWidth > 0) {
+    const drawH = 62;
+    const drawW = (drawH * cageImg.naturalWidth) / Math.max(1, cageImg.naturalHeight);
+    // Subtle translucent interior tint so the captive worm reads clearly behind the illustrated bars
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.10)';
+    ctx.beginPath();
+    ctx.roundRect(-drawW * 0.42, -drawH * 0.88, drawW * 0.84, drawH * 0.82, 14);
+    ctx.fill();
+    ctx.drawImage(finishedObject(cageImg), -drawW * 0.5, -drawH + 2, drawW, drawH);
+    if (p.hitFlash > 0) {
+      ctx.globalAlpha = Math.min(0.65, p.hitFlash * 3);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(-drawW * 0.48, -drawH, drawW * 0.96, drawH, 10);
+      ctx.fill();
+    }
+    ctx.restore();
+    marker(ctx, p.x, p.y - drawH - 46, t, LIME, '¡LIBÉRALO!');
+    return;
+  }
   // Base plank
   ctx.fillStyle = '#7C4A1E';
   ctx.strokeStyle = OUTLINE;
