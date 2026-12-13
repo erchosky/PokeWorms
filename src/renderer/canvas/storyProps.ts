@@ -188,9 +188,25 @@ function drawCage(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void 
 
 function drawEffigy(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
   const sway = Math.sin(t * 1.6 + p.x * 0.01) * 0.05;
+  const img = assetLoader.getStoryProp('effigy');
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(sway);
+  if (img && img.naturalWidth > 0) {
+    const drawH = 60;
+    const drawW = (drawH * img.naturalWidth) / Math.max(1, img.naturalHeight);
+    ctx.drawImage(finishedObject(img), -drawW * 0.5, -drawH + 2, drawW, drawH);
+    if (p.hitFlash > 0) {
+      ctx.globalAlpha = Math.min(0.65, p.hitFlash * 3);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(-drawW * 0.45, -drawH, drawW * 0.9, drawH, 8);
+      ctx.fill();
+    }
+    ctx.restore();
+    marker(ctx, p.x, p.y - drawH - 6, t, '#FACC15', 'EFIGIE');
+    return;
+  }
   // Post
   ctx.fillStyle = '#92400E';
   ctx.strokeStyle = OUTLINE;
@@ -343,8 +359,22 @@ function drawLeafArmour(ctx: CanvasRenderingContext2D, x: number, y: number, t: 
 
 function drawFlag(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
   const wave = Math.sin(t * 5 + p.x * 0.02);
+  const img = assetLoader.getStoryProp(p.lit ? 'flag_lit' : 'flag');
   ctx.save();
   ctx.translate(p.x, p.y);
+  if (img && img.naturalWidth > 0) {
+    const drawH = 72;
+    const drawW = (drawH * img.naturalWidth) / Math.max(1, img.naturalHeight);
+    if (p.lit) {
+      drawGlow(ctx, drawW * 0.35, -drawH * 0.72, 42, 42, 'yellow', 0.05, [[0, 'rgba(250, 204, 21, 1)'], [1, 'rgba(250, 204, 21, 0)']], 0.45);
+    }
+    ctx.rotate(wave * 0.02);
+    // Pole sits near the left edge of the trimmed flag art; anchor pole base at x = 0.
+    ctx.drawImage(finishedObject(img), -drawW * 0.16, -drawH + 2, drawW, drawH);
+    ctx.restore();
+    if (!p.lit) marker(ctx, p.x, p.y - drawH - 12, t, LIME, p.label ? p.label.toUpperCase() : 'META');
+    return;
+  }
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -372,11 +402,21 @@ function drawFlag(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void 
 }
 
 function drawCandle(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
+  const img = assetLoader.getStoryProp(p.lit ? 'candle_lit' : 'candle');
   ctx.save();
   ctx.translate(p.x, p.y);
   if (p.lit) {
     const r = 70 + Math.sin(t * 9) * 4;
     drawGlow(ctx, 0, -34, r, r, 'candle', 0.03, [[0, 'rgba(253, 186, 116, 1)'], [1, 'rgba(253, 186, 116, 0)']], 0.55);
+  }
+  if (img && img.naturalWidth > 0) {
+    // Lit candle includes the tall flame above the wick, so scale slightly taller to match the wax body.
+    const drawH = p.lit ? 56 : 44;
+    const drawW = (drawH * img.naturalWidth) / Math.max(1, img.naturalHeight);
+    ctx.drawImage(finishedObject(img), -drawW * 0.5, -drawH + 2, drawW, drawH);
+    ctx.restore();
+    if (!p.lit) marker(ctx, p.x, p.y - 54, t, '#FB923C', 'VELA');
+    return;
   }
   // Holder
   ctx.fillStyle = '#57534E';
@@ -417,8 +457,30 @@ function drawCandle(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): voi
 
 function drawBell(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, isNext: boolean): void {
   const swing = p.lit ? Math.sin(t * 6) * 0.25 : Math.sin(t * 1.5 + p.x) * 0.04;
+  const img = assetLoader.getStoryProp('bell');
   ctx.save();
   ctx.translate(p.x, p.y);
+  if (img && img.naturalWidth > 0) {
+    const drawH = 60;
+    const drawW = (drawH * img.naturalWidth) / Math.max(1, img.naturalHeight);
+    if (p.lit) {
+      drawGlow(ctx, 0, -drawH * 0.5, 42, 42, 'yellow', 0.05, [[0, 'rgba(250, 204, 21, 1)'], [1, 'rgba(250, 204, 21, 0)']], 0.42);
+      ctx.rotate(Math.sin(t * 8) * 0.035);
+    }
+    ctx.drawImage(finishedObject(img), -drawW * 0.5, -drawH + 2, drawW, drawH);
+    ctx.restore();
+    ctx.save();
+    ctx.font = '900 13px Nunito, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = OUTLINE;
+    ctx.fillStyle = p.lit ? '#FACC15' : '#FDE68A';
+    ctx.strokeText(String(p.order ?? '?'), p.x, p.y - drawH - 4);
+    ctx.fillText(String(p.order ?? '?'), p.x, p.y - drawH - 4);
+    ctx.restore();
+    if (isNext) marker(ctx, p.x, p.y - drawH - 22, t, '#FACC15', `TOCA LA ${p.order}`);
+    return;
+  }
   // Frame
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 5;
@@ -464,8 +526,22 @@ function drawBell(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, isNext
 }
 
 function drawLever(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
+  const img = assetLoader.getStoryProp('lever');
   ctx.save();
   ctx.translate(p.x, p.y);
+  if (img && img.naturalWidth > 0) {
+    const drawH = 54;
+    const drawW = (drawH * img.naturalWidth) / Math.max(1, img.naturalHeight);
+    if (p.lit) {
+      drawGlow(ctx, drawW * 0.22, -drawH * 0.78, 28, 28, 'sprout', 0.08, [[0, 'rgba(74, 222, 128, 1)'], [1, 'rgba(74, 222, 128, 0)']], 0.55);
+      // Mirror horizontally when pulled so the handle visibly throws from left to right.
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(finishedObject(img), -drawW * 0.5, -drawH + 2, drawW, drawH);
+    ctx.restore();
+    if (!p.lit) marker(ctx, p.x, p.y - drawH - 6, t, '#FDE68A', 'PALANCA');
+    return;
+  }
   ctx.fillStyle = '#78716C';
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 2.4;

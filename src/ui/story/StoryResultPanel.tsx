@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Gift, Lightbulb, Map, RotateCcw, Sparkles, Trophy } from 'lucide-react';
-import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
 import { getTrainerTitle } from '../../data/progression';
 import { FINAL_CHAPTER, getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
@@ -8,7 +7,7 @@ import { levelStarLabels } from '../../data/story/storyText';
 import type { StoryLevelId } from '../../data/story/storyTypes';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
-import { WormPreviewCanvas } from '../WormPreviewCanvas';
+import { GloomwormPortrait, moodForText } from '../GloomwormPortrait';
 import { ChapterFinale, SeasonFinale } from './StoryFinale';
 
 const DEFEAT_TAUNTS = [
@@ -78,6 +77,13 @@ export function StoryResultPanel({
     : [];
   const taunts = level.chapter >= 7 ? ALLY_DEFEAT_TAUNTS : DEFEAT_TAUNTS;
   const gloom = won ? level.outro : taunts[(streak - 1 + taunts.length) % taunts.length];
+  const starCount = result.stars.filter(Boolean).length;
+  const defeatMoods = ['cackle', 'laugh', 'skeptical', 'tired', 'smug'] as const;
+  const resultMood = won
+    ? starCount === 3
+      ? 'psychedelic'
+      : moodForText(gloom, level.chapter >= 7 ? 'tipsy' : 'angry')
+    : moodForText(gloom, defeatMoods[(Math.max(1, streak) - 1) % defeatMoods.length]);
 
   const advance = () => view.chapterFinished ? setFinaleFor(view) : closeStoryResult();
   return (
@@ -112,7 +118,7 @@ export function StoryResultPanel({
         </ul>
 
         <div className="story-gloom">
-          <span className="story-gloom-face"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={44} /></span>
+          <span className="story-gloom-face"><GloomwormPortrait mood={resultMood} size={48} /></span>
           <p className="text-sm short:text-xs font-bold italic text-lime-50">«{gloom}»</p>
         </div>
 

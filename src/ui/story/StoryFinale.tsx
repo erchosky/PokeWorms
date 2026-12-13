@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Award, Flame, Map, Radio, Sparkles, Star, Swords } from 'lucide-react';
-import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById, PokemonSkinId } from '../../data/pokemonSkins';
 import { chapterBossSkin, chapterLevelIds, getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
 import { CHAPTER_1_FINISHED, CHAPTER_LINES, chapterIntroLine, MAJOR_TWISTS, SEASON_2_TEASER } from '../../data/story/storyLines';
 import { storyOverview } from '../../data/story/storyProgress';
 import { getPublicAssetUrl, panoramaPath } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
-import { WormPreviewCanvas } from '../WormPreviewCanvas';
+import { GloomwormPortrait, moodForText } from '../GloomwormPortrait';
 
 /**
  * End of a chapter: the beaten guardian steps into the spotlight and joins the band, then a
@@ -70,7 +69,9 @@ export function ChapterFinale({
 
         {farewell && (
           <div className="story-gloom">
-            <span className="story-gloom-face"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={40} /></span>
+            <span className="story-gloom-face">
+              <GloomwormPortrait mood={moodForText(farewell, chapterId >= 7 ? 'tipsy' : 'shocked')} size={44} />
+            </span>
             <p className="text-sm short:text-xs font-bold italic text-lime-50">«{farewell}»</p>
           </div>
         )}
@@ -179,7 +180,12 @@ export function SeasonFinale({
         </ul>
 
         <div className="story-gloom text-left w-full">
-          <span className="story-gloom-face"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={44} /></span>
+          <span className="story-gloom-face">
+            <GloomwormPortrait
+              mood={postCreditsOpen ? 'shocked' : overview.stars >= overview.maxStars ? 'psychedelic' : 'tipsy'}
+              size={48}
+            />
+          </span>
           <p className="text-sm short:text-xs font-bold italic text-lime-50">
             «Ha sido la hostia partir caras contigo, cabrón.{' '}
             {overview.stars < overview.maxStars

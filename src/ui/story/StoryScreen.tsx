@@ -26,9 +26,9 @@ import {
 import { objectiveLabel } from '../../data/story/storyText';
 import { CHAPTER_LINES } from '../../data/story/storyLines';
 import type { StoryLevelDef, StoryLevelId } from '../../data/story/storyTypes';
-import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
-import { getPublicAssetUrl, panoramaPath } from '../../renderer/AssetLoader';
+import { getPublicAssetUrl, type GloomwormMood, panoramaPath } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
+import { GloomwormPortrait, moodForText } from '../GloomwormPortrait';
 import { ConfirmDialog, ModalDialog } from '../ModalDialog';
 import { useMenuGamepadNav } from '../useMenuGamepadNav';
 import { WormPreviewCanvas } from '../WormPreviewCanvas';
@@ -490,13 +490,29 @@ export function StoryScreen() {
         </div>
 
         {/* Gloomworm */}
-        <footer className="story-gloom" role="status">
-          <span className="story-gloom-face">
-            <span className="block short:hidden"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={48} /></span>
-            <span className="hidden short:block"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={32} /></span>
-          </span>
-          <p className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{gloomLine(chapter, run, states, unlocked)}»</p>
-        </footer>
+        {(() => {
+          const line = gloomLine(chapter, run, states, unlocked);
+          let fallback: GloomwormMood = 'smug';
+          if (chapter.playable && !unlocked) fallback = 'sleeping';
+          else if (run.finished) fallback = chapter.id >= 7 ? 'tipsy' : 'chill';
+          else {
+            const nextId = chapterLevelIds(chapter).find((id) => states[id] === 'available');
+            const nextLevel = nextId ? getStoryLevel(nextId) : null;
+            if (nextLevel?.reward === 'recruit_boss') fallback = 'wired';
+            else if (nextLevel?.branch) fallback = 'skeptical';
+            else if (run.completed.length > 0) fallback = 'snack';
+          }
+          const mood = moodForText(line, fallback);
+          return (
+            <footer className="story-gloom" role="status">
+              <span className="story-gloom-face">
+                <span className="block short:hidden"><GloomwormPortrait mood={mood} size={52} /></span>
+                <span className="hidden short:block"><GloomwormPortrait mood={mood} size={36} /></span>
+              </span>
+              <p className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{line}»</p>
+            </footer>
+          );
+        })()}
       </div>
 
       {briefingId && (

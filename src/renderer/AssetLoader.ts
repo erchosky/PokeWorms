@@ -56,6 +56,9 @@ export type BackgroundLayerId = 'sky' | 'hills_far' | 'hills_mid';
 
 export type WormFxSpriteId =
   | 'tombstone'
+  | 'tombstone_crystal'
+  | 'tombstone_crown'
+  | 'tombstone_skull'
   | 'status_burn'
   | 'status_poison'
   | 'status_paralyze'
@@ -64,7 +67,63 @@ export type WormFxSpriteId =
   | 'badge_bot'
   | 'badge_disconnected';
 
-export type StoryPropSpriteId = 'cage' | 'cage_damaged';
+export type StoryPropSpriteId =
+  | 'cage'
+  | 'cage_damaged'
+  | 'effigy'
+  | 'flag'
+  | 'flag_lit'
+  | 'candle'
+  | 'candle_lit'
+  | 'bell'
+  | 'lever';
+
+export const STORY_PROP_SPRITE_IDS: readonly StoryPropSpriteId[] = [
+  'cage',
+  'cage_damaged',
+  'effigy',
+  'flag',
+  'flag_lit',
+  'candle',
+  'candle_lit',
+  'bell',
+  'lever',
+];
+
+export type GloomwormMood =
+  | 'smug'
+  | 'laugh'
+  | 'cackle'
+  | 'angry'
+  | 'skeptical'
+  | 'shocked'
+  | 'wired'
+  | 'psychedelic'
+  | 'dizzy'
+  | 'tipsy'
+  | 'chill'
+  | 'zoned'
+  | 'snack'
+  | 'tired'
+  | 'sleeping';
+
+export const GLOOMWORM_MOODS: readonly GloomwormMood[] = [
+  'smug',
+  'laugh',
+  'cackle',
+  'angry',
+  'skeptical',
+  'shocked',
+  'wired',
+  'psychedelic',
+  'dizzy',
+  'tipsy',
+  'chill',
+  'zoned',
+  'snack',
+  'tired',
+  'sleeping',
+];
 
 export type SurfaceZoneSpriteId =
   | 'fire'
@@ -97,7 +156,8 @@ export const SURFACE_ZONE_SPRITE_IDS: readonly SurfaceZoneSpriteId[] = [
 
 /** Illustrated terrain surface props shipped per biome (under `public/sprites/props/<biome>/`). */
 export const BIOME_PROP_IDS: Partial<Record<BiomeId, readonly string[]>> = {
-  kanto_meadow: ['tree', 'bush'],
+  kanto_meadow: ['tree', 'bush', 'flowers', 'fence', 'signpost'],
+  cinnabar_volcano: ['obsidian_rock', 'lava_vent', 'bones', 'warning_sign'],
   seafoam_islands: ['pine_snow', 'ice_crystal', 'snowman', 'igloo', 'frozen_rock'],
   lavender_tower: ['tombstone_a', 'tombstone_b', 'candles', 'twisted_tree', 'lantern'],
   viridian_ruins: ['column', 'statue', 'jungle_plant', 'ruin_block', 'mushrooms'],
@@ -132,7 +192,7 @@ const BIOME_PREFIX: Record<BiomeId, string> = {
   cerulean_caverns: 'cerulean',
 };
 
-const SVG_HELD_ITEMS = new Set<string>(['rocky_helmet']);
+const SVG_HELD_ITEMS = new Set<string>();
 
 const SVG_WEAPONS = new Set<string>();
 const WEAPONS_WITHOUT_HELD_SPRITES = new Set<WeaponId>();
@@ -146,6 +206,9 @@ const AVAILABLE_BG_LAYERS: Partial<Record<BiomeId, ReadonlySet<BackgroundLayerId
 
 const AVAILABLE_WORM_FX = new Set<WormFxSpriteId>([
   'tombstone',
+  'tombstone_crystal',
+  'tombstone_crown',
+  'tombstone_skull',
   'status_burn',
   'status_poison',
   'status_paralyze',
@@ -226,6 +289,15 @@ export function getRoleIconUrl(role: PokemonRole): string {
 
 export function getLogoUrl(): string {
   return getPublicAssetUrl('sprites/ui/logo.webp');
+}
+
+export function getGloomwormPortraitUrl(mood: GloomwormMood): string {
+  return getPublicAssetUrl(`sprites/gloomworm/${mood}.webp`);
+}
+
+export function getTombstoneIconUrl(style: 'pokeball' | 'crystal' | 'crown' | 'skull'): string {
+  const file = style === 'pokeball' ? 'tombstone' : `tombstone_${style}`;
+  return getPublicAssetUrl(`sprites/worms_fx/${file}.webp`);
 }
 
 const PROJECTILE_SPRITE_SET = new Set<string>([
@@ -576,7 +648,7 @@ class AssetLoaderImpl {
       for (const fx of fxList) this.getFx(fx);
       for (const fx of AVAILABLE_WORM_FX) this.getWormFx(fx);
       for (const zoneId of SURFACE_ZONE_SPRITE_IDS) this.getSurfaceZone(zoneId);
-      for (const storyId of ['cage', 'cage_damaged'] as StoryPropSpriteId[]) this.getStoryProp(storyId);
+      for (const storyId of STORY_PROP_SPRITE_IDS) this.getStoryProp(storyId);
       for (const ui of ['crosshair', 'thunder_target', 'teleport_target'] as UiSpriteId[]) this.getUiSprite(ui);
       for (const id of [
         'flamethrower',

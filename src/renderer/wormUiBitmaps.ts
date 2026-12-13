@@ -3,7 +3,7 @@
  * overhead name/HP plates and comic speech bubbles. Cached by content so the per-frame cost is a
  * single drawImage. Split out of WormRenderer to keep that file focused on the creature itself.
  */
-import { assetLoader } from './AssetLoader';
+import { assetLoader, type WormFxSpriteId } from './AssetLoader';
 
 const OUTLINE = '#141416';
 
@@ -30,11 +30,18 @@ const TOMBSTONE_CACHE_MAX = 32;
 
 export type TombstoneStyle = 'pokeball' | 'crystal' | 'crown' | 'skull';
 
+const TOMBSTONE_SPRITE_ID: Record<TombstoneStyle, WormFxSpriteId> = {
+  pokeball: 'tombstone',
+  crystal: 'tombstone_crystal',
+  crown: 'tombstone_crown',
+  skull: 'tombstone_skull',
+};
+
 export function getOrBakeTombstone(name: string, style: TombstoneStyle = 'pokeball'): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
   const scale = getUiBakeScale();
   const label = name.slice(0, 8);
-  const tombImg = style === 'pokeball' ? assetLoader.getWormFx('tombstone') : null;
+  const tombImg = assetLoader.getWormFx(TOMBSTONE_SPRITE_ID[style]);
   const cacheKey = `${label}|${style}|${tombImg ? 1 : 0}|${scale}`;
   const hit = tombstoneCache.get(cacheKey);
   if (hit) {
