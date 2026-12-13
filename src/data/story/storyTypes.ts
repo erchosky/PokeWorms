@@ -123,6 +123,8 @@ export type StoryObjectiveDef =
   | { kind: 'hold_zone'; rounds: number }
   /** The escorted worm reaches a flag. */
   | { kind: 'escort' }
+  /** Fill the applause meter: damage, super-effective hits, KOs, ring-outs and combos. */
+  | { kind: 'hype'; amount: number }
   | { kind: 'destroy_kind'; prop: StoryPropKind; label: string };
 
 export type StoryStarDef =
@@ -148,7 +150,8 @@ export type StoryStarDef =
   | { kind: 'combo' }
   | { kind: 'bomb_kos'; count: number }
   | { kind: 'vip_hp'; hp: number }
-  | { kind: 'no_gas_damage' };
+  | { kind: 'no_gas_damage' }
+  | { kind: 'hype'; amount: number };
 
 export type StoryTwistTrigger =
   | { round: number }
@@ -158,7 +161,9 @@ export type StoryTwistTrigger =
   | { leverPulled: string }
   | { flagsReached: number }
   | { candlesLit: number }
-  | { armorBroken: true };
+  | { armorBroken: true }
+  /** The applause meter reaches this value. */
+  | { hype: number };
 
 export type EruptionStyle = 'lava' | 'rock' | 'burrow';
 
@@ -199,6 +204,14 @@ export type StoryTwistAction =
   | { kind: 'erode'; perRound: number }
   /** Every `every` rounds every worm is teleported to a random spot. */
   | { kind: 'glitch'; every: number }
+  /** Every turn lasts at most this many seconds (0 restores the level's time). */
+  | { kind: 'turn_time'; seconds: number }
+  /** Every worm on the map is set to this HP (capped at its max). */
+  | { kind: 'set_hp_all'; hp: number }
+  /** A zone, spring or flag moves to another spot. */
+  | { kind: 'move_prop'; id: string; x: number; fromY?: number }
+  /** The audience drops a crate next to one of your worms. */
+  | { kind: 'gift_crate'; crate: CrateKind; weaponId?: WeaponId }
   /** Every round your arsenal is replaced by `count` random weapons (plus Cola Férrea). */
   | { kind: 'roulette'; count: number }
   /** Every `every` rounds Gloomworm steals your most used weapon and hides it in a crate. */
@@ -225,6 +238,8 @@ export interface StoryBossDef {
   shieldLabel: string;
   /** Armour points that only these attack types chip away; the boss takes no damage meanwhile. */
   armor?: { hp: number; types: readonly ElementType[] };
+  /** Untouchable until the applause meter reaches this value ("the audience is not with you yet"). */
+  hypeGate?: number;
   sproutHeal: number;
 }
 
@@ -274,6 +289,10 @@ export interface StoryLevelDef {
   darkness?: number;
   /** Weightless room from the first turn (fraction of normal gravity for worms). */
   gravity?: number;
+  /** Only this many of your worms take part (duels). */
+  squadLimit?: number;
+  /** Every turn lasts at most this many seconds from the start. */
+  turnTimeCap?: number;
   /** Losing after this many rounds. */
   roundLimit?: number;
   objectives: readonly StoryObjectiveDef[];

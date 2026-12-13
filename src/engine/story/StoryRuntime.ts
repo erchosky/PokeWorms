@@ -107,6 +107,93 @@ const CAPTIVE_FREE_LINES: Record<string, string> = {
   venuworm: '¡Me cago en Gloomworm! ¡Me copiaba el invernadero de Ruta 5 y encima me enjaula!',
   pikaworm: '¡Pika-QUE TE JODAN, Gloomworm! ¡Mis abogados de Nintendo te embargan hasta la bandana!',
   jigglyworm: '¡Lalaaa… AHORA OS PINTO LA CARA Y OS PLANTO UNA GRANADA, CABRONES!',
+  snorworm: '¡Me habéis jodido la siesta dentro de la vitrina! ¡A repartir hostias!',
+  lucaworm: '¡Siento el aura del Coleccionista… apesta a especulador! ¡A por él!',
+  ludicoworm: '¡Hostia tronco, menuda empalmada llevaba en esa jaula! ¡Pasa las bombas!',
+  psyduworm: '¡Ayyy mi cabeza… me meto un Enantyum y reviento a estos porteros!',
+};
+
+const BOSS_PHASE_LINES: Record<string, { p2: string; p3: string }> = {
+  torterworm: {
+    p2: '¡ME HABÉIS CHAMUSCAO EL CÉSPED, CABRONES! ¡SACO LOS BROTES Y LA DERRAMA!',
+    p3: '¡SE ACABÓ LA JUNTA DE VECINOS! ¡GLOOMWORM, SUELTA LAS MINAS YA!',
+  },
+  gyaraworm: {
+    p2: '¡SEIS AÑOS SIENDO MAGIKARP PA QUE ME VACILÉIS! ¡TRAGAD REMOLINOS!',
+    p3: '¡ME CAGO EN COSTAS Y EN VUESTRAS TOALLAS! ¡TSUNAMI PA TODOS!',
+  },
+  incineworm: {
+    p2: '¡AQUÍ NO HAY ÁRBITRO, PRINGAOS! ¡SILLAZO EN LLAMAS Y ERUPCIONES!',
+    p3: '¡EL CINTURÓN NO SE TOCA! ¡OS VOY A DEJAR EL SUELO HECHO BRASAS!',
+  },
+  gengworm: {
+    p2: '¡JEJEJE… ME CAMBIO DE SITIO CONTIGO Y DE PASO TE CHORICEO LOS CALCETINES!',
+    p3: '¡APAGÓN POR IMPAGO A LA ELÉCTRICA! ¡A VER SI ME VEIS AHORA, TOLAIS!',
+  },
+  tyranworm: {
+    p2: '¡CONSTRUCTORA TYRANWORM AL ATAQUE! ¡OS TIRO EL TECHO SIN PERMISO!',
+    p3: '¡VOY A DEJAR ESTO COMO UN DESCAMPAO DE POLÍGONO! ¡A NADAR!',
+  },
+  gloomworm: {
+    p2: '¡RESPETAD MI AUTORIDAD, CABRONES! ¡SACO MI TUFO DE RUTA 5 Y APAGO LA LUZ!',
+    p3: '¡NI EN HACIENDA ME HAN APRETADO TANTO! ¡GAS Y BOMBAS PA TODOS!',
+  },
+  togeworm: {
+    p2: '¡PAZ, AMOR Y EMBARGO CAUTELAR EN VUESTRA CARA, MOROSOS!',
+    p3: '¡RECARGO DE APREMIO DEL 200 %! ¡A PAGAR EN ESPECIE, PRINGAOS!',
+  },
+  greniworm: {
+    p2: '¡CON LA LANCHA NO ME PILLA NI LA GUARDIA CIVIL! ¡TOMAD FARDOS EXPLOSIVOS!',
+    p3: '¡MASCLETÀ MARINA Y TSUNAMI! ¡A BUCEAR CON LOS PERCEBES!',
+  },
+  dragoworm: {
+    p2: '¡CORREOS EXPRÉS: PAQUETE CONGELADO SIN AVISO EN EL BUZÓN!',
+    p3: '¡TENGO TRES ÓRDENES DE ALEJAMIENTO Y HOY OS CAE LA CUARTA EN FORMA DE ERUPCIÓN!',
+  },
+  mewtworm: {
+    p2: '¡NO TOQUÉIS MIS VITRINAS GRADUADAS PSA 10, PLEBEYOS DE MIERDA!',
+    p3: '¡SOY UN CLON CON CARTERA DE CRIPTOS Y VOY A LIQUIDAROS EL MAPA ENTERO!',
+  },
+  flygaworm: {
+    p2: '¡ME DEJARON SIN MEGA EVOLUCIÓN, PUES YO OS DEJO SIN GRAVEDAD, CABRONES!',
+    p3: '¡SE ACABÓ VOLAR! ¡GRAVEDAD DE PLOMO Y MINAS PA TODOS LOS MANCOS!',
+  },
+  mimiworm: {
+    p2: '¡ERROR 404! ¡MI TRAPO DEL CHINO SE MULTIPLICA Y OS BARAJA EL SERVIDOR!',
+    p3: '¡PANTALLAZO NEGRO Y TRAGAPERRAS! ¡A VER QUÉ ARMA TE SALE, PRINGAO!',
+  },
+  snorworm: {
+    p2: '¡NO ESTOY GORDO, SOY DE HUESO ANCHO! ¡TORRETAS ARRIBA QUE ME JODÉIS LA SIESTA!',
+    p3: '¡CIERRE PERIMETRAL! ¡GAS, MINAS Y CERO PIEDAD CON LOS PESADOS!',
+  },
+  cerulworm: {
+    p2: '¡NO ES UNA FASE, MAMÁ! ¡APAGO LA LUZ Y OS CAMBIO DE SITIO!',
+    p3: '¡OS RAJO EL MAPA COMO HACIENDA RAJA LA NÓMINA! ¡TODO AL ABISMO!',
+  },
+  metaworm: {
+    p2: '¡NO PIERDO: REDISEÑO CON UN 400 % DE SOBRECOSTE! ¡GRAVEDAD FUERA!',
+    p3: '¡DEMOLICIÓN TOTAL! ¡QUE CAIGAN LOS BORDES, SUBA EL GAS Y GIRE LA RULETA!',
+  },
+  alakaworm: {
+    p2: '¡5.000 DE IQ Y TRES CAFÉS CARGADOS! ¡TURNOS DE 20 SEGUNDOS Y MINAS!',
+    p3: '¡BOTÓN ROJO PA TODOS! ¡VEREDICTO FINAL CON VENDAVAL EN VUESTRA CARA!',
+  },
+  zapworm: {
+    p2: '¡200.000 VOLTIOS Y CERO ANTIDOPING! ¡15 SEGUNDOS POR TURNO, LENTOS!',
+    p3: '¡ÚLTIMA VUELTA CON MAREA BESTIAL Y MINAS! ¡NO ME PILLA NI EL RADAR!',
+  },
+  lucaworm: {
+    p2: '¡ME HA SUBIDO EL BATIDO DEL GYM! ¡15 SEGUNDOS Y TE HAGO EL CAMBIAZO!',
+    p3: '¡FUERA FOCOS Y MINAS AL SUELO! ¡EL HONOR ME LO DEJÉ EN EL CAMERINO!',
+  },
+  jigglyworm: {
+    p2: '¡TRES DÍAS DE EMPALMADA Y CÁMARAS EN DIRECTO! ¡NADIE ME QUITA EL FOCO!',
+    p3: '¡MÁQUINA DE HUMO DE RUTA 5 Y RULETA! ¡A CANTAR A LA LLORERÍA, PRINGAOS!',
+  },
+  sylveworm: {
+    p2: '¡ESTO ES TELEVISIÓN DE VERDAD! ¡DOBLES, CÁMARAS Y CAMBIO DE PLANO!',
+    p3: '¡FINAL DE INFARTO A 50 PV! ¡SI CAE MI AUDIENCIA NOS HUNDIMOS TODOS!',
+  },
 };
 const PARK_X = -600;
 const PARK_Y = -600;
@@ -215,6 +302,20 @@ export class StoryRuntime {
   private glitchEvery = 0;
   private rouletteCount = 0;
   private rouletteWeapons: WeaponId[] = [];
+  /** Applause meter: style points from damage, super-effective hits, KOs, ring-outs and combos. */
+  hype = 0;
+  private readonly hypeMilestones = new Set<number>();
+  private readonly koSeen = new Set<string>();
+  private combosSeen = 0;
+  private turnTimeCap: number | undefined = undefined;
+  private nextFlagOrder = 1;
+  /** Level traits that never change during a match (checked every fixed step). */
+  private hasPortals = false;
+  private usesHype = false;
+  private hudCache: { key: string; hud: StoryHud } | null = null;
+  private goalCheckVersion = 0;
+  private readonly lightPool: { x: number; y: number; r: number }[] = [];
+  private readonly lightOut: { x: number; y: number; r: number }[] = [];
 
   constructor(
     private readonly engine: GameEngine,
@@ -350,6 +451,13 @@ export class StoryRuntime {
     }
     this.darkness = this.level.darkness ?? 0;
     if (this.level.gravity !== undefined && this.level.gravity !== 1) this.wormGravity = this.level.gravity;
+    if (this.level.turnTimeCap) this.turnTimeCap = this.level.turnTimeCap;
+    this.hasPortals = this.props.some((p) => p.kind === 'portal');
+    this.usesHype =
+      this.level.objectives.some((o) => o.kind === 'hype') ||
+      this.level.stars.some((st) => st.kind === 'hype') ||
+      Boolean(this.level.boss?.hypeGate) ||
+      (this.level.twists ?? []).some((t) => 'hype' in t.trigger);
     if (this.level.initialWind !== undefined) {
       this.windMode = 'fixed';
       this.windValue = this.level.initialWind;
@@ -446,21 +554,52 @@ export class StoryRuntime {
     return this.aiWormsCache;
   }
 
+  /**
+   * Objective crates and the crates hiding your stolen weapons are yours alone: an enemy that
+   * walks or is knocked onto one leaves it there (otherwise one shove could lose the level).
+   */
+  canPickCrate(crate: CrateEntity, worm: WormEntity): boolean {
+    if (!this.storyCrateIds.has(crate.id) && !this.stolenCrates.has(crate.id)) return true;
+    return this.isPlayerWorm(worm);
+  }
+
+  /** Crates the enemy AI may walk to (never your objective crates nor your stolen weapons). */
+  aiVisibleCrates(crates: CrateEntity[], teamId: string): CrateEntity[] {
+    if (teamId === STORY_PLAYER_TEAM_ID || (this.storyCrateIds.size === 0 && this.stolenCrates.size === 0)) return crates;
+    return crates.filter((c) => !this.storyCrateIds.has(c.id) && !this.stolenCrates.has(c.id));
+  }
+
   /** Light sources of a dark room, in world units (your worms, lit candles, shots, revealed foes). */
-  lightSources(): { x: number; y: number; r: number }[] {
-    if (this.darkness <= 0) return [];
+  lightSources(): readonly { x: number; y: number; r: number }[] {
+    const out = this.lightOut;
+    out.length = 0;
+    if (this.darkness <= 0) return out;
     const engine = this.engine;
-    const out: { x: number; y: number; r: number }[] = [];
+    let n = 0;
+    const push = (x: number, y: number, r: number) => {
+      // Called every rendered frame in dark rooms: reuse pooled objects, no garbage per frame
+      let l = this.lightPool[n];
+      if (!l) {
+        l = { x: 0, y: 0, r: 0 };
+        this.lightPool[n] = l;
+      }
+      l.x = x;
+      l.y = y;
+      l.r = r;
+      out.push(l);
+      n++;
+    };
     for (const w of engine.worms) {
       if (!w.alive || this.isBenched(w.id)) continue;
-      if (this.isPlayerWorm(w)) out.push({ x: w.x, y: w.y, r: this.darkness });
-      else if ((this.revealUntil.get(w.id) ?? 0) > engine.elapsedTime || w.hurtTimer > 0) out.push({ x: w.x, y: w.y, r: 95 });
-      else if (w.id === this.bossWormId) out.push({ x: w.x, y: w.y, r: 60 });
+      if (this.isPlayerWorm(w)) push(w.x, w.y, this.darkness);
+      else if ((this.revealUntil.get(w.id) ?? 0) > engine.elapsedTime || w.hurtTimer > 0) push(w.x, w.y, 95);
+      else if (w.id === this.bossWormId) push(w.x, w.y, 60);
     }
-    for (const p of this.props) if (p.kind === 'candle' && p.lit && p.alive) out.push({ x: p.x, y: p.y - 20, r: 330 });
-    for (const p of engine.projectiles) if (p.alive) out.push({ x: p.x, y: p.y, r: 80 });
+    for (const p of this.props) if (p.kind === 'candle' && p.lit && p.alive) push(p.x, p.y - 20, 330);
+    for (const p of engine.projectiles) if (p.alive) push(p.x, p.y, 80);
     return out;
   }
+
 
   private playerTeam(): TeamState | undefined {
     return this.engine.teams.find((t) => t.id === STORY_PLAYER_TEAM_ID);
@@ -615,10 +754,31 @@ export class StoryRuntime {
     if (!e) return;
     e.left = Math.min(WORLD_WIDTH / 2 - 150, e.left + e.perRound);
     e.right = Math.max(WORLD_WIDTH / 2 + 150, e.right - e.perRound);
+    // One straight trench per side (a single carve and a single repaint each) instead of a
+    // column of circular blasts: ~30 explosions per round used to stall the frame for 10-20 ms.
+    const engine = this.engine;
+    const host = engine.getWeaponHost();
+    const top = 160;
+    const bottom = INITIAL_WATER_LEVEL + 40;
+    const radius = 38;
     for (const x of [e.left, e.right]) {
-      for (let y = 160; y <= INITIAL_WATER_LEVEL + 40; y += 60) this.blast(x, y, 38, 6);
+      engine.terrain.carveBeam(x, top, x, bottom, radius);
+      host.onTerrainBeamCarved(x, top, x, bottom, radius, false);
+      const ground = groundSurfaceY(engine.terrain, x + (x < WORLD_WIDTH / 2 ? radius + 4 : -radius - 4));
+      for (const y of [ground - 10, ground + 60]) {
+        engine.emitEvent({ type: 'explosion', x, y, radius: 34, attackType: 'rock', material: 1 });
+      }
+      for (const w of engine.worms) {
+        if (!w.alive || w.hp <= 0 || this.isBenched(w.id) || Math.abs(w.x - x) > radius + 16) continue;
+        w.hp = Math.max(0, w.hp - 8);
+        w.vx += (w.x < x ? -1 : 1) * 160;
+        w.vy -= 120;
+        w.grounded = false;
+        w.hurtTimer = 0.4;
+        engine.emitFloatingText(w.x, w.y - 30, '-8 Derrumbe', '#FDA4AF', 0.9);
+      }
     }
-    this.engine.camera.triggerShake(8, 0.4);
+    engine.camera.triggerShake(8, 0.4);
     this.hudVersion++;
   }
 
@@ -646,7 +806,7 @@ export class StoryRuntime {
     engine.bannerText = '¡GLITCH! TODOS CAMBIAN DE SITIO';
     engine.bannerColor = '#22D3EE';
     engine.emitEvent({ type: 'story_twist', text: 'glitch' });
-    this.say('¡Glitch! El fragmento os ha barajado a todos. Mira dónde has caído antes de disparar.');
+    this.say('¡Lagazo del servidor! El fragmento os ha barajado a todos como cartas de mus. Mira dónde has caído antes de tirar.');
   }
 
   private spinRoulette(): void {
@@ -743,7 +903,7 @@ export class StoryRuntime {
   update(dt: number): void {
     const engine = this.engine;
     if (this.gasLevel > this.gasTarget) this.gasLevel = Math.max(this.gasTarget, this.gasLevel - WATER_SPEED * dt);
-    if (this.props.some((p) => p.kind === 'portal')) this.updatePortals();
+    if (this.hasPortals) this.updatePortals();
     if (engine.waterLevel > this.targetWater) {
       engine.waterLevel = Math.max(this.targetWater, engine.waterLevel - WATER_SPEED * dt);
     } else if (engine.waterLevel < this.targetWater) {
@@ -771,6 +931,18 @@ export class StoryRuntime {
       }
     }
 
+    if (this.levelUsesHype()) {
+      for (const w of engine.worms) {
+        if (this.isPlayerWorm(w) || w.alive || this.koSeen.has(w.id)) continue;
+        this.koSeen.add(w.id);
+        this.addHype(w.drowned ? 55 : 35);
+      }
+      if (engine.combosTriggered > this.combosSeen) {
+        this.addHype((engine.combosTriggered - this.combosSeen) * 30);
+        this.combosSeen = engine.combosTriggered;
+      }
+    }
+
     // Every active foe down but reinforcements waiting: they come now, never a stalled room
     if (
       this.dormant.size > 0 &&
@@ -778,7 +950,7 @@ export class StoryRuntime {
     ) {
       const group = [...this.dormant.values()][0];
       this.wakeGroup(group);
-      this.say('¿Creías que eran todos? Qué adorable.');
+      this.say('¿Creías que eran todos? Qué pardillo, ahí llega la segunda tanda de becarios.');
     }
 
     const clearStar = this.level.stars.find((s) => s.kind === 'props_before_round');
@@ -787,6 +959,16 @@ export class StoryRuntime {
     }
 
     this.updateBossPhase();
+
+    // A goal reached on foot (a flag, a crate, the escort) ends the level at once: puzzles
+    // without a clock have no other way to close the turn, and firing just to finish would
+    // cost the "no shots" star. Checked only when something the HUD shows has changed.
+    if (this.hudVersion !== this.goalCheckVersion && engine.turnMachine.phase === 'PLAYER_CONTROL') {
+      this.goalCheckVersion = this.hudVersion;
+      if (!this.outcome && this.level.objectives.every((o) => this.objectiveDone(o)) && this.evaluate()) {
+        engine.turnMachine.transitionTo('VICTORY_CHECK', 0);
+      }
+    }
   }
 
   private settleProp(prop: StoryProp, dt: number): void {
@@ -825,9 +1007,18 @@ export class StoryRuntime {
   }
 
   private checkFlag(flag: StoryProp): void {
-    for (const w of this.freePlayerWorms()) {
+    // Race courses: numbered flags only count in order
+    if (flag.order !== undefined && flag.order !== this.nextFlagOrder && !flag.lit) return;
+    // Runs every fixed step: walk the worms directly instead of allocating a filtered list
+    for (const w of this.engine.worms) {
+      if (!w.alive || w.hp <= 0 || !this.isPlayerWorm(w) || this.isBenched(w.id)) continue;
       if (Math.abs(w.x - flag.x) > 34 || Math.abs(w.y - (flag.y - 16)) > 40) continue;
+      if (flag.lit && this.reachedWorms.has(w.id)) continue;
       const firstTouch = !flag.lit;
+      if (firstTouch && flag.order !== undefined) {
+        this.nextFlagOrder += 1;
+        this.addHype(20);
+      }
       if (firstTouch) {
         flag.lit = true;
         this.flagsTouched += 1;
@@ -839,6 +1030,7 @@ export class StoryRuntime {
         this.reachedWorms.add(w.id);
         if (!firstTouch) this.engine.emitFloatingText(w.x, w.y - 40, '¡Ha llegado!', '#FACC15', 1);
       }
+      // Only on a real change: a worm standing on a flag used to bump the HUD every step
       this.hudVersion++;
     }
   }
@@ -928,10 +1120,51 @@ export class StoryRuntime {
   }
 
   /** Every hit that lands: tracks friendly fire for the mirror room. */
-  onHit(target: WormEntity, attackerTeamId: string | undefined, damage: number): void {
+  onHit(target: WormEntity, attackerTeamId: string | undefined, damage: number, category?: BlastHitResult['effectivenessCategory']): void {
     if (damage > 0 && attackerTeamId === STORY_PLAYER_TEAM_ID && this.isPlayerWorm(target) && target.id !== this.engine.activeWormId) {
       this.friendlyFire = true;
     }
+    if (damage <= 0) return;
+    if (attackerTeamId === STORY_PLAYER_TEAM_ID && !this.isPlayerWorm(target)) {
+      this.addHype(damage * (category === 'super' ? 1.6 : 1));
+    } else if (attackerTeamId && attackerTeamId !== STORY_PLAYER_TEAM_ID && this.isPlayerWorm(target)) {
+      this.addHype(-damage * 0.5);
+    }
+  }
+
+  /** Turn timer cap of fast rounds ("turnos exprés"), applied when a turn starts. */
+  onPlayerControl(): void {
+    if (this.turnTimeCap && this.engine.turnMachine.turnTimer > this.turnTimeCap) {
+      this.engine.turnMachine.turnTimer = this.turnTimeCap;
+    }
+  }
+
+  private addHype(amount: number): void {
+    if (!this.levelUsesHype()) return;
+    const before = this.hype;
+    this.hype = Math.max(0, Math.round(this.hype + amount));
+    if (Math.floor(this.hype / 10) !== Math.floor(before / 10)) this.hudVersion++;
+    if (this.hype > before) {
+      const twists: readonly StoryTwistDef[] = this.level.twists ?? [];
+      for (const t of twists) {
+        if ('hype' in t.trigger && this.hype >= t.trigger.hype && !this.hypeMilestones.has(t.trigger.hype)) {
+          this.hypeMilestones.add(t.trigger.hype);
+          const target = t.trigger.hype;
+          this.fireTwists((tr) => 'hype' in tr && tr.hype === target, false);
+        }
+      }
+      const gate = this.level.boss?.hypeGate;
+      if (gate && before < gate && this.hype >= gate) {
+        this.engine.bannerText = '¡EL PÚBLICO ESTÁ CONTIGO!';
+        this.engine.bannerColor = '#FACC15';
+        this.engine.emitEvent({ type: 'story_twist', text: 'hype' });
+        this.say('¡La grada se ha vuelto loca contigo! Ya se le acabó el blindaje de estrella, ¡dale duro!');
+      }
+    }
+  }
+
+  private levelUsesHype(): boolean {
+    return this.usesHype;
   }
 
   onCratePicked(crate: CrateEntity, worm: WormEntity): void {
@@ -960,7 +1193,7 @@ export class StoryRuntime {
         team.ammo[stolen.weapon] = stolen.ammo;
         this.recovered += 1;
         this.engine.emitFloatingText(worm.x, worm.y - 56, `¡Recuperas ${getWeaponById(stolen.weapon).name}!`, '#4ADE80', 1.2);
-        this.say('Eso era mío. Bueno, tuyo. Bueno, MÍO.');
+        this.say('¡Eh, suelta eso, chorizo! Bueno, era tuyo… ¡pero ya lo había puesto en Wallapop!');
       }
     }
     this.hudVersion++;
@@ -974,6 +1207,15 @@ export class StoryRuntime {
     if (target.id !== this.bossWormId) return hit;
     const heavy = { ...hit, knockbackVx: hit.knockbackVx * 0.33, knockbackVy: hit.knockbackVy * 0.33 };
     if (hit.damage <= 0) return heavy;
+    const gate = this.level.boss?.hypeGate;
+    // The gate only holds while there is someone else to impress (never a stalled fight)
+    const others = this.engine.worms.some((w) => !this.isPlayerWorm(w) && w.alive && w.hp > 0 && w.id !== this.bossWormId && !this.isBenched(w.id));
+    if (gate && this.hype < gate && others) {
+      this.engine.emitFloatingText(target.x, target.y - 52, '¡El público aún no está contigo!', '#FDE68A', 1.05);
+      this.engine.emitEvent({ type: 'shield_block', x: target.x, y: target.y, wormId: target.id });
+      this.hudVersion++;
+      return { ...heavy, damage: 0, appliedStatus: null };
+    }
     const armor = this.level.boss?.armor;
     if (armor && this.armorHp > 0) {
       if (attackType && armor.types.includes(attackType as ElementType)) {
@@ -1010,19 +1252,40 @@ export class StoryRuntime {
       : this.bossPhase >= 2 && relocate && relocate.kind === 'boss_relocate'
         ? relocate.x
         : undefined;
-    const x = home ?? this.homeX.get(worm.id)?.x ?? worm.x;
+    const homeDef = this.homeX.get(worm.id);
+    const x = home ?? homeDef?.x ?? worm.x;
     const penalty = Math.round(worm.maxHp * 0.15);
-    // A flooded home or a lethal penalty: this time the guardian really drowns
-    const homeDry = groundSurfaceY(engine.terrain, x) - WORM_HALF_H * 2 - 30 < Math.min(engine.waterLevel, this.targetWater);
-    if (!homeDry || worm.hp - penalty <= 0) return false;
+    // A lethal penalty or no dry ground left anywhere: this time the guardian really drowns
+    const spot = worm.hp - penalty > 0 ? this.rescueSpot(worm, x, home === undefined ? homeDef?.fromY : undefined) : null;
+    if (!spot) return false;
     engine.emitEvent({ type: 'splash', x: worm.x, y: engine.waterLevel, intensity: 1.2 });
     worm.hp -= penalty;
-    this.relocateWorm(worm, x);
+    this.relocateWorm(worm, spot.x, spot.fromY);
     worm.status.burnTurns = 0;
     engine.emitFloatingText(worm.x, worm.y - 52, `-${penalty} ¡Rescatado por Gloomworm!`, GLOOM_COLOR, 1.15);
     this.say('¿Creías que se iba a ahogar? Lo he sacado yo con la grúa en B… aunque el golpe sí le ha escocido.');
     this.hudVersion++;
     return true;
+  }
+
+  /**
+   * Dry ground for a fished-out guardian: its home, else its jump spots or its crew's posts,
+   * else the nearest dry ground (its floating slab may have been blown away), never on a worm.
+   */
+  private rescueSpot(boss: WormEntity, x: number, fromY?: number): { x: number; fromY?: number } | null {
+    const dryLine = Math.min(this.engine.waterLevel, this.targetWater) - 30;
+    const free = (cx: number) =>
+      !this.engine.worms.some((w) => w.id !== boss.id && w.alive && w.hp > 0 && !this.isBenched(w.id) && Math.abs(w.x - cx) < 30);
+    const ok = (c: { x: number; fromY?: number }) => this.landingY(c.x, c.fromY) < dryLine && free(c.x);
+    const listed = [{ x, fromY }, ...this.hopSpots.map((hx) => ({ x: hx })), ...this.homeX.values()];
+    const found = listed.find(ok);
+    if (found) return found;
+    for (let d = 40; d < WORLD_WIDTH; d += 40) {
+      for (const cx of [x - d, x + d]) {
+        if (cx > 60 && cx < WORLD_WIDTH - 60 && ok({ x: cx })) return { x: cx };
+      }
+    }
+    return null;
   }
 
   // ==================== PROPS ====================
@@ -1090,13 +1353,13 @@ export class StoryRuntime {
       this.nextBell += 1;
       engine.emitFloatingText(prop.x, prop.y - 50, `♪ ${prop.order}`, '#FDE68A', 1.3);
       engine.emitEvent({ type: 'story_twist', x: prop.x, y: prop.y - 30, text: 'bell' });
-      if (this.nextBell > bells.length) this.say('Una melodía preciosa. La odio.');
+      if (this.nextBell > bells.length) this.say('Vaya campanario más afinado. Ni las de la Puerta del Sol en Nochevieja.');
     } else {
       this.wrongBells += 1;
       for (const b of bells) b.lit = false;
       this.nextBell = 1;
       engine.emitFloatingText(prop.x, prop.y - 50, '¡Desafinado! Vuelta a empezar', DANGER, 1.2);
-      this.say('¡JA! Desafinado. Desde el principio, maestro.');
+      this.say('¡JA! Más desafinado que un karaoke a las cinco de la mañana. Desde el principio, Mozart.');
     }
   }
 
@@ -1268,6 +1531,39 @@ export class StoryRuntime {
       case 'gravity':
         this.wormGravity = action.scale === 1 ? undefined : action.scale;
         break;
+      case 'turn_time':
+        this.turnTimeCap = action.seconds > 0 ? action.seconds : undefined;
+        break;
+      case 'set_hp_all':
+        for (const w of engine.worms) {
+          if (!w.alive || w.hp <= 0 || this.isBenched(w.id)) continue;
+          w.hp = Math.max(1, Math.min(w.maxHp, action.hp));
+          w.displayHp = w.hp;
+          engine.emitFloatingText(w.x, w.y - 40, `${w.hp} PV`, '#FDE68A', 1.1);
+        }
+        break;
+      case 'move_prop': {
+        const prop = this.props.find((p) => p.id === action.id);
+        if (prop) {
+          prop.x = action.x;
+          prop.y = storySurfaceY(engine.terrain, action.x, action.fromY);
+          prop.lit = false;
+          engine.emitEvent({ type: 'story_twist', x: prop.x, y: prop.y - 20, text: 'move' });
+        }
+        break;
+      }
+      case 'gift_crate': {
+        const targets = this.freePlayerWorms();
+        if (targets.length === 0) break;
+        const t = targets[engine.rng.int(0, targets.length - 1)];
+        const x = Math.max(80, Math.min(WORLD_WIDTH - 80, t.x + (engine.rng.chance(0.5) ? 1 : -1) * engine.rng.range(40, 80)));
+        const crate = this.placeCrate(x, action.crate, action.weaponId, true);
+        crate.parachute = true;
+        crate.y = engine.terrain.findOpenDropY(x, engine.waterLevel - 40) ?? 80;
+        crate.vy = 150;
+        engine.emitEvent({ type: 'crate_drop', x, y: crate.y });
+        break;
+      }
       case 'erode':
         this.erosion = this.erosion ?? { left: 150, right: WORLD_WIDTH - 150, perRound: action.perRound };
         this.erosion.perRound = action.perRound;
@@ -1311,7 +1607,7 @@ export class StoryRuntime {
     const announced = values[(round - 1) % values.length];
     if (round === this.windCycle.lieAtRound) {
       this.windValue = -announced;
-      this.say('¿Eso decía el parte? Ups. Hoy sopla al revés.');
+      this.say('¿Eso decía el parte de la AEMET? Ups… hoy sopla justo al revés, pringao.');
     } else {
       this.windValue = announced;
     }
@@ -1351,11 +1647,24 @@ export class StoryRuntime {
     engine.emitEvent({ type: 'crate_drop', x: targets[0].x, y: 80 });
   }
 
+  /**
+   * Where a worm sent to x lands: the listed floor, else the ground; when that ground is under
+   * water (a floating slab over the sea), the highest dry surface at x instead of the sea bed.
+   */
+  private landingY(x: number, fromY?: number): number {
+    const terrain = this.engine.terrain;
+    const y = storySurfaceY(terrain, x, fromY);
+    const dryLine = Math.min(this.engine.waterLevel, this.targetWater) - WORM_HALF_H;
+    if (y < dryLine) return y;
+    const top = terrain.findSurfaceY(Math.round(x));
+    return top !== null && top < dryLine ? top : y;
+  }
+
   private relocateWorm(worm: WormEntity, x: number, fromY?: number): void {
     const engine = this.engine;
     const fromX = worm.x;
     const fromWy = worm.y;
-    const y = storySurfaceY(engine.terrain, x, fromY) - WORM_HALF_H - 1;
+    const y = this.landingY(x, fromY) - WORM_HALF_H - 1;
     worm.x = x;
     worm.y = y;
     worm.prevX = x;
@@ -1420,7 +1729,7 @@ export class StoryRuntime {
     for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i].style === 'hop') this.marks.splice(i, 1);
     if (this.hopSpots.length === 0) return;
     const x = this.hopSpots[this.hopIndex % this.hopSpots.length];
-    this.marks.push({ x, y: groundSurfaceY(this.engine.terrain, x), r: 40, style: 'hop' });
+    this.marks.push({ x, y: this.landingY(x), r: 40, style: 'hop' });
   }
 
   private swapBoss(): void {
@@ -1430,11 +1739,14 @@ export class StoryRuntime {
     if (!boss || !boss.alive || targets.length === 0) return;
     const other = targets[engine.rng.int(0, targets.length - 1)];
     const bx = boss.x;
+    const by = boss.y;
     const ox = other.x;
-    this.relocateWorm(boss, ox);
-    this.relocateWorm(other, bx);
+    const oy = other.y;
+    // Each lands on the other's floor (tower storeys, floating slabs), not the ground under it
+    this.relocateWorm(boss, ox, oy - WORM_HALF_H - 4);
+    this.relocateWorm(other, bx, by - WORM_HALF_H - 4);
     engine.emitFloatingText(other.x, other.y - 50, '¡Intercambio!', '#C084FC', 1.2);
-    this.say(`${boss.name} y ${other.name} cambian de sitio. ¿Quién es quién ahora?`);
+    this.say(`${boss.name} y ${other.name} hacen el cambiazo. ¡No le metas fuego amigo al tuyo, tolai!`);
   }
 
   private swapMirror(): void {
@@ -1446,8 +1758,9 @@ export class StoryRuntime {
       const a = mine[i];
       const b = copies[i];
       const ax = a.x;
-      this.relocateWorm(a, b.x);
-      this.relocateWorm(b, ax);
+      const ay = a.y;
+      this.relocateWorm(a, b.x, b.y - WORM_HALF_H - 4);
+      this.relocateWorm(b, ax, ay - WORM_HALF_H - 4);
     }
   }
 
@@ -1467,7 +1780,7 @@ export class StoryRuntime {
       w.teamId = player.id;
       w.lastDamagedByTeamId = undefined;
       engine.emitFloatingText(w.x, w.y - 50, '¡Se pasa a tu bando!', '#4ADE80', 1.3);
-      engine.spawnSpeechBubble(w, '¡Estoy harto de Gloomworm! ¡Voy con vosotros!', 2.6, '#4ADE80');
+      engine.spawnSpeechBubble(w, '¡Paso de currar en B pa Gloomworm! ¡Me cambio de bando!', 2.8, '#4ADE80');
       left -= 1;
     }
     this.aiWormsCache = null;
@@ -1505,7 +1818,7 @@ export class StoryRuntime {
     const name = getWeaponById(best).name;
     engine.bannerText = `¡GLOOMWORM TE ROBA: ${name.toUpperCase()}!`;
     engine.bannerColor = DANGER;
-    this.say(`Me quedo tu ${name}. Lo he escondido en una caja. Búscala, si te atreves.`);
+    this.say(`Me quedo tu ${name} en concepto de fianza. La he escondido en una caja, búscala si tienes huevos.`);
   }
 
   private buildBridge(x0: number, y0: number, x1: number, y1: number): void {
@@ -1603,16 +1916,14 @@ export class StoryRuntime {
     const ratio = boss.hp / Math.max(1, boss.maxHp);
     if (this.bossPhase === 1 && ratio <= def.phase2At) {
       this.bossPhase = 2;
-      if (boss.skinId === 'torterworm') {
-        this.engine.spawnSpeechBubble(boss, '¡ME HABÉIS CHAMUSCAO EL CÉSPED, CABRONES! ¡SACO LOS BROTES Y LA DERRAMA!', 3.2, '#84CC16');
-      }
+      const line = BOSS_PHASE_LINES[boss.skinId]?.p2;
+      if (line) this.engine.spawnSpeechBubble(boss, line, 3.2, '#84CC16');
       this.fireTwists((t) => 'bossPhase' in t && t.bossPhase === 2, false);
     }
     if (this.bossPhase === 2 && ratio <= def.phase3At) {
       this.bossPhase = 3;
-      if (boss.skinId === 'torterworm') {
-        this.engine.spawnSpeechBubble(boss, '¡SE ACABÓ LA JUNTA DE VECINOS! ¡GLOOMWORM, SUELTA LAS MINAS YA!', 3.2, '#F43F5E');
-      }
+      const line = BOSS_PHASE_LINES[boss.skinId]?.p3;
+      if (line) this.engine.spawnSpeechBubble(boss, line, 3.2, '#F43F5E');
       this.fireTwists((t) => 'bossPhase' in t && t.bossPhase === 3, false);
     }
   }
@@ -1675,6 +1986,9 @@ export class StoryRuntime {
         return this.lastRoundSeen > o.rounds;
       case 'hold_zone':
         return this.zoneHeld >= o.rounds;
+      case 'hype':
+        // Nobody left to impress: the audience gives in rather than stalling the show
+        return this.hype >= o.amount || (Boolean(this.level.enemies) && this.enemiesAlive() === 0 && this.dormant.size === 0);
       case 'escort':
         return [...this.vipIds].some((id) => {
           const w = this.engine.wormById.get(id);
@@ -1744,7 +2058,8 @@ export class StoryRuntime {
       case 'all_reach':
         return this.freePlayerWorms().every((w) => this.reachedWorms.has(w.id));
       case 'collect_all':
-        return this.cratesCollected >= (this.level.crates?.length ?? 0);
+        // Trap crates never count, so "all" means every real crate of the level
+        return this.cratesCollected >= (this.level.crates ?? []).filter((c) => c.kind !== 'trap').length;
       case 'eruption_kos':
         return this.eruptionKos >= star.count;
       case 'props_before_round':
@@ -1767,6 +2082,8 @@ export class StoryRuntime {
         return [...this.vipIds].every((id) => (this.engine.wormById.get(id)?.hp ?? 0) >= star.hp);
       case 'no_gas_damage':
         return !this.gasHurt;
+      case 'hype':
+        return this.hype >= star.amount;
     }
   }
 
@@ -1827,7 +2144,9 @@ export class StoryRuntime {
       }
       case 'visit_flags': {
         const all = this.props.filter((p) => p.kind === 'flag');
-        return { label: 'Visita todos los puntos', done, progress: `${all.filter((p) => p.lit).length}/${all.length}` };
+        const ordered = all.some((p) => p.order !== undefined);
+        const label = ordered && !done ? `Carrera: ve al punto ${this.nextFlagOrder}` : 'Visita todos los puntos';
+        return { label, done, progress: `${all.filter((p) => p.lit).length}/${all.length}` };
       }
       case 'light_candles': {
         const all = this.props.filter((p) => p.kind === 'candle' && p.alive);
@@ -1845,10 +2164,39 @@ export class StoryRuntime {
         return { label: 'Controla la zona al final de la ronda', done, progress: `${this.zoneHeld}/${o.rounds}` };
       case 'escort':
         return { label: 'Lleva a tu protegido a la salida', done };
+      case 'hype':
+        return { label: 'Llena el aplausómetro', done, progress: `${Math.min(this.hype, o.amount)}/${o.amount}` };
     }
   }
 
   getHud(): StoryHud {
+    // The HUD snapshot asks for this ~10 times a second; rebuild only when something it shows
+    // may have changed, so the React overlay keeps the same object and skips re-rendering.
+    let hpSum = 0;
+    let alive = 0;
+    for (const w of this.engine.worms) {
+      if (!w.alive) continue;
+      alive++;
+      hpSum += Math.ceil(w.hp);
+    }
+    let propSig = 0;
+    for (const p of this.props) propSig = (propSig * 31 + (p.alive ? 1 : 0) + (p.lit ? 2 : 0) + (p.hidden ? 4 : 0) + ((p.timer ?? 0) + 1) * 8) | 0;
+    const ammo = this.level.playerAmmo && this.level.defeatOnNoAmmo ? this.limitedAmmoLeft() : 0;
+    const key = [
+      this.hudVersion, this.round, this.lastRoundSeen, alive, hpSum, Math.round(this.targetWater), Math.round(this.baseWater),
+      this.hype, propSig, this.marks.length, this.armorHp, ammo, this.bossPhase, this.windMode, this.windValue,
+      this.freedRound.size, this.effigiesBroken, this.cratesCollected, this.zoneHeld, this.nextBell, this.nextFlagOrder,
+      this.reachedWorms.size, this.stolenCrates.size, this.dormant.size, this.caged.size, this.darkness,
+      this.rouletteWeapons.join(','), this.tide?.high ?? '', this.hopSpots.length, this.turnTimeCap, this.wormGravity ?? '',
+      this.erosion ? 1 : 0, this.gas ? 1 : 0, this.glitchEvery, this.vipIds.size, this.bossShieldActive() ? 1 : 0,
+    ].join('|');
+    if (this.hudCache && this.hudCache.key === key) return this.hudCache.hud;
+    const hud = this.buildHud();
+    this.hudCache = { key, hud };
+    return hud;
+  }
+
+  private buildHud(): StoryHud {
     const objectives = this.level.objectives.map((o) => this.objectiveHud(o));
     const alerts: string[] = [];
     if (this.level.playerAmmo && this.level.defeatOnNoAmmo) {
@@ -1864,6 +2212,11 @@ export class StoryRuntime {
     if (this.windMode === 'wild') alerts.push('Viento loco');
     const next = this.nextAnnouncedWind();
     if (next !== null) alerts.push(`Próxima ronda: viento ${next > 0 ? '→' : '←'} ${Math.abs(next)}`);
+    if (this.levelUsesHype() && !this.level.objectives.some((o) => o.kind === 'hype')) {
+      const gate = this.level.boss?.hypeGate;
+      alerts.push(gate && this.hype < gate ? `Aplausómetro: ${this.hype}/${gate} para poder dañar al jefe` : `Aplausómetro: ${this.hype}`);
+    }
+    if (this.turnTimeCap) alerts.push(`Turnos exprés: ${this.turnTimeCap} s`);
     if (this.wormGravity !== undefined) alerts.push(`Ingravidez: los gusanos pesan un ${Math.round(this.wormGravity * 100)} %`);
     if (this.erosion) alerts.push('El tablero se deshace por los bordes cada ronda');
     if (this.glitchEvery > 0) {
@@ -1927,7 +2280,7 @@ export class StoryRuntime {
         hp: Math.max(0, Math.ceil(bossWorm.hp)),
         maxHp: bossWorm.maxHp,
         phase: this.bossPhase,
-        shield: this.bossShieldActive() || this.armorHp > 0,
+        shield: this.bossShieldActive() || this.armorHp > 0 || Boolean(this.level.boss.hypeGate && this.hype < this.level.boss.hypeGate),
         shieldLabel: this.level.boss.shieldLabel,
         armor: armor ? { hp: this.armorHp, max: armor.hp } : undefined,
       };

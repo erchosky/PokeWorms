@@ -351,6 +351,20 @@ Al romperse el tablero, sus pedazos quedan flotando como **fragmentos** con regl
 | 14 · Fragmento que se Deshace | **Erosión:** cada ronda se hunde una franja de cada borde y el mapa encoge | Bordes · Torre a la deriva (a oscuras, subir a la cima) · Colapso *(difícil, aguantar 6 con gas, Botas Pesadas)* / Último refugio *(fácil, velas)* · Isla menguante (zona) | **La Grieta:** erosión desde el principio, oscuridad e intercambios, glitch y gas al final |
 | 15 · Taller de la Arquitecta | Todas las reglas del arco | Los planos (sin peso, torretas) · Piezas del tablero (ruleta) · Prueba de carga *(difícil, gravedad 150 %, Pañuelo Elección)* / Revisión *(fácil, campanas)* · El tablero se recompone (zona con gas y glitch) | **La Arquitecta:** andamiaje que solo oxidan Agua y Eléctrico; fase 2 sin peso, saltos, glitch y copias de los jefes del arco; fase 3 erosión, gas y ruleta |
 
+## 10g. Arco IV · El Gran Plató (capítulos 16 a 20)
+
+De vacaciones tras el capítulo 15, los gusanos famosos que rompieron el tablero reciben una invitación a un concurso de televisión. **La Presentadora** lo convierte en otra trampa. Gloomworm hace de comentarista en directo.
+
+| Capítulo | Regla de la sala | Niveles | Jefe |
+|---|---|---|---|
+| 16 · Audiciones | **Aplausómetro:** se gana dando espectáculo (daño, súper eficaces ×1,6, KO +35, caídas al agua +55, combos +30; si te pegan, resta). El público regala cajas al llegar a ciertas cifras | Primera audición · Número de riesgo (caídas al agua) · El jurado exigente *(difícil, turnos de 20 s, Vidasfera)* / Ensayo general *(fácil)* · Votación del público (giro de guion: todos a 40 PV) | **El Jurado:** intocable hasta 150 de aplausómetro; después turnos exprés y minas, y veredicto con viento loco |
+| 17 · La Gran Carrera | **Puntos de control numerados** que solo cuentan en orden · turnos cortos | Salida · Contrarreloj (marea, 6 rondas) · Carrera de obstáculos *(difícil, bombas y cámara-torreta, Botas Pesadas)* / Vuelta de calentamiento *(fácil)* · Relevos (**zona que se mueve** cada dos rondas) | **La Campeona:** salta entre islas; sprint de 15 s por turno; última vuelta con marea enorme y minas |
+| 18 · Duelos | **Equipo limitado** a 1, 2 o 3 gusanos · giros que igualan la vida | Uno contra uno · Dos contra dos (todos a 50) · Duelo a ciegas *(difícil, 2 contra 3 a oscuras, Chaleco Asalto)* / Duelo de honor *(fácil, aplausómetro)* · Todo o nada (todos a 30 desde el principio) | **El Duelista:** 3 de los tuyos; duelo relámpago con intercambios y apagón final |
+| 19 · Prime Time | **Focos móviles** (zona), **patrocinadores** (regalos por aplausos) y cámaras-torreta | Foco móvil · Patrocinadores · Directo sin red *(difícil, aguantar 6 a 40 PV, Casco Dentado)* / Pausa publicitaria *(fácil, cajas con trampa)* · Cambio de plano (glitch cada tres rondas) | **La Estrella:** intocable hasta 180 de aplausómetro; salta de foco en foco con cámaras; humo tóxico y ruleta |
+| 20 · La Gran Final | Todas las reglas del plató | Repesca (jaulas) · Prueba de eliminación (carrera entre bombas) · Prueba de resistencia *(difícil, 7 rondas a 15 s con erosión, Pañuelo Elección)* / Camerino *(fácil, campanas)* · Semifinal (3 contra 3 bajo un foco móvil) | **La Presentadora:** intocable hasta 200 de aplausómetro; gala con dobles de los jefes del arco, cámaras, turnos de 20 s y glitch; final de infarto con todos a 50 PV, erosión y ruleta |
+
+Salvaguardas contra atascos: si ya no quedan rivales, el objetivo de aplausómetro se da por cumplido, y la «puerta de público» de una jefa se abre sola si caen todos sus acompañantes.
+
 ## 11. Lista contra la monotonía
 
 Antes de dar por bueno un nivel:
@@ -379,9 +393,9 @@ Antes de dar por bueno un nivel:
 
 | Parte | Estado |
 |---|---|
-| Documento de diseño (capítulos 1 a 15) | Hecho |
+| Documento de diseño (capítulos 1 a 20) | Hecho |
 | Capítulo 1 (6 niveles con la bifurcación) | Jugable y probado en navegador (1-1 completo) |
-| Capítulos 2 a 15 (84 niveles) | Construidos y compilados, **sin probar en partida** |
+| Capítulos 2 a 20 (114 niveles) | Construidos y compilados, **sin probar en partida** |
 | Desbloqueo en orden, guardianes reclutados en el equipo de cada capítulo | Hecho |
 | Mapa, tarjeta de reglas, apuestas, resultado y reintento | Hecho |
 

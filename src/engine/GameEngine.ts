@@ -960,7 +960,7 @@ export class GameEngine {
           waterLevel: this.waterLevel,
           rng: this.aiRng,
           isCharging: activeWorm.isCharging,
-          crates: this.crates,
+          crates: this.story ? this.story.aiVisibleCrates(this.crates, activeTeam.id) : this.crates,
           surfaceZones: this.surfaceZones,
           lastEnemyWeaponId,
           repeatedBlastRadius: shooter && lastEnemyWeaponId &&

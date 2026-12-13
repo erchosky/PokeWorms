@@ -271,6 +271,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
     engine.story?.onTurnIntro();
   } else if (phase === 'PLAYER_CONTROL') {
     engine.bannerText = null;
+    engine.story?.onPlayerControl();
     const curW = engine.getActiveWorm();
     if (!curW || !curW.alive || curW.hp <= 0) {
       // Select a living teammate BEFORE finalizing the 0-HP KO so its tombstone detonation

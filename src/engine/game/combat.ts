@@ -418,7 +418,7 @@ export function applyHitToWorm(
     // A caged prisoner is out of reach; the phase-1 guardian shrugs off non-super hits
     if (engine.story.isBenched(target.id)) return;
     hit = engine.story.filterHit(target, hit, attackType ?? storyAttackType);
-    engine.story.onHit(target, attackerTeamId, hit.damage);
+    engine.story.onHit(target, attackerTeamId, hit.damage, hit.effectivenessCategory);
   }
 
   // Protect defensive shield absorbs the incoming hit cleanly!

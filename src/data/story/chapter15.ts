@@ -17,7 +17,7 @@ export const LEVEL_15_1: StoryLevelDef = {
   chapter: 15,
   code: '15-1',
   title: 'Los planos',
-  tagline: 'Tres planos del tablero en un taller sin peso, vigilado por torretas.',
+  tagline: 'Tres planos con sobrecoste en un estudio sin peso y vigilado por torretas.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 1510101,
@@ -36,13 +36,13 @@ export const LEVEL_15_1: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Delineantes',
+    name: 'Delineantes en Prácticas',
     color: '#B91C1C',
     controller: 'ai_lv3',
     ammo: WORKSHOP,
     members: [
-      { skinId: 'metaworm', name: 'Delineante', x: 1600 },
-      { skinId: 'blaziworm', name: 'Delineante', x: 2100 },
+      { skinId: 'metaworm', name: 'Becario CAD', x: 1600 },
+      { skinId: 'blaziworm', name: 'Pollo de Maquetas', x: 2100 },
     ],
   },
   props: [
@@ -54,14 +54,17 @@ export const LEVEL_15_1: StoryLevelDef = {
   ],
   objectives: [{ kind: 'visit_flags' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El taller de la Arquitecta. Sus planos explican cómo rehacer el tablero. Si los leemos, sabremos cómo impedirlo. Y aquí casi no se pesa.' }] },
-    { trigger: { flagsReached: 3 }, actions: [{ kind: 'say', text: 'Plano del dueño: «Quien termine el tablero será su dueño.» Ella quiere terminarlo. Nosotros, romperlo para siempre.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El estudio de la Arquitecta: aquí diseñó hasta las facturas falsas del aeropuerto fantasma. Lee sus tres planos aprovechando que casi no pesas.' }] },
+    { trigger: { flagsReached: 3 }, actions: [{ kind: 'say', text: 'Letra pequeña del último plano: «Quien acabe el Tablero 2.0 se queda los derechos y el chiringuito.» Ni de coña, hoy le cerramos la obra.' }] },
   ],
   stars: [{ kind: 'win_by_round', round: 5 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['Bienvenido al taller. Huele a azufre y a ambición.', 'Tres planos. Dos en lo alto. Aquí pesas poco: aprovéchalo.'],
-  hint: 'Con poca gravedad, un salto desde la ladera llega a las repisas de roca. Rompe una torreta antes de subir para que no te marque en lo alto.',
-  outro: 'Planos leídos. Ahora sabemos qué piezas necesita. Vamos a romperlas.',
+  intro: [
+    'Llegamos al último capítulo: el taller volcánico de la Arquitecta. Huele a azufre, café rancio y sobrecoste de obra pública.',
+    'Roba los tres planos (dos están en las repisas altas) usando la baja gravedad.',
+  ],
+  hint: 'Con poca gravedad llegas de un salto desde la ladera a las repisas de roca. Tira una torreta antes de subir pa que no te fría arriba.',
+  outro: 'Planos fusilados. Ya sabemos qué maquetas está montando; ahora vamos a pasar la apisonadora.',
 };
 
 export const LEVEL_15_2: StoryLevelDef = {
@@ -69,7 +72,7 @@ export const LEVEL_15_2: StoryLevelDef = {
   chapter: 15,
   code: '15-2',
   title: 'Piezas del tablero',
-  tagline: 'Revienta las piezas que la Arquitecta está montando. Tu arsenal, en ruleta.',
+  tagline: 'Revienta las maquetas del Tablero 2.0 con la tragaperras de armas.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 1520202,
@@ -86,14 +89,14 @@ export const LEVEL_15_2: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Montadores',
+    name: 'Cuadrilla de Montaje',
     color: '#991B1B',
     controller: 'ai_lv3',
     ammo: WORKSHOP,
     members: [
-      { skinId: 'metaworm', name: 'Montador', x: 1600 },
-      { skinId: 'scizoworm', name: 'Montador', x: 1820 },
-      { skinId: 'blaziworm', name: 'Montador', x: 2060 },
+      { skinId: 'metaworm', name: 'Encargado Meta', x: 1600 },
+      { skinId: 'scizoworm', name: 'Radial Scizo', x: 1820 },
+      { skinId: 'blaziworm', name: 'Soldador Pollo', x: 2060 },
     ],
   },
   props: [
@@ -107,7 +110,7 @@ export const LEVEL_15_2: StoryLevelDef = {
       trigger: { round: 1 },
       actions: [
         { kind: 'roulette', count: 3 },
-        { kind: 'say', text: 'Esas máquinas montan el tablero. Revienta las tres. Tu arsenal sale de una ruleta: lo que toque, se usa.' },
+        { kind: 'say', text: 'Esas tres máquinas están montando el Tablero 2.0 sin permiso de obra. Reviéntalas antes de la ronda 5 con lo que escupa la ruleta.' },
       ],
     },
     {
@@ -116,15 +119,18 @@ export const LEVEL_15_2: StoryLevelDef = {
       actions: [
         { kind: 'damage_all', amount: 25, text: 'Montaje' },
         { kind: 'banner', text: '¡LAS PIEZAS ENCAJAN AL FINAL DE LA RONDA!', color: DANGER },
-        { kind: 'say', text: 'Si quedan piezas al final de esta ronda, el tablero da una sacudida. Para todos.' },
+        { kind: 'say', text: '¡Ojo, que si queda una pieza en pie al final de la ronda pega un petardazo pa todos! A correr.' },
       ],
     },
   ],
   stars: [{ kind: 'props_before_round', prop: 'bellows', round: 4 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['Tres máquinas montan el tablero nuevo.', 'Rompe las tres. Con lo que te toque en la ruleta.'],
-  hint: 'Las piezas aguantan unos 40 de daño. Las armas de mucho radio de la ruleta (Voltorb, Súper Pokéball) pueden dañar dos a la vez si los montadores están cerca.',
-  outro: 'Piezas rotas. La Arquitecta tendrá que empezar de cero. Odio empezar de cero. Ella también.',
+  intro: [
+    'Tres módulos de Ikea gigante montando el tablero nuevo. Y falta la llave Allen.',
+    'Reviéntalos con la ruleta antes de que encajen y nos dejen tiesos.',
+  ],
+  hint: 'Cada pieza aguanta unos 40 de daño. Si te sale Voltorb o Súper Pokéball en la ruleta, límpialas junto a la cuadrilla.',
+  outro: 'Maquetas hechas serrín. La Arquitecta va a tener que pedir otra prórroga de cuatro años.',
 };
 
 export const LEVEL_15_3A: StoryLevelDef = {
@@ -132,7 +138,7 @@ export const LEVEL_15_3A: StoryLevelDef = {
   chapter: 15,
   code: '15-3A',
   title: 'Prueba de carga',
-  tagline: 'Aguanta siete rondas con gravedad aplastante, grietas y oleadas.',
+  tagline: 'Gravedad de siesta tras fabada, grietas de lava y siete rondas de oleadas.',
   branch: 'hard',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
@@ -151,16 +157,16 @@ export const LEVEL_15_3A: StoryLevelDef = {
   },
   playerSpawns: [1060, 1140, 1220, 1000, 1300, 1360],
   enemies: {
-    name: 'Probadores',
+    name: 'Inspectores de Carga',
     color: '#7F1D1D',
     controller: 'ai_lv4',
     ammo: WORKSHOP,
     members: [
-      { skinId: 'snorworm', name: 'Probador', x: 300 },
-      { skinId: 'onixworm', name: 'Probador', x: 2100 },
-      { skinId: 'metaworm', name: 'Probador', x: 400, dormant: 'w2' },
-      { skinId: 'scizoworm', name: 'Probador', x: 2000, dormant: 'w2' },
-      { skinId: 'rayquaworm', name: 'Probador jefe', x: 2150, dormant: 'w3' },
+      { skinId: 'snorworm', name: 'Peso Pesado', x: 300 },
+      { skinId: 'onixworm', name: 'Pedrusco Test', x: 2100 },
+      { skinId: 'metaworm', name: 'Inspector Meta', x: 400, dormant: 'w2' },
+      { skinId: 'scizoworm', name: 'Inspector Pinza', x: 2000, dormant: 'w2' },
+      { skinId: 'rayquaworm', name: 'Capataz Ozono', x: 2150, dormant: 'w3' },
     ],
   },
   objectives: [{ kind: 'survive', rounds: 7 }],
@@ -169,25 +175,28 @@ export const LEVEL_15_3A: StoryLevelDef = {
       trigger: { round: 1 },
       actions: [
         { kind: 'eruptions', count: 2, radius: 55, damage: 24, style: 'lava', nearPlayer: true },
-        { kind: 'say', text: 'Prueba de carga: gravedad aplastante, grietas bajo tus pies y probadores. Siete rondas.' },
+        { kind: 'say', text: 'Prueba de carga ilegal contigo de conejillo de Indias: pesas como una paella pa diez, hay grietas de lava y siete rondas de hostias.' },
       ],
     },
     { trigger: { round: 3 }, actions: [{ kind: 'wake', group: 'w2' }] },
-    { trigger: { round: 6 }, actions: [{ kind: 'wake', group: 'w3' }, { kind: 'say', text: 'Su probador jefe. Aguanta, que esto se acaba.' }] },
+    { trigger: { round: 6 }, actions: [{ kind: 'wake', group: 'w3' }, { kind: 'say', text: 'Ha bajado hasta Rayquaworm de la capa de ozono. Aguanta una ronda y le pasamos la factura.' }] },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'eruption_kos', count: 1 }],
   reward: { item: 'choice_scarf', label: 'Pañuelo Elección para tu equipo' },
-  intro: ['La Arquitecta prueba sus suelos contigo encima.', 'Pesas mucho: los saltos son cortos y los empujones, también.'],
-  hint: 'Con gravedad alta casi nadie sale volando: es una pelea de desgaste. Apártate de las grietas al final de cada turno y deja que caigan sobre los probadores.',
-  outro: 'Has superado la prueba de carga. La Arquitecta toma nota. Mala señal.',
+  intro: [
+    'La Arquitecta comprueba si el forjado aguanta usando a tu equipo de sacos de cemento.',
+    'Pesas una barbaridad: olvídate de saltar lejos y céntrate en esquivar las grietas.',
+  ],
+  hint: 'Con gravedad aplastante nadie sale volando: pelea de desgaste. Sal de las grietas al acabar tu turno y haz que se las coman los inspectores.',
+  outro: 'Prueba de carga aprobada con nota y Pañuelo Elección gratis. La Arquitecta está rabiando.',
 };
 
 export const LEVEL_15_3B: StoryLevelDef = {
   id: '15-3B',
   chapter: 15,
   code: '15-3B',
-  title: 'Revisión',
-  tagline: 'Campanas de control repartidas entre portales y sin peso. Tócalas en orden.',
+  title: 'Inspección ITV',
+  tagline: 'Tres campanas de auditoría entre portales y sin peso. Tócalas en orden.',
   branch: 'easy',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
@@ -214,12 +223,15 @@ export const LEVEL_15_3B: StoryLevelDef = {
     { id: 'c3', kind: 'bell', x: 400, order: 3 },
   ],
   objectives: [{ kind: 'ring_bells' }],
-  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Campanas de revisión del taller. Tócalas en orden. La primera está en la isla del fondo; la última, a tus espaldas.' }] }],
+  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Toca pasar la ITV del taller sin sobornar al técnico: dale a las campanas en orden. La 1 está al fondo y la 3 a tu espalda.' }] }],
   stars: [{ kind: 'no_wrong_bell' }, { kind: 'max_shots', shots: 4 }],
   reward: 'heal_team',
-  intro: ['Una revisión técnica. Tres campanas, seis disparos.', 'El orden importa. La gravedad, poco.'],
-  hint: 'Cruza el portal para acercarte a la 1 del fondo. Desde la isla del medio, la 2 está a tiro y la 3 queda atrás, en tu isla de salida.',
-  outro: 'Revisión superada. Tu equipo descansa antes del final. Lo va a necesitar.',
+  intro: [
+    'Inspección técnica antes del combate final: tres campanas, seis tiros y cero enemigos.',
+    'Sigue el orden numérico si no quieres empezar de cero como un trámite en el Ayuntamiento.',
+  ],
+  hint: 'Cruza el portal para ponerte a tiro de la 1 al fondo. Desde la isla central das a la 2 y luego vuelves a rematar la 3 en tu salida.',
+  outro: 'Pegatina de la ITV puesta y equipo curado hasta las trancas. Ya huele a traca final.',
 };
 
 export const LEVEL_15_4: StoryLevelDef = {
@@ -227,7 +239,7 @@ export const LEVEL_15_4: StoryLevelDef = {
   chapter: 15,
   code: '15-4',
   title: 'El tablero se recompone',
-  tagline: 'Controla el núcleo cuatro rondas mientras el tablero intenta rehacerse.',
+  tagline: 'Okupa el núcleo cuatro rondas con gas, torretas y glitch para tumbarle la obra.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 1540505,
@@ -244,14 +256,14 @@ export const LEVEL_15_4: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Guardianes del núcleo',
+    name: 'Directivos del Núcleo',
     color: '#7F1D1D',
     controller: 'ai_lv4',
     ammo: WORKSHOP,
     members: [
-      { skinId: 'metaworm', name: 'Guardián del núcleo', x: 1800 },
-      { skinId: 'rayquaworm', name: 'Guardián del núcleo', x: 1960 },
-      { skinId: 'snorworm', name: 'Guardián del núcleo', x: 2100 },
+      { skinId: 'metaworm', name: 'Director de Obra', x: 1800 },
+      { skinId: 'rayquaworm', name: 'Rayqua el Jefe', x: 1960 },
+      { skinId: 'snorworm', name: 'Snor el Aval', x: 2100 },
     ],
   },
   props: [
@@ -266,15 +278,18 @@ export const LEVEL_15_4: StoryLevelDef = {
       actions: [
         { kind: 'gas_rise', perRound: 36, maxLevel: 560, damage: 10 },
         { kind: 'glitch', every: 3 },
-        { kind: 'say', text: 'El núcleo del tablero nuevo. Si lo controlamos cuatro rondas, no podrá terminarlo. Gas desde abajo, torretas y glitch cada tres rondas.' },
+        { kind: 'say', text: 'El corazón del Tablero 2.0: cuatro rondas dentro y le paralizamos la licencia de obra. Ojo al gas, las torretas y el glitch cada tres rondas.' },
       ],
     },
   ],
   stars: [{ kind: 'no_gas_damage' }, { kind: 'win_by_round', round: 8 }],
   reward: 'none',
-  intro: ['El núcleo del tablero. El corazón de su obra.', 'Cuatro rondas dentro. Y el glitch puede sacarte en cualquier momento.'],
-  hint: 'El glitch te baraja cada tres rondas: ten gusanos repartidos cerca del núcleo para volver rápido. Rompe una torreta para respirar.',
-  outro: 'El núcleo es nuestro. El tablero no se recompondrá. La Arquitecta baja en persona.',
+  intro: [
+    'El núcleo donde se está ensamblando su obra faraónica. Si lo controlas cuatro rondas, se le cae el chiringuito.',
+    'Gas, torretas y glitch cada tres turnos: el pack completo de chapuza.',
+  ],
+  hint: 'Como el glitch os baraja cada tres rondas, reparte varios gusanos cerca del núcleo para volver rápido. Tumba una torreta para respirar.',
+  outro: '¡Núcleo reventado! La Arquitecta ha tirado la tablet al suelo y baja ella en persona. ¡A por el cierre, tronco!',
 };
 
 export const LEVEL_15_5: StoryLevelDef = {
@@ -282,7 +297,7 @@ export const LEVEL_15_5: StoryLevelDef = {
   chapter: 15,
   code: '15-5',
   title: 'La Arquitecta',
-  tagline: 'Andamiaje que solo oxidan el Agua y el Eléctrico. Después, todas sus reglas a la vez.',
+  tagline: 'Metaworm con cuatro cerebros, andamiaje sin homologar y todas sus chapuzas a la vez.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 1550606,
@@ -310,8 +325,8 @@ export const LEVEL_15_5: StoryLevelDef = {
     ammo: { flamethrower: Infinity, iron_tail: Infinity, thunder: 2, shadow_ball: 3, rolling_voltorb: 2, hyper_beam: 1, teleport: 2 },
     members: [
       { skinId: 'metaworm', name: 'La Arquitecta', x: 1780, hpMul: 3, boss: true },
-      { skinId: 'rayquaworm', name: 'Capataz', x: 2080, hpMul: 0.6 },
-      { skinId: 'flygaworm', name: 'Copia del Equilibrista', x: 1240, hpMul: 0.5, dormant: 'copias' },
+      { skinId: 'rayquaworm', name: 'Capataz Rayqua', x: 2080, hpMul: 0.6 },
+      { skinId: 'flygaworm', name: 'Copia Equilibrista', x: 1240, hpMul: 0.5, dormant: 'copias' },
       { skinId: 'mimiworm', name: 'Copia del Error', x: 1600, hpMul: 0.5, dormant: 'copias' },
       { skinId: 'cerulworm', name: 'Copia de la Grieta', x: 2000, hpMul: 0.5, dormant: 'copias' },
     ],
@@ -334,8 +349,8 @@ export const LEVEL_15_5: StoryLevelDef = {
   },
   objectives: [{ kind: 'defeat_boss' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'La Arquitecta. Su andamiaje solo lo oxidan el Agua y el Eléctrico. Hay cajas de Hidrobomba y Trueno en el taller. Y dos torretas.' }] },
-    { trigger: { armorBroken: true }, actions: [{ kind: 'banner', text: '¡ANDAMIAJE OXIDADO!', color: '#7DD3FC' }, { kind: 'say', text: 'Sin andamios. Ahora es solo una gusana con planos y mucho genio.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Metaworm, La Arquitecta: cuatro cerebros, cero empatía y un andamiaje sin homologar que solo oxidan Agua y Eléctrico. Pilla las cajas.' }] },
+    { trigger: { armorBroken: true }, actions: [{ kind: 'banner', text: '¡ANDAMIAJE OXIDADO!', color: '#7DD3FC' }, { kind: 'say', text: '¡Andamiaje hecho chatarra! Se acabó la subvención pública, ahora le entra hasta una pedrada.' }] },
     {
       trigger: { bossPhase: 2 },
       actions: [
@@ -344,7 +359,7 @@ export const LEVEL_15_5: StoryLevelDef = {
         { kind: 'glitch', every: 2 },
         { kind: 'wake', group: 'copias' },
         { kind: 'banner', text: '¡REDISEÑO!', color: SKY },
-        { kind: 'say', text: '«No pierdo: rediseño», dice. Quita el peso, salta de repisa en repisa, baraja el taller y saca copias de nuestros amigos.' },
+        { kind: 'say', text: '«¡No pierdo, rediseño!», suelta la flipada. Quita la gravedad, salta de repisa en repisa, mete glitch y clona a nuestros colegas.' },
       ],
     },
     {
@@ -355,15 +370,18 @@ export const LEVEL_15_5: StoryLevelDef = {
         { kind: 'gas_rise', perRound: 34, maxLevel: 470, damage: 10 },
         { kind: 'roulette', count: 3 },
         { kind: 'banner', text: '¡DEMOLICIÓN!', color: DANGER },
-        { kind: 'say', text: '¡Demolición! Los bordes caen, sube el gas y tu arsenal es una ruleta. Es su último plano. Rómpelo.' },
+        { kind: 'say', text: '¡Demolición controlada a lo bestia! Caen los bordes, sube el gas y salta la ruleta. ¡Reviéntale el último plano, campeón!' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 14 }],
   reward: 'recruit_boss',
-  intro: ['La Arquitecta. Construyó el tablero, las salas y cada trampa que has sufrido.', 'Si cae, nadie podrá volver a montarlo. Nunca.'],
-  hint: 'Fase 1: Agua y Eléctrico contra el andamiaje (coge las cajas). Fase 2: sin peso y con glitch, dispara a su próxima repisa marcada. Fase 3: aguanta en las repisas de roca y gasta bien la ruleta.',
-  outro: 'La Arquitecta rompe sus planos y se une a nosotros. Sin dueño y sin arquitecta, el tablero ya no volverá. Ha sido un viaje precioso, gusano. Ahora… ¿vacaciones?',
+  intro: [
+    'La Arquitecta: la mente maestra que cobró tres veces por construir este tablero, cada trampa y cada jaula sin ITV.',
+    'Si la tumbamos hoy, el juego se cierra para siempre y por fin cobramos las vacaciones.',
+  ],
+  hint: 'Fase 1: oxida su andamiaje con Agua y Eléctrico (coge las cajas). Fase 2: apunta a la repisa marcada. Fase 3: aguanta en las repisas de roca y exprime la ruleta.',
+  outro: '¡SE ACABÓ! La Arquitecta rompe los planos, firma el finiquito y se viene de cañas con nosotros. Sin dueño, sin tablero y sin Hacienda detrás… ¡a Benidorm con el IMSERSO, cabrones!',
 };
 
 export const CHAPTER_15_LEVELS: readonly StoryLevelDef[] = [LEVEL_15_1, LEVEL_15_2, LEVEL_15_3A, LEVEL_15_3B, LEVEL_15_4, LEVEL_15_5];

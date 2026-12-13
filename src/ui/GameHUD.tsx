@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { getHeldItemById } from '../data/heldItems';
+import { findStoryLevel } from '../data/story/storyCampaign';
 import { ROLE_META } from '../data/pokemonSkins';
 import { isShinyActive } from '../data/progression';
 import { useOnlineStore } from '../store/useOnlineStore';
@@ -338,6 +339,8 @@ export const GameHUD = memo(function GameHUD({
   // Tutorial: its own guide card replaces the turn portrait
   const practice = useGameStore(s => Boolean(s.activeMatchConfig?.practice));
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
+  // Story puzzles aim without a clock too (the engine never counts their turn down)
+  const untimedLevel = useGameStore((s) => practice || Boolean(findStoryLevel(s.activeMatchConfig?.story?.levelId)?.untimed));
 
   useEffect(() => {
     const onToggleFav = () => setFavoritesTurn(turn => turn === hud.turnCount ? null : hud.turnCount);
@@ -415,7 +418,7 @@ export const GameHUD = memo(function GameHUD({
   const weaponType = TYPE_META[weapon.type];
   const ammoCount = hud.activeTeamAmmo[weapon.id] ?? 0;
   const secondsDisplay = Math.ceil(hud.turnTimer);
-  const untimed = practice && (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING');
+  const untimed = untimedLevel && (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING');
   // Plain seconds up to 99 (custom rooms allow 60 s turns): "1:00" squeezed into the round
   // clock had to shrink to half size and was unreadable at play distance.
   const clockLong = !untimed && secondsDisplay >= 100;

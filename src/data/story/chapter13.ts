@@ -15,7 +15,7 @@ export const LEVEL_13_1: StoryLevelDef = {
   chapter: 13,
   code: '13-1',
   title: 'Asalto',
-  tagline: 'Tres torretas protegen la muralla. Destrúyelas. Las marcas avisan de dónde dispararán.',
+  tagline: 'Tres torretas con más puntería que un radar de la DGT. Revienta el chiringuito.',
   biome: 'viridian_ruins',
   timeOfDay: 'day',
   seed: 1310101,
@@ -33,11 +33,11 @@ export const LEVEL_13_1: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Guarnición',
+    name: 'Seguratas de Obra',
     color: '#78350F',
     controller: 'ai_lv2',
     ammo: GARRISON,
-    members: [{ skinId: 'snorworm', name: 'Centinela', x: 2000 }],
+    members: [{ skinId: 'snorworm', name: 'Snor el Portero', x: 2000 }],
   },
   props: [
     { id: 't1', kind: 'turret', x: 1240 },
@@ -46,12 +46,15 @@ export const LEVEL_13_1: StoryLevelDef = {
     { id: 'm1', kind: 'spring', x: 520 },
   ],
   objectives: [{ kind: 'destroy_kind', prop: 'turret', label: 'Destruye las torretas' }],
-  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'La fortaleza de la Arquitecta. Cada torreta marca a tu gusano más cercano y dispara allí al final de la ronda. Muévete fuera de la marca.' }] }],
+  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El búnker de la Arquitecta. Sus torretas son como radares de la DGT: te sacan la foto roja y al final de la ronda te llega el recetazo. Muévete.' }] }],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 6 }],
   reward: 'none',
-  intro: ['Una muralla con tres torretas y un manantial a tu espalda.', 'Las marcas rojas son un aviso. Hazles caso.'],
-  hint: 'Al empezar tu turno verás las marcas de las torretas: dispara y termina el turno fuera de ellas. El manantial cura a quien acabe la ronda dentro.',
-  outro: 'Torretas fuera. La puerta de la fortaleza está abierta. Demasiado fácil… para ti.',
+  intro: [
+    'Tres torretas ilegales en la fachada y un manantial detrás pa curarte los moratones.',
+    'Las marcas rojas no son decoración de Navidad: sal de ahí antes de acabar el turno.',
+  ],
+  hint: 'Al empezar turno salen las marcas rojas de las torretas: dispara y apártate de ellas. Si acabas la ronda dentro del manantial te curas gratis.',
+  outro: 'Torretas hechas chatarra. La puerta del búnker está abierta de par en par y el portero ni se ha despertado.',
 };
 
 export const LEVEL_13_2: StoryLevelDef = {
@@ -59,7 +62,7 @@ export const LEVEL_13_2: StoryLevelDef = {
   chapter: 13,
   code: '13-2',
   title: 'Fuego cruzado',
-  tagline: 'Torretas en los dos flancos y un manantial en medio que cura a todos.',
+  tagline: 'Torretas en los dos lados y un spa en medio que cura hasta a los gorrones.',
   biome: 'viridian_ruins',
   timeOfDay: 'day',
   weather: 'sandstorm',
@@ -77,14 +80,14 @@ export const LEVEL_13_2: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Arqueros de la Arquitecta',
+    name: 'Gorrones del Spa',
     color: '#92400E',
     controller: 'ai_lv3',
     ammo: GARRISON,
     members: [
-      { skinId: 'corvikworm', name: 'Arquero', x: 1880 },
-      { skinId: 'scizoworm', name: 'Arquero', x: 2020 },
-      { skinId: 'snorworm', name: 'Arquero', x: 2140 },
+      { skinId: 'corvikworm', name: 'Corvik el Taxista', x: 1880 },
+      { skinId: 'scizoworm', name: 'Scizo el Pinzas', x: 2020 },
+      { skinId: 'snorworm', name: 'Snor el Siestas', x: 2140 },
     ],
   },
   props: [
@@ -93,12 +96,15 @@ export const LEVEL_13_2: StoryLevelDef = {
     { id: 'fuente', kind: 'spring', x: 1200 },
   ],
   objectives: [{ kind: 'eliminate' }],
-  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Una torreta a cada lado y un manantial en medio. El manantial cura a quien esté dentro, sea de quien sea. Disputa ese charco.' }] }],
+  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Torreta detrás de ti, torreta detrás de ellos y un jacuzzi en el centro que cura al que pille dentro. ¡A hostias por la tumbona!' }] }],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 9 }],
   reward: 'none',
-  intro: ['Fuego cruzado: una torreta detrás de ti y otra detrás de ellos.', 'El manantial del centro es oro. Para ellos también.'],
-  hint: 'Destruye primero la torreta de tu lado (la de la izquierda). Echa a los arqueros del manantial con empujones: si terminan la ronda dentro, se curan.',
-  outro: 'Fuego cruzado superado. La sandía estaba en el centro, como siempre.',
+  intro: [
+    'Fuego cruzado por los dos lados y una piscina termal en medio como hotel todo incluido en agosto.',
+    'El manantial no pide el DNI: si se meten los rivales, también salen nuevos.',
+  ],
+  hint: 'Revienta primero la torreta de tu espalda (izquierda). Empuja a los rivales fuera del manantial pa que no se curen cada ronda.',
+  outro: 'Fuego cruzado ventilado y toalla puesta en la mejor tumbona del spa. Como buenos españoles.',
 };
 
 export const LEVEL_13_3A: StoryLevelDef = {
@@ -106,7 +112,7 @@ export const LEVEL_13_3A: StoryLevelDef = {
   chapter: 13,
   code: '13-3A',
   title: 'Muralla',
-  tagline: 'Torretas, bombas al pie de la muralla y la guarnición entera.',
+  tagline: 'Torretas arriba, petardos abajo y toda la plantilla de seguratas haciendo horas extra.',
   branch: 'hard',
   biome: 'viridian_ruins',
   timeOfDay: 'dawn',
@@ -125,15 +131,15 @@ export const LEVEL_13_3A: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Guarnición',
+    name: 'Guarnición de Obra',
     color: '#7C2D12',
     controller: 'ai_lv3',
     ammo: GARRISON,
     members: [
-      { skinId: 'snorworm', name: 'Defensor', x: 1300 },
-      { skinId: 'corvikworm', name: 'Defensor', x: 1600 },
-      { skinId: 'lucaworm', name: 'Defensor', x: 1900 },
-      { skinId: 'onixworm', name: 'Reserva', x: 2100, dormant: 'reserva' },
+      { skinId: 'snorworm', name: 'Snor el Muro', x: 1300 },
+      { skinId: 'corvikworm', name: 'Corvik el Blindao', x: 1600 },
+      { skinId: 'lucaworm', name: 'Luca el Flipao', x: 1900 },
+      { skinId: 'onixworm', name: 'Onix el Escombro', x: 2100, dormant: 'reserva' },
     ],
   },
   props: [
@@ -144,14 +150,17 @@ export const LEVEL_13_3A: StoryLevelDef = {
   ],
   objectives: [{ kind: 'eliminate' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'La muralla. Torretas arriba, bombas abajo. La de la muralla estalla en la ronda 3: úsala.' }] },
-    { trigger: { round: 4 }, actions: [{ kind: 'wake', group: 'reserva' }, { kind: 'say', text: 'Llega la reserva. Esta gente no se acaba nunca.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'La muralla del búnker: torretas arriba y bombas con mecha abajo. La de arriba peta en la ronda 3, así que hazles una mascletà.' }] },
+    { trigger: { round: 4 }, actions: [{ kind: 'wake', group: 'reserva' }, { kind: 'say', text: 'Llega la reserva de obra. ¿Pero cuántos becarios tiene contratados esta tía?' }] },
   ],
   stars: [{ kind: 'bomb_kos', count: 1 }, { kind: 'no_losses' }],
   reward: { item: 'rocky_helmet', label: 'Casco Dentado para tu equipo' },
-  intro: ['Subir una muralla bajo fuego de torretas. Clásico.', 'Dos bombas: una junto a sus defensores, otra a tus pies.'],
-  hint: 'Detona la bomba de la muralla (1360) cuando haya defensores cerca. La de abajo (780) estalla en la ronda 5: no termines la ronda a su lado.',
-  outro: 'Muralla tomada. Un Casco Dentado para quien suba primero la próxima vez.',
+  intro: [
+    'Subir una muralla bajo fuego de torretas y sin casco de prevención de riesgos laborales.',
+    'Hay dos bombas: una pegada a sus defensores y otra a tus pies pa meterte prisa.',
+  ],
+  hint: 'Aprovecha la bomba de la muralla (1360) cuando estén cerca en ronda 3. La de abajo (780) peta en ronda 5: no te quedes ahí mirando.',
+  outro: 'Muralla reventada y Casco Dentado pa la saca. Por fin cumplimos algo de normativa de obra.',
 };
 
 export const LEVEL_13_3B: StoryLevelDef = {
@@ -159,7 +168,7 @@ export const LEVEL_13_3B: StoryLevelDef = {
   chapter: 13,
   code: '13-3B',
   title: 'El patio',
-  tagline: 'Lee tres estandartes del patio mientras una torreta te sigue. Hay un manantial.',
+  tagline: 'Cotillea tres pancartas corporativas mientras una torreta te persigue. Hay spa.',
   branch: 'easy',
   biome: 'viridian_ruins',
   timeOfDay: 'day',
@@ -189,14 +198,17 @@ export const LEVEL_13_3B: StoryLevelDef = {
   ],
   objectives: [{ kind: 'visit_flags' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El patio de armas. Tres estandartes y una torreta vieja que todavía apunta. Hay un manantial para las heridas.' }] },
-    { trigger: { flagsReached: 3 }, actions: [{ kind: 'say', text: 'Los estandartes dicen: «La Arquitecta no pierde: rediseña.» Qué miedo. Qué tontería.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El patio interior: tres carteles de coaching corporativo y una torreta oxidada que sigue fichando. Al menos hay manantial.' }] },
+    { trigger: { flagsReached: 3 }, actions: [{ kind: 'say', text: 'Dice el cartel: «La Arquitecta no pierde: pivota y rediseña.» Qué puto asco da LinkedIn, macho.' }] },
   ],
   stars: [{ kind: 'win_by_round', round: 3 }, { kind: 'min_hp', hp: 60 }],
   reward: 'heal_team',
-  intro: ['Un patio tranquilo. Bueno, con una torreta.', 'Toca los tres estandartes en seis rondas.'],
-  hint: 'La torreta marca al gusano más cercano: avanza con varios a la vez para repartir su atención. El manantial cura 20 al final de la ronda.',
-  outro: 'Estandartes leídos. Tu equipo descansa en el patio. La torreta, también: la hemos apagado.',
+  intro: [
+    'Un paseo cultural por el patio de la fortaleza… con una torreta tocando las narices.',
+    'Toca los tres estandartes en seis rondas y date un remojón curativo.',
+  ],
+  hint: 'La torreta apunta al gusano más cercano: mueve a varios a la vez para repartir el marronazo. El manantial cura 20 PV al acabar la ronda.',
+  outro: 'Pancartas leídas, equipo curado y torreta desconectada de un patadón. A seguir.',
 };
 
 export const LEVEL_13_4: StoryLevelDef = {
@@ -204,7 +216,7 @@ export const LEVEL_13_4: StoryLevelDef = {
   chapter: 13,
   code: '13-4',
   title: 'Patio de armas',
-  tagline: 'Controla el manantial del patio tres rondas bajo fuego de torretas.',
+  tagline: 'Aguanta tres rondas en el jacuzzi del patio bajo dos radares de la DGT.',
   biome: 'viridian_ruins',
   timeOfDay: 'day',
   seed: 1340505,
@@ -221,14 +233,14 @@ export const LEVEL_13_4: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Guardia del Patio',
+    name: 'Matones del Patio',
     color: '#9A3412',
     controller: 'ai_lv3',
     ammo: GARRISON,
     members: [
-      { skinId: 'snorworm', name: 'Guardia', x: 1880 },
-      { skinId: 'scizoworm', name: 'Guardia', x: 2020 },
-      { skinId: 'lucaworm', name: 'Guardia', x: 2150 },
+      { skinId: 'snorworm', name: 'Snor el Gordote', x: 1880 },
+      { skinId: 'scizoworm', name: 'Scizo el Tijeras', x: 2020 },
+      { skinId: 'lucaworm', name: 'Luca el Karateka', x: 2150 },
     ],
   },
   props: [
@@ -238,12 +250,15 @@ export const LEVEL_13_4: StoryLevelDef = {
     { id: 't2', kind: 'turret', x: 1500 },
   ],
   objectives: [{ kind: 'hold_zone', rounds: 3 }],
-  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El manantial del patio es la zona. Quien esté dentro se cura… y recibe los disparos de las torretas. Precioso.' }] }],
+  twists: [{ trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El manantial es la zona a controlar: te curas 20 por ronda… justo antes de que te frían dos torretas. Diseño español de calidad.' }] }],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 7 }],
   reward: 'none',
-  intro: ['Una zona que cura y dos torretas que la vigilan.', 'Rompe las torretas o aguanta curándote.'],
-  hint: 'Romper una torreta deja un lado seguro. Dentro de la zona os curáis 20 por ronda: con dos gusanos dentro aguantáis el fuego.',
-  outro: 'El patio es tuyo. El Alcaide de la fortaleza ya está harto.',
+  intro: [
+    'Un spa en medio del patio vigilado por dos torretas y tres porteros de discoteca con mala leche.',
+    'O revientas las torretas o aguantas el chaparrón curándote en el charco.',
+  ],
+  hint: 'Reventar una torreta te deja un flanco limpio. Con dos gusanos dentro del manantial os curáis 20 cada ronda y aguantáis de sobra.',
+  outro: 'El patio es nuestro. Se acabó la siesta: baja El Alcaide y viene de muy mala hostia.',
 };
 
 export const LEVEL_13_5: StoryLevelDef = {
@@ -251,7 +266,7 @@ export const LEVEL_13_5: StoryLevelDef = {
   chapter: 13,
   code: '13-5',
   title: 'El Alcaide',
-  tagline: 'Armadura de muralla, torretas que se reactivan y un manantial a su lado.',
+  tagline: 'Snorworm de hueso ancho, armadura de hormigón, torretas y un spa a su ladito.',
   biome: 'viridian_ruins',
   timeOfDay: 'dawn',
   seed: 1350606,
@@ -274,8 +289,8 @@ export const LEVEL_13_5: StoryLevelDef = {
     ammo: { flamethrower: Infinity, iron_tail: Infinity, rolling_voltorb: 2, dig: 2, seed_bomb: Infinity },
     members: [
       { skinId: 'snorworm', name: 'El Alcaide', x: 1860, hpMul: 2.6, boss: true },
-      { skinId: 'corvikworm', name: 'Carcelero', x: 1600, hpMul: 0.6 },
-      { skinId: 'onixworm', name: 'Carcelero', x: 2080, hpMul: 0.6 },
+      { skinId: 'corvikworm', name: 'Carcelero Corvik', x: 1600, hpMul: 0.6 },
+      { skinId: 'onixworm', name: 'Carcelero Onix', x: 2080, hpMul: 0.6 },
     ],
   },
   props: [
@@ -293,14 +308,14 @@ export const LEVEL_13_5: StoryLevelDef = {
   },
   objectives: [{ kind: 'defeat_boss' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'El Alcaide. Armadura de muralla: solo la Lucha y la Roca la agrietan. Cola Férrea y Excavar. Y tiene un manantial al lado: sácalo de ahí.' }] },
-    { trigger: { armorBroken: true }, actions: [{ kind: 'banner', text: '¡MURALLA AGRIETADA!', color: '#FDE68A' }, { kind: 'say', text: 'Armadura rota. Ahora cualquier arma le duele.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Snorworm, El Alcaide: dice que no está gordo, que es de hueso ancho. Su armadura solo cede a Lucha y Roca, y encima duerme pegado a un spa.' }] },
+    { trigger: { armorBroken: true }, actions: [{ kind: 'banner', text: '¡MURALLA AGRIETADA!', color: '#FDE68A' }, { kind: 'say', text: '¡Armadura hecha escombros! Ahora le duele hasta una mirada fea, a por él.' }] },
     {
       trigger: { bossPhase: 2 },
       actions: [
         { kind: 'activate_props', ids: ['t1', 't2'] },
         { kind: 'banner', text: '¡TORRETAS ACTIVADAS!', color: DANGER },
-        { kind: 'say', text: 'Ha encendido las torretas de reserva. Marcas rojas por todas partes.' },
+        { kind: 'say', text: 'Le habéis jodido la siesta de seis meses y ha encendido las torretas de reserva. ¡Apartaos de las marcas rojas!' },
       ],
     },
     {
@@ -309,15 +324,18 @@ export const LEVEL_13_5: StoryLevelDef = {
         { kind: 'gas_rise', perRound: 36, maxLevel: 480, damage: 10 },
         { kind: 'mines_near_player', count: 3 },
         { kind: 'banner', text: '¡CIERRE DE EMERGENCIA!', color: DANGER },
-        { kind: 'say', text: 'Cierre de emergencia: gas y minas. Típico de alcaide.' },
+        { kind: 'say', text: '¡Cierre perimetral, gas y minas! Parece el último metro de la noche, remátalo antes de asfixiarnos.' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 12 }],
   reward: 'recruit_boss',
-  intro: ['El Alcaide manda en la fortaleza. Tiene llaves de todo.', 'Su armadura solo cede a Lucha y Roca. Y se cura en su manantial.'],
-  hint: 'Empújalo fuera del manantial y agrieta su armadura con Cola Férrea o Excavar. En la fase 2, destruye una torreta para tener un flanco seguro.',
-  outro: 'El Alcaide tira las llaves y se une a nosotros. El siguiente fragmento… se está deshaciendo.',
+  intro: [
+    'El Alcaide lleva 18 horas sobando junto al manantial y te va a meter un puro por hacer ruido.',
+    'Su coraza de hormigón solo se agrieta con Lucha (Cola Férrea) y Roca (Excavar). Sácalo del spa.',
+  ],
+  hint: 'Empújalo lejos del manantial pa que no se cure y rómpelo con Cola Férrea o Excavar. En fase 2 tumba una torreta para respirar.',
+  outro: 'El Alcaide tira las llaves, pide un buffet libre y se une a la banda. El siguiente fragmento se está cayendo a cachos sin ITE.',
 };
 
 export const CHAPTER_13_LEVELS: readonly StoryLevelDef[] = [LEVEL_13_1, LEVEL_13_2, LEVEL_13_3A, LEVEL_13_3B, LEVEL_13_4, LEVEL_13_5];

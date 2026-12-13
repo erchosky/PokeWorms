@@ -13,6 +13,57 @@ import { finishedObject } from '../spriteFinish';
 const OUTLINE = '#141416';
 const LIME = '#A3E635';
 
+/**
+ * Soft round glows are baked once into small sprites and stamped with drawImage. Building a
+ * radial gradient per prop per frame (plus one per light in dark rooms) was the bulk of this
+ * layer's work; the stamp keeps the same look and costs one blit.
+ */
+const GLOW_SIZE = 128;
+const glowSprites = new Map<string, HTMLCanvasElement | null>();
+
+function glowSprite(key: string, inner: number, stops: readonly (readonly [number, string])[]): HTMLCanvasElement | null {
+  const cached = glowSprites.get(key);
+  if (cached !== undefined) return cached;
+  let sprite: HTMLCanvasElement | null = null;
+  if (typeof document !== 'undefined') {
+    sprite = document.createElement('canvas');
+    sprite.width = GLOW_SIZE;
+    sprite.height = GLOW_SIZE;
+    const g = sprite.getContext('2d');
+    if (g) {
+      const h = GLOW_SIZE / 2;
+      const grad = g.createRadialGradient(h, h, h * inner, h, h, h);
+      for (const [at, color] of stops) grad.addColorStop(at, color);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, GLOW_SIZE, GLOW_SIZE);
+    } else {
+      sprite = null;
+    }
+  }
+  glowSprites.set(key, sprite);
+  return sprite;
+}
+
+/** Stamps a baked glow centred on (x, y) with radii rx/ry, faded by `alpha`. */
+function drawGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  key: string,
+  inner: number,
+  stops: readonly (readonly [number, string])[],
+  alpha = 1,
+): void {
+  const sprite = glowSprite(key, inner, stops);
+  if (!sprite || alpha <= 0) return;
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = prev * Math.min(1, alpha);
+  ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+  ctx.globalAlpha = prev;
+}
+
 function marker(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, color: string, label: string): void {
   const bob = Math.sin(t * 4.2) * 4;
   ctx.save();
@@ -216,13 +267,7 @@ function drawSprout(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, boss
   const pulse = 0.5 + Math.sin(t * 5 + p.x) * 0.5;
   ctx.save();
   ctx.translate(p.x, p.y);
-  const glow = ctx.createRadialGradient(0, -14, 2, 0, -14, 30);
-  glow.addColorStop(0, `rgba(134, 239, 172, ${(0.35 + pulse * 0.3).toFixed(3)})`);
-  glow.addColorStop(1, 'rgba(134, 239, 172, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, -14, 30, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, 0, -14, 30, 30, 'sprout', 2 / 30, [[0, 'rgba(134, 239, 172, 1)'], [1, 'rgba(134, 239, 172, 0)']], 0.35 + pulse * 0.3);
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 2.2;
   // Stem
@@ -273,14 +318,11 @@ function drawLeafArmour(ctx: CanvasRenderingContext2D, x: number, y: number, t: 
   const r = 34;
   ctx.save();
   ctx.translate(x, y - 6);
-  const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.25);
-  glow.addColorStop(0, 'rgba(34, 197, 94, 0)');
-  glow.addColorStop(0.75, 'rgba(34, 197, 94, 0.18)');
-  glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, 0, 0, r * 1.25, r * 1.25, 'green-ring', 0.4 / 1.25, [
+    [0, 'rgba(34, 197, 94, 0)'],
+    [0.75, 'rgba(34, 197, 94, 0.18)'],
+    [1, 'rgba(34, 197, 94, 0)'],
+  ]);
   const leaves = 9;
   for (let i = 0; i < leaves; i++) {
     const a = (i / leaves) * Math.PI * 2 + t * 0.9;
@@ -323,13 +365,7 @@ function drawFlag(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void 
   ctx.fill();
   ctx.stroke();
   if (p.lit) {
-    const glow = ctx.createRadialGradient(18, -52, 2, 18, -52, 40);
-    glow.addColorStop(0, 'rgba(250, 204, 21, 0.45)');
-    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(18, -52, 40, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlow(ctx, 18, -52, 40, 40, 'yellow', 0.05, [[0, 'rgba(250, 204, 21, 1)'], [1, 'rgba(250, 204, 21, 0)']], 0.45);
   }
   ctx.restore();
   if (!p.lit) marker(ctx, p.x, p.y - 82, t, LIME, p.label ? p.label.toUpperCase() : 'META');
@@ -340,13 +376,7 @@ function drawCandle(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): voi
   ctx.translate(p.x, p.y);
   if (p.lit) {
     const r = 70 + Math.sin(t * 9) * 4;
-    const glow = ctx.createRadialGradient(0, -34, 2, 0, -34, r);
-    glow.addColorStop(0, 'rgba(253, 186, 116, 0.55)');
-    glow.addColorStop(1, 'rgba(253, 186, 116, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, -34, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlow(ctx, 0, -34, r, r, 'candle', 0.03, [[0, 'rgba(253, 186, 116, 1)'], [1, 'rgba(253, 186, 116, 0)']], 0.55);
   }
   // Holder
   ctx.fillStyle = '#57534E';
@@ -472,13 +502,7 @@ function drawBellows(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): vo
   const dmg = 1 - p.hp / Math.max(1, p.maxHp);
   ctx.save();
   ctx.translate(p.x, p.y);
-  const glow = ctx.createRadialGradient(22, -18, 2, 22, -18, 34);
-  glow.addColorStop(0, 'rgba(251, 146, 60, 0.6)');
-  glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(22, -18, 34, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, 22, -18, 34, 34, 'orange', 2 / 34, [[0, 'rgba(251, 146, 60, 1)'], [1, 'rgba(251, 146, 60, 0)']], 0.6);
   ctx.fillStyle = '#7C2D12';
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 2.4;
@@ -538,13 +562,7 @@ function drawMark(ctx: CanvasRenderingContext2D, m: StoryMark, t: number): void 
     ctx.ellipse(0, -4, m.r, m.r * 0.35, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    const glow = ctx.createRadialGradient(0, -6, 2, 0, -6, m.r * 0.8);
-    glow.addColorStop(0, `rgba(253, 224, 71, ${(0.55 + pulse * 0.35).toFixed(3)})`);
-    glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, -6, m.r * 0.8, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlow(ctx, 0, -6, m.r * 0.8, m.r * 0.8, 'eruption', 0.04, [[0, 'rgba(253, 224, 71, 1)'], [1, 'rgba(239, 68, 68, 0)']], 0.55 + pulse * 0.35);
     ctx.strokeStyle = '#FDE047';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -626,14 +644,11 @@ function drawMagmaArmour(ctx: CanvasRenderingContext2D, x: number, y: number, t:
   ctx.save();
   ctx.translate(x, y - 6);
   const r = 36 + Math.sin(t * 3) * 1.5;
-  const glow = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.2);
-  glow.addColorStop(0, 'rgba(249, 115, 22, 0)');
-  glow.addColorStop(0.8, 'rgba(249, 115, 22, 0.28)');
-  glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.2, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, 0, 0, r * 1.2, r * 1.2, 'orange-ring', 0.5 / 1.2, [
+    [0, 'rgba(249, 115, 22, 0)'],
+    [0.8, 'rgba(249, 115, 22, 0.28)'],
+    [1, 'rgba(249, 115, 22, 0)'],
+  ]);
   ctx.strokeStyle = '#EA580C';
   ctx.lineWidth = 3;
   ctx.setLineDash([12, 6]);
@@ -647,13 +662,7 @@ function drawMagmaArmour(ctx: CanvasRenderingContext2D, x: number, y: number, t:
 /** Ghostly aura of the real boss in a dark room (the shadows have none). */
 function drawTrueGlow(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): void {
   const r = 46 + Math.sin(t * 4) * 4;
-  const glow = ctx.createRadialGradient(x, y - 8, 4, x, y - 8, r);
-  glow.addColorStop(0, 'rgba(192, 132, 252, 0.55)');
-  glow.addColorStop(1, 'rgba(192, 132, 252, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(x, y - 8, r, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, x, y - 8, r, r, 'true-boss', 4 / 46, [[0, 'rgba(192, 132, 252, 1)'], [1, 'rgba(192, 132, 252, 0)']], 0.55);
 }
 
 const PORTAL_COLORS = ['#22D3EE', '#E879F9', '#FACC15', '#4ADE80'];
@@ -661,13 +670,7 @@ const PORTAL_COLORS = ['#22D3EE', '#E879F9', '#FACC15', '#4ADE80'];
 function drawPortal(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, color: string): void {
   ctx.save();
   ctx.translate(p.x, p.y - 26);
-  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
-  glow.addColorStop(0, `${color}cc`);
-  glow.addColorStop(1, `${color}00`);
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 30, 34, 0, 0, Math.PI * 2);
-  ctx.fill();
+  drawGlow(ctx, 0, 0, 30, 34, `portal-${color}`, 4 / 34, [[0, `${color}ff`], [1, `${color}00`]], 0.8);
   ctx.lineWidth = 4;
   ctx.strokeStyle = OUTLINE;
   ctx.beginPath();
@@ -911,6 +914,9 @@ function drawVipHalo(ctx: CanvasRenderingContext2D, x: number, y: number, t: num
   ctx.restore();
 }
 
+/** Reused every frame for the portal pair colours (no per-frame Map). */
+const portalColorScratch = new Map<string, string>();
+
 export function drawStoryLayer(
   ctx: CanvasRenderingContext2D,
   engine: GameEngine,
@@ -936,7 +942,8 @@ export function drawStoryLayer(
   }
   const zoneGoal = story.level.objectives.find((o) => o.kind === 'hold_zone');
   const zoneNeed = zoneGoal && zoneGoal.kind === 'hold_zone' ? zoneGoal.rounds : 0;
-  const portalColor = new Map<string, string>();
+  const portalColor = portalColorScratch;
+  portalColor.clear();
   let portalPairs = 0;
   for (const p of story.props) {
     if (p.kind !== 'portal' || portalColor.has(p.id)) continue;
@@ -1009,6 +1016,10 @@ export function drawStoryLayer(
 
 let darkCanvas: HTMLCanvasElement | null = null;
 const DARK_SCALE = 0.25;
+const LIGHT_STOPS = [
+  [0, 'rgba(0, 0, 0, 1)'],
+  [1, 'rgba(0, 0, 0, 0)'],
+] as const;
 
 /**
  * Dark rooms: a low-resolution darkness layer over the view with soft holes around every light
@@ -1046,13 +1057,7 @@ export function drawStoryDarkness(
     const y = (l.y - viewMinY) * DARK_SCALE;
     const r = l.r * DARK_SCALE;
     if (x < -r || y < -r || x > w + r || y > h + r) continue;
-    const g = dc.createRadialGradient(x, y, r * 0.35, x, y, r);
-    g.addColorStop(0, 'rgba(0, 0, 0, 1)');
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    dc.fillStyle = g;
-    dc.beginPath();
-    dc.arc(x, y, r, 0, Math.PI * 2);
-    dc.fill();
+    drawGlow(dc, x, y, r, r, 'light', 0.35, LIGHT_STOPS);
   }
   dc.globalCompositeOperation = 'source-over';
   const smoothing = ctx.imageSmoothingEnabled;

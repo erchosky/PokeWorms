@@ -14,8 +14,8 @@ export const LEVEL_14_1: StoryLevelDef = {
   id: '14-1',
   chapter: 14,
   code: '14-1',
-  title: 'Bordes',
-  tagline: 'El mapa se deshace por los dos lados cada ronda. Ellos empiezan en los bordes.',
+  title: 'Sin ITE',
+  tagline: 'El mapa se cae a cachos por los lados cada ronda. Ellos empiezan en el precipicio.',
   biome: 'lavender_tower',
   timeOfDay: 'night',
   seed: 1410101,
@@ -32,14 +32,14 @@ export const LEVEL_14_1: StoryLevelDef = {
   },
   playerSpawns: [900, 980, 1060, 840, 1120, 1180],
   enemies: {
-    name: 'Desmoronadores',
+    name: 'Demoliciones en B',
     color: '#6B21A8',
     controller: 'ai_lv3',
     ammo: HOLLOW,
     members: [
-      { skinId: 'cerulworm', name: 'Desmoronador', x: 260 },
-      { skinId: 'mimiworm', name: 'Desmoronador', x: 2140 },
-      { skinId: 'alakaworm', name: 'Desmoronador', x: 2000 },
+      { skinId: 'cerulworm', name: 'Cerul el Edgy', x: 260 },
+      { skinId: 'mimiworm', name: 'Mimi el Trapo', x: 2140 },
+      { skinId: 'alakaworm', name: 'Alaka el Listo', x: 2000 },
     ],
   },
   objectives: [{ kind: 'eliminate' }],
@@ -48,15 +48,18 @@ export const LEVEL_14_1: StoryLevelDef = {
       trigger: { round: 1 },
       actions: [
         { kind: 'erode', perRound: 90 },
-        { kind: 'say', text: 'Este fragmento se está deshaciendo. Cada ronda se pierde un trozo de cada borde. Ellos están en los bordes. Nosotros, en el centro. Qué suerte.' },
+        { kind: 'say', text: 'Este bloque no pasa la ITE desde 1998: cada ronda se cae un cacho de cada extremo. Ellos salen en los bordes y nosotros en medio. Qué gozada.' },
       ],
     },
   ],
   stars: [{ kind: 'drown_enemies', count: 2 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['El suelo se desmorona por los extremos.', 'Aguanta en el centro y deja que el fragmento trabaje por ti.'],
-  hint: 'Los bordes caen al final de cada ronda. Empuja a los enemigos hacia fuera y no persigas a nadie hasta los extremos.',
-  outro: 'Has dejado que el mapa hiciera el trabajo sucio. Me gusta tu estilo.',
+  intro: [
+    'Cemento barato de constructora chanchullera: los extremos del mapa se desploman cada ronda.',
+    'Quédate en el centro tomando el fresco y deja que la gravedad haga el despido improcedente.',
+  ],
+  hint: 'Los bordes caen al acabar cada ronda. Empuja a los rivales hacia fuera y ni se te ocurra irte a los extremos a hacer el héroe.',
+  outro: 'El edificio se los ha tragado solos. Ahorrar munición es muy de español.',
 };
 
 export const LEVEL_14_2: StoryLevelDef = {
@@ -64,7 +67,7 @@ export const LEVEL_14_2: StoryLevelDef = {
   chapter: 14,
   code: '14-2',
   title: 'Torre a la deriva',
-  tagline: 'A oscuras y con los bordes cayendo. Sube a lo más alto de la torre central.',
+  tagline: 'A oscuras y perdiendo fachada. Sube al ático del centro antes del derrumbe.',
   biome: 'lavender_tower',
   timeOfDay: 'night',
   seed: 1420202,
@@ -83,32 +86,35 @@ export const LEVEL_14_2: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Vigías',
+    name: 'Porteros del Ático',
     color: '#581C87',
     controller: 'ai_lv3',
     ammo: HOLLOW,
     members: [
-      { skinId: 'cerulworm', name: 'Vigía', x: 1200, fromY: 300 },
-      { skinId: 'mimiworm', name: 'Vigía', x: 1900 },
-      { skinId: 'alakaworm', name: 'Vigía', x: 2100 },
+      { skinId: 'cerulworm', name: 'Cerul el Portero', x: 1200, fromY: 300 },
+      { skinId: 'mimiworm', name: 'Mimi el Vigía', x: 1900 },
+      { skinId: 'alakaworm', name: 'Alaka el Mirón', x: 2100 },
     ],
   },
-  props: [{ id: 'cima', kind: 'flag', x: 1200, fromY: 300, label: 'Cima' }],
+  props: [{ id: 'cima', kind: 'flag', x: 1200, fromY: 300, label: 'Ático' }],
   objectives: [{ kind: 'reach_flag', count: 2 }],
   twists: [
     {
       trigger: { round: 1 },
       actions: [
         { kind: 'erode', perRound: 100 },
-        { kind: 'say', text: 'La torre del centro aguanta más que los bordes. Subid allí arriba. Dos, por lo menos.' },
+        { kind: 'say', text: 'Sin luz en la escalera y cayéndose las paredes. Subid al ático del centro dos gusanos al menos antes de quedarnos sin edificio.' },
       ],
     },
   ],
   stars: [{ kind: 'all_reach' }, { kind: 'win_by_round', round: 7 }],
   reward: 'none',
-  intro: ['Una torre en el centro de un fragmento que se cae.', 'Sube a la cima con dos gusanos antes de que no quede nada.'],
-  hint: 'Las repisas laterales son el escalón para subir. El vigía de la cima te ve antes que tú a él: dispárale al primer destello.',
-  outro: 'En lo alto de la torre, mirando cómo se cae todo. Poético. Y peligroso.',
+  intro: [
+    'Un sexto sin ascensor, a oscuras y con los bordes deshaciéndose como galleta en colacao.',
+    'Planta a dos gusanos en el ático antes de que no quede ni el portal.',
+  ],
+  hint: 'Usa las repisas laterales de escalón. El portero del ático te ve primero: en cuanto suelte el primer destello, devuélvele el saludo.',
+  outro: 'Arriba del todo viendo caer los escombros. Ni un alquiler de 1.800 pavos tiene estas vistas.',
 };
 
 export const LEVEL_14_3A: StoryLevelDef = {
@@ -116,7 +122,7 @@ export const LEVEL_14_3A: StoryLevelDef = {
   chapter: 14,
   code: '14-3A',
   title: 'Colapso',
-  tagline: 'Aguanta seis rondas mientras el mapa se encoge, sube el gas y llegan oleadas.',
+  tagline: 'Aguanta seis rondas mientras el suelo encoge, sube el tufo y llueven oleadas.',
   branch: 'hard',
   biome: 'lavender_tower',
   timeOfDay: 'night',
@@ -134,16 +140,16 @@ export const LEVEL_14_3A: StoryLevelDef = {
   },
   playerSpawns: [1040, 1120, 1200, 980, 1280, 1340],
   enemies: {
-    name: 'Escombros vivientes',
+    name: 'Escombros Cabreaos',
     color: '#4C1D95',
     controller: 'ai_lv3',
     ammo: HOLLOW,
     members: [
-      { skinId: 'mimiworm', name: 'Escombro', x: 300 },
-      { skinId: 'cerulworm', name: 'Escombro', x: 2100 },
-      { skinId: 'alakaworm', name: 'Escombro', x: 400, dormant: 'w2' },
-      { skinId: 'gardeworm', name: 'Escombro', x: 2000, dormant: 'w2' },
-      { skinId: 'metaworm', name: 'Escombro', x: 2150, dormant: 'w3' },
+      { skinId: 'mimiworm', name: 'Escombro Mimi', x: 300 },
+      { skinId: 'cerulworm', name: 'Escombro Edgy', x: 2100 },
+      { skinId: 'alakaworm', name: 'Escombro IQ', x: 400, dormant: 'w2' },
+      { skinId: 'gardeworm', name: 'Garde la Fina', x: 2000, dormant: 'w2' },
+      { skinId: 'metaworm', name: 'Hormigón Meta', x: 2150, dormant: 'w3' },
     ],
   },
   objectives: [{ kind: 'survive', rounds: 6 }],
@@ -153,17 +159,20 @@ export const LEVEL_14_3A: StoryLevelDef = {
       actions: [
         { kind: 'erode', perRound: 120 },
         { kind: 'gas_rise', perRound: 30, maxLevel: 560, damage: 8 },
-        { kind: 'say', text: 'Colapso total. El mapa encoge, el gas sube y vienen por los dos lados. Seis rondas.' },
+        { kind: 'say', text: 'Colapso total: encoge el mapa, sube un gas que huele peor que mi sobaco y entran por los dos lados. Aguanta seis rondas, crack.' },
       ],
     },
     { trigger: { round: 3 }, actions: [{ kind: 'wake', group: 'w2' }] },
-    { trigger: { round: 5 }, actions: [{ kind: 'wake', group: 'w3' }, { kind: 'say', text: 'Ya casi. El fragmento tampoco aguanta mucho más.' }] },
+    { trigger: { round: 5 }, actions: [{ kind: 'wake', group: 'w3' }, { kind: 'say', text: 'Una ronda más y salimos por patas antes de que esto parezca un solar.' }] },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'no_gas_damage' }],
   reward: { item: 'heavy_boots', label: 'Botas Pesadas para tu equipo' },
-  intro: ['El fragmento colapsa. Tú, en la cima del centro.', 'Seis rondas de pie. Lo demás no importa.'],
-  hint: 'Quédate en lo alto del centro: el gas sube desde abajo y los bordes caen. Usa a los enemigos que suben como escudo contra el gas: empújalos abajo.',
-  outro: 'El fragmento colapsa a tu alrededor y sigues de pie. Toma unas Botas Pesadas: que no te mueva nadie.',
+  intro: [
+    'El fragmento se hunde en directo y vosotros sois los últimos en el tejado.',
+    'Aguanta seis rondas en pie y nos piramos con el botín.',
+  ],
+  hint: 'Clávate en la cresta central: el gas sube por abajo y los bordes vuelan. Manda a los que suban de vuelta al tufo de un empujón.',
+  outro: 'Se cae todo alrededor y ni te despeinas. Toma unas Botas Pesadas pa que no te mueva ni una grúa.',
 };
 
 export const LEVEL_14_3B: StoryLevelDef = {
@@ -171,7 +180,7 @@ export const LEVEL_14_3B: StoryLevelDef = {
   chapter: 14,
   code: '14-3B',
   title: 'Último refugio',
-  tagline: 'Enciende las velas de un refugio oscuro antes de que se desmorone. Hay un manantial.',
+  tagline: 'Prende tres velas a oscuras antes del derribo. Hay manantial pa curarse.',
   branch: 'easy',
   biome: 'lavender_tower',
   timeOfDay: 'night',
@@ -202,21 +211,24 @@ export const LEVEL_14_3B: StoryLevelDef = {
   ],
   objectives: [{ kind: 'light_candles' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 60 }, { kind: 'say', text: 'Un refugio oscuro que se desmorona despacio. Enciende las tres velas con el Lanzallamas y descansaremos.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 60 }, { kind: 'say', text: 'Han cortado la luz por impago y se caen los tabiques. Prende las tres velas con el Lanzallamas y nos echamos un respiro.' }] },
   ],
   stars: [{ kind: 'win_by_round', round: 3 }, { kind: 'max_shots', shots: 3 }],
   reward: 'heal_team',
-  intro: ['Tres velas, cuatro llamaradas y un manantial.', 'Ilumina el refugio antes de que los bordes lleguen hasta aquí.'],
-  hint: 'Cada vela necesita un disparo de Fuego cerca. La del centro está en una repisa: dispárale desde abajo en arco.',
-  outro: 'Refugio iluminado. Tu equipo descansa junto al manantial. Los bordes pueden esperar.',
+  intro: [
+    'Tres velas del chino, cuatro llamaradas y un manantial pa lamerse las heridas.',
+    'Enciende el chiringuito antes de que el derrumbe se coma las paredes.',
+  ],
+  hint: 'Cada vela prende con un tiro de Fuego cerca. La del medio está en una repisa: tírala en arco desde abajo sin complicarte.',
+  outro: 'Velas encendidas, ambiente romántico y equipo curado a tope. Ahora a repartir estopa.',
 };
 
 export const LEVEL_14_4: StoryLevelDef = {
   id: '14-4',
   chapter: 14,
   code: '14-4',
-  title: 'Isla menguante',
-  tagline: 'Controla el centro mientras el mapa se reduce a su alrededor.',
+  title: 'Zulo menguante',
+  tagline: 'El mapa encoge hacia el centro como un piso de alquiler en Madrid. Quédate el círculo.',
   biome: 'lavender_tower',
   timeOfDay: 'night',
   seed: 1440505,
@@ -233,26 +245,29 @@ export const LEVEL_14_4: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Ocupas',
+    name: 'Okupas del Centro',
     color: '#5B21B6',
     controller: 'ai_lv3',
     ammo: HOLLOW,
     members: [
-      { skinId: 'cerulworm', name: 'Ocupa', x: 1900 },
-      { skinId: 'mimiworm', name: 'Ocupa', x: 2050 },
-      { skinId: 'gardeworm', name: 'Ocupa', x: 2180 },
+      { skinId: 'cerulworm', name: 'Okupa Edgy', x: 1900 },
+      { skinId: 'mimiworm', name: 'Okupa Trapo', x: 2050 },
+      { skinId: 'gardeworm', name: 'Garde la Pija', x: 2180 },
     ],
   },
   props: [{ id: 'centro', kind: 'zone', x: 1200 }],
   objectives: [{ kind: 'hold_zone', rounds: 3 }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 110 }, { kind: 'say', text: 'La isla mengua cada ronda. Pronto solo quedará el centro. Y el centro es la zona.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 110 }, { kind: 'say', text: 'La isla encoge cada ronda hasta quedar de 18 metros cuadrados: un estudio con encanto en el centro. Y toca quedárselo.' }] },
   ],
   stars: [{ kind: 'drown_enemies', count: 1 }, { kind: 'win_by_round', round: 7 }],
   reward: 'none',
-  intro: ['El mapa encoge hacia el círculo del centro.', 'Al final, todos estaremos en el círculo. Que sean los tuyos.'],
-  hint: 'Llega pronto al centro: cada ronda los extremos se hunden y los ocupas tienen que acercarse por fuerza. Recíbelos con empujones hacia los bordes.',
-  outro: 'La isla quedó en nada… y la nada es tuya. La Grieta se ha enfadado.',
+  intro: [
+    'Los bordes se esfuman y en tres rondas vamos a estar todos apretados en el círculo central.',
+    'Llega tú primero y manda a los okupas por la ventana.',
+  ],
+  hint: 'Coge el centro cuanto antes: los bordes caen y tendrán que venir hacia ti sí o sí. Recíbelos con empujones hacia el precipicio.',
+  outro: 'El último metro cuadrado es tuyo. La Grieta se ha pillado un berrinche adolescente monumental.',
 };
 
 export const LEVEL_14_5: StoryLevelDef = {
@@ -260,7 +275,7 @@ export const LEVEL_14_5: StoryLevelDef = {
   chapter: 14,
   code: '14-5',
   title: 'La Grieta',
-  tagline: 'Deshace el fragmento a su paso, apaga la luz y te baraja a ti.',
+  tagline: 'Cerulworm en modo adolescente edgy: raja bordes, apaga la luz y te baraja.',
   biome: 'lavender_tower',
   timeOfDay: 'night',
   seed: 1450606,
@@ -284,8 +299,8 @@ export const LEVEL_14_5: StoryLevelDef = {
     ammo: { shadow_ball: 6, flamethrower: Infinity, iron_tail: Infinity, teleport: 2, thunder: 2 },
     members: [
       { skinId: 'cerulworm', name: 'La Grieta', x: 1700, hpMul: 2.6, boss: true },
-      { skinId: 'mimiworm', name: 'Fisura', x: 1500, fromY: 400, hpMul: 0.6 },
-      { skinId: 'alakaworm', name: 'Fisura', x: 1900, hpMul: 0.6 },
+      { skinId: 'mimiworm', name: 'Fisura Mimi', x: 1500, fromY: 400, hpMul: 0.6 },
+      { skinId: 'alakaworm', name: 'Fisura Alaka', x: 1900, hpMul: 0.6 },
     ],
   },
   boss: {
@@ -297,14 +312,14 @@ export const LEVEL_14_5: StoryLevelDef = {
   },
   objectives: [{ kind: 'defeat_boss' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 80 }, { kind: 'say', text: 'La Grieta deshace el fragmento a su paso. Es Fantasma: la Bola Sombra le duele de verdad.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'erode', perRound: 80 }, { kind: 'say', text: 'Cerulworm, La Grieta: grita «¡NO ES UNA FASE, MAMÁ!» mientras parte el mapa como Hacienda parte una nómina. Bola Sombra a saco.' }] },
     {
       trigger: { bossPhase: 2 },
       actions: [
         { kind: 'darkness', radius: 230 },
         { kind: 'boss_swap' },
         { kind: 'banner', text: '¡OSCURIDAD E INTERCAMBIOS!', color: DANGER },
-        { kind: 'say', text: 'Apaga la luz y cambia de sitio con los tuyos cada ronda. Ojo con dónde apuntas.' },
+        { kind: 'say', text: 'Baja los plomos y se cambia de sitio con los tuyos cada ronda. Mira bien a quién le sueltas el pepinazo, no hagas un Cartman.' },
       ],
     },
     {
@@ -314,15 +329,18 @@ export const LEVEL_14_5: StoryLevelDef = {
         { kind: 'gas_rise', perRound: 34, maxLevel: 480, damage: 10 },
         { kind: 'erode', perRound: 130 },
         { kind: 'banner', text: '¡EL FRAGMENTO SE ROMPE!', color: DANGER },
-        { kind: 'say', text: 'Gas, glitch y bordes cayendo deprisa. ¡A las repisas de roca y a por ella!' },
+        { kind: 'say', text: 'Gas, glitch y el suelo cayendo a plomo. ¡Trepad a las repisas de roca y cerradle el drama ya!' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 12 }],
   reward: 'recruit_boss',
-  intro: ['La Grieta es la que rompe los fragmentos para que la Arquitecta los recoja.', 'Acaba con ella antes de que no quede suelo.'],
-  hint: 'Bola Sombra para la jefa: es súper eficaz. Mantente lejos de los bordes. En la fase 3, las repisas de roca aguantan el gas y la erosión.',
-  outro: 'La Grieta se cierra… y se une a nosotros. Solo queda una. La Arquitecta nos espera en su taller.',
+  intro: [
+    'La Grieta trocea fragmentos para la Arquitecta porque dice que nadie entiende su dolor interior.',
+    'Dale un par de Bolas Sombra antes de que nos deje flotando en la nada.',
+  ],
+  hint: 'La Bola Sombra es súper eficaz contra ella. Aléjate de los bordes y en fase 3 súbete a las repisas de roca para esquivar gas y derrumbes.',
+  outro: 'La Grieta deja el drama, se pasa al bando bueno y solo queda la jefa final: La Arquitecta en su estudio ilegal del volcán.',
 };
 
 export const CHAPTER_14_LEVELS: readonly StoryLevelDef[] = [LEVEL_14_1, LEVEL_14_2, LEVEL_14_3A, LEVEL_14_3B, LEVEL_14_4, LEVEL_14_5];
