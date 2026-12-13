@@ -203,18 +203,30 @@ export class CharacterShader implements CharacterPass {
     }
   }
 
+  deleteMap(sprite: HTMLCanvasElement) {
+    this.clearMaps([sprite]);
+  }
+
   /** Drop the maps of `only` (the HD sprites when leaving Ultra), or all of them. */
   clearMaps(only?: Iterable<HTMLCanvasElement>) {
     for (const sprite of only ? [...only] : [...this.maps.keys()]) {
       const pair = this.maps.get(sprite);
       if (pair && pair !== 'pending') {
+        if (this.material.uniforms.paint.value === pair.paint) {
+          this.material.uniforms.paint.value = null;
+        }
+        if (this.material.uniforms.normals.value === pair.normals) {
+          this.material.uniforms.normals.value = null;
+        }
         pair.paint.dispose();
         pair.normals.dispose();
       }
       this.maps.delete(sprite);
     }
-    this.material.uniforms.paint.value = null;
-    this.material.uniforms.normals.value = null;
+    if (!only) {
+      this.material.uniforms.paint.value = null;
+      this.material.uniforms.normals.value = null;
+    }
   }
 
   dispose() {

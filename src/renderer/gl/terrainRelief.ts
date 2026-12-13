@@ -126,6 +126,8 @@ export class TerrainRelief {
 
   clearCharacterMaps(only?: Iterable<HTMLCanvasElement>) { this.characters?.clearMaps(only); }
 
+  deleteCharacterMap(sprite: HTMLCanvasElement) { this.characters?.deleteMap(sprite); }
+
   characterPass() {
     if (this.broken || this.renderer.getContext().isContextLost()) return;
     return this.characters ??= new CharacterShader(this.renderer);
@@ -222,6 +224,8 @@ export class TerrainRelief {
       target.drawImage(gl.domElement, 0, TILE - h, w, h, x, y, w, h);
     }
   }
+
+  get baking(): boolean { return Boolean(this.next); }
 
   /** Free the relief's full-map canvases; the next bake repaints everything. */
   dropRelief() {

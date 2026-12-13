@@ -5,6 +5,7 @@ import type { TerrainRelief } from './gl/terrainRelief';
 // Keep Three out of Low and the menu, and the relief's full-map backing store out of Medium:
 // Medium only uses the character pass.
 export class TerrainFinish {
+  onReady?: () => void;
   private context?: WebGL2RenderingContext;
   private pass?: TerrainRelief;
   private pending = false;
@@ -27,7 +28,9 @@ export class TerrainFinish {
       return raw;
     }
     try {
-      return this.pass.bake(light, biome, ultra) ?? raw;
+      const baked = this.pass.bake(light, biome, ultra);
+      if (this.pass.baking) this.onReady?.();
+      return baked ?? raw;
     } catch {
       this.disable();
       return raw;
@@ -35,6 +38,8 @@ export class TerrainFinish {
   }
 
   clearCharacterMaps(only?: Iterable<HTMLCanvasElement>) { this.pass?.clearCharacterMaps(only); }
+
+  deleteCharacterMap(sprite: HTMLCanvasElement) { this.pass?.deleteCharacterMap(sprite); }
 
   characterPass() {
     if (this.pending || this.failed) return;
@@ -65,7 +70,10 @@ export class TerrainFinish {
       if (token !== this.generation) return;
       this.pass = new TerrainRelief(raw, context);
       await this.pass.prepare();
-      if (token === this.generation) this.pending = false;
+      if (token === this.generation) {
+        this.pending = false;
+        this.onReady?.();
+      }
     }).catch(() => {
       if (token === this.generation) this.disable();
     });
@@ -88,6 +96,11 @@ export class TerrainFinish {
     this.pass = undefined;
     if (this.context && !this.context.isContextLost()) {
       this.context.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+    const glCanvas = this.context?.canvas;
+    if (glCanvas && 'width' in glCanvas) {
+      glCanvas.width = 0;
+      glCanvas.height = 0;
     }
     this.context = undefined;
   }

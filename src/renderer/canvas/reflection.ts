@@ -45,6 +45,7 @@ export class Reflection {
     this.span = span;
     // ULTRA captures the submerged scenery too, before any HUD or characters.
     const { width, height } = strip.canvas;
+    strip.imageSmoothingQuality = 'medium';
     strip.clearRect(0, 0, width, height);
     strip.drawImage(ctx.canvas, minX * a + e, (level - 240) * d + f, this.span * a, (ultra ? 320 : 240) * d,
       0, 0, width, height);
@@ -53,6 +54,8 @@ export class Reflection {
   draw(ctx: CanvasRenderingContext2D, level: number, time: number) {
     if (!this.strip || !this.span) return;
     ctx.save();
+    // Rippled water slices are soft and translucent: bilinear avoids 23-56 bicubic passes/frame.
+    ctx.imageSmoothingQuality = 'medium';
     ctx.translate(0, level);
     const canvas = this.strip.canvas;
     if (this.ultra) {
@@ -82,7 +85,10 @@ export class Reflection {
   }
 
   dispose() {
-    if (this.strip) this.strip.canvas.width = 0;
+    if (this.strip) {
+      this.strip.canvas.width = 0;
+      this.strip.canvas.height = 0;
+    }
     this.strip = undefined;
     this.reset();
   }

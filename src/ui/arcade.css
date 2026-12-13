@@ -25,6 +25,9 @@ dialog.modal-box, .arsenal.comic-border {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px #759cd58c, inset 0 3px 0 #ffffff17, 0 4px var(--ink), 0 9px 22px #04072052;
 }
+dialog.modal-box {
+  contain: layout style;
+}
 dialog.modal-box::backdrop {
   background: radial-gradient(ellipse, #07143661, #020822d9);
 }

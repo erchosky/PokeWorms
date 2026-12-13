@@ -420,6 +420,22 @@ export function MatchView() {
     resize(true);
 
     let resizeRaf = 0;
+    let pausedRepaintRaf = 0;
+    const schedulePausedRepaint = () => {
+      if (pausedRepaintRaf || document.hidden || warmingUp) return;
+      pausedRepaintRaf = requestAnimationFrame(() => {
+        pausedRepaintRaf = 0;
+        if (document.hidden || warmingUp) return;
+        const st = useGameStore.getState();
+        const isPaused = isOnline
+          ? document.hidden
+          : st.pauseOpen || st.typeChartOpen || st.photoMode || document.hidden || isPhonePortrait();
+        if (!isPaused) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderer.render(ctx, engine, 0, logicalW, logicalH);
+      });
+    };
+    renderer.onAsyncVisualReady = schedulePausedRepaint;
     const scheduleResize = () => {
       if (resizeRaf) return;
       resizeRaf = requestAnimationFrame(() => {
@@ -440,6 +456,16 @@ export function MatchView() {
     const unsubSettings = useGameStore.subscribe((st, prev) => {
       if (st.pauseOpen !== prev.pauseOpen) {
         setPauseReplay(st.pauseOpen && localMatch ? engine.pendingShotReplay : null);
+      }
+      const resumedFromOverlay =
+        (prev.pauseOpen && !st.pauseOpen) ||
+        (prev.typeChartOpen && !st.typeChartOpen) ||
+        (prev.photoMode && !st.photoMode);
+      if (resumedFromOverlay) {
+        // Don't let time spent in the pause menu expire the DPR settle window or count
+        // the first post-resume shader/HD warmup frames as a slow GPU.
+        fpsFrames = fpsRawAccum = 0;
+        if (adaptive.settle(performance.now(), 2500)) scheduleResize();
       }
       if (st.particleQuality === prev.particleQuality) return;
       renderer.particles.setQuality(st.particleQuality);
@@ -488,6 +514,8 @@ export function MatchView() {
 
     const detachAllListeners = () => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      if (pausedRepaintRaf) cancelAnimationFrame(pausedRepaintRaf);
+      renderer.onAsyncVisualReady = undefined;
       resizeObserver?.disconnect();
       unsubSettings();
       window.removeEventListener('resize', scheduleResize);

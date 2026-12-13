@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getSkinById, POKEMON_SKINS } from '../../src/data/pokemonSkins';
-import { characterMotion, faces, halveSprite } from '../../src/renderer/characterRig';
+import { characterLight } from '../../src/renderer/characterLight';
+import { characterMotion, faces, halveSprite, paintCharacter } from '../../src/renderer/characterRig';
 import { computeProceduralPose } from '../../src/renderer/wormAnimation';
 import type { WormDrawOptions } from '../../src/renderer/WormRenderer';
 
@@ -106,5 +107,62 @@ describe('Character rig resolution levels', () => {
     expect(out[2]).toBe(64);
     expect(out[3]).toBe(85);
     expect(Array.from(out.subarray(4))).toEqual(new Array(12).fill(0));
+  });
+});
+
+describe('Per-worm puppet cache & shader fallback recovery', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('caches two worms sharing one sprite independently and recovers after a failed shader draw', () => {
+    class MockCanvas {
+      width = 32;
+      height = 32;
+      ctx = {
+        canvas: this as unknown as HTMLCanvasElement,
+        getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4) }),
+        createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        createLinearGradient: () => ({ addColorStop: vi.fn() }),
+        fillRect: vi.fn(),
+        globalCompositeOperation: 'source-over',
+      };
+      getContext() { return this.ctx; }
+    }
+    vi.stubGlobal('HTMLCanvasElement', MockCanvas);
+    vi.stubGlobal('document', { createElement: () => new MockCanvas() });
+
+    const sprite = new MockCanvas() as unknown as HTMLCanvasElement;
+    const screen = {
+      drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(),
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    } as unknown as CanvasRenderingContext2D;
+    const skin = getSkinById('pikaworm');
+    const light = characterLight('kanto_meadow', 'day', 100, 100, 1, 0, [], 0);
+    const poseA = characterMotion(skin, { ...idle, wormId: 'worm_a', time: 0 }, 0);
+    const poseB = characterMotion(skin, { ...idle, wormId: 'worm_b', time: 0 }, 0);
+
+    const draw = vi.fn().mockReturnValue(true);
+    const shader = { draw, ready: () => true };
+
+    // Frame 1: both worms render once each
+    paintCharacter(screen, sprite, skin, poseA, 0, 0, 48, light, shader);
+    paintCharacter(screen, sprite, skin, poseB, 0, 0, 48, light, shader);
+    expect(draw).toHaveBeenCalledTimes(2);
+
+    // Frame 2 (same tick/light): neither worm thrashes the other's cached puppet
+    paintCharacter(screen, sprite, skin, poseA, 0, 0, 48, light, shader);
+    paintCharacter(screen, sprite, skin, poseB, 0, 0, 48, light, shader);
+    expect(draw).toHaveBeenCalledTimes(2);
+
+    // Failed shader draw on a new worm falls back to CPU and does NOT poison usedShader
+    const poseC = characterMotion(skin, { ...idle, wormId: 'worm_c', time: 0 }, 0);
+    draw.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    paintCharacter(screen, sprite, skin, poseC, 0, 0, 48, light, shader);
+    expect(draw).toHaveBeenCalledTimes(3);
+    // Next frame retries the shader instead of sticking on the CPU fallback
+    paintCharacter(screen, sprite, skin, poseC, 0, 0, 48, light, shader);
+    expect(draw).toHaveBeenCalledTimes(4);
   });
 });
