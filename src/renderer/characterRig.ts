@@ -104,8 +104,10 @@ export type CharacterMotion = ReturnType<typeof characterMotion>;
 
 // A small lattice follows the head, spine and tip of the tail. Using inverse coordinates
 // keeps the ink continuous between joints, including semi-transparent antialiased edges.
-const CELLS = 16;
-const ROW = CELLS + 3;
+export const RIG_CELLS = 16;
+export const RIG_ROW = RIG_CELLS + 3;
+const CELLS = RIG_CELLS;
+const ROW = RIG_ROW;
 const UNIT = 200 / CELLS;
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 function smooth(n: number) {
@@ -113,7 +115,7 @@ function smooth(n: number) {
   return x * x * (3 - 2 * x);
 }
 
-function articulate(points: Float32Array, id: PokemonSkinId, pose: CharacterMotion) {
+export function articulate(points: Float32Array, id: PokemonSkinId, pose: CharacterMotion) {
   const [[cx, cy]] = faces[id];
   const cos = Math.cos(pose.nod), sin = Math.sin(pose.nod);
   for (let col = 0; col < ROW; col++) {
@@ -431,6 +433,24 @@ function tintFallback(ctx: CanvasRenderingContext2D, light: CharacterLight) {
   ctx.restore();
 }
 
+export function drawCharacterEyes(
+  g: CanvasRenderingContext2D, skin: PokemonSkinDef, pose: CharacterMotion,
+  x: number, y: number, size: number, lidColor: string,
+) {
+  if (pose.lids <= .06 && pose.expression === 'idle') return;
+  const [eye, far] = faces[skin.id];
+  const [cx, cy] = eye;
+  g.save();
+  g.translate(x, y);
+  g.scale(size / 200, size / 200);
+  g.translate(cx + pose.headX, cy + pose.headY);
+  g.rotate(pose.nod);
+  g.translate(-cx, -cy);
+  drawExpression(g, eye, false, pose, lidColor);
+  if (far) drawExpression(g, far, true, pose, lidColor);
+  g.restore();
+}
+
 export function paintCharacter(
   g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
   skin: PokemonSkinDef, pose: CharacterMotion, x: number, y: number, size: number,
@@ -484,18 +504,9 @@ export function paintCharacter(
   const pad = size / CELLS;
   g.drawImage(rig.ctx.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
   if (pose.lids > .06 || pose.expression !== 'idle') {
-    const [eye, far] = faces[skin.id];
-    const [cx, cy] = eye;
-    g.save();
-    g.translate(x, y);
-    g.scale(size / 200, size / 200);
-    g.translate(cx + pose.headX, cy + pose.headY);
-    g.rotate(pose.nod);
-    g.translate(-cx, -cy);
+    const [eye] = faces[skin.id];
     rig.lidColor ??= templeColor(rig, eye, skin.visuals.bodyColor);
-    drawExpression(g, eye, false, pose, rig.lidColor);
-    if (far) drawExpression(g, far, true, pose, rig.lidColor);
-    g.restore();
+    drawCharacterEyes(g, skin, pose, x, y, size, rig.lidColor);
   }
 }
 

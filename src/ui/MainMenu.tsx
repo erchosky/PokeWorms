@@ -46,6 +46,7 @@ import {
 import { loadLocalMatch } from '../engine/MatchPersistence';
 import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
+import { getMenuHeroUrl } from '../renderer/AssetLoader';
 import { useGameStore } from '../store/useGameStore';
 import { PokeWormsLogo } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
@@ -73,6 +74,7 @@ export function MainMenu() {
   const setAchievementsOpen = useGameStore((s) => s.setAchievementsOpen);
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
+  const ultra = useGameStore((s) => s.particleQuality === 'ultra');
   const claimMission = useGameStore((s) => s.claimMission);
   const language = useGameStore((s) => s.language);
   const openLocalMultiplayerSetup = useGameStore((s) => s.openLocalMultiplayerSetup);
@@ -187,8 +189,22 @@ export function MainMenu() {
         <div className="summit-stage">
           <div className="summit-shadow" />
           {!isShort && <MenuCharacters paused={profileOpen || settingsOpen || guideOpen} />}
-          <img src={`${import.meta.env.BASE_URL}sprites/worms/charizorm.webp`} alt="" />
-          <img src={`${import.meta.env.BASE_URL}sprites/worms/pikaworm.webp`} alt="" />
+          <img
+            src={getMenuHeroUrl('charizorm', ultra)}
+            alt=""
+            onError={(e) => {
+              const fallback = getMenuHeroUrl('charizorm', false);
+              if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+            }}
+          />
+          <img
+            src={getMenuHeroUrl('pikaworm', ultra)}
+            alt=""
+            onError={(e) => {
+              const fallback = getMenuHeroUrl('pikaworm', false);
+              if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+            }}
+          />
           {Array.from({ length: 14 }, (_, i) => (
             <i key={i} style={{ left: `${(i * 37) % 98}%`, animationDelay: `-${i * 0.63}s` }} />
           ))}
