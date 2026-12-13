@@ -39,6 +39,46 @@ function firstSolidRow(mask: TerrainMask): number {
   return Math.floor(pixel / width);
 }
 
+/**
+ * Soften the stair steps of the binary silhouette. The world is drawn 1.4x enlarged on a 2K
+ * monitor and up to 2.8x on Retina, so each one-pixel step of the ink outline read as a
+ * jagged stair. Air pixels in the inner corner of a step take part of the outline ink, and
+ * the outer corners of the solid lose part of theirs. Straight edges stay untouched (one
+ * opposite side and two opposite diagonals score exactly 1/3). Visual only: collision,
+ * aiming and craters keep the exact mask.
+ */
+export function antialiasSilhouette(
+  data: Uint8Array, px: Uint8ClampedArray, w: number, h: number,
+  x0: number, y0: number, x1: number, y1: number,
+): void {
+  const top = Math.max(1, y0), bottom = Math.min(h - 2, y1);
+  const left = Math.max(1, x0), right = Math.min(w - 2, x1);
+  for (let y = top; y <= bottom; y++) {
+    const row = y * w;
+    for (let x = left; x <= right; x++) {
+      const i = row + x;
+      const solid = data[i] !== TERRAIN_AIR;
+      const l = data[i - 1] !== TERRAIN_AIR, r = data[i + 1] !== TERRAIN_AIR;
+      const u = data[i - w] !== TERRAIN_AIR, d = data[i + w] !== TERRAIN_AIR;
+      if (l === solid && r === solid && u === solid && d === solid) continue;
+      const sides = +(l !== solid) + +(r !== solid) + +(u !== solid) + +(d !== solid);
+      const corners = +((data[i - w - 1] !== TERRAIN_AIR) !== solid) + +((data[i - w + 1] !== TERRAIN_AIR) !== solid)
+        + +((data[i + w - 1] !== TERRAIN_AIR) !== solid) + +((data[i + w + 1] !== TERRAIN_AIR) !== solid);
+      const share = Math.min(solid ? .5 : .6, ((sides + corners * .5) / 6 - 1 / 3) * 2.4);
+      if (share <= 0) continue;
+      const p = i << 2;
+      if (solid) {
+        px[p + 3] = 255 - Math.round(255 * share);
+      } else {
+        px[p] = 20;
+        px[p + 1] = 20;
+        px[p + 2] = 22;
+        px[p + 3] = Math.round(255 * share);
+      }
+    }
+  }
+}
+
 const LUT_SIZE = 256;
 const SIN_LUT = new Float32Array(LUT_SIZE);
 for (let i = 0; i < LUT_SIZE; i++) {
@@ -556,6 +596,7 @@ export class TerrainVisuals {
       }
     }
 
+    antialiasSilhouette(data, px, w, h, 0, first - 1, w - 1, h - 1);
     this.ctx.putImageData(imgData, 0, 0);
     this.stampBuriedFossils(mask, seed);
     stampSurface(this.ctx, mask, biomeId, this.scorchMap);
@@ -655,6 +696,7 @@ export class TerrainVisuals {
       }
     }
 
+    antialiasSilhouette(data, px, w, h, sx, sy, ex, ey);
     // Put ONLY the small dirty rectangle onto the terrain canvas!
     this.ctx.putImageData(this.fullImgData, 0, 0, sx, sy, sw, sh);
     this.ctx.save();

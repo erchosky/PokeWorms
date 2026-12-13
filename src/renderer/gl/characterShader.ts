@@ -64,6 +64,32 @@ void main() {
     + shade(i + ivec2(0, 1)) * (1. - f.x) * f.y + shade(i + ivec2(1, 1)) * f.x * f.y;
 }`;
 
+// One worker for every pass. Without Worker support (tests, old browsers) maps bake inline.
+let worker: Worker | null | undefined;
+let nextRequest = 1;
+const waiting = new Map<number, (normals: Uint8Array) => void>();
+function normalsWorker() {
+  if (worker !== undefined) return worker;
+  try {
+    worker = typeof Worker === 'undefined' ? null
+      : new Worker(new URL('./normalsWorker.ts', import.meta.url), { type: 'module' });
+    if (worker) {
+      worker.onmessage = (event: MessageEvent<{ id: number; normals: Uint8Array }>) => {
+        waiting.get(event.data.id)?.(event.data.normals);
+        waiting.delete(event.data.id);
+      };
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = null;
+        waiting.clear();
+      };
+    }
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
 function texture(bytes: Uint8Array, size: number) {
   const map = new DataTexture(bytes, size, size);
   map.minFilter = map.magFilter = NearestFilter;
@@ -71,8 +97,11 @@ function texture(bytes: Uint8Array, size: number) {
   return map;
 }
 
+type Maps = { paint: DataTexture; normals: DataTexture };
+
 export class CharacterShader implements CharacterPass {
-  private maps = new Map<HTMLCanvasElement, { paint: DataTexture; normals: DataTexture }>();
+  // `pending` while the worker bakes the normal map; the caller keeps its previous picture.
+  private maps = new Map<HTMLCanvasElement, Maps | 'pending'>();
   private scene = new Scene();
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
   private geometry = new PlaneGeometry(2, 2);
@@ -101,23 +130,44 @@ export class CharacterShader implements CharacterPass {
     return this.gl.compileAsync(this.scene, this.camera);
   }
 
+  /** True when `sprite` can be drawn at once; otherwise starts baking its maps off the main thread. */
+  ready(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray) {
+    const maps = this.maps.get(sprite);
+    if (maps) return maps !== 'pending';
+    const size = sprite.width;
+    const thread = pixels.length === size * size * 4 ? normalsWorker() : null;
+    if (!thread) {
+      this.maps.set(sprite, {
+        paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
+        normals: texture(characterNormals(pixels, size), size),
+      });
+      return true;
+    }
+    this.maps.set(sprite, 'pending');
+    const id = nextRequest++;
+    waiting.set(id, (normals) => {
+      // Ignore results for sprites dropped meanwhile (quality change, match end).
+      if (this.maps.get(sprite) !== 'pending') return;
+      this.maps.set(sprite, {
+        paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
+        normals: texture(normals, size),
+      });
+    });
+    thread.postMessage({ id, pixels: pixels.slice(), size });
+    return false;
+  }
+
   draw(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight,
-    points: Float32Array, cells: number, out: CanvasRenderingContext2D) {
+    points: Float32Array, cells: number, out: CanvasRenderingContext2D): boolean | 'later' {
     const gl = this.gl;
     const size = sprite.width;
     const side = out.canvas.width;
     if (this.failed || side > TILE || out.canvas.height !== side || gl.getContext().isContextLost()) return false;
+    if (!this.ready(sprite, pixels)) return 'later';
     const rows = Math.round(Math.sqrt(points.length / 2));
     const previousError = gl.debug.onShaderError;
     try {
-      let maps = this.maps.get(sprite);
-      if (!maps) {
-        maps = {
-          paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
-          normals: texture(characterNormals(pixels, size), size),
-        };
-        this.maps.set(sprite, maps);
-      }
+      const maps = this.maps.get(sprite) as Maps;
       if (!this.lattice || this.lattice.image.width !== rows) {
         this.lattice?.dispose();
         this.lattice = new DataTexture(new Float32Array(rows * rows * 2), rows, rows, RGFormat, FloatType);
@@ -153,12 +203,16 @@ export class CharacterShader implements CharacterPass {
     }
   }
 
-  clearMaps() {
-    for (const pair of this.maps.values()) {
-      pair.paint.dispose();
-      pair.normals.dispose();
+  /** Drop the maps of `only` (the HD sprites when leaving Ultra), or all of them. */
+  clearMaps(only?: Iterable<HTMLCanvasElement>) {
+    for (const sprite of only ? [...only] : [...this.maps.keys()]) {
+      const pair = this.maps.get(sprite);
+      if (pair && pair !== 'pending') {
+        pair.paint.dispose();
+        pair.normals.dispose();
+      }
+      this.maps.delete(sprite);
     }
-    this.maps.clear();
     this.material.uniforms.paint.value = null;
     this.material.uniforms.normals.value = null;
   }

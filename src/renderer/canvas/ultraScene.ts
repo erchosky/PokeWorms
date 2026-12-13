@@ -15,6 +15,7 @@ const palettes = {
 // All coordinates here are decorative. Nothing is written back to the physics mask.
 export class UltraScene {
   private shadow?: CanvasRenderingContext2D;
+  private silhouette?: CanvasRenderingContext2D;
   private version = -1;
   private anchors: { x: number; y: number; size: number }[] = [];
 
@@ -52,21 +53,33 @@ export class UltraScene {
   shore(ctx: CanvasRenderingContext2D, engine: GameEngine, terrain: HTMLCanvasElement,
     version: number, x: number, y: number, w: number, h: number) {
     const mask = engine.terrain;
-    if (!this.shadow) {
+    const quarter = () => {
       const c = document.createElement('canvas');
       c.width = Math.ceil(mask.width / 4);
       c.height = Math.ceil(mask.height / 4);
-      this.shadow = c.getContext('2d') ?? undefined;
-    }
+      return c.getContext('2d') ?? undefined;
+    };
+    this.shadow ??= quarter();
+    this.silhouette ??= quarter();
     const g = this.shadow;
-    if (!g) return;
+    const s = this.silhouette;
+    if (!g || !s) return;
     if (version !== this.version) {
       this.version = version;
-      g.globalCompositeOperation = 'copy';
-      g.drawImage(terrain, 0, 0, g.canvas.width, g.canvas.height);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = '#090f36';
-      g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+      s.globalCompositeOperation = 'copy';
+      s.drawImage(terrain, 0, 0, s.canvas.width, s.canvas.height);
+      s.globalCompositeOperation = 'source-in';
+      s.fillStyle = '#090f36';
+      s.fillRect(0, 0, s.canvas.width, s.canvas.height);
+      // Both drop shadows share one colour, so stacking them here once replaces two
+      // full-screen blends per frame. Offsets stay on whole quarter-resolution pixels
+      // (8,16 and 4,8 world px): Chrome snaps fractional unscaled draws.
+      g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+      g.globalAlpha = .26;
+      g.drawImage(s.canvas, 2, 4);
+      g.globalAlpha = .42;
+      g.drawImage(s.canvas, 1, 2);
+      g.globalAlpha = 1;
       this.anchors.length = 0;
       for (let i = 16; i < mask.width; i += 23 + (i % 13)) {
         const surface = mask.findSurfaceY(i);
@@ -79,11 +92,7 @@ export class UltraScene {
     // This is a soft quarter-resolution alpha mask. Bicubic enlargement of
     // both layers can cost more than drawing the detailed landscape itself.
     ctx.imageSmoothingQuality = 'medium';
-    ctx.globalAlpha = .26;
-    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x + 7, y + 15, w, h);
-    ctx.globalAlpha = .42;
-    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x + 3, y + 6, w, h);
-    ctx.globalAlpha = 1;
+    ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x, y, w, h);
     const id = engine.config.biome;
     const lush = id === 'viridian_ruins' || id === 'kanto_meadow';
     const [, dark, light] = palettes[id];

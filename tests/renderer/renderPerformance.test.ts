@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { adaptiveDprFloor, targetDprFor, usesRelief, qualityProfile } from '../../src/renderer/graphicsQuality';
+import { adaptiveDprFloor, targetDprFor, usesCharacterLight, usesRelief, qualityProfile } from '../../src/renderer/graphicsQuality';
 import { WaterWaves } from '../../src/renderer/canvas/waterWaves';
 import { Reflection } from '../../src/renderer/canvas/reflection';
 import { ReliefRegions, TILE } from '../../src/renderer/gl/reliefRegions';
@@ -105,6 +105,9 @@ describe('Ultra quality', () => {
     expect(adaptiveDprFloor('low', targetDprFor('low', 1), 1)).toBe(0.75);
     expect(usesRelief('high') && usesRelief('ultra')).toBe(true);
     expect(usesRelief('medium') || usesRelief('low')).toBe(false);
+    // Medium lights characters on the GPU too; Low keeps unlit CPU sprites
+    expect(usesCharacterLight('medium') && usesCharacterLight('high') && usesCharacterLight('ultra')).toBe(true);
+    expect(usesCharacterLight('low')).toBe(false);
   });
 
   it('moves splash fronts outwards, caps displacement and retires old splashes', () => {
@@ -120,5 +123,18 @@ describe('Ultra quality', () => {
     expect(waves.height(77, .5)).toBe(calm.height(77, .5));
     waves.advance(2);
     expect(waves.height(608, 2.5)).toBe(calm.height(608, 2.5));
+  });
+});
+
+describe('Low preset resolution', () => {
+  it('stays below 1x on old 1x screens but keeps phones at 1x CSS resolution', () => {
+    expect(targetDprFor('low', 1)).toBe(0.8);
+    expect(targetDprFor('low', 2.75)).toBe(1);
+    expect(targetDprFor('low', 3)).toBe(1);
+    // The FPS back-off can still go a step lower on a weak phone
+    expect(adaptiveDprFloor('low', targetDprFor('low', 3), 3)).toBe(0.75);
+    // Medium and High are unchanged
+    expect(targetDprFor('medium', 3)).toBe(1.5);
+    expect(targetDprFor('high', 3)).toBe(3);
   });
 });

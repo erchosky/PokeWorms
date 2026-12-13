@@ -5,7 +5,8 @@
  *   When FPS drops it sheds the supersampling first and never renders below native resolution.
  * - high:   native resolution (Retina/4K) and terrain relief; backs off only if FPS really drops.
  * - medium: capped resolution (1.5x) and fewer particles: the sweet spot for most phones/laptops.
- * - low:    renders below 1x and keeps effects minimal so old PCs and budget phones stay smooth.
+ * - low:    minimal effects; below 1x on 1x screens (old PCs), 1x on dense phone screens, where
+ *           0.8x meant every game pixel was stretched 3.4x on a phone like a Xiaomi 12.
  */
 export type GraphicsQuality = 'ultra' | 'high' | 'medium' | 'low';
 
@@ -20,7 +21,7 @@ const PROFILES: Record<GraphicsQuality, QualityProfile> = {
   ultra: { maxDpr: 3, maxPixels: 3840 * 2160 },
   high: { maxDpr: 3, maxPixels: 3840 * 2160 },
   medium: { maxDpr: 1.5, maxPixels: 2560 * 1440 },
-  low: { maxDpr: 0.8, maxPixels: 1366 * 768 },
+  low: { maxDpr: 1, maxPixels: 1366 * 768 },
 };
 
 export function qualityProfile(q: GraphicsQuality): QualityProfile {
@@ -42,7 +43,7 @@ export function adaptiveDprFloor(q: GraphicsQuality, target: number, deviceDpr: 
   return Math.min(target, 0.75);
 }
 
-/** Device DPR clamped by the quality preset (low may go below 1 to save fill-rate). */
+/** Device DPR clamped by the quality preset (low goes below 1 on 1x screens to save fill-rate). */
 export function targetDprFor(q: GraphicsQuality, deviceDpr: number = 1): number {
   const p = qualityProfile(q);
   if (q === 'ultra') return Math.min(p.maxDpr, Math.max(ULTRA_SUPERSAMPLE, deviceDpr));
@@ -66,4 +67,13 @@ export function detectDefaultQuality(): GraphicsQuality {
 
 export function usesRelief(q: GraphicsQuality): boolean {
   return q === 'ultra' || q === 'high';
+}
+
+/**
+ * Characters are lit and deformed in one GPU pass from Medium up. On a phone at Medium the CPU
+ * deformation took about 60 % of the frame; the pass needs only a 512 px WebGL buffer, not the
+ * relief's full-map backing store. Low keeps the CPU rig and unlit sprites.
+ */
+export function usesCharacterLight(q: GraphicsQuality): boolean {
+  return q !== 'low';
 }

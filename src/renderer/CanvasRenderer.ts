@@ -1,6 +1,7 @@
 import type { CharacterFlash } from './characterLight';
-import { usesRelief } from './graphicsQuality';
+import { usesCharacterLight, usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
+import { sharedSpritePixels } from './characterRig';
 import { drawPracticeArc } from './canvas/practiceArc';
 import { buildBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
 import { drawStoryDarkness, drawStoryLayer } from './canvas/storyProps';
@@ -63,6 +64,12 @@ export class CanvasRenderer {
   private pendingTerrain?: GameEngine;
   private ultraScene?: UltraScene;
   private readonly hd = new HdSprites();
+  // An HD sprite is drawn once its GPU maps are baked; without the GPU pass it is drawn at once.
+  private readonly hdUsable = (sprite: HTMLCanvasElement) => {
+    const shader = this.wormDrawOpts.shader;
+    const pixels = sharedSpritePixels(sprite);
+    return !shader || !pixels || shader.ready(sprite, pixels);
+  };
   private waves?: WaterWaves;
   private readonly reflection = new Reflection();
   readonly particles: ParticleSystem;
@@ -202,7 +209,7 @@ export class CanvasRenderer {
     const engine = this.pendingTerrain;
     if (!engine) return false;
     const biome = engine.config.biome;
-    if (usesRelief(this.particles.graphicsQuality)) {
+    if (usesCharacterLight(this.particles.graphicsQuality)) {
       this.terrainVisuals.finish.prepare(this.terrainVisuals.canvas);
     }
     const pack = assetLoader.getBiomeTextures(biome);
@@ -254,7 +261,9 @@ export class CanvasRenderer {
 
   private releaseUltra() {
     this.reflection.dispose();
-    this.terrainVisuals.finish.clearCharacterMaps();
+    // Only the HD sprites go away: the regular sprites' maps stay valid on High and Medium,
+    // and rebuilding all of them at once stalled the first frame after leaving Ultra.
+    this.terrainVisuals.finish.clearCharacterMaps(this.hd.sprites());
     this.wormDrawOpts.shader = undefined;
     this.hd.clear();
     this.wormDrawOpts.hdSprite = undefined;
@@ -352,8 +361,14 @@ export class CanvasRenderer {
       const panY = Math.max(0, Math.min(1, cam.y / WORLD_HEIGHT));
       // A dolly on the distant plane follows cinematic/manual zoom at a fraction of world speed.
       const push = Math.min(.09, Math.max(0, (cam.zoom / cam.viewScale - .55) * .075));
+      // The cached sky is baked at screen resolution from a 1254 px painting, then enlarged
+      // only 4-15 %. A bicubic pass over every pixel ('high') looked the same and was the
+      // largest GPU cost on Ultra: at 3200 x 1631 it held the frame rate at about 48 FPS.
+      const smoothing = ctx.imageSmoothingQuality;
+      ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(this.bgCanvas, -vw * (.064 * panX + push * .5), -vh * (.04 * panY + push * .5),
         vw * (1.064 + push), vh * (1.04 + push));
+      ctx.imageSmoothingQuality = smoothing;
     }
     if (biome.celestialType === 'aurora' && !this.bgHasSkySprite) {
       skySys.drawAurora(ctx, vw, vh, t);
@@ -396,8 +411,10 @@ export class CanvasRenderer {
     const sh = Math.min(WORLD_HEIGHT - sy, Math.ceil(viewMaxY - sy));
     let terrain = this.terrainVisuals.canvas;
     if (sw > 0 && sh > 0) {
+      const demo = engine.config.demoMode;
       terrain = this.terrainVisuals.finish.source(terrain,
-        usesRelief(this.particles.graphicsQuality) && !engine.config.demoMode, engine.timeOfDay, biome.id, ultra);
+        usesRelief(this.particles.graphicsQuality) && !demo, engine.timeOfDay, biome.id, ultra,
+        usesCharacterLight(this.particles.graphicsQuality) && !demo);
       this.ultraScene?.shore(ctx, engine, terrain, this.terrainVisuals.visualVersion, sx, sy, sw, sh);
       // The terrain is enlarged about 2-3x on Retina and 4K. Chrome's 'high' quality
       // runs a bicubic filter over every screen pixel (about 20 ms of GPU per frame at
@@ -544,7 +561,7 @@ export class CanvasRenderer {
     }
 
     const opts = this.wormDrawOpts;
-    const lit = usesRelief(this.particles.graphicsQuality) && !engine.config.demoMode;
+    const lit = usesCharacterLight(this.particles.graphicsQuality) && !engine.config.demoMode;
     opts.biome = lit ? biome.id : undefined;
     opts.daylight = engine.timeOfDay;
     opts.flashes = this.lightFlashes;
@@ -627,7 +644,7 @@ export class CanvasRenderer {
       opts.shiny = isOwnWorm && this.shinySkins.has(worm.skinId);
       const detail = cam.zoom * curDpr;
       opts.hdSprite = ultra && (isActive || detail >= 1.65)
-        ? this.hd.get(worm.skinId, opts.shiny, detail >= (isActive ? 2.1 : 3.8)) : undefined;
+        ? this.hd.get(worm.skinId, opts.shiny, detail >= (isActive ? 2.1 : 3.8), this.hdUsable) : undefined;
       opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
       if (engine.config.practice && !isOwnWorm) opts.name = TYPE_META[worm.type].label;
       opts.ownerName = worm.ownerName;

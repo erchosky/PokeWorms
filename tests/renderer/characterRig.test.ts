@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getSkinById, POKEMON_SKINS } from '../../src/data/pokemonSkins';
-import { characterMotion, faces } from '../../src/renderer/characterRig';
+import { characterMotion, faces, halveSprite } from '../../src/renderer/characterRig';
 import { computeProceduralPose } from '../../src/renderer/wormAnimation';
 import type { WormDrawOptions } from '../../src/renderer/WormRenderer';
 
@@ -82,4 +82,29 @@ it('scales the release impulse with charge and settles without recoil after an i
   };
   expect(shot('full', 1)).toBeGreaterThan(shot('tap', .1));
   expect(shot('interrupted', 1, .2)).toBe(0);
+});
+
+describe('Character rig resolution levels', () => {
+  it('halves a sprite in premultiplied space without darkening antialiased edges', () => {
+    // 2 x 2 block: one opaque yellow texel, three transparent black ones
+    const src = new Uint8ClampedArray([
+      255, 220, 40, 255, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const out = halveSprite(src, 2);
+    expect(Array.from(out)).toEqual([255, 220, 40, 64]);
+  });
+
+  it('averages colour by coverage and keeps fully transparent blocks empty', () => {
+    const src = new Uint8ClampedArray(4 * 4 * 4);
+    // top-left block: red at full alpha and blue at a third of it
+    src.set([255, 0, 0, 255], 0);
+    src.set([0, 0, 255, 85], 4);
+    const out = halveSprite(src, 4);
+    expect(out.length).toBe(2 * 2 * 4);
+    expect(out[0]).toBe(191);
+    expect(out[2]).toBe(64);
+    expect(out[3]).toBe(85);
+    expect(Array.from(out.subarray(4))).toEqual(new Array(12).fill(0));
+  });
 });

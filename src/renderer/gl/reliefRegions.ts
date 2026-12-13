@@ -2,7 +2,7 @@ export const TILE = 512;
 // The longest tap of the relief shader is 30 pixels away.
 export const HALO = 32;
 
-interface Patch {
+export interface Patch {
   x: number;
   y: number;
   right: number;

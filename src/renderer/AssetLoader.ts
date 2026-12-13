@@ -318,6 +318,10 @@ export function hasProjectileSprite(weaponId: WeaponId): weaponId is ProjectileS
  */
 class AssetLoaderImpl {
   private images = new Map<string, HTMLImageElement>();
+  // Explosion sheets decoded off the main thread. Drawing a 1024 x 512 <img> to a canvas for the
+  // first time decoded it synchronously (up to 22 ms each with a phone-class CPU), even after
+  // img.decode(), and all eight landed in the frames of the match's first blast.
+  private bitmaps = new Map<string, ImageBitmap>();
   private loading = new Set<string>();
   private failed = new Set<string>();
   private retries = new Map<string, number>();
@@ -356,6 +360,9 @@ class AssetLoaderImpl {
       // Avoid paying the WebP decode on the first terrain readback, panorama or explosion draw.
       if ((key.startsWith('sky:') || key.startsWith('terrain:') || key.startsWith('explosion:')) && img.decode) {
         try { await img.decode(); } catch { /* Already loaded, use the browser's regular draw path. */ }
+      }
+      if (key.startsWith('explosion:') && typeof createImageBitmap === 'function') {
+        try { this.bitmaps.set(key, await createImageBitmap(img)); } catch { /* Draw the <img> instead. */ }
       }
       this.loading.delete(key);
       this.failed.delete(key);
@@ -424,12 +431,15 @@ class AssetLoaderImpl {
     return this.requestImage(`projectile:${id}`, `sprites/projectiles/${id}.webp`);
   }
 
-  getExplosionSheet(id: ExplosionSheetId): HTMLImageElement | null {
-    return this.requestImage(`explosion:${id}`, `sprites/fx/explosions/${id}.webp`);
+  getExplosionSheet(id: ExplosionSheetId): ImageBitmap | HTMLImageElement | null {
+    return this.bitmaps.get(`explosion:${id}`)
+      ?? this.requestImage(`explosion:${id}`, `sprites/fx/explosions/${id}.webp`);
   }
 
   /** The sheet if it already finished loading (never starts a download). */
-  peekExplosionSheet(id: ExplosionSheetId): HTMLImageElement | null {
+  peekExplosionSheet(id: ExplosionSheetId): ImageBitmap | HTMLImageElement | null {
+    const bitmap = this.bitmaps.get(`explosion:${id}`);
+    if (bitmap) return bitmap;
     const img = this.images.get(`explosion:${id}`);
     return img && img.complete && img.naturalWidth > 0 ? img : null;
   }

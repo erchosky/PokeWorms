@@ -1,4 +1,5 @@
 import type { PokemonSkinId } from '../data/pokemonSkins';
+import { shareSpritePixels } from './characterRig';
 import { recolorShiny, shinyHueShift, spriteLoader } from './SpriteLoader';
 import { finishSprite } from './spriteFinish';
 
@@ -10,11 +11,23 @@ export class HdSprites {
 
   beginFrame() { this.baked = false; }
 
-  get(id: PokemonSkinId, shiny: boolean, closeUp: boolean) {
-    const size = closeUp ? 384 : 192;
-    const key = id + (shiny ? '*' : '') + size;
-    const cached = this.ready.get(key);
-    if (cached) return cached;
+  /**
+   * The HD sprite for a body seen up close (384 px) or near (192 px). `usable` says whether a
+   * baked sprite can be drawn right now (its GPU maps may still be baking); until then the other
+   * HD size, or undefined (the regular sprite), stands in so the character never pops back.
+   */
+  get(id: PokemonSkinId, shiny: boolean, closeUp: boolean,
+    usable: (sprite: HTMLCanvasElement) => boolean = () => true) {
+    const want = closeUp ? 384 : 192;
+    const pick = (size: number) => {
+      const sprite = this.ready.get(id + (shiny ? '*' : '') + size);
+      return sprite && usable(sprite) ? sprite : undefined;
+    };
+    if (!this.ready.has(id + (shiny ? '*' : '') + want)) this.bake(id, shiny, want);
+    return pick(want) ?? pick(closeUp ? 192 : 384);
+  }
+
+  private bake(id: PokemonSkinId, shiny: boolean, size: number) {
     let original = this.originals.get(id);
     if (!original) {
       original = spriteLoader.getOriginal(id);
@@ -30,8 +43,8 @@ export class HdSprites {
     g.imageSmoothingQuality = 'high';
     g.drawImage(original, 0, 0, size, size);
     finishSprite(g, true);
+    const pixels = g.getImageData(0, 0, size, size);
     if (shiny) {
-      const pixels = g.getImageData(0, 0, size, size);
       recolorShiny(pixels.data, shinyHueShift(id));
       g.putImageData(pixels, 0, 0);
     }
@@ -43,9 +56,13 @@ export class HdSprites {
     if (!out) return;
     out.drawImage(canvas, 0, 0);
     canvas.width = 0;
-    this.ready.set(key, sprite);
-    return sprite;
+    // The rig and the GPU maps reuse these pixels instead of reading the copy back.
+    shareSpritePixels(sprite, pixels.data);
+    this.ready.set(id + (shiny ? '*' : '') + size, sprite);
   }
+
+  /** Baked sprites, so their GPU maps can be dropped with them. */
+  sprites() { return [...this.ready.values()]; }
 
   clear() {
     this.originals.clear();

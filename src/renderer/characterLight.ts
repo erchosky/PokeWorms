@@ -59,8 +59,14 @@ export interface CharacterPass {
   /**
    * Light and deform `sprite` into `out` on the GPU. `points` is the rig lattice
    * (source coordinates on the 200 px reference square, `cells` + 3 per row).
-   * False when the pass is unavailable: the caller then resamples on the CPU.
+   * False when the pass is unavailable: the caller then resamples on the CPU. 'later' while
+   * the sprite's maps are still baking.
    */
   draw(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight,
-    points: Float32Array, cells: number, out: CanvasRenderingContext2D): boolean;
+    points: Float32Array, cells: number, out: CanvasRenderingContext2D): boolean | 'later';
+  /**
+   * True when `sprite` is ready to draw. Otherwise its maps start baking off the main thread
+   * (`draw` answers 'later' meanwhile) and the caller keeps its current picture.
+   */
+  ready(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray): boolean;
 }
