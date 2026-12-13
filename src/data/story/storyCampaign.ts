@@ -10,6 +10,11 @@ import { CHAPTER_7_LEVELS } from './chapter7';
 import { CHAPTER_8_LEVELS } from './chapter8';
 import { CHAPTER_9_LEVELS } from './chapter9';
 import { CHAPTER_10_LEVELS } from './chapter10';
+import { CHAPTER_11_LEVELS } from './chapter11';
+import { CHAPTER_12_LEVELS } from './chapter12';
+import { CHAPTER_13_LEVELS } from './chapter13';
+import { CHAPTER_14_LEVELS } from './chapter14';
+import { CHAPTER_15_LEVELS } from './chapter15';
 import type {
   StoryBetDef,
   StoryBetId,
@@ -143,10 +148,60 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
     startingRoster: STARTERS,
     rosterCap: 6,
   },
+  {
+    id: 11,
+    title: 'Sin peso',
+    subtitle: 'Gusanos casi ingrávidos',
+    biomeLabel: 'Fragmento Ingrávido',
+    playable: true,
+    steps: [{ level: '11-1' }, { level: '11-2' }, { fork: ['11-3A', '11-3B'] }, { level: '11-4' }, { level: '11-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 12,
+    title: 'Error de lectura',
+    subtitle: 'Glitch y ruleta de armas',
+    biomeLabel: 'Fragmento Glitch',
+    playable: true,
+    steps: [{ level: '12-1' }, { level: '12-2' }, { fork: ['12-3A', '12-3B'] }, { level: '12-4' }, { level: '12-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 13,
+    title: 'Asedio',
+    subtitle: 'Torretas y manantiales',
+    biomeLabel: 'Fragmento Fortaleza',
+    playable: true,
+    steps: [{ level: '13-1' }, { level: '13-2' }, { fork: ['13-3A', '13-3B'] }, { level: '13-4' }, { level: '13-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 14,
+    title: 'Desmoronamiento',
+    subtitle: 'Los bordes caen cada ronda',
+    biomeLabel: 'Fragmento que se Deshace',
+    playable: true,
+    steps: [{ level: '14-1' }, { level: '14-2' }, { fork: ['14-3A', '14-3B'] }, { level: '14-4' }, { level: '14-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 15,
+    title: 'Planos',
+    subtitle: 'Todas las reglas nuevas a la vez',
+    biomeLabel: 'Taller de la Arquitecta',
+    playable: true,
+    steps: [{ level: '15-1' }, { level: '15-2' }, { fork: ['15-3A', '15-3B'] }, { level: '15-4' }, { level: '15-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
 ];
 
 /** Last chapter of the story: beating its boss breaks the board. */
-export const FINAL_CHAPTER = 10;
+export const FINAL_CHAPTER = 15;
 
 const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_1_LEVELS,
@@ -159,6 +214,11 @@ const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_8_LEVELS,
   ...CHAPTER_9_LEVELS,
   ...CHAPTER_10_LEVELS,
+  ...CHAPTER_11_LEVELS,
+  ...CHAPTER_12_LEVELS,
+  ...CHAPTER_13_LEVELS,
+  ...CHAPTER_14_LEVELS,
+  ...CHAPTER_15_LEVELS,
 ];
 
 const LEVELS = new Map<StoryLevelId, StoryLevelDef>(ALL_LEVELS.map((l) => [l.id, l]));

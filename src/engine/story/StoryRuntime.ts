@@ -60,8 +60,14 @@ export interface StoryMark {
   x: number;
   y: number;
   r: number;
-  style: EruptionStyle | 'hop';
+  style: EruptionStyle | 'hop' | 'turret';
+  /** Damage of this mark (turrets); eruptions use the eruption's damage. */
+  dmg?: number;
+  /** Turret that aims at this mark. */
+  owner?: string;
 }
+
+const ERUPTION_STYLES = new Set<StoryMark['style']>(['lava', 'rock', 'burrow']);
 
 const PROP_DEFAULTS: Record<StoryPropKind, { hp: number; radius: number }> = {
   cage: { hp: 24, radius: 26 },
@@ -75,15 +81,20 @@ const PROP_DEFAULTS: Record<StoryPropKind, { hp: number; radius: number }> = {
   portal: { hp: 1, radius: 24 },
   bomb: { hp: 1, radius: 16 },
   zone: { hp: 1, radius: 95 },
+  turret: { hp: 40, radius: 22 },
+  spring: { hp: 1, radius: 70 },
 };
 
 /** Props that never react to blasts. */
-const INERT = new Set<StoryPropKind>(['flag', 'portal', 'zone']);
+const INERT = new Set<StoryPropKind>(['flag', 'portal', 'zone', 'spring']);
+const TURRET_RANGE = 1100;
+const TURRET_DAMAGE = 22;
+const SPRING_HEAL = 20;
 const BOMB_RADIUS = 85;
 const BOMB_DAMAGE = 42;
 
 /** Props that explosions destroy (the others react instead). */
-const BREAKABLE = new Set<StoryPropKind>(['cage', 'effigy', 'sprout', 'bellows']);
+const BREAKABLE = new Set<StoryPropKind>(['cage', 'effigy', 'sprout', 'bellows', 'turret']);
 
 /** Water rises smoothly toward its target (px per second) so floods read as an event, not a cut. */
 const WATER_SPEED = 46;
@@ -198,6 +209,12 @@ export class StoryRuntime {
   private zoneHeld = 0;
   private bombKos = 0;
   private bombsDue: StoryProp[] = [];
+  /** Weightless rooms: fraction of gravity worms feel (undefined = normal). */
+  wormGravity: number | undefined = undefined;
+  private erosion: { left: number; right: number; perRound: number } | null = null;
+  private glitchEvery = 0;
+  private rouletteCount = 0;
+  private rouletteWeapons: WeaponId[] = [];
 
   constructor(
     private readonly engine: GameEngine,
@@ -332,6 +349,7 @@ export class StoryRuntime {
       engine.weatherTurnsLeft = 99;
     }
     this.darkness = this.level.darkness ?? 0;
+    if (this.level.gravity !== undefined && this.level.gravity !== 1) this.wormGravity = this.level.gravity;
     if (this.level.initialWind !== undefined) {
       this.windMode = 'fixed';
       this.windValue = this.level.initialWind;
@@ -527,7 +545,10 @@ export class StoryRuntime {
     if (this.hopSpots.length > 0 && round > 1) this.hopBoss();
     if (this.bossSwap && round > 1) this.swapBoss();
     if (this.stealEvery > 0 && round > 1 && round % this.stealEvery === 0) this.stealWeapon();
-    if (this.eruption && !this.marks.some((m) => m.style !== 'hop')) this.markEruptions();
+    if (this.glitchEvery > 0 && round > 1 && round % this.glitchEvery === 0) this.glitchAll();
+    if (this.rouletteCount > 0) this.spinRoulette();
+    if (this.eruption && !this.marks.some((m) => ERUPTION_STYLES.has(m.style))) this.markEruptions();
+    this.markTurrets();
     if (this.level.roundLimit && round > this.level.roundLimit && !this.outcome) {
       this.outcome = 'defeat';
       this.defeatReason = 'Se acabaron las rondas';
@@ -547,7 +568,105 @@ export class StoryRuntime {
     this.bombsDue = [];
     for (const bomb of due) this.explodeBomb(bomb);
     this.hurtWithGas();
+    this.healSprings();
+    this.erode();
     this.scoreZone();
+  }
+
+  private markTurrets(): void {
+    const targets = this.freePlayerWorms();
+    for (const turret of this.props) {
+      if (turret.kind !== 'turret' || !turret.alive || turret.hidden) continue;
+      if (this.marks.some((m) => m.owner === turret.id)) continue;
+      let best: WormEntity | null = null;
+      let bestD = TURRET_RANGE;
+      for (const w of targets) {
+        const d = Math.hypot(w.x - turret.x, w.y - turret.y);
+        if (d < bestD) {
+          best = w;
+          bestD = d;
+        }
+      }
+      if (!best) continue;
+      this.marks.push({ x: best.x, y: groundSurfaceY(this.engine.terrain, best.x), r: 48, style: 'turret', dmg: TURRET_DAMAGE, owner: turret.id });
+      this.hudVersion++;
+    }
+  }
+
+  private healSprings(): void {
+    const engine = this.engine;
+    for (const spring of this.props) {
+      if (spring.kind !== 'spring' || !spring.alive || spring.hidden) continue;
+      for (const w of engine.worms) {
+        if (!w.alive || w.hp <= 0 || this.isBenched(w.id)) continue;
+        if (Math.abs(w.x - spring.x) > spring.radius || Math.abs(w.y - (spring.y - 16)) > 50) continue;
+        const heal = Math.min(SPRING_HEAL, w.maxHp - w.hp);
+        if (heal <= 0) continue;
+        w.hp += heal;
+        engine.emitFloatingText(w.x, w.y - 34, `+${heal} Manantial`, '#5EEAD4', 1);
+        engine.emitEvent({ type: 'heal_pulse', x: spring.x, y: spring.y - 10, radius: spring.radius });
+      }
+    }
+  }
+
+  /** The board comes apart from its edges: a trench is blasted on each side every round. */
+  private erode(): void {
+    const e = this.erosion;
+    if (!e) return;
+    e.left = Math.min(WORLD_WIDTH / 2 - 150, e.left + e.perRound);
+    e.right = Math.max(WORLD_WIDTH / 2 + 150, e.right - e.perRound);
+    for (const x of [e.left, e.right]) {
+      for (let y = 160; y <= INITIAL_WATER_LEVEL + 40; y += 60) this.blast(x, y, 38, 6);
+    }
+    this.engine.camera.triggerShake(8, 0.4);
+    this.hudVersion++;
+  }
+
+  /** Next edges the board will lose (for the warning stripes). */
+  erosionNext(): { left: number; right: number } | null {
+    const e = this.erosion;
+    if (!e) return null;
+    return { left: e.left + e.perRound, right: e.right - e.perRound };
+  }
+
+  private glitchAll(): void {
+    const engine = this.engine;
+    const worms = engine.worms.filter((w) => w.alive && w.hp > 0 && !this.isBenched(w.id));
+    for (const w of worms) {
+      let x = w.x;
+      for (let tries = 0; tries < 20; tries++) {
+        const cand = engine.rng.range(260, WORLD_WIDTH - 260);
+        if (groundSurfaceY(engine.terrain, cand) < engine.waterLevel - 70 && groundSurfaceY(engine.terrain, cand) < (Number.isFinite(this.gasLevel) ? this.gasLevel - 40 : Infinity)) {
+          x = cand;
+          break;
+        }
+      }
+      this.relocateWorm(w, x);
+    }
+    engine.bannerText = '¡GLITCH! TODOS CAMBIAN DE SITIO';
+    engine.bannerColor = '#22D3EE';
+    engine.emitEvent({ type: 'story_twist', text: 'glitch' });
+    this.say('¡Glitch! El fragmento os ha barajado a todos. Mira dónde has caído antes de disparar.');
+  }
+
+  private spinRoulette(): void {
+    const engine = this.engine;
+    const team = this.playerTeam();
+    if (!team) return;
+    const pool = WEAPONS.filter((w) => w.id !== 'iron_tail' && w.id !== 'flamethrower' && (w.baseDamage > 0 || w.id === 'teleport' || w.id === 'vine_whip'));
+    const picked: WeaponId[] = [];
+    while (picked.length < Math.min(this.rouletteCount, pool.length)) {
+      const w = pool[engine.rng.int(0, pool.length - 1)].id;
+      if (!picked.includes(w)) picked.push(w);
+    }
+    const ammo: Partial<Record<WeaponId, number>> = { iron_tail: Infinity };
+    for (const w of picked) ammo[w] = 1;
+    this.setAmmo(team, ammo);
+    team.selectedWeapon = picked[0] ?? 'iron_tail';
+    this.rouletteWeapons = picked;
+    engine.cachedAmmoRef = null;
+    engine.cachedAmmoKey = '';
+    engine.emitFloatingText(engine.getActiveWorm()?.x ?? 1200, (engine.getActiveWorm()?.y ?? 500) - 70, `Ruleta: ${picked.map((w) => getWeaponById(w).name).join(' · ')}`, '#FACC15', 1.1);
   }
 
   private raiseGas(): void {
@@ -946,6 +1065,9 @@ export class StoryRuntime {
       engine.emitFloatingText(prop.x, prop.y - 44, '¡Brote arrancado!', '#4ADE80', 1.1);
     } else if (prop.kind === 'bellows') {
       engine.emitFloatingText(prop.x, prop.y - 50, '¡Fuelle reventado!', '#FB923C', 1.15);
+    } else if (prop.kind === 'turret') {
+      engine.emitFloatingText(prop.x, prop.y - 50, '¡Torreta destruida!', '#FDE68A', 1.15);
+      for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i].owner === prop.id) this.marks.splice(i, 1);
     }
     this.hudVersion++;
   }
@@ -1142,6 +1264,20 @@ export class StoryRuntime {
         break;
       case 'steal_weapons':
         this.stealEvery = action.every;
+        break;
+      case 'gravity':
+        this.wormGravity = action.scale === 1 ? undefined : action.scale;
+        break;
+      case 'erode':
+        this.erosion = this.erosion ?? { left: 150, right: WORLD_WIDTH - 150, perRound: action.perRound };
+        this.erosion.perRound = action.perRound;
+        break;
+      case 'glitch':
+        this.glitchEvery = action.every;
+        break;
+      case 'roulette':
+        // The arsenal spins at the start of each of your rounds (see startRound)
+        this.rouletteCount = action.count;
         break;
       case 'swap_mirror':
         this.swapMirror();
@@ -1413,7 +1549,7 @@ export class StoryRuntime {
     const e = this.eruption;
     if (!e) return;
     const engine = this.engine;
-    this.clearMarks(false);
+    for (let i = this.marks.length - 1; i >= 0; i--) if (ERUPTION_STYLES.has(this.marks[i].style)) this.marks.splice(i, 1);
     const targets = this.freePlayerWorms();
     for (let i = 0; i < e.count; i++) {
       let x = 0;
@@ -1446,7 +1582,8 @@ export class StoryRuntime {
     for (const m of marks) {
       // Re-read the ground: earlier blasts may have dug the spot
       const y = groundSurfaceY(engine.terrain, m.x);
-      this.blast(m.x, y - 6, m.r, e?.damage ?? 24);
+      if (m.owner && !this.props.some((p) => p.id === m.owner && p.alive)) continue;
+      this.blast(m.x, y - 6, m.r, m.dmg ?? e?.damage ?? 24);
       if (m.style === 'burrow') {
         const boss = this.bossWormId ? engine.wormById.get(this.bossWormId) : undefined;
         if (boss && boss.alive) this.relocateWorm(boss, m.x);
@@ -1727,7 +1864,18 @@ export class StoryRuntime {
     if (this.windMode === 'wild') alerts.push('Viento loco');
     const next = this.nextAnnouncedWind();
     if (next !== null) alerts.push(`Próxima ronda: viento ${next > 0 ? '→' : '←'} ${Math.abs(next)}`);
-    const erupting = this.marks.filter((m) => m.style !== 'hop');
+    if (this.wormGravity !== undefined) alerts.push(`Ingravidez: los gusanos pesan un ${Math.round(this.wormGravity * 100)} %`);
+    if (this.erosion) alerts.push('El tablero se deshace por los bordes cada ronda');
+    if (this.glitchEvery > 0) {
+      const next = this.glitchEvery - (this.round % this.glitchEvery);
+      alerts.push(next === this.glitchEvery ? `Glitch al empezar la ronda ${this.round + this.glitchEvery}` : `Glitch en ${next} ronda${next === 1 ? '' : 's'}`);
+    }
+    if (this.rouletteCount > 0 && this.rouletteWeapons.length > 0) {
+      alerts.push(`Ruleta: ${this.rouletteWeapons.map((w) => getWeaponById(w).name).join(', ')}`);
+    }
+    if (this.marks.some((m) => m.style === 'turret')) alerts.push('Torretas: disparan a su marca al final de la ronda');
+    if (this.props.some((p) => p.kind === 'spring' && p.alive)) alerts.push('Manantial: cura a quien esté dentro al final de la ronda');
+    const erupting = this.marks.filter((m) => ERUPTION_STYLES.has(m.style));
     if (erupting.length > 0) {
       const style = erupting[0].style;
       alerts.push(

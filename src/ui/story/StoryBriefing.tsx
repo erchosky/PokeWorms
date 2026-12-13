@@ -90,6 +90,14 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
               {level.darkness ? (
                 <li className="flex gap-1.5 text-violet-300"><span>!</span>Sala a oscuras: solo ves cerca de tus gusanos</li>
               ) : null}
+              {level.gravity !== undefined && level.gravity !== 1 ? (
+                <li className="flex gap-1.5 text-indigo-300">
+                  <span>!</span>
+                  {level.gravity < 1
+                    ? `Sin peso: tus gusanos pesan un ${Math.round(level.gravity * 100)} % (saltos y empujones enormes)`
+                    : `Gravedad aplastante: tus gusanos pesan un ${Math.round(level.gravity * 100)} %`}
+                </li>
+              ) : null}
             </ul>
             {reward && <p className="mt-2 text-xs font-black text-lime-300">Recompensa: {reward}</p>}
             {level.captives && level.captives.length > 0 && (

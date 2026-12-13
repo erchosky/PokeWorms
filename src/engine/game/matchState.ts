@@ -366,7 +366,8 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
     onMeleeStrike: (x, y, radius, damage) => engine.story?.onBlast(x, y, radius, damage, 'fighting'),
     recordTerrainDestroyed: (tid, px) =>
       engine.stats.recordTerrainDestroyed(tid, px),
-    applyHitToWorm: (h, atk, tid) => combatSys.applyHitToWorm(engine, h, atk, tid),
+    // The weapon type only feeds story armour checks; damage-number colours stay as before
+    applyHitToWorm: (h, atk, tid, type) => combatSys.applyHitToWorm(engine, h, atk, tid, undefined, undefined, type),
     triggerExplosion: (p) => combatSys.triggerExplosion(engine, p),
     triggerShake: (i, d) => engine.camera.triggerShake(i, d),
     followCamera: (x, y, f) => engine.camera.follow(x, y, f),

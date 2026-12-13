@@ -97,7 +97,7 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
         {view.chapterFinished && (
           <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
             {level.chapter >= FINAL_CHAPTER
-              ? '¡Has roto el tablero! El Coleccionista ha caído y todas las salas son libres. Fin de la historia… de momento. Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
+              ? '¡Fin de la historia! Sin dueño y sin arquitecta, el tablero no se volverá a montar jamás. Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
               : `¡Capítulo ${level.chapter} ventilado! ${level.boss?.name ?? 'El guardián'} se une a tu banda para ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.`}
           </p>
         )}

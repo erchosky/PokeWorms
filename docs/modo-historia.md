@@ -1,6 +1,6 @@
 # Modo Historia · «El Juego de Gloomworm»
 
-Documento de diseño. Diez capítulos construidos: los cinco primeros contra Gloomworm y los cinco siguientes, con Gloomworm de tu lado, contra el Coleccionista (ver [Estado](#estado-de-la-construcción)).
+Documento de diseño. Quince capítulos construidos en tres arcos: Gloomworm (1-5), el Coleccionista (6-10, con Gloomworm de tu lado) y la Arquitecta (11-15, los fragmentos del tablero roto). Ver [Estado](#estado-de-la-construcción).
 
 ---
 
@@ -339,6 +339,18 @@ Combate contra tres rivales en un mapa con un centro bajo y dos alturas.
 
 **Jefe final 10-5 · El Coleccionista (Mewtworm).** Vitrina psíquica que solo atraviesa el **Fantasma** (hay cajas de Bola Sombra en el campo) → apagón, copias de los guardianes y cambios de sitio → gas, bombas y viento loco. **Final:** el tablero se rompe y todas las salas quedan libres.
 
+## 10f. Arco III · Los fragmentos (capítulos 11 a 15)
+
+Al romperse el tablero, sus pedazos quedan flotando como **fragmentos** con reglas averiadas. **La Arquitecta**, que lo construyó, quiere recogerlos y montarlo otra vez. Gloomworm sigue de tu lado.
+
+| Capítulo | Regla de la sala | Niveles | Jefe |
+|---|---|---|---|
+| 11 · Fragmento Ingrávido | **Ingravidez:** los gusanos pesan un 35–55 % (saltos y empujones enormes; los proyectiles no cambian) | Primer salto (islas flotantes) · Fuera del mapa (sácalos volando) · Viento solar *(difícil, Globo)* / Lluvia de estrellas *(fácil)* · Gravedad intermitente (zona; la gravedad cambia cada dos rondas) | **El Equilibrista:** salta entre islas flotantes; fase 2 casi sin peso, fase 3 gravedad aplastante y minas |
+| 12 · Fragmento Glitch | **Glitch:** cada pocas rondas todos aparecen en un sitio al azar · **Ruleta:** tu arsenal son 3 armas al azar por ronda | Barajados · Ruleta · Pantallazo azul *(difícil, oscuridad + glitch cada ronda, Banda Focus)* / Depuración *(fácil)* · Partida guardada (aguantar 6) | **El Error:** solo el Fantasma le afecta al principio; glitch cada ronda con copias; ruleta y oscuridad |
+| 13 · Fragmento Fortaleza | **Torretas** que marcan a tu gusano más cercano y disparan al final de la ronda · **Manantiales** que curan a quien esté dentro, de cualquier bando | Asalto (destruir torretas) · Fuego cruzado (disputar el manantial) · Muralla *(difícil, bombas, Casco Dentado)* / El patio *(fácil)* · Patio de armas (zona sobre el manantial) | **El Alcaide:** armadura que solo agrietan Lucha y Roca, manantial propio, torretas de reserva y cierre de emergencia con gas |
+| 14 · Fragmento que se Deshace | **Erosión:** cada ronda se hunde una franja de cada borde y el mapa encoge | Bordes · Torre a la deriva (a oscuras, subir a la cima) · Colapso *(difícil, aguantar 6 con gas, Botas Pesadas)* / Último refugio *(fácil, velas)* · Isla menguante (zona) | **La Grieta:** erosión desde el principio, oscuridad e intercambios, glitch y gas al final |
+| 15 · Taller de la Arquitecta | Todas las reglas del arco | Los planos (sin peso, torretas) · Piezas del tablero (ruleta) · Prueba de carga *(difícil, gravedad 150 %, Pañuelo Elección)* / Revisión *(fácil, campanas)* · El tablero se recompone (zona con gas y glitch) | **La Arquitecta:** andamiaje que solo oxidan Agua y Eléctrico; fase 2 sin peso, saltos, glitch y copias de los jefes del arco; fase 3 erosión, gas y ruleta |
+
 ## 11. Lista contra la monotonía
 
 Antes de dar por bueno un nivel:
@@ -367,11 +379,23 @@ Antes de dar por bueno un nivel:
 
 | Parte | Estado |
 |---|---|
-| Documento de diseño (capítulos 1 a 10) | Hecho |
+| Documento de diseño (capítulos 1 a 15) | Hecho |
 | Capítulo 1 (6 niveles con la bifurcación) | Jugable y probado en navegador (1-1 completo) |
-| Capítulos 2 a 10 (54 niveles) | Construidos y compilados, **sin probar en partida** |
+| Capítulos 2 a 15 (84 niveles) | Construidos y compilados, **sin probar en partida** |
 | Desbloqueo en orden, guardianes reclutados en el equipo de cada capítulo | Hecho |
 | Mapa, tarjeta de reglas, apuestas, resultado y reintento | Hecho |
+
+### Mecánicas nuevas de los capítulos 11 a 15
+
+| Mecánica | Dónde aparece |
+|---|---|
+| Ingravidez y gravedad aplastante (solo para los gusanos, la puntería no cambia) | capítulo 11, 15-1, 15-3A, 15-3B, jefe 15 |
+| Glitch: todos se teletransportan a un sitio al azar cada N rondas | capítulo 12, jefe 14, 15-4, jefe 15 |
+| Ruleta de armas: 3 armas al azar por ronda más la Cola Férrea | 12-2, 12-4, jefe 12, 15-2, jefe 15 |
+| Torretas que marcan y disparan al final de la ronda | capítulo 13, 15-1, 15-4, jefe 15 |
+| Manantiales que curan a quien esté dentro (los dos bandos) | capítulo 13, 14-3B |
+| Erosión: los bordes del mapa se hunden cada ronda | capítulo 14, jefe 15 |
+| El tipo de ataque cuerpo a cuerpo y de Excavar ya cuenta contra armaduras | jefe 13 |
 
 ### Mecánicas nuevas de los capítulos 6 a 10
 
