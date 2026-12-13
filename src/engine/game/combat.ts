@@ -409,13 +409,15 @@ export function applyHitToWorm(
   attackerTeamId: string | undefined,
   attackType?: ProjectileEntity['type'] | 'neutral_mine',
   weaponId?: WeaponId,
+  /** Story mode only: type of a melee / dig / beam hit, for armour that only some types chip. */
+  storyAttackType?: ProjectileEntity['type'],
 ): void {
   const target = engine.worms.find((w) => w.id === hit.wormId);
   if (!target || !target.alive || target.hp <= 0) return;
   if (engine.story) {
     // A caged prisoner is out of reach; the phase-1 guardian shrugs off non-super hits
     if (engine.story.isBenched(target.id)) return;
-    hit = engine.story.filterHit(target, hit, attackType);
+    hit = engine.story.filterHit(target, hit, attackType ?? storyAttackType);
     engine.story.onHit(target, attackerTeamId, hit.damage);
   }
 

@@ -564,6 +564,21 @@ function drawMark(ctx: CanvasRenderingContext2D, m: StoryMark, t: number): void 
       ctx.ellipse(0, -4, m.r * k, m.r * k * 0.35, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+  } else if (m.style === 'turret') {
+    ctx.setLineDash([]);
+    const spin = t * 1.5;
+    ctx.strokeStyle = `rgba(244, 63, 94, ${(0.6 + pulse * 0.4).toFixed(3)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -20, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = spin + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 14, -20 + Math.sin(a) * 14);
+      ctx.lineTo(Math.cos(a) * 30, -20 + Math.sin(a) * 30);
+      ctx.stroke();
+    }
   } else {
     // Boss's next island: rising bubbles
     ctx.setLineDash([]);
@@ -578,8 +593,8 @@ function drawMark(ctx: CanvasRenderingContext2D, m: StoryMark, t: number): void 
     }
   }
   ctx.restore();
-  const label = m.style === 'lava' ? '¡GRIETA!' : m.style === 'rock' ? '¡ROCAS!' : m.style === 'burrow' ? '¡TEMBLOR!' : 'PRÓXIMO SALTO';
-  const color = m.style === 'lava' ? '#FB923C' : m.style === 'rock' ? '#D6D3D1' : m.style === 'burrow' ? '#D97706' : '#7DD3FC';
+  const label = m.style === 'lava' ? '¡GRIETA!' : m.style === 'rock' ? '¡ROCAS!' : m.style === 'burrow' ? '¡TEMBLOR!' : m.style === 'turret' ? '¡TORRETA!' : 'PRÓXIMO SALTO';
+  const color = m.style === 'lava' ? '#FB923C' : m.style === 'rock' ? '#D6D3D1' : m.style === 'burrow' ? '#D97706' : m.style === 'turret' ? '#FB7185' : '#7DD3FC';
   marker(ctx, m.x, m.y - (m.style === 'rock' ? 150 : 44), t, color, label);
 }
 
@@ -725,6 +740,101 @@ function drawZone(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, held: 
   marker(ctx, p.x, p.y - 80, t, color, `ZONA ${held}/${need}`);
 }
 
+function drawTurret(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, target: StoryMark | undefined): void {
+  const aim = target ? Math.atan2(target.y - 20 - (p.y - 30), target.x - p.x) : -Math.PI / 2 + Math.sin(t) * 0.4;
+  const dmg = 1 - p.hp / Math.max(1, p.maxHp);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.fillStyle = '#57534E';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-20, 0);
+  ctx.lineTo(-14, -24);
+  ctx.lineTo(14, -24);
+  ctx.lineTo(20, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(0, -30);
+  ctx.rotate(aim);
+  ctx.fillStyle = '#44403C';
+  ctx.beginPath();
+  ctx.roundRect(0, -5, 30, 10, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#7F1D1D';
+  ctx.beginPath();
+  ctx.arc(0, -30, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = target ? '#F43F5E' : '#FCA5A5';
+  ctx.beginPath();
+  ctx.arc(0, -30, 4 + (target ? Math.sin(t * 10) : 0), 0, Math.PI * 2);
+  ctx.fill();
+  if (dmg > 0.01) {
+    ctx.strokeStyle = '#FDE68A';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, -6);
+    ctx.lineTo(-3, -16);
+    ctx.lineTo(4, -10);
+    ctx.stroke();
+  }
+  if (p.hitFlash > 0) {
+    ctx.globalAlpha = Math.min(0.7, p.hitFlash * 3);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-22, -42, 44, 42);
+  }
+  ctx.restore();
+  marker(ctx, p.x, p.y - 62, t, '#FB7185', 'TORRETA');
+}
+
+function drawSpring(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
+  ctx.save();
+  ctx.translate(p.x, p.y - 2);
+  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, p.radius);
+  glow.addColorStop(0, 'rgba(94, 234, 212, 0.55)');
+  glow.addColorStop(1, 'rgba(94, 234, 212, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, p.radius, p.radius * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 4; i++) {
+    const k = (t * 0.7 + i / 4) % 1;
+    ctx.strokeStyle = `rgba(204, 251, 241, ${(0.7 * (1 - k)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(Math.sin(i * 2.1) * 30, -8 - k * 50, 2 + k * 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  marker(ctx, p.x, p.y - 64, t, '#5EEAD4', 'MANANTIAL');
+}
+
+/** Hazard stripes where the board will crumble at the end of the round. */
+function drawErosion(ctx: CanvasRenderingContext2D, x: number, t: number, top: number, bottom: number): void {
+  ctx.save();
+  const pulse = 0.35 + Math.sin(t * 5) * 0.15;
+  const g = ctx.createLinearGradient(x - 40, 0, x + 40, 0);
+  g.addColorStop(0, 'rgba(244, 63, 94, 0)');
+  g.addColorStop(0.5, `rgba(244, 63, 94, ${pulse.toFixed(3)})`);
+  g.addColorStop(1, 'rgba(244, 63, 94, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(x - 40, top, 80, bottom - top);
+  ctx.strokeStyle = 'rgba(254, 205, 211, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 10]);
+  ctx.lineDashOffset = -t * 40;
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.lineTo(x, bottom);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Toxic gas: a purple haze from its line down to the bottom of the view. */
 function drawGas(ctx: CanvasRenderingContext2D, level: number, t: number, viewMinX: number, viewMaxX: number, bottom: number): void {
   if (level >= bottom) return;
@@ -794,6 +904,13 @@ export function drawStoryLayer(
     if (!w.alive || !story.isVip(w.id)) continue;
     drawVipHalo(ctx, w.prevX + (w.x - w.prevX) * alpha, w.prevY + (w.y - w.prevY) * alpha, t);
   }
+  const edges = story.erosionNext();
+  if (edges) {
+    const top = 100;
+    const bottom = Math.min(viewMaxY, 1080);
+    if (edges.left > viewMinX - 60) drawErosion(ctx, edges.left, t, top, bottom);
+    if (edges.right < viewMaxX + 60) drawErosion(ctx, edges.right, t, top, bottom);
+  }
   const zoneGoal = story.level.objectives.find((o) => o.kind === 'hold_zone');
   const zoneNeed = zoneGoal && zoneGoal.kind === 'hold_zone' ? zoneGoal.rounds : 0;
   const portalColor = new Map<string, string>();
@@ -856,6 +973,12 @@ export function drawStoryLayer(
         break;
       case 'zone':
         drawZone(ctx, p, t, story.zoneRounds, zoneNeed);
+        break;
+      case 'turret':
+        drawTurret(ctx, p, t, story.marks.find((m) => m.owner === p.id));
+        break;
+      case 'spring':
+        drawSpring(ctx, p, t);
         break;
     }
   }

@@ -39,6 +39,8 @@ export interface PhysicsEnv {
   wind?: number;
   weather?: WeatherId;
   surfaceZones?: SurfaceZoneManager;
+  /** Story mode weightless rooms: scales the gravity worms feel (projectiles are unaffected). */
+  wormGravityScale?: number;
 }
 
 export interface TombstoneStepOutcome {
@@ -527,7 +529,7 @@ export class Physics {
         if (controls.up) worm.rope.length = Math.max(36, worm.rope.length - 160 * dt);
         if (controls.down) worm.rope.length = Math.min(340, worm.rope.length + 160 * dt);
 
-        worm.vy += GRAVITY * (worm.normalized ? 1.0 : skin.gravityMod) * dt;
+        worm.vy += GRAVITY * (worm.normalized ? 1.0 : skin.gravityMod) * (env?.wormGravityScale ?? 1) * dt;
 
         // Tangent swing impulse from A/D
         const rx = worm.x - worm.rope.anchorX;
@@ -610,7 +612,7 @@ export class Physics {
     const effectiveWeight = CombatResolver.getEffectiveWeight(worm);
     const heldItem = getHeldItemById(worm.heldItem);
     const inPsychic = Boolean(env?.surfaceZones?.isInPsychicField(worm.x, worm.y));
-    const gravScale = skin.gravityMod * (inPsychic ? 0.48 : 1.0);
+    const gravScale = skin.gravityMod * (inPsychic ? 0.48 : 1.0) * (env?.wormGravityScale ?? 1);
     worm.vy += GRAVITY * gravScale * dt;
 
     // Strong wind pushes airborne worms scaled inversely by weight!

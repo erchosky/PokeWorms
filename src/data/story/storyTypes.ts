@@ -48,7 +48,11 @@ export type StoryPropKind =
   | 'bellows'
   | 'portal'
   | 'bomb'
-  | 'zone';
+  | 'zone'
+  /** Enemy turret: marks your nearest worm and fires there at the end of the round. */
+  | 'turret'
+  /** Healing spring: heals every worm standing in it at the end of the round. */
+  | 'spring';
 
 export interface StoryPropDef {
   id: string;
@@ -189,6 +193,14 @@ export type StoryTwistAction =
   | { kind: 'unlight'; count: number }
   | { kind: 'wake'; group: string }
   | { kind: 'darkness'; radius: number }
+  /** Worms feel this fraction of gravity (weightless rooms); 1 restores it. */
+  | { kind: 'gravity'; scale: number }
+  /** The map's edges crumble inward every round. */
+  | { kind: 'erode'; perRound: number }
+  /** Every `every` rounds every worm is teleported to a random spot. */
+  | { kind: 'glitch'; every: number }
+  /** Every round your arsenal is replaced by `count` random weapons (plus Cola Férrea). */
+  | { kind: 'roulette'; count: number }
   /** Every `every` rounds Gloomworm steals your most used weapon and hides it in a crate. */
   | { kind: 'steal_weapons'; every: number }
   /** Your mirror copies swap places with you. */
@@ -260,6 +272,8 @@ export interface StoryLevelDef {
   initialWind?: number;
   /** Only your worms and lit candles light the room. */
   darkness?: number;
+  /** Weightless room from the first turn (fraction of normal gravity for worms). */
+  gravity?: number;
   /** Losing after this many rounds. */
   roundLimit?: number;
   objectives: readonly StoryObjectiveDef[];

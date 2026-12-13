@@ -277,6 +277,7 @@ export function updateWorms(engine: GameEngine, dt: number): void {
         wind: engine.wind,
         weather: engine.weather,
         surfaceZones: engine.surfaceZones,
+        wormGravityScale: engine.story?.wormGravity,
       },
     );
 

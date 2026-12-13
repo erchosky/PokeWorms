@@ -57,7 +57,12 @@ export interface WeaponHostContext {
   /** Story mode: a melee swing also hits cages / effigies / sprouts in reach. */
   onMeleeStrike?: (x: number, y: number, radius: number, damage: number) => void;
   recordTerrainDestroyed: (teamId: string | undefined, px: number) => void;
-  applyHitToWorm: (hit: BlastHitResult, attacker: WormEntity | undefined, attackerTeamId: string | undefined) => void;
+  applyHitToWorm: (
+    hit: BlastHitResult,
+    attacker: WormEntity | undefined,
+    attackerTeamId: string | undefined,
+    attackType?: ProjectileEntity['type'],
+  ) => void;
   triggerExplosion: (params: {
     cx: number;
     cy: number;
@@ -387,7 +392,7 @@ export class WeaponExecutor {
         weaponId: weapon.id,
       });
       for (const hit of hits) {
-        host.applyHitToWorm(hit, worm, team.id);
+        host.applyHitToWorm(hit, worm, team.id, weapon.type);
       }
       host.onMeleeStrike?.(worm.x + dirX * 30, worm.y + dirY * 30, weapon.blastRadius, weapon.baseDamage);
       if (hits.length > 0) {
@@ -778,7 +783,7 @@ export class WeaponExecutor {
           isExplosion: false,
         });
         for (const h of hits) {
-          host.applyHitToWorm(h, worm, worm.teamId);
+          host.applyHitToWorm(h, worm, worm.teamId, weapon.type);
         }
       }
     }
@@ -868,7 +873,7 @@ export class WeaponExecutor {
             rng: host.rng,
           });
           for (const h of hits) {
-            host.applyHitToWorm(h, attacker, beam.teamId);
+            host.applyHitToWorm(h, attacker, beam.teamId, weapon.type);
           }
         }
       }
