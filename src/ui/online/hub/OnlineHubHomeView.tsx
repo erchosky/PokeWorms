@@ -37,13 +37,6 @@ import { roomModeLabel } from '../../../net/teams';
 
 type HubTab = 'play' | 'friends' | 'ranking' | 'account';
 
-const TAB_STYLES: Record<HubTab, string> = {
-  play: 'bg-amber-400 text-slate-950',
-  friends: 'bg-fuchsia-500 text-white',
-  ranking: 'bg-emerald-400 text-slate-950',
-  account: 'bg-sky-400 text-slate-950',
-};
-
 function SegmentedControl<T extends string>({
   label,
   value,
@@ -80,6 +73,7 @@ function SegmentedControl<T extends string>({
 
 export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   const setScreen = useGameStore((s) => s.setScreen);
+  const language = useGameStore((s) => s.language);
   const serverUrl = useOnlineStore((s) => s.serverUrl);
   const account = useOnlineStore((s) => s.account);
   const friendsOverview = useOnlineStore((s) => s.friendsOverview);
@@ -110,6 +104,17 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   const [serverInput, setServerInput] = useState(serverUrl);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+
+  const retryConnection = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await refreshServerStatus();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Guests cannot play Ranked: start them on Casual so the first screen offers a playable button.
   useEffect(() => {
@@ -124,7 +129,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
 
   const handleJoinByCode = (e: FormEvent) => {
     e.preventDefault();
-    if (!codeInput.trim() || busy) return;
+    if (!codeInput.trim() || busy || !serverOnline) return;
     void joinByCode(codeInput);
   };
 
@@ -220,7 +225,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
               onClick={() => setActiveTab(tab.id)}
               className={`relative min-h-11 flex items-center justify-center gap-1.5 px-2 rounded-xl font-black text-xs sm:text-sm comic-border-sm cursor-pointer min-w-0 ${
                 activeTab === tab.id
-                  ? TAB_STYLES[tab.id]
+                  ? 'bg-amber-400 text-slate-950'
                   : 'bg-slate-900/90 text-slate-200 hover:bg-slate-800'
               }`}
             >
@@ -243,8 +248,9 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                 ? 'offline'
                 : 'server unreachable'
             }
-            language={useGameStore.getState().language}
-            onRetry={() => void setServerUrl(serverInput)}
+            language={language}
+            retrying={retrying}
+            onRetry={() => void retryConnection()}
           />
         )}
         {(showServerConfig || (!serverOnline && import.meta.env.DEV)) && (
@@ -354,7 +360,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
           <FriendsTabPanel onGoToAccount={() => setActiveTab('account')} />
         )}
         {activeTab === 'ranking' && <RankingTabPanel />}
-        {activeTab === 'account' && <AccountTabPanel />}
+        {activeTab === 'account' && <AccountTabPanel initialMode={rankedLocked ? 'login' : 'register'} />}
 
         {activeTab === 'play' && (
           <>
@@ -380,7 +386,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                     label: (
                       <span className="inline-flex items-center gap-1">
                         {!account && <Lock className="w-3 h-3" aria-hidden="true" />}
-                        🏆 Ranked
+                        Ranked
                       </span>
                     ),
                     activeClass: 'bg-emerald-400 text-slate-950',
@@ -467,7 +473,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                   type="button"
                   disabled={busy || !serverOnline}
                   onClick={() => void createRoom('custom', 'private')}
-                  className="min-h-12 flex items-center justify-center gap-3 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-orange-400 to-rose-500 hover:from-amber-200 hover:via-orange-300 hover:to-rose-400 text-slate-950 comic-border-sm cursor-pointer disabled:opacity-50"
+                  className="min-h-12 flex items-center justify-center gap-3 px-3 rounded-xl bg-gradient-to-r from-amber-200 to-orange-400 hover:from-amber-100 hover:to-orange-300 text-slate-950 comic-border-sm cursor-pointer disabled:opacity-50"
                 >
                   <Shuffle className="w-5 h-5 shrink-0" aria-hidden="true" />
                   <span className="flex flex-col items-start leading-tight">
@@ -493,7 +499,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                   </button>
                   <button
                     type="button"
-                    disabled={busy || !serverOnline}
+                    disabled={busy || !serverOnline || rankedLocked}
                     onClick={() => void createParty('4v4', queueType)}
                     className="min-h-12 flex flex-col items-center justify-center px-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-purple-600 hover:from-fuchsia-400 hover:to-purple-500 text-white comic-border-sm cursor-pointer disabled:opacity-50"
                   >
@@ -514,10 +520,10 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                     />
                     <input
                       type="text"
-                      maxLength={64}
+                      maxLength={200}
                       value={codeInput}
-                      onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                      placeholder="Código de sala o grupo"
+                      onChange={(e) => setCodeInput(e.target.value)}
+                      placeholder="Código o enlace"
                       autoCapitalize="characters"
                       autoCorrect="off"
                       spellCheck={false}
@@ -559,7 +565,9 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
 
               {publicRooms.length === 0 ? (
                 <p className="p-4 short:p-2.5 rounded-xl bg-slate-950/60 border border-dashed border-slate-700 text-center text-xs font-bold text-slate-300">
-                  No hay salas públicas abiertas. Crea una o usa «Buscar partida».
+                  {serverOnline
+                    ? 'No hay salas públicas abiertas. Crea una o usa «Buscar partida».'
+                    : 'Las salas aparecerán cuando vuelvas a conectar.'}
                 </p>
               ) : (
                 <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">

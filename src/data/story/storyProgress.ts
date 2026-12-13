@@ -174,6 +174,7 @@ export interface StoryOverview {
   chaptersMastered: number;
   /** Share of the whole campaign done, 0–100 (stars weigh as much as beating the chapters). */
   percent: number;
+  percentLabel: string;
 }
 
 /** Campaign-wide totals for the menu, the story map and the trainer profile. */
@@ -193,7 +194,9 @@ export function storyOverview(progress: StoryProgress): StoryOverview {
   const starShare = maxStars > 0 ? stars / maxStars : 0;
   const chapterShare = playable.length > 0 ? chaptersBeaten / playable.length : 0;
   const percent = Math.floor(((starShare + chapterShare) / 2) * 100);
-  return { stars, maxStars, chaptersBeaten, chaptersMastered, percent };
+  // The first perfect clear is 0.42% of the campaign. Don't round it back to zero.
+  const percentLabel = stars > 0 && percent === 0 ? '<1' : String(percent);
+  return { stars, maxStars, chaptersBeaten, chaptersMastered, percent, percentLabel };
 }
 
 /** Star milestones of the whole campaign: each one pays trainer XP once, claimed from the map. */

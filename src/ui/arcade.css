@@ -7,7 +7,7 @@
 /* Common surfaces across the draft, lobby, end screen and in-game dialogs. */
 .arcade-screen {
   --scene: url('/art/summit.webp');
-  background: linear-gradient(160deg, #07184abd, #0d1844dd 52%, #0c1230ef), var(--scene) center / cover, #10275b;
+  background: linear-gradient(160deg, #07184abd, #0d1844dd 52%, #0c1230ef), var(--arena, var(--scene)) center / cover, #10275b;
 }
 .network-room { --scene: url('/art/cerulean_caverns.webp'); }
 .arcade-screen h1, .modal-box h1, .arsenal > div:first-child span:first-child,
@@ -19,7 +19,7 @@
 .arcade-screen h1, .modal-box h1 {
   text-shadow: 0 3px var(--ink), 0 5px 8px #03092180;
 }
-.arcade-screen div.comic-border[class*="bg-slate-9"],
+.arcade-screen :is(div,section,header).comic-border[class*="bg-slate-9"],
 dialog.modal-box, .arsenal.comic-border {
   background: linear-gradient(158deg, #203966fa, #0e1b40fa 80%);
   border-color: var(--ink);
@@ -28,7 +28,7 @@ dialog.modal-box, .arsenal.comic-border {
 dialog.modal-box::backdrop {
   background: radial-gradient(ellipse, #07143661, #020822d9);
 }
-dialog.modal-box > div:first-child, .arsenal > div:first-child {
+.arsenal > div:first-child {
   background: radial-gradient(circle, #ffffff10 1px, transparent 1.5px) 0 0 / 6px 6px,
     linear-gradient(120deg, #2253a3, #183875 55%, #1a2e59);
   border-bottom: 2px solid #071330;
@@ -175,3 +175,318 @@ dialog.modal-box > div:first-child, .arsenal > div:first-child {
   overflow-wrap: anywhere;
 }
 .results canvas.comic-border { box-shadow: 0 0 0 2px #ffc342, 0 7px var(--ink); }
+
+/* Common controls for menu dialogs and the online lobby. */
+dialog.modal-box .modal-header {
+  background:
+    linear-gradient(100deg, #102757 5%, #102858eb 40%, #0c193875),
+    var(--header-scene, url('/art/cerulean_caverns.webp')) center 42% / cover;
+  box-shadow: inset 0 2px #ffffff42, inset 0 -2px #5acdff66;
+}
+.modal-header h1 { line-height: 1.12; }
+.modal-header p { color: #e6f4ff; text-shadow: 0 1px 3px var(--ink); }
+.modal-actions {
+  flex-wrap: wrap;
+  padding: .65rem 1rem .85rem;
+  background: #071330ab;
+  border-top: 1px solid #678abd73;
+}
+.arcade-tabs button, .modal-body [role="tab"] {
+  min-height: 2.45rem;
+  border-radius: .65rem;
+  box-shadow: inset 0 1px #ffffff29, 0 2px var(--ink);
+}
+.arcade-tabs button, .modal-body [role="tab"][aria-selected="false"] {
+  color: #d3ebff;
+  background: linear-gradient(165deg, #264577, #162951);
+}
+.arcade-primary:enabled, .arcade-tabs button:is(.bg-amber-400, [aria-pressed="true"]),
+.modal-body [role="tab"][aria-selected="true"],
+.network-room [role="tab"][aria-selected="true"] {
+  background: var(--gold);
+  color: #27152a;
+  box-shadow: inset 0 2px #fff9db, 0 2px #9a4315, 0 4px var(--ink);
+}
+:is(.modal-box, .arcade-screen, .lobby) :is(button,input,select,summary):focus-visible {
+  outline: 3px solid #80f6ff;
+  outline-offset: 2px;
+}
+:is(.modal-box, .arcade-screen) button:disabled { cursor: not-allowed; }
+@media (hover: hover) {
+  :is(.arcade-primary, .arcade-tabs button, .modal-body [role="tab"], .network-room [role="tab"]):enabled:hover {
+    filter: brightness(1.14);
+  }
+}
+@media (max-height: 520px) {
+  .modal-actions { padding: .35rem .75rem .55rem; }
+}
+@media (max-width: 480px) {
+  .modal-body [role="tab"] { flex-wrap: wrap; gap: .15rem; overflow-wrap: anywhere; }
+}
+.trainer-identity {
+  background: linear-gradient(110deg, #143464f2, #061435d6 65%, #10326987),
+    url('/art/kanto_meadow.webp') center 53% / cover;
+}
+.trainer-identity > img { filter: drop-shadow(0 3px #06183d); }
+
+/* Jump between draft sections without scrolling back through every team. */
+.draft-heading {
+  position: sticky;
+  top: max(.45rem, env(safe-area-inset-top));
+  z-index: 3;
+  padding: .62rem .8rem;
+  background: linear-gradient(110deg, #102a55, #0d1a3bf7);
+  border: 1px solid #6f98cf;
+  border-radius: 1rem;
+  box-shadow: 0 3px var(--ink), 0 6px 12px #02061c55;
+}
+.draft-room { scroll-padding-block-start: 7rem; }
+.draft-room :is(input, select) { color-scheme: dark; }
+.draft-teams > div { container-type: inline-size; }
+@container (max-width: 17rem) {
+  .draft-teams [role="button"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .28rem; }
+  .draft-teams [role="button"] > div:last-child { grid-column: 2 / -1; }
+  .draft-teams [role="button"] input { width: 100%; }
+}
+@media (pointer: coarse) {
+  .draft-controls button { width: 1.8rem; height: 1.8rem; }
+  .draft-teams :is(input,select) { min-height: 2.25rem; }
+  #draft-teams button { min-width: 2.6rem; min-height: 2.6rem; }
+}
+@media (max-width: 1023px), (max-height: 520px) {
+  .draft-heading { gap: .45rem; padding: .4rem; }
+  .draft-heading h1 { font-size: 1.25rem; }
+  .draft-heading p { display: none; }
+  .draft-heading .draft-start { padding: .5rem .85rem; font-size: 1rem; }
+  .draft-room { scroll-padding-block-start: 5rem; }
+}
+@media (max-width: 900px) {
+  .draft-heading > div:first-child > div { display: none; }
+}
+@media (max-width: 599px) {
+  .draft-heading > nav { order: 1; width: 100%; }
+  .draft-heading > nav > button { flex: 1; padding-inline: .2rem; }
+  .draft-room { scroll-padding-block-start: 8rem; }
+}
+@media (max-height: 360px), (max-width: 360px) {
+  .draft-heading { position: static; }
+  .draft-room { scroll-padding-block-start: 1rem; }
+}
+
+.network-room :is(#online-quick-title,#online-friends-title,#online-public-title) {
+  font: 400 1.14rem var(--display);
+  text-shadow: 0 2px #060e2a;
+}
+.network-room .queue-duel {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  color:#fff;
+  text-shadow:0 2px 3px #061434;
+  border-color:#051932;
+  background:linear-gradient(100deg,#02354e6b,#062437aa 53%,#06143470),
+    url('/art/viridian_ruins.webp') center / cover;
+}
+.queue-duel::before,
+.queue-duel::after {
+  content:"";
+  position:absolute;
+  inset:0 auto 0 -6%;
+  width:min(38%,12rem);
+  background:url('/sprites/worms/charizorm.webp') center / contain no-repeat;
+  filter:drop-shadow(0 2px 0 #090e39) drop-shadow(0 -2px #fffaa1);
+  z-index:-1;
+}
+.queue-duel::after {
+  left:auto;
+  right:-6%;
+  background-image:url('/sprites/worms/blastworm.webp');
+  transform:scaleX(-1);
+}
+.queue-duel span:first-child {
+  background:var(--gold);
+  color:var(--ink);
+  text-shadow:0 1px #fffb9b;
+  font:400 clamp(1rem, 2.4vw, 1.2rem) var(--display);
+  padding:.42rem .8rem;
+  border-radius:.8rem;
+  box-shadow:inset 0 2px #fff8,0 3px #a44516,0 5px var(--ink);
+  margin-bottom:.45rem;
+}
+.queue-duel span:last-child {
+  opacity:1;
+  background:#061434cf;
+  padding:.15rem .5rem;
+  border-radius:1rem;
+}
+@media (max-width:639px) {
+  .network-room .queue-duel { min-height:6.5rem; }
+}
+
+.network-room .queue-duel:disabled { filter: grayscale(.6); opacity: .8; }
+.network-room [role="tab"][aria-selected="false"] {
+  background: linear-gradient(165deg, #264577, #162951);
+  border-color: #060d27;
+  box-shadow: inset 0 1px #ffffff57, 0 2px var(--ink);
+}
+@media (max-width: 480px) {
+  .network-room [role="tab"] { flex-direction: column; gap: .1rem; padding: .2rem; }
+  .network-room [role="tab"] > span { max-width: 100%; }
+}
+.draft-heading #setup-issues { flex-basis: 100%; max-height: 3rem; overflow-y: auto; }
+.draft-room:has(#setup-issues) { scroll-padding-block-start: 11rem; }
+
+.dex-list { min-height: min(60dvh, 32rem); align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.dex-entry { container-type: inline-size; }
+dialog.modal-box .arcade-tabs label:focus-within { outline: 3px solid #80f6ff; }
+dialog.modal-box .arcade-tabs label input:focus-visible { outline: none; }
+.dex-portrait {
+  position: sticky;
+  top: .25rem;
+  align-self: flex-start;
+  aspect-ratio: 1;
+  background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--type-color) 45%, #0c1932), #08152f);
+  border-color: color-mix(in srgb, var(--type-color) 65%, #a4d5ef);
+}
+@container (max-width: 20rem) {
+  .dex-entry > .dex-portrait { padding: .2rem; }
+  .dex-entry > .dex-portrait canvas { max-width: 3.5rem; max-height: 3.5rem; }
+}
+@media (max-width: 900px) {
+  .queue-duel::before, .queue-duel::after { width: 33%; }
+  .queue-duel span:first-child { font-size: 1rem; padding-inline: .55rem; }
+}
+
+/* Keep rematch and exit within reach while scrolling through long stat sheets. */
+.results-actions {
+  background: linear-gradient(#1b3465, #0b1c42);
+  border-top: 2px solid #526b9a;
+  box-shadow: 0 -4px 16px #02061e70;
+  padding: .8rem max(.7rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(.7rem, env(safe-area-inset-left));
+  z-index: 1;
+}
+.results-caption [role=status] { position: static; width: min(36rem, 90vw); }
+.results[data-still] * { animation: none; transition: none; }
+@media (max-height: 520px), (max-width: 860px) {
+  .results h1 { font-size: clamp(1.45rem, 4vw, 2rem); }
+  .results .podium { gap: .55rem; padding-bottom: .4rem; }
+  .podium canvas { max-width: min(85vw, 99dvh); }
+  .results-actions { gap: .5rem; padding-block: .4rem max(.55rem, env(safe-area-inset-bottom)); }
+  .results-actions button { padding: .45rem .7rem; font-size: .79rem; min-height: 44px; }
+  .results .podium button { min-height: 40px; }
+}
+@media (max-height: 520px) {
+  .results .safe-screen > div > :first-child { margin-bottom: .6rem; }
+}
+
+.terrain-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .55rem;
+}
+.terrain-options button {
+  position: relative;
+  padding-bottom: .28rem;
+  border-radius: .75rem;
+  border: 2px solid #385680;
+  font: 400 clamp(.76rem, 1.15vw, 1rem)/1.1 var(--display);
+  text-align: center;
+  background: linear-gradient(160deg, #274679, #0d1c3e);
+  color: #eef6ff;
+  cursor: pointer;
+  box-shadow: 0 3px var(--ink);
+  overflow: hidden;
+}
+.terrain-options canvas {
+  width: 100%;
+  height: auto;
+  margin-bottom: .25rem;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+}
+.terrain-options button svg {
+  background: #ffe048;
+  color: #112040;
+  position: absolute;
+  top: .22rem;
+  right: .22rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: .08rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ink);
+  stroke-width: 4;
+}
+.terrain-options button:hover { border-color: #9af4ff; }
+.terrain-options button[aria-pressed=true] {
+  border-color: #ffce35;
+  background: var(--gold);
+  color: var(--ink);
+}
+.terrain-detail { margin-top: .65rem; font-size: .75rem; font-weight: 750; color: #e4f0ff; min-height: 2lh; }
+@media (max-height: 520px) and (min-width: 680px) and (max-width: 1023px) {
+  #draft-map { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+  #draft-map > * { min-width: 0; margin-bottom: 0; }
+  #draft-map > :first-child, #draft-map > :nth-child(4) { grid-column: 1 / -1; }
+  #draft-map .biome-tile { min-height: 4.25rem; padding: .55rem; }
+  #draft-map .biome-tile > span:last-child { display: none; }
+  .terrain-options { gap: .35rem; }
+}
+
+.room-panels > div { min-width: 0; }
+.room-panels h3 { font: 400 1.05rem/1.2 var(--display); letter-spacing: .035em; }
+.room-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(8.5rem, 19vh, 12rem);
+  border-radius: .9rem;
+  background: linear-gradient(0deg,#071330df, transparent 62%), var(--arena) center / cover;
+  border: 2px solid #071330;
+  box-shadow: inset 0 0 0 1px #e1fbff66;
+}
+.room-portrait > canvas { align-self: end; height: min(100%, 8.875rem) !important; width: auto !important; }
+.room-portrait > span {
+  position: absolute;
+  left: .45rem;
+  bottom: .45rem;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  background: #051331e8;
+  color: #fff;
+  padding: .24rem .5rem;
+  font-size: .73rem;
+  font-weight: 900;
+  border-radius: .5rem;
+}
+.room-perk {
+  padding: .6rem .8rem;
+  font-size: .77rem;
+  line-height: 1.4;
+  color: #d3ebff;
+  background: #06112c92;
+  border-radius: .65rem;
+}
+.room-perk b { display: block; color: #78ebff; }
+.room-perk span { display: block; margin-top: .5rem; color: #ffe495; }
+.room-chat [role=log] {
+  padding: .6rem;
+  background: #06112c88;
+  border-radius: .7rem;
+  overflow-wrap: anywhere;
+}
+.room-chat button:disabled { filter: grayscale(1); opacity: .6; }
+@media (min-width:1024px) {
+  .room-chat { height: clamp(15rem, 100dvh - 26rem, 30rem); }
+}
+@media (max-height:520px) {
+  .room-panels h3 { font-size: .9rem; }
+  .room-portrait { height: 7rem; }
+}
+.network-room button[aria-label^="Copiar código"] span,
+.network-room [role="log"] {
+  -webkit-user-select: text;
+  user-select: text;
+}

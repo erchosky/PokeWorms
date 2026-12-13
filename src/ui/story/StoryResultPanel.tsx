@@ -39,12 +39,15 @@ export function StoryResultPanel({
   const streak = useGameStore((s) => (view ? s.storyProgress.defeatStreak[view.result.levelId] ?? 0 : 0));
   const retryStoryLevel = useGameStore((s) => s.retryStoryLevel);
   const closeStoryResult = useGameStore((s) => s.closeStoryResult);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const primaryRef = useRef<HTMLButtonElement | null>(null);
   // A finished chapter gets its own scene after the level card: the guardian joins, then a teaser
   const [finaleFor, setFinaleFor] = useState<typeof view>(null);
 
   useEffect(() => {
-    primaryRef.current?.focus();
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    primaryRef.current?.focus({ preventScroll: true });
   }, [view]);
 
   if (!view) return null;
@@ -76,9 +79,15 @@ export function StoryResultPanel({
   const taunts = level.chapter >= 7 ? ALLY_DEFEAT_TAUNTS : DEFEAT_TAUNTS;
   const gloom = won ? level.outro : taunts[(streak - 1 + taunts.length) % taunts.length];
 
+  const advance = () => view.chapterFinished ? setFinaleFor(view) : closeStoryResult();
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-3 bg-black/70 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="story-result-title">
-      <div className="story-panel w-[min(40rem,96vw)] max-h-[96vh] overflow-y-auto custom-scroll p-5 short:p-3 flex flex-col gap-3 short:gap-2 animate-pop-in">
+    <dialog
+      ref={dialogRef}
+      className="story-result story-panel animate-pop-in"
+      aria-labelledby="story-result-title"
+      onClose={advance}
+    >
+      <div className="story-recap overflow-y-auto overscroll-contain custom-scroll p-5 short:p-3 grid gap-3 short:gap-2">
         <div className="text-center">
           <p className="text-xs short:text-[0.6rem] font-black uppercase tracking-[0.25em] text-lime-300">{level.code} · {level.title}</p>
           <h2 id="story-result-title" className={`story-title text-4xl short:text-2xl ${won ? '' : '!text-rose-300'}`}>
@@ -94,7 +103,7 @@ export function StoryResultPanel({
         </div>
         <ul className="grid gap-1 text-sm short:text-xs font-bold">
           {labels.map((label, i) => (
-            <li key={label} className={`flex items-center gap-2 ${result.stars[i] ? 'text-amber-200' : 'text-slate-500'}`}>
+            <li key={label} className={`flex items-center gap-2 ${result.stars[i] ? 'text-amber-200' : 'text-slate-300'}`}>
               <span aria-hidden="true">{result.stars[i] ? '★' : '☆'}</span>
               <span className={view.relaxed && i === 2 ? 'line-through' : ''}>{label}</span>
               {view.relaxed && i === 2 && <span className="text-[0.65rem] text-sky-300 no-underline">(modo relajado)</span>}
@@ -184,7 +193,8 @@ export function StoryResultPanel({
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+      </div>
+      <footer className="flex flex-wrap items-center justify-end gap-2">
           {won ? (
             <>
               <button type="button" className="story-btn story-btn-ghost" onClick={retryStoryLevel}>
@@ -194,7 +204,7 @@ export function StoryResultPanel({
                 ref={primaryRef}
                 type="button"
                 className="story-btn story-btn-primary px-6"
-                onClick={() => (view.chapterFinished ? setFinaleFor(view) : closeStoryResult())}
+                onClick={advance}
               >
                 Continuar <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -221,8 +231,7 @@ export function StoryResultPanel({
               </button>
             </>
           )}
-        </div>
-      </div>
-    </div>
+      </footer>
+    </dialog>
   );
 }

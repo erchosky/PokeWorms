@@ -43,7 +43,7 @@ export function computeTurnQueue(engine: GameEngine): {
   for (let i = 0; i < engine.teams.length; i++) qKey += `${engine.teams[i].nextWormIndex},`;
   for (let i = 0; i < engine.worms.length; i++) {
     const w = engine.worms[i];
-    qKey += w.alive && w.hp > 0 ? (w.botControlled ? 'b' : 'h') : '0';
+    qKey += w.alive && w.hp > 0 && !engine.story?.isBenched(w.id) ? (w.botControlled ? 'b' : 'h') : '0';
   }
   if (qKey === engine.cachedTurnQueueKey && engine.cachedTurnQueueResult.queue.length > 0) {
     return engine.cachedTurnQueueResult;
@@ -125,6 +125,16 @@ export function computeTurnQueue(engine: GameEngine): {
   return engine.cachedTurnQueueResult;
 }
 
+// A shot can still accept one more input. Use the actual action, not the
+// selected slot (a final ammo use may have changed the selection).
+function activeFollowUp(engine: GameEngine, worm: WormEntity | undefined): HudSnapshot['followUp'] {
+  if (engine.turnMachine.phase !== 'ACTION_ACTIVE' || !worm?.alive) return;
+  if (worm.dig.active) return 'stopDig';
+  for (const p of engine.projectiles) {
+    if (p.alive && p.kind === 'voltorb' && p.ownerWormId === worm.id) return 'detonate';
+  }
+}
+
 export function getHudSnapshot(engine: GameEngine): HudSnapshot {
   const activeTeam = engine.getActiveTeam() ?? engine.teams[0];
   const activeWorm = engine.getActiveWorm() ?? engine.worms[0];
@@ -145,7 +155,8 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     let aliveCount = 0;
     for (const id of t.wormIds) {
       const w = engine.wormById.get(id);
-      if (!w) continue;
+      // Captives and sleeping reinforcements cannot take a turn or be targeted.
+      if (!w || engine.story?.isBenched(id)) continue;
       maxTotalHp += w.maxHp;
       if (!w.alive || w.hp <= 0) continue;
       totalHp += w.hp;
@@ -203,6 +214,8 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     activeWormType: activeSkin.type,
     activeWormRole: activeSkin.role,
     activeWormWeight: activeWorm ? Number(CombatResolver.getEffectiveWeight(activeWorm).toFixed(2)) : activeSkin.weight,
+    followUp: activeFollowUp(engine, activeWorm),
+    lastShotAvailable: activeWorm?.lastShot?.aimAngle !== undefined && activeWorm.lastShot.facing !== undefined,
     activeWormHp: activeWorm?.hp ?? 0,
     activeWormMaxHp: activeWorm?.maxHp ?? 100,
     activeWormStamina: Math.round(activeWorm?.stamina ?? activeSkin.maxStamina),
@@ -272,9 +285,8 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
   h = Math.imul(h ^ engine.weatherTurnsLeft, 16777619);
   h = Math.imul(h ^ engine.combosTriggered, 16777619);
   h = Math.imul(h ^ (Math.ceil(activeWorm?.hp ?? 0) | 0), 16777619);
-  // Coarse stamina step (15) in React HUD so walking doesn't trigger 8,500 React re-renders
-  // (the smooth 60fps stamina bar is drawn directly on Canvas above the active worm!)
-  h = Math.imul(h ^ (Math.floor((activeWorm?.stamina ?? 0) / 15) | 0), 16777619);
+  // The number and meter must settle on the actual value even with no clock (practice).
+  h = Math.imul(h ^ Math.round(activeWorm?.stamina ?? 0), 16777619);
   h = Math.imul(h ^ (Math.floor((activeWorm?.evolutionCharge ?? 0) / 5) | 0), 16777619);
   h = Math.imul(
     h ^
@@ -298,6 +310,10 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
   h = Math.imul(h ^ (engine.story?.hudVersion ?? 0), 16777619);
   const bTxt = engine.bannerText ?? '';
   for (let i = 0; i < bTxt.length; i++) h = Math.imul(h ^ bTxt.charCodeAt(i), 16777619);
+  if (phase === 'ACTION_ACTIVE') {
+    const action = activeFollowUp(engine, activeWorm);
+    h = Math.imul(h ^ (action === 'stopDig' ? 1 : action === 'detonate' ? 2 : 0), 16777619);
+  }
   const wth = engine.weather;
   for (let i = 0; i < wth.length; i++) h = Math.imul(h ^ wth.charCodeAt(i), 16777619);
   for (let i = 0; i < engine.worms.length; i++) {
@@ -305,7 +321,7 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
     h = Math.imul(h ^ (w.alive && w.hp > 0 ? Math.ceil(w.hp) : 0), 16777619);
   }
 
-  const sig = String(h >>> 0);
+  const sig = h >>> 0;
   if (!force && sig === engine.lastHudSig) {
     engine.pendingOnlineHudFlush = false;
     return;

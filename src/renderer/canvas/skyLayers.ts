@@ -40,6 +40,116 @@ function applyHillTimeTint(
   ctx.restore();
 }
 
+// The brightest part of the distant plane sits behind the battlefield.
+// Keep the recesses of the skyline coloured, especially in the two dark maps.
+// All gradients and shafts are baked on a resize, time or biome change only.
+function lightPanorama(ctx: CanvasRenderingContext2D, biome: BiomeDef, time: TimeOfDay, w: number, h: number) {
+  const warmth = biome.id === 'cinnabar_volcano' ? '#ffa353'
+    : biome.id === 'lavender_tower' ? '#cb92ff'
+      : biome.id === 'cerulean_caverns' ? '#54dfff'
+        : time === 'dawn' ? '#ffbd79' : time === 'night' ? '#7cb5ff' : '#fff3cd';
+  ctx.save();
+  ctx.scale(w, h);
+  const horizon = ctx.createLinearGradient(0, 0, 0, 1);
+  horizon.addColorStop(0, '#0f164b42');
+  horizon.addColorStop(.31, warmth + '03');
+  horizon.addColorStop(.57, warmth + (time === 'night' ? '42' : '33'));
+  horizon.addColorStop(.74, warmth + '00');
+  horizon.addColorStop(1, '#08164065');
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, 0, 1, 1);
+  if (biome.celestialType !== 'sun' || time === 'night') {
+    // Coloured light catches the mist behind the cliff faces. Use an
+    // asymmetric pool, away from the sprites, rather than a full-screen wash.
+    const x = biome.isLavaLike ? .87 : .33;
+    const plume = ctx.createRadialGradient(x, .41, 0, x, .46, .42);
+    plume.addColorStop(0, warmth + '36');
+    plume.addColorStop(1, warmth + '00');
+    ctx.fillStyle = plume;
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  ctx.restore();
+}
+
+function paintSun(ctx: CanvasRenderingContext2D, width: number, height: number, dawn: boolean) {
+  ctx.save();
+  const x = width * .345, y = height * (dawn ? .34 : .235);
+  const radius = Math.max(19, Math.min(46, height * .043));
+  ctx.translate(x, y);
+  const warmth = dawn ? '#ffac50' : '#ffeb9a';
+  // A soft corona cuts into the blue instead of turning green at the rim.
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, radius * 6);
+  halo.addColorStop(0, '#fffdf8');
+  halo.addColorStop(.16, '#fffdec');
+  halo.addColorStop(.2, warmth + 'bf');
+  halo.addColorStop(.35, '#fff4d575');
+  halo.addColorStop(1, '#fff4d500');
+  ctx.fillStyle = halo;
+  ctx.fillRect(-radius * 6, -radius * 6, radius * 12, radius * 12);
+  ctx.globalCompositeOperation = 'screen';
+  for (const [direction, spread] of [[-.73,.07],[-.50,.19],[-.29,.033],[.09,.076],[.44,.17],[.72,.05]]) {
+    ctx.save();
+    ctx.transform(1, 0, direction, 1, 0, 0);
+    const shafts = ctx.createLinearGradient(0, radius, 0, height * .6);
+    shafts.addColorStop(0, '#ffefce51');
+    shafts.addColorStop(.4, '#ffdba61c');
+    shafts.addColorStop(1, '#ffdba600');
+    ctx.fillStyle = shafts;
+    ctx.beginPath();
+    ctx.moveTo(-radius * .25, 0);
+    ctx.lineTo(-height * spread, height);
+    ctx.lineTo(height * spread * .42, height);
+    ctx.lineTo(radius * .2, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#fffde8';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Cast the light from the upper left, matching the character key. Baked once
+// into the panorama, including the penumbra, crater rims and high cloud trails.
+function paintMoon(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  ctx.save();
+  ctx.translate(width * .34, height * .25);
+  const scale = Math.min(1.45, Math.max(.69, height / 720));
+  ctx.scale(scale, scale);
+  const glow = ctx.createRadialGradient(0, 0, 33, 0, 0, 130);
+  glow.addColorStop(0, '#d2f3ffac');
+  glow.addColorStop(.24, '#85c6ff4b');
+  glow.addColorStop(1, '#829eff00');
+  ctx.fillStyle = glow;
+  ctx.fillRect(-130, -130, 260, 260);
+  const disc = ctx.createRadialGradient(-15, -19, 6, -7, -9, 47);
+  disc.addColorStop(0, '#fffef3');
+  disc.addColorStop(.72, '#d9f3ff');
+  disc.addColorStop(1, '#7fa4ec');
+  ctx.beginPath();
+  ctx.arc(0, 0, 36, 0, Math.PI * 2);
+  ctx.fillStyle = disc;
+  ctx.fill();
+  ctx.strokeStyle = '#faffffdd';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  for (const [x, y, r] of [[-19,-8,6],[-9,-13,3],[-16,4,2],[6,19,8],[17,12,5],[21,4,2],[7,-23,3],[-21,17,4]]) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * .8, r, -.65, 0, Math.PI * 2);
+    ctx.fillStyle = '#7d93cd47';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * .8, r, -.65, .48, 2.48);
+    ctx.strokeStyle = '#fffefa9e';
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#b7d4ff94';
+  ctx.fill(new Path2D('M-87 16 Q-67 13 -61 14 Q-48 5 -33 15 L2 17 Q-32 19 -87 16 M4 24 Q26 20 34 21 Q48 13 65 21 L98 22 Q45 27 4 24'));
+  ctx.restore();
+}
+
 export function ensureCachedSkyAndHills(
   canvasRenderer: CanvasRenderer,
   vw: number,
@@ -123,6 +233,7 @@ export function ensureCachedSkyAndHills(
         bctx.fillRect(0, 0, rw, rh);
       }
 
+      lightPanorama(bctx, biome, timeOfDay, rw, rh);
       if (ultra) UltraScene.bakeSky(bctx, biome.id, timeOfDay, rw, rh);
       if (timeOfDay === 'night') {
         bctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
@@ -135,55 +246,9 @@ export function ensureCachedSkyAndHills(
       }
 
       if (biome.celestialType === 'sun' && timeOfDay !== 'night') {
-        const sx = rw * 0.32;
-        const sy = rh * 0.18;
-        const glow = bctx.createRadialGradient(sx, sy, 12, sx, sy, 90);
-        glow.addColorStop(0, hasSkyImg ? 'rgba(254, 240, 138, 0.85)' : '#FEF08A');
-        glow.addColorStop(0.45, 'rgba(253, 224, 71, 0.42)');
-        glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
-        bctx.fillStyle = glow;
-        bctx.beginPath();
-        bctx.arc(sx, sy, 90, 0, Math.PI * 2);
-        bctx.fill();
-        // Bake tapered shafts into the distant plane. No extra blending over the HUD.
-        const shafts = bctx.createRadialGradient(sx, sy, 34, sx, sy, rh * .82);
-        shafts.addColorStop(0, '#fffac54d');
-        shafts.addColorStop(.52, '#fff2b31c');
-        shafts.addColorStop(1, '#fff2b300');
-        bctx.fillStyle = shafts;
-        for (const [direction, spread] of [[-.83,.045],[-.65,.12],[-.43,.018],[.28,.06],[.42,.022],[.76,.14],[.94,.04]]) {
-          bctx.beginPath();
-          bctx.moveTo(sx, sy);
-          bctx.lineTo(sx + rh * direction, sy + rh);
-          bctx.lineTo(sx + rh * (direction + spread), sy + rh);
-          bctx.fill();
-        }
-        bctx.fillStyle = '#FEF9C3';
-        bctx.beginPath();
-        bctx.arc(sx, sy, 30, 0, Math.PI * 2);
-        bctx.fill();
+        paintSun(bctx, rw, rh, timeOfDay === 'dawn');
       } else if (biome.celestialType === 'moon' || biome.celestialType === 'sun') {
-        const mx = rw * 0.30;
-        const my = rh * 0.2;
-        const glow = bctx.createRadialGradient(mx, my, 22, mx, my, 104);
-        glow.addColorStop(0, '#d2eaffad');
-        glow.addColorStop(1, '#abbaff00');
-        bctx.fillStyle = glow;
-        bctx.beginPath();
-        bctx.arc(mx, my, 104, 0, Math.PI * 2);
-        bctx.fill();
-        bctx.fillStyle = '#F1F5F9';
-        bctx.beginPath();
-        bctx.arc(mx, my, 36, 0, Math.PI * 2);
-        bctx.fill();
-        bctx.fillStyle = '#CBD5E1';
-        bctx.beginPath();
-        bctx.arc(mx - 10, my - 8, 8, 0, Math.PI * 2);
-        bctx.moveTo(mx + 18, my + 7);
-        bctx.arc(mx + 12, my + 7, 6, 0, Math.PI * 2);
-        bctx.moveTo(mx, my + 12);
-        bctx.arc(mx - 4, my + 12, 4, 0, Math.PI * 2);
-        bctx.fill();
+        paintMoon(bctx, rw, rh);
       } else if (biome.celestialType === 'smoke_glow' && !hasSkyImg) {
         const glow = bctx.createRadialGradient(rw * 0.5, rh * 0.75, 30, rw * 0.5, rh * 0.75, rw * 0.6);
         glow.addColorStop(0, 'rgba(251, 146, 60, 0.35)');

@@ -1,4 +1,5 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { findNext } from './useMenuGamepadNav';
 import { Lock, Star, Timer, Wind, X } from 'lucide-react';
 import {
   ElementType,
@@ -50,41 +51,48 @@ export const WeaponArsenal = memo(function WeaponArsenal({
   onSetFuse,
   onSelectWeapon,
 }: WeaponArsenalProps) {
+  const grid = useRef<HTMLDivElement>(null);
   const [hoveredId, setHoveredId] = useState<WeaponId | null>(null);
   const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
   const toggleFavoriteWeapon = useGameStore((s) => s.toggleFavoriteWeapon);
   const language = useGameStore((s) => s.language);
 
-  // Allow Gamepad D-pad/stick + A/B navigation inside the Arsenal dialog
+  // Follow the actual rows, including partial categories and responsive column
+  // counts. Only read layout on a navigation event, never during the game loop.
   useEffect(() => {
     if (!open) return;
-    const onGpNav = (ev: Event) => {
-      const dir = (ev as CustomEvent<'left' | 'right' | 'up' | 'down' | 'confirm' | 'cancel'>).detail;
-      if (dir === 'cancel') {
-        onClose();
-        return;
-      }
-      const usable = WEAPONS.filter(
-        (w) => (unlockAllTurn1 || w.unlockTurn <= turnCount) && (ammo[w.id] ?? 0) !== 0,
-      );
-      if (usable.length === 0) return;
-      const curId = hoveredId ?? selectedWeapon;
-      const idx = Math.max(0, usable.findIndex((w) => w.id === curId));
+    const navigate = (dir: string) => {
+      const tiles = Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('[data-weapon][aria-disabled="false"]') ?? []);
+      const current = tiles.find(tile => tile.dataset.weapon === (hoveredId ?? selectedWeapon));
       if (dir === 'confirm') {
-        const chosen = usable[idx];
-        if (chosen) {
-          onSelectWeapon(chosen.id);
-          onClose();
-        }
+        current?.click();
         return;
       }
-      const step = dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -3 : 3;
-      const next = usable[(idx + step + usable.length) % usable.length];
-      if (next) setHoveredId(next.id);
+      const dx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+      const dy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+      const next = findNext(current ?? null, tiles, dx, dy);
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView?.({ block: 'nearest' });
     };
+    const onGpNav = (ev: Event) => {
+      const dir = (ev as CustomEvent<string>).detail;
+      if (dir === 'cancel') onClose();
+      else navigate(dir);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        navigate(e.key.slice(5).toLowerCase());
+      }
+    };
+    window.addEventListener('keydown', onKey);
     window.addEventListener('pokeworms:gp-arsenal-nav', onGpNav);
-    return () => window.removeEventListener('pokeworms:gp-arsenal-nav', onGpNav);
-  }, [open, hoveredId, selectedWeapon, ammo, turnCount, unlockAllTurn1, onSelectWeapon, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pokeworms:gp-arsenal-nav', onGpNav);
+    };
+  }, [open, hoveredId, selectedWeapon, onClose]);
 
   if (!open) return null;
 
@@ -104,7 +112,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-end safe-hud"
+      className="fixed inset-0 z-40 bg-slate-950/25 flex items-end justify-end safe-hud"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -135,19 +143,19 @@ export const WeaponArsenal = memo(function WeaponArsenal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar arsenal"
-            className="p-1.5 pointer-coarse:p-2 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
+            className="p-2.5 pointer-coarse:p-3 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Categorized Weapon Grid with Full Category Names & Labeled Tiles */}
-        <div className="p-3 short:p-2 short:pt-2.5 space-y-3 short:space-y-2.5 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
+        <div ref={grid} className="p-3 short:p-2 short:pt-2.5 space-y-3 short:space-y-2.5 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
           {CATEGORY_SECTIONS.map((section) => {
             const items = WEAPONS.filter((w) => w.category === section.key);
             if (items.length === 0) return null;
             return (
-              <div key={section.key} className="space-y-1.5 short:space-y-2">
+              <div key={section.key} className="space-y-2.5">
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs short:text-[0.6875rem] font-black uppercase tracking-wider text-slate-300">
                     {section.label}
@@ -155,7 +163,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                   <div className="h-px flex-1 bg-slate-800" />
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-4 short:grid-cols-5 gap-2 short:gap-x-1.5">
+                <div className="grid grid-cols-3 sm:grid-cols-4 short:grid-cols-5 gap-2 gap-y-3 short:gap-x-1.5">
                   {items.map((w: WeaponDef) => {
                     const count = ammo[w.id] ?? 0;
                     const locked = !unlockAllTurn1 && w.unlockTurn > turnCount;
@@ -169,121 +177,112 @@ export const WeaponArsenal = memo(function WeaponArsenal({
                         : null;
 
                     return (
-                      <button
-                        key={w.id}
-                        type="button"
-                        data-own-sound
-                        aria-disabled={disabled}
-                        onMouseEnter={() => setHoveredId(w.id)}
-                        onFocus={() => setHoveredId(w.id)}
-                        onClick={() => {
-                          setHoveredId(w.id);
-                          if (disabled) return;
-                          onSelectWeapon(w.id);
-                          onClose();
-                        }}
-                        title={
-                          locked
-                            ? `${w.name} — Disponible en el turno ${w.unlockTurn}`
-                            : empty
-                              ? `${w.name} — ${tr('hud.outOfAmmo', language)}`
-                              : `${w.name}: ${w.description}`
-                        }
-                        className={`relative px-1.5 pt-2 pb-1.5 short:px-1 short:pt-1.5 short:pb-1 rounded-xl border-2 flex flex-col items-center justify-between gap-1 transition-transform ${
-                          disabled
-                            ? 'bg-slate-900/90 border-slate-800 opacity-55 cursor-not-allowed'
-                            : isSelected
-                              ? 'bg-amber-400/20 border-amber-400 scale-[1.03] cursor-pointer'
-                              : 'bg-slate-800/95 border-black hover:border-sky-400 hover:scale-[1.03] cursor-pointer'
-                        }`}
-                      >
-                        {/* Top-left effectiveness pill */}
-                        {!disabled && eff && eff.category === 'super' && (
-                          <span
-                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
-                            title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
-                          >
-                            ↑×{eff.multiplier}
-                          </span>
-                        )}
-                        {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
-                          <span
-                            className="absolute -top-2 -left-1.5 px-1.5 py-0.5 rounded-md bg-rose-900 text-rose-100 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
-                            title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
-                          >
-                            ↓×{eff.multiplier}
-                          </span>
-                        )}
-
-                        {/* Top-right ammo or Turn unlock badge */}
-                        <span
-                          className={`absolute -top-2 -right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 short:px-1 rounded-md text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap ${
+                      <div key={w.id} className="relative flex min-w-0">
+                        <button
+                          data-weapon={w.id}
+                          aria-pressed={isSelected}
+                          type="button"
+                          data-own-sound
+                          aria-disabled={disabled}
+                          onMouseEnter={() => setHoveredId(w.id)}
+                          onFocus={() => setHoveredId(w.id)}
+                          onClick={() => {
+                            setHoveredId(w.id);
+                            if (disabled) return;
+                            onSelectWeapon(w.id);
+                            onClose();
+                          }}
+                          title={
                             locked
-                              ? 'bg-slate-950 text-amber-300'
-                              : count === Infinity
-                                ? 'bg-emerald-500 text-slate-950'
-                                : empty
-                                  ? 'bg-rose-700 text-white'
-                                  : 'bg-slate-950 text-amber-300'
+                              ? `${w.name} — Disponible en el turno ${w.unlockTurn}`
+                              : empty
+                                ? `${w.name} — ${tr('hud.outOfAmmo', language)}`
+                                : `${w.name}: ${w.description}`
+                          }
+                          className={`relative w-full min-w-0 scroll-my-3 px-1.5 pt-2 pb-1.5 short:px-1 short:pt-1.5 short:pb-1 rounded-xl border-2 flex flex-col items-center justify-between gap-1 transition-transform ${
+                            disabled
+                              ? 'bg-slate-900/90 border-slate-800 opacity-55 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-amber-400/20 border-amber-400 scale-[1.03] cursor-pointer'
+                                : 'bg-slate-800/95 border-black hover:border-sky-400 hover:scale-[1.03] cursor-pointer'
                           }`}
                         >
-                          {locked ? (
-                            <>
-                              <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                              <span>Turno {w.unlockTurn}</span>
-                            </>
-                          ) : count === Infinity ? (
-                            '∞'
-                          ) : empty ? (
-                            tr('hud.outOfAmmo', language)
-                          ) : (
-                            `×${count}`
+                          {/* Top-left effectiveness pill */}
+                          {!disabled && eff && eff.category === 'super' && (
+                            <span
+                              className="absolute -top-1.5 left-0 px-1.5 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
+                              title={`Súper eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                            >
+                              ↑×{eff.multiplier}
+                            </span>
                           )}
-                        </span>
+                          {!disabled && eff && (eff.category === 'weak' || eff.category === 'immune') && (
+                            <span
+                              className="absolute -top-1.5 left-0 px-1.5 py-0.5 rounded-md bg-rose-900 text-rose-100 text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap"
+                              title={`Poco eficaz contra ${nearestEnemyName ?? 'objetivo'}`}
+                            >
+                              ↓×{eff.multiplier}
+                            </span>
+                          )}
 
-                        {/* Favorite pin star (bottom-right corner) */}
-                        <span
-                          role="button"
-                          tabIndex={-1}
+                          {/* Top-right ammo or Turn unlock badge */}
+                          <span
+                            className={`absolute -top-1.5 right-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 short:px-1 rounded-md text-[0.6875rem] short:text-[0.5625rem] font-black border border-black leading-none whitespace-nowrap ${
+                              locked
+                                ? 'bg-slate-950 text-amber-300'
+                                : count === Infinity
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : empty
+                                    ? 'bg-rose-700 text-white'
+                                    : 'bg-slate-950 text-amber-300'
+                            }`}
+                          >
+                            {locked ? (
+                              <>
+                                <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                <span>Turno {w.unlockTurn}</span>
+                              </>
+                            ) : count === Infinity ? (
+                              '∞'
+                            ) : empty ? (
+                              tr('hud.outOfAmmo', language)
+                            ) : (
+                              `×${count}`
+                            )}
+                          </span>
+
+                          {/* Weapon Icon */}
+                          <span
+                            className="w-11 h-11 short:w-9 short:h-9 rounded-lg flex items-center justify-center p-1 shrink-0"
+                            style={{
+                              background: `radial-gradient(circle at 50% 50%, ${tMeta.color}44 0%, rgba(15, 23, 42, 0.45) 78%)`,
+                              color: tMeta.textColor,
+                            }}
+                          >
+                            <WeaponSpriteIcon
+                              weaponId={w.id}
+                              fallbackGlyph={w.iconGlyph}
+                              size={38}
+                              className="w-9 h-9 short:w-7 short:h-7"
+                              lowPriority
+                            />
+                          </span>
+
+                          {/* Always-visible Weapon Name (works cleanly on mobile without hover!) */}
+                          <span className="w-full text-center text-[0.75rem] short:text-[0.6875rem] font-extrabold text-slate-100 leading-tight line-clamp-2">
+                            {w.name}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
                           aria-label={`Favorito ${w.name}`}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            toggleFavoriteWeapon(w.id);
-                          }}
-                          className={`absolute bottom-1 right-1 short:bottom-auto short:top-3 p-0.5 rounded transition-colors ${
-                            favoriteWeapons.includes(w.id)
-                              ? 'text-amber-400'
-                              : 'text-slate-600 hover:text-amber-300'
-                          }`}
+                          aria-pressed={favoriteWeapons.includes(w.id)}
+                          onClick={() => toggleFavoriteWeapon(w.id)}
+                          className="arsenal-pin"
                         >
-                          <Star
-                            className={`w-3 h-3 ${favoriteWeapons.includes(w.id) ? 'fill-amber-400' : ''}`}
-                            aria-hidden="true"
-                          />
-                        </span>
-
-                        {/* Weapon Icon */}
-                        <span
-                          className="w-11 h-11 short:w-9 short:h-9 rounded-lg flex items-center justify-center p-1 shrink-0"
-                          style={{
-                            background: `radial-gradient(circle at 50% 50%, ${tMeta.color}44 0%, rgba(15, 23, 42, 0.45) 78%)`,
-                            color: tMeta.textColor,
-                          }}
-                        >
-                          <WeaponSpriteIcon
-                            weaponId={w.id}
-                            fallbackGlyph={w.iconGlyph}
-                            size={38}
-                            className="w-9 h-9 short:w-7 short:h-7"
-                            lowPriority
-                          />
-                        </span>
-
-                        {/* Always-visible Weapon Name (works cleanly on mobile without hover!) */}
-                        <span className="w-full text-center text-[0.75rem] short:text-[0.6875rem] font-extrabold text-slate-100 leading-tight line-clamp-2">
-                          {w.name}
-                        </span>
-                      </button>
+                          <Star aria-hidden="true" size={15} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

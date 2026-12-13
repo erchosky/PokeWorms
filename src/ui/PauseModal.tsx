@@ -1,6 +1,5 @@
 import { lazy, Suspense, memo, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   Camera,
   Film,
@@ -37,7 +36,8 @@ import { tr } from '../i18n';
 import { getRecentClientErrors } from '../net/errorReporter';
 import { TextScaleOption, useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
-import { ModalDialog } from './ModalDialog';
+import './match/pause.css';
+import { ConfirmDialog, ModalDialog } from './ModalDialog';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 import type { ShotReplayRecord } from '../engine/ShotReplay';
 import { getWeaponById } from '../data/weapons';
@@ -86,7 +86,8 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   const adaptiveAi = useGameStore((s) => s.adaptiveAi);
   const language = useGameStore((s) => s.language);
   const keyBindings = useGameStore((s) => s.keyBindings);
-  const hud = useGameStore((s) => s.hud);
+  const biome = useGameStore((s) => s.activeMatchConfig?.biome);
+  const combatLog = useGameStore((s) => s.hud?.combatLog);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
 
   const setSfxVolume = useGameStore((s) => s.setSfxVolume);
@@ -122,14 +123,14 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   const isRankedOnline = Boolean(inOnlineMatch && onlineLobby?.isRankedMatch);
 
   const [showReplay, setShowReplay] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | 'reset' | 'surrender' | null>(null);
   const [tab, setTab] = useState<
     'audio' | 'video' | 'controls' | 'accessibility' | 'cosmetics' | 'language' | 'combatLog'
   >('audio');
   const [reservedKey, setReservedKey] = useState(false);
   const [rebindingAction, setRebindingAction] = useState<KeyAction | null>(null);
   const cosmetics = getEffectiveCosmetics(trainerProfile);
-  const combatLog = hud?.combatLog ?? [];
+
 
   useMenuGamepadNav(open && !rebindingAction, onClose);
 
@@ -163,6 +164,78 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
     onClose();
   };
 
+  const english = language === 'en';
+  const actions = (
+    <footer className="modal-actions pause-actions">
+      {inMatch && (
+        <>
+          {!inOnlineMatch && replay && shooter && team && (
+            <button type="button" onClick={() => setShowReplay(true)}>
+              <Film /> {english ? 'Last shot' : 'Último disparo'}
+            </button>
+          )}
+          {!inOnlineMatch && (
+            <button type="button" onClick={() => setPhotoMode(true)}>
+              <Camera /> {english ? 'Photo mode' : 'Modo Foto'}
+            </button>
+          )}
+          <button type="button" onClick={() => {
+            handleClose();
+            setTypeChartOpen(true);
+          }}>
+            <BookOpen /> Pokédex
+          </button>
+          {inOnlineMatch ? (
+            <button type="button" onClick={() => setConfirmAction('surrender')}>
+              <Flag /> {english ? 'Surrender' : 'Rendición'}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setConfirmAction('restart')}>
+              <RotateCcw /> {english ? 'Restart' : 'Reiniciar'}
+            </button>
+          )}
+          <button type="button" className="leave-match" onClick={() => setConfirmAction('menu')}>
+            <Home /> {english ? 'Menu' : 'Menú'}
+          </button>
+        </>
+      )}
+      <button type="button" className="arcade-primary" onClick={handleClose}>
+        <Play /> {inMatch ? tr('settings.resume', language) : tr('settings.done', language)}
+      </button>
+    </footer>
+  );
+
+  const confirmations = {
+    reset: english ? 'Reset all settings, key bindings and favorites?' : '¿Restablecer todos los ajustes, las teclas y los favoritos?',
+    restart: english ? 'Restart this match from turn one?' : '¿Reiniciar esta partida desde el primer turno?',
+    surrender: english ? 'Vote to surrender this match?' : '¿Votar por la rendición de tu equipo?',
+    menu: isRankedOnline
+      ? english ? 'Leaving a ranked match counts as a loss and costs rating. Leave?' : 'Abandonar cuenta como derrota y penaliza tu ELO. ¿Salir?'
+      : inOnlineMatch
+        ? english ? 'The CPU will take over your turn. Leave?' : 'La CPU jugará en tu lugar. ¿Salir de la partida?'
+        : english ? 'Leave this match and return to the menu?' : '¿Abandonar el combate y volver al menú?',
+  };
+  const confirm = async () => {
+    setConfirmAction(null);
+    switch (confirmAction) {
+      case 'reset':
+        setRebindingAction(null);
+        resetSettingsToDefaults();
+        break;
+      case 'surrender':
+        voteSurrender();
+        handleClose();
+        break;
+      case 'restart':
+        restartSameSeed();
+        break;
+      case 'menu':
+        if (inOnlineMatch) await leaveOnlineSession();
+        returnToMenu();
+        break;
+    }
+  };
+
   const settings = (
     <ModalDialog
       open={open}
@@ -174,19 +247,16 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
             : tr('settings.pauseTitle', language)
           : tr('settings.title', language)
       }
-      subtitle={
-        inMatch
-          ? inOnlineMatch
-            ? 'La partida online sigue corriendo en el servidor mientras ajustas tus opciones.'
-            : 'Audio, accesibilidad, controles reasignables y Modo Foto.'
-          : 'Configura audio, accesibilidad, mando y teclas.'
-      }
-      maxWidthClass="max-w-2xl"
+      subtitle={inMatch && inOnlineMatch
+        ? english ? 'The online match is still running.' : 'La partida online sigue en marcha.'
+        : undefined}
+      panorama={inMatch ? biome : undefined}
+      maxWidthClass="max-w-3xl"
+      footer={actions}
     >
       <div className="space-y-4">
         {/* Section tabs: Audio | Video | Controls | Accessibility | Cosmetics | Language (+ Combat Log in match) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2.5">
-          <div className="flex flex-wrap gap-1.5">
+        <nav className="arcade-tabs pause-tabs" aria-label={tr('settings.title', language)}>
             {[
               { id: 'audio', label: tr('settings.tab.audio', language), icon: Volume2 },
               { id: 'video', label: tr('settings.tab.video', language), icon: Monitor },
@@ -195,13 +265,14 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
               { id: 'cosmetics', label: tr('settings.tab.cosmetics', language), icon: Palette },
               { id: 'language', label: tr('settings.tab.language', language), icon: Globe },
               ...(inMatch
-                ? [{ id: 'combatLog', label: `${tr('settings.tab.combatLog', language)} (${combatLog.length})`, icon: ScrollText }]
+                ? [{ id: 'combatLog', label: `${tr('settings.tab.combatLog', language)} (${(combatLog?.length ?? 0)})`, icon: ScrollText }]
                 : []),
             ].map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
+                  aria-pressed={tab === item.id}
                   type="button"
                   data-own-sound
                   onClick={() => {
@@ -220,15 +291,7 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
                 </button>
               );
             })}
-          </div>
-          <button
-            type="button"
-            onClick={resetSettingsToDefaults}
-            className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-rose-700/80 text-[0.6875rem] font-extrabold text-slate-300 hover:text-white border border-slate-700 cursor-pointer"
-          >
-            {tr('settings.resetDefaults', language)}
-          </button>
-        </div>
+        </nav>
 
         {tab === 'audio' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
@@ -457,12 +520,12 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
 
         {tab === 'combatLog' && inMatch && (
           <div className="bg-slate-800/70 p-3.5 rounded-2xl border border-slate-700 max-h-64 overflow-y-auto custom-scroll space-y-1.5">
-            {combatLog.length === 0 ? (
+            {(combatLog?.length ?? 0) === 0 ? (
               <p className="text-xs text-slate-400 text-center py-6">
                 {tr('settings.combatLogEmpty', language)}
               </p>
             ) : (
-              combatLog.map((entry) => (
+              combatLog?.map((entry) => (
                 <div
                   key={entry.id}
                   className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/70 text-xs"
@@ -763,117 +826,9 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
           </div>
         )}
 
-        {/* Destructive Action Confirmation Banner */}
-        {inMatch && confirmAction && (
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-rose-950/80 border-2 border-rose-500">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-rose-100">
-              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" aria-hidden="true" />
-              {confirmAction === 'restart'
-                ? '¿Seguro que quieres reiniciar la partida desde el turno 1?'
-                : isRankedOnline
-                  ? 'Abandonar una partida RANKED cuenta como derrota automática y penaliza tu ELO. ¿Salir?'
-                  : inOnlineMatch
-                    ? 'Abandonar la partida online deja a la CPU en tu lugar. ¿Seguro que quieres salir?'
-                    : '¿Seguro que quieres abandonar el combate y volver al menú?'}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setConfirmAction(null)}
-                className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const act = confirmAction;
-                  setConfirmAction(null);
-                  if (act === 'restart') restartSameSeed();
-                  else {
-                    if (inOnlineMatch) await leaveOnlineSession();
-                    returnToMenu();
-                  }
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
-              >
-                Sí, confirmar
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-          {inMatch && (
-            <>
-              {!inOnlineMatch && replay && shooter && team && (
-                <button
-                  type="button"
-                  onClick={() => setShowReplay(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-300 hover:bg-teal-200 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
-                >
-                  <Film className="w-4 h-4" aria-hidden="true" /> Último disparo
-                </button>
-              )}
-              {!inOnlineMatch && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoMode(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
-                >
-                  <Camera className="w-4 h-4" aria-hidden="true" /> Modo Foto
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  handleClose();
-                  setTypeChartOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4" aria-hidden="true" /> Pokédex & Tipos
-              </button>
-              {inOnlineMatch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    voteSurrender();
-                    handleClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
-                >
-                  <Flag className="w-4 h-4" aria-hidden="true" /> Rendición
-                </button>
-              )}
-              {!inOnlineMatch && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction('restart')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-extrabold text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" /> Reiniciar
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setConfirmAction('menu')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 font-extrabold text-xs sm:text-sm text-white comic-border-sm cursor-pointer"
-              >
-                <Home className="w-4 h-4" aria-hidden="true" /> Menú
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={handleClose}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 font-black text-xs sm:text-sm text-slate-950 comic-border-sm cursor-pointer"
-          >
-            <Play className="w-4 h-4" aria-hidden="true" /> {inMatch ? tr('settings.resume', language) : tr('settings.done', language)}
-          </button>
-        </div>
+        <button type="button" className="pause-reset" onClick={() => setConfirmAction('reset')}>
+          <RotateCcw size={14} /> {tr('settings.resetDefaults', language)}
+        </button>
       </div>
     </ModalDialog>
   );
@@ -881,6 +836,17 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   return (
     <>
       {settings}
+      {confirmAction && (
+        <ConfirmDialog
+          open
+          title={english ? 'Confirm action' : 'Confirmar acción'}
+          message={confirmations[confirmAction]}
+          cancelLabel={english ? 'Cancel' : 'Cancelar'}
+          confirmLabel={english ? 'Confirm' : 'Sí, confirmar'}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => void confirm()}
+        />
+      )}
       {showReplay && inMatch && !inOnlineMatch && replay && shooter && team && (
         <Suspense fallback={<span role="status">Cargando…</span>}>
           <ShotReplayModal

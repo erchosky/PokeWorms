@@ -5,6 +5,7 @@ import { startStoryGuardianSync } from './store/storyGuardianSync';
 import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
+import { normalizeJoinCode } from './store/online/matchmakingActions';
 import { useOnlineStore } from './store/useOnlineStore';
 import { MainMenu } from './ui/MainMenu';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
@@ -37,6 +38,7 @@ const TypeChartModal = lazyWithPreload(() =>
 );
 
 export default function App() {
+  const [resultsCaption, setResultsCaption] = useState<HTMLDivElement | null>(null);
   const quality = useGameStore((s) => s.particleQuality);
   const screen = useGameStore((s) => s.screen);
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
@@ -89,8 +91,8 @@ export default function App() {
   } | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const roomCode = params.get('sala')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const partyCode = params.get('grupo')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const roomCode = normalizeJoinCode(params.get('sala') ?? '');
+      const partyCode = normalizeJoinCode(params.get('grupo') ?? '');
       if (partyCode) return { kind: 'party', code: partyCode };
       if (roomCode) return { kind: 'room', code: roomCode };
     } catch {
@@ -103,7 +105,9 @@ export default function App() {
   useEffect(() => {
     if (!pendingInviteLink) return;
     try {
-      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('sala');
+      cleanUrl.searchParams.delete('grupo');
       window.history.replaceState({}, '', cleanUrl);
     } catch {
       // ignore invalid URL environments
@@ -160,7 +164,7 @@ export default function App() {
           {screen === 'story' && <StoryScreen />}
           {screen === 'playing' && <MatchView />}
           {screen === 'victory' && lastSummary && (
-            <VictoryScreen summary={lastSummary} />
+            <VictoryScreen summary={lastSummary} captionRef={setResultsCaption} />
           )}
         </Suspense>
 
@@ -235,7 +239,7 @@ export default function App() {
         )}
 
         <ToastContainer />
-        <GamemasterOverlay />
+        <GamemasterOverlay resultsCaption={resultsCaption} />
         <RotateDeviceOverlay />
       </main>
     </ErrorBoundary>

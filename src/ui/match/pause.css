@@ -1,0 +1,40 @@
+.pause-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding-bottom: .2rem;
+}
+.pause-tabs button { flex: 1 0 auto; justify-content: center; }
+.pause-actions { display: flex; justify-content: flex-end; gap: .42rem; }
+.pause-actions button, .pause-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .32rem;
+  cursor: pointer;
+  font-size: .79rem;
+  font-weight: 900;
+  border-radius: .65rem;
+  padding: .5rem .68rem;
+  min-height: 2.5rem;
+}
+.pause-actions button { background: #223f71; box-shadow: inset 0 1px #ffffff30, 0 2px var(--ink); }
+.pause-actions .leave-match { background: #742d49; }
+.pause-actions .arcade-primary { flex: 1 0 auto; max-width: 12rem; }
+.pause-actions svg { width: 1rem; height: 1rem; color: #97e9ff; }
+.pause-actions .arcade-primary svg { color: inherit; fill: currentColor; }
+.pause-actions .leave-match svg { color: #ffcfcc; }
+.pause-reset { color: #bfd1ea; font-size: .75rem; }
+.pause-actions button:hover, .pause-reset:hover { filter: brightness(1.2); }
+@media (pointer: coarse) {
+  .pause-actions button, .pause-tabs button { min-height: 44px; }
+}
+@media (max-height: 520px) {
+  .pause-tabs button, .pause-actions button { padding-inline: .5rem; font-size: .74rem; }
+  .pause-tabs, .pause-actions { gap: .3rem; }
+  .pause-tabs button:not([aria-pressed=true]) svg { display: none; }
+}
+@media (max-width: 700px) {
+  .pause-actions button:not(.arcade-primary) svg, .pause-tabs button svg { display: none; }
+  .pause-actions button { flex: 1 0 auto; }
+}

@@ -18,7 +18,7 @@ export function AccountMenuChip({ onOpen, language }: { onOpen: () => void; lang
       <button
         type="button"
         onClick={onOpen}
-        className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-sky-400/40 hover:border-sky-300/80 text-left cursor-pointer transition-colors"
+        className="trainer-account w-full flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-sky-400/40 hover:border-sky-300/80 text-left cursor-pointer transition-colors"
       >
         <UserRound className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
         <span className="min-w-0 leading-tight">
@@ -42,7 +42,7 @@ export function AccountMenuChip({ onOpen, language }: { onOpen: () => void; lang
     <button
       type="button"
       onClick={onOpen}
-      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-white/10 hover:border-white/25 text-left cursor-pointer transition-colors"
+      className="trainer-account w-full flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-white/10 hover:border-white/25 text-left cursor-pointer transition-colors"
       title={es ? 'Ver mi perfil y mi cuenta' : 'My profile and account'}
     >
       {cloud.state === 'syncing' ? (

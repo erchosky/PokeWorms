@@ -86,7 +86,7 @@ export function MatchSetup() {
   const unlockedOffline = getUnlockedOfflineSkins(trainerProfile);
   const savedPresets = trainerProfile.savedTeamPresets ?? [];
 
-  const [selectedSlot, setSelectedSlot] = useState<{
+  const [requestedSlot, setSelectedSlot] = useState<{
     teamIdx: number;
     memberIdx: number;
   }>({ teamIdx: 0, memberIdx: 0 });
@@ -113,20 +113,17 @@ export function MatchSetup() {
   const setupIssues = getSetupIssues(setupConfig, unlockedOffline);
   const canStart = setupIssues.length === 0;
 
-  const activeTeam =
-    setupConfig.teams[selectedSlot.teamIdx] ?? setupConfig.teams[0];
-  const activeMember =
-    activeTeam?.members[selectedSlot.memberIdx] ?? activeTeam?.members[0];
+  // A preset or a smaller team can remove the slot being edited. The preview,
+  // preset actions and the actual assignment must all use the same surviving slot.
+  const teamIdx = Math.min(requestedSlot.teamIdx, setupConfig.teams.length - 1);
+  const activeTeam = setupConfig.teams[teamIdx];
+  const memberIdx = Math.min(requestedSlot.memberIdx, activeTeam.members.length - 1);
+  const activeMember = activeTeam.members[memberIdx];
 
   const handleAssignSkin = (skinId: PokemonSkinId) => {
     soundEngine.playUi('pick_worm');
     soundEngine.playCry(skinId);
-    const tIdx = Math.min(selectedSlot.teamIdx, setupConfig.teams.length - 1);
-    const mIdx = Math.min(
-      selectedSlot.memberIdx,
-      setupConfig.teams[tIdx].members.length - 1,
-    );
-    setTeamMember(tIdx, mIdx, { skinId });
+    setTeamMember(teamIdx, memberIdx, { skinId });
   };
 
   const advancedSummary = [
@@ -141,10 +138,10 @@ export function MatchSetup() {
 
   return (
     <div style={{ '--arena': `url("${getPublicAssetUrl(panoramaPath(setupConfig.biome))}")` } as React.CSSProperties}
-      className="arcade-screen draft-room w-full h-full overflow-y-auto overscroll-contain custom-scroll safe-screen">
-      <div className="max-w-7xl mx-auto space-y-5">
+      className="arcade-screen draft-room w-full h-full overflow-y-auto overscroll-contain custom-scroll safe-screen safe-screen-tight-y">
+      <div className="max-w-7xl mx-auto space-y-5 short:space-y-3">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <header className="draft-heading flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -156,14 +153,33 @@ export function MatchSetup() {
             </button>
             <div>
               <h1 className="text-2xl sm:text-3xl font-black text-amber-300 comic-outline-sm">
-                Sala de Draft & Reglas
+                Partida personalizada
               </h1>
-              <p className="text-xs sm:text-sm text-slate-300">
-                Configura equipos (Local Hotseat o vs CPU), elige tus Poké-Worms y el campo de batalla
+              <p className="text-xs sm:text-sm text-slate-300 font-bold short:hidden">
+                {setupConfig.teams.length} equipos de {setupConfig.teams[0].members.length} · {BIOMES.find((b) => b.id === setupConfig.biome)?.name} · {TOPOGRAPHIES.find((t) => t.id === setupConfig.topography)?.name}
               </p>
             </div>
           </div>
 
+          <nav aria-label="Configuración de partida" className="draft-nav arcade-tabs flex gap-1.5">
+            {[
+              ['teams', 'Equipos'], ['roster', 'Gusanos'], ['map', 'Mapa'], ['rules', 'Reglas'],
+            ].map(([section, label]) => (
+              <button
+                key={section}
+                type="button"
+                aria-controls={`draft-${section}`}
+                onClick={() => {
+                  const panel = document.getElementById(`draft-${section}`);
+                  panel?.scrollIntoView({ block: 'start' });
+                  panel?.focus({ preventScroll: true });
+                }}
+                className="px-3 text-xs font-black cursor-pointer"
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
           <div className="flex flex-col items-end gap-1.5">
             <button
               type="button"
@@ -182,24 +198,24 @@ export function MatchSetup() {
             >
               <Swords className="w-5 h-5" /> ¡A COMBATIR!
             </button>
-            {!canStart && (
-              <ul id="setup-issues" role="alert" className="text-right text-[0.6875rem] font-bold text-rose-300 space-y-0.5">
-                {setupIssues.map((issue) => (
-                  <li key={`${issue.teamIdx}-${issue.kind}`} className="inline-flex items-center gap-1">
-                    <TriangleAlert className="w-3 h-3 shrink-0" aria-hidden="true" /> {issue.message}
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
-        </div>
+          {!canStart && (
+            <ul id="setup-issues" role="alert" className="flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] font-bold text-rose-200">
+              {setupIssues.map((issue) => (
+                <li key={`${issue.teamIdx}-${issue.kind}`} className="inline-flex items-center gap-1">
+                  <TriangleAlert className="w-3 h-3 shrink-0" aria-hidden="true" /> {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </header>
 
         {/* Main 2-column layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* LEFT: Teams & Roster (7 cols) */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="lg:col-span-7 space-y-4 min-w-0">
             {/* Team Count & Size controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 p-3.5 rounded-2xl comic-border">
+            <div id="draft-teams" tabIndex={-1} className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 p-3.5 rounded-2xl comic-border">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-amber-400" />
                 <span className="text-xs font-black uppercase text-slate-300">
@@ -209,6 +225,7 @@ export function MatchSetup() {
                   <button
                     key={n}
                     type="button"
+                    aria-pressed={setupConfig.teams.length === n}
                     onClick={() => setTeamCount(n)}
                     className={`w-8 h-8 rounded-lg font-black text-sm cursor-pointer ${
                       setupConfig.teams.length === n
@@ -229,6 +246,7 @@ export function MatchSetup() {
                   <button
                     key={n}
                     type="button"
+                    aria-pressed={setupConfig.teams[0].members.length === n}
                     onClick={() => setTeamSize(n)}
                     className={`w-8 h-8 rounded-lg font-black text-sm cursor-pointer ${
                       setupConfig.teams[0].members.length === n
@@ -243,7 +261,7 @@ export function MatchSetup() {
             </div>
 
             {/* Team Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="draft-teams grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {setupConfig.teams.map((team, tIdx) => (
                 <div
                   key={team.id}
@@ -272,13 +290,14 @@ export function MatchSetup() {
                   </div>
 
                   {/* Color & Controller row */}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="draft-controls flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1">
                       {TEAM_PALETTE.map((col) => (
                         <button
                           key={col}
                           type="button"
                           onClick={() => updateTeam(tIdx, { color: col })}
+                          aria-pressed={team.color === col}
                           aria-label={`Color ${col}`}
                           className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
                             team.color === col
@@ -332,8 +351,8 @@ export function MatchSetup() {
                   <div className="space-y-1.5">
                     {team.members.map((member, mIdx) => {
                       const isSel =
-                        selectedSlot.teamIdx === tIdx &&
-                        selectedSlot.memberIdx === mIdx;
+                        teamIdx === tIdx &&
+                        memberIdx === mIdx;
                       const skin = POKEMON_SKINS.find(
                         (s) => s.id === member.skinId,
                       )!;
@@ -342,11 +361,12 @@ export function MatchSetup() {
                         <div
                           key={mIdx}
                           role="button"
+                          aria-pressed={isSel}
                           tabIndex={0}
-                          onClick={() =>
-                            setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx })
-                          }
+                          onFocus={() => setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx })}
+                          onClick={() => setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx })}
                           onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
                               setSelectedSlot({ teamIdx: tIdx, memberIdx: mIdx });
@@ -363,13 +383,6 @@ export function MatchSetup() {
                             type="text"
                             value={member.name}
                             maxLength={14}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedSlot({
-                                teamIdx: tIdx,
-                                memberIdx: mIdx,
-                              });
-                            }}
                             onChange={(e) =>
                               setTeamMember(tIdx, mIdx, {
                                 name: e.target.value,
@@ -396,7 +409,6 @@ export function MatchSetup() {
                             />
                             <select
                               value={member.heldItem ?? 'none'}
-                              onClick={(e) => e.stopPropagation()}
                               onChange={(e) =>
                                 setTeamMember(tIdx, mIdx, {
                                   heldItem: e.target.value as HeldItemId,
@@ -420,13 +432,13 @@ export function MatchSetup() {
               ))}
             </div>
 
-            {/* 40 Poké-Worms Visual Draft Picker with Role Filters */}
-            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3">
+            {/* Poké-Worms Visual Draft Picker with Role Filters */}
+            <div id="draft-roster" tabIndex={-1} className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-black uppercase text-amber-300">
                   Selector ({POKEMON_SKINS.length} Poké-Worms) — Editando:{' '}
                   <span style={{ color: activeTeam?.color }}>
-                    {activeTeam?.name} #{selectedSlot.memberIdx + 1}
+                    {activeTeam?.name} #{memberIdx + 1}
                   </span>
                 </h2>
                 <div className="flex items-center gap-2 text-[0.6875rem] font-bold">
@@ -465,7 +477,7 @@ export function MatchSetup() {
                 <button
                   type="button"
                   onClick={() => {
-                    saveTeamPreset(presetName || activeTeam?.name || 'Mi Equipo', selectedSlot.teamIdx);
+                    saveTeamPreset(presetName || activeTeam?.name || 'Mi Equipo', teamIdx);
                     setPresetName('');
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
@@ -476,7 +488,7 @@ export function MatchSetup() {
                   <div key={p.id} className="inline-flex items-center rounded-lg bg-slate-800 border border-slate-700 overflow-hidden">
                     <button
                       type="button"
-                      onClick={() => loadTeamPreset(p.id, selectedSlot.teamIdx)}
+                      onClick={() => loadTeamPreset(p.id, teamIdx)}
                       className="px-2 py-1 text-xs font-black text-amber-200 hover:bg-slate-700 cursor-pointer"
                       title={`Cargar ${p.name} en ${activeTeam?.name}`}
                     >
@@ -678,8 +690,8 @@ export function MatchSetup() {
           </div>
 
           {/* RIGHT: Biome, Topography, Seed & Rules (5 cols) */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-4">
+          <div className="lg:col-span-5 space-y-4 min-w-0">
+            <div id="draft-map" tabIndex={-1} className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-4">
               <div className="flex items-center gap-2">
                 <MapIcon className="w-5 h-5 text-emerald-400" />
                 <h2 className="text-base font-black text-white">
@@ -719,62 +731,45 @@ export function MatchSetup() {
                 })}
               </div>
 
-              {/* Topography */}
               <div>
-                <span className="text-xs font-black uppercase text-slate-400 block mb-2">
-                  Topografía del Terreno
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-xs font-black uppercase tracking-wide text-sky-200">Relieve</h3>
+                  <span className="text-xs font-bold text-slate-300 tabular-nums">Semilla {setupConfig.seed}</span>
+                </div>
+                <div className="terrain-options">
                   {TOPOGRAPHIES.map((top) => (
                     <button
                       key={top.id}
-                      aria-pressed={setupConfig.topography === top.id}
                       type="button"
+                      aria-pressed={setupConfig.topography === top.id}
                       onClick={() => setTopography(top.id)}
-                      className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
-                        setupConfig.topography === top.id
-                          ? 'bg-amber-400/20 border-amber-400 text-white'
-                          : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
-                      }`}
+                      title={top.description}
                     >
-                      <span className="font-black text-xs block">{top.name}</span>
-                      <span className="text-[0.625rem] text-slate-400 leading-tight block mt-0.5">
-                        {top.description}
-                      </span>
+                      <MapPreviewCanvas gallery biome={setupConfig.biome} topography={top.id}
+                        seed={setupConfig.seed} width={176} height={78} />
+                      {top.name}
+                      {setupConfig.topography === top.id && <Check aria-hidden />}
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="flex items-center gap-3 bg-slate-950/60 p-2 rounded-xl">
-                <MapPreviewCanvas
-                  biome={setupConfig.biome}
-                  topography={setupConfig.topography}
-                  seed={setupConfig.seed}
-                  width={360}
-                  height={165}
-                  className="w-1/2 h-auto"
-                />
-                <div className="min-w-0" aria-live="polite">
-                  <strong className="block text-amber-300 text-sm">
-                    {TOPOGRAPHIES.find((t) => t.id === setupConfig.topography)?.name}
-                  </strong>
-                  <span className="text-xs text-slate-300 break-words">Semilla {setupConfig.seed}</span>
-                </div>
+                <p className="terrain-detail" aria-live="polite">
+                  {TOPOGRAPHIES.find(t => t.id === setupConfig.topography)?.description}
+                </p>
               </div>
 
               {showAdvanced && (
               <>
               {/* Seed */}
               <div>
-                <label className="text-xs font-black uppercase text-slate-400 block mb-1.5">
-                  Semilla Determinista del Mapa
+                <label htmlFor="draft-seed" className="text-xs font-black uppercase text-slate-400 block mb-1.5">
+                  Semilla del mapa
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     inputMode="numeric"
                     pattern="[0-9]*"
+                    id="draft-seed"
                     value={seedText}
                     onChange={(e) => {
                       const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 9);
@@ -802,10 +797,10 @@ export function MatchSetup() {
             </div>
 
             {/* Rules Box + Scheme Presets & Custom Scheme Saver */}
-            <div className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3.5">
+            <div id="draft-rules" tabIndex={-1} className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-black text-white">
-                  Modos (Schemes) & Reglas
+                  Modos y reglas
                 </h2>
                 {allCpu && (
                   <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/40 text-[0.6875rem] font-black">

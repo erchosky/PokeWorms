@@ -19,6 +19,7 @@ import type { StoryBetId, StoryLevelId } from '../../data/story/storyTypes';
 import { useGameStore } from '../../store/useGameStore';
 import { autoFullscreenOnTouch } from '../fullscreen';
 import { ModalDialog } from '../ModalDialog';
+import { getPublicAssetUrl } from '../../renderer/AssetLoader';
 import { WormPreviewCanvas } from '../WormPreviewCanvas';
 
 /** Gloomworm's rules card: shown before every story level (and with the hint after two defeats). */
@@ -59,6 +60,22 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
       subtitle={level.tagline}
       panorama={level.biome}
       maxWidthClass="max-w-3xl"
+      footer={(
+        <div className="modal-actions flex items-center justify-end gap-2">
+          <button type="button" className="story-btn story-btn-ghost" onClick={onClose}>Volver</button>
+          <button
+            type="button"
+            autoFocus
+            className="story-btn story-btn-primary text-lg short:text-base px-6"
+            onClick={() => {
+              autoFullscreenOnTouch();
+              startStoryLevel(levelId, picked, relaxed);
+            }}
+          >
+            <Play className="w-5 h-5 fill-current" aria-hidden="true" /> ¡A jugar!
+          </button>
+        </div>
+      )}
     >
       <div className="flex flex-col gap-3 short:gap-2 text-slate-100">
         {/* Gloomworm's two lines */}
@@ -163,6 +180,7 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
             const pct = Math.round((m.wounded ? 0.35 : m.hpFrac) * 100);
             return (
               <span key={m.skinId} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold">
+                <img alt="" className="w-8 h-8 object-contain -scale-x-100" src={getPublicAssetUrl(`sprites/worms/${m.skinId}.webp`)} />
                 {m.name}
                 <span className={pct > 60 ? 'text-emerald-300' : pct > 30 ? 'text-amber-300' : 'text-rose-300'}>{pct}%</span>
               </span>
@@ -224,21 +242,6 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
             )}
           </section>
         )}
-
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" className="story-btn story-btn-ghost" onClick={onClose}>Volver</button>
-          <button
-            type="button"
-            autoFocus
-            className="story-btn story-btn-primary text-lg short:text-base px-6"
-            onClick={() => {
-              autoFullscreenOnTouch();
-              startStoryLevel(levelId, picked, relaxed);
-            }}
-          >
-            <Play className="w-5 h-5 fill-current" aria-hidden="true" /> ¡A jugar!
-          </button>
-        </div>
       </div>
     </ModalDialog>
   );

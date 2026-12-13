@@ -1,4 +1,4 @@
-import { HdSprites } from '../renderer/hdSprites';
+import { drawPodium } from '../renderer/podium';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Award, Crosshair, FastForward, Film, Home, Play, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
@@ -8,8 +8,8 @@ import { MatchSummary } from '../engine/types';
 import { tr } from '../i18n';
 import { getLoadedOnlineClient } from '../net/onlineRuntime';
 import { getNextRankTierForElo } from '../net/protocol';
-import { assetLoader, getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
-import { WormRenderer } from '../renderer/WormRenderer';
+import { getPublicAssetUrl, panoramaPath } from '../renderer/AssetLoader';
+import { recordPodium } from './match/recordPodium';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { useShotReplayStore } from '../store/useShotReplayStore';
@@ -55,9 +55,10 @@ function TrainerProgress({ reward }: { reward: MatchProgressionReward }) {
 
 interface VictoryScreenProps {
   summary: MatchSummary;
+  captionRef: (element: HTMLDivElement | null) => void;
 }
 
-export function VictoryScreen({ summary }: VictoryScreenProps) {
+export function VictoryScreen({ summary, captionRef }: VictoryScreenProps) {
   const podiumRef = useRef<HTMLCanvasElement | null>(null);
   const rematch = useGameStore((s) => s.rematch);
   const setScreen = useGameStore((s) => s.setScreen);
@@ -69,7 +70,8 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const inOnlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const [exportingClip, setExportingClip] = useState(false);
-  const [skipAnim, setSkipAnim] = useState(false);
+  const [skipAnim, setSkipAnim] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+  const [exportFailed, setExportFailed] = useState(false);
   const shotReplay = useShotReplayStore((s) => s.lastShotReplay);
   const [replayOpen, setReplayOpen] = useState(false);
 
@@ -77,52 +79,27 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   // Use the D-pad + A on the "Menú" button instead.
   useMenuGamepadNav(true);
 
+  const biome = activeMatchConfig?.biome;
+  const cancelExport = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (podiumRef.current) return drawPodium(podiumRef.current, summary, biome, ultra, skipAnim);
+  }, [summary, biome, ultra, skipAnim]);
+  useEffect(() => () => cancelExport.current?.(), []);
+
   const handleExportHighlightClip = () => {
-    const canvas = podiumRef.current;
-    if (!canvas || exportingClip) return;
-    if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
-      const preferredMime =
-        typeof MediaRecorder.isTypeSupported === 'function'
-          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
-              MediaRecorder.isTypeSupported(m),
-            )
-          : 'video/webm';
-      if (preferredMime) {
-        setExportingClip(true);
-        try {
-          const stream = canvas.captureStream(30);
-          const rec = new MediaRecorder(stream, { mimeType: preferredMime });
-          const chunks: BlobPart[] = [];
-          rec.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-          };
-          rec.onstop = () => {
-            const blob = new Blob(chunks, { type: preferredMime });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `pokeworms-victoria-${Date.now()}.webm`;
-            a.click();
-            // Delay revoke so Firefox/Safari finish reading the blob URL before cleanup
-            window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-            setExportingClip(false);
-          };
-          rec.start();
-          window.setTimeout(() => {
-            if (rec.state === 'recording') rec.stop();
-          }, 2500);
-          return;
-        } catch {
-          setExportingClip(false);
-        }
-      }
-    }
-    // PNG fallback when MediaRecorder is unavailable
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = `pokeworms-victoria-${Date.now()}.png`;
-    a.click();
+    if (!podiumRef.current || exportingClip) return;
+    setExportFailed(false);
+    setExportingClip(true);
+    cancelExport.current = recordPodium(
+      podiumRef.current,
+      canvas => drawPodium(canvas, summary, biome, ultra, false),
+      ok => {
+        setExportingClip(false);
+        setExportFailed(!ok);
+      },
+    );
   };
+
   const lobby = useOnlineStore((s) => s.lobby);
   const playerId = useOnlineStore((s) => s.playerId);
   const lastRankingDeltas = useOnlineStore((s) => s.lastRankingDeltas);
@@ -154,148 +131,6 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
   const connectedCount =
     lobby?.players.filter((p) => p.connected).length ?? 0;
 
-  // Animated podium Canvas with celebrating winning Poké-Worms & frame-rate-independent confetti!
-  useEffect(() => {
-    const canvas = podiumRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
-
-    const portraits = ultra ? new HdSprites() : undefined;
-    const w = 680;
-    const h = 210;
-    const dpr = ultra ? 2 : Math.min(1.5, window.devicePixelRatio || 1);
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-
-    const confetti = Array.from({ length: 42 }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vy: 35 + Math.random() * 55,
-      vx: (Math.random() - 0.5) * 30,
-      size: 4 + Math.random() * 5,
-      color: ['#FACC15', '#EF4444', '#38BDF8', '#4ADE80', '#E879F9'][
-        Math.floor(Math.random() * 5)
-      ],
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    const podium = ctx.createLinearGradient(0, 150, 0, 198);
-    podium.addColorStop(0, '#fff3a0');
-    podium.addColorStop(.24, '#facc15');
-    podium.addColorStop(.28, '#a8471a');
-    podium.addColorStop(.37, '#8a331b');
-    podium.addColorStop(1, '#43152f');
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#0F172A');
-    grad.addColorStop(1, '#1E1B4B');
-    const cone = ctx.createRadialGradient(w * 0.5, 20, 10, w * 0.5, 130, 260);
-    cone.addColorStop(0, 'rgba(250, 204, 21, 0.25)');
-    cone.addColorStop(1, 'rgba(250, 204, 21, 0)');
-
-    let rafId = 0;
-    const start = performance.now();
-    let last = start;
-
-    const draw = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-      last = now;
-      const t = (now - start) / 1000;
-
-      if (!document.hidden) {
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-        if (activeMatchConfig) {
-          const sky = assetLoader.getBiomeBackgroundLayer(activeMatchConfig.biome, 'sky');
-          if (sky) {
-            ctx.globalAlpha = .68;
-            ctx.drawImage(sky, 0, -60, w, w / 2);
-            ctx.globalAlpha = 1;
-          }
-        }
-        ctx.fillStyle = cone;
-        ctx.fillRect(0, 0, w, h);
-
-        for (let i = 0; i < confetti.length; i++) {
-          const c = confetti[i];
-          c.y = (c.y + c.vy * dt) % h;
-          c.x = (c.x + c.vx * dt + w) % w;
-          const flutter = Math.max(1.5, Math.abs(Math.cos(t * 5 + c.phase)) * c.size);
-          ctx.fillStyle = c.color;
-          ctx.fillRect(c.x - c.size * 0.5, c.y - flutter * 0.25, c.size, flutter * 0.5);
-        }
-
-        ctx.fillStyle = podium;
-        ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(w * 0.14, 150, w * 0.72, 48, 12);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffd856';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(w * .14 + 4, 154, w * .72 - 8, 40, 8);
-        ctx.stroke();
-        ctx.fillStyle = '#ffe476';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 19px system-ui, sans-serif';
-        ctx.fillText('★   ★   ★', w / 2, 187);
-        ctx.fillRect(w * .18, 179, w * .21, 2);
-        ctx.fillRect(w * .61, 179, w * .21, 2);
-
-        portraits?.beginFrame();
-        const survivors = summary.survivorSkins;
-        if (survivors.length > 0) {
-          const spacing = Math.min(110, (w * 0.6) / Math.max(1, survivors.length));
-          const startX = w * 0.5 - ((survivors.length - 1) * spacing) / 2;
-          survivors.forEach((s, idx) => {
-            WormRenderer.drawWorm(ctx, {
-              x: startX + idx * spacing,
-              y: 119,
-              facing: idx % 2 === 0 ? 1 : -1,
-              aimAngle: 0.3,
-              skinId: s.skinId,
-              hdSprite: portraits?.get(s.skinId, false, false),
-              animState: 'victory',
-              walkCycle: 0,
-              slopeAngle: 0,
-              hp: 100,
-              maxHp: 100,
-              isCharging: false,
-              airSpinAngle: 0,
-              time: t + idx * 0.35,
-              scale: Math.min(2.15, spacing / 45),
-              teamColor: summary.winnerColor ?? '#FACC15',
-              name: s.name,
-              showOverhead: false,
-            });
-          });
-        } else {
-          ctx.font = '900 22px ui-rounded, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#F8FAFC';
-          ctx.fillText('¡Nadie sobrevivió al apocalipsis!', w * 0.5, 118);
-        }
-
-        ctx.restore();
-      }
-      if (t < 20) {
-        rafId = requestAnimationFrame(draw);
-      }
-    };
-
-    rafId = requestAnimationFrame(draw);
-    return () => {
-      cancelAnimationFrame(rafId);
-      portraits?.clear();
-    };
-  }, [summary, activeMatchConfig, ultra]);
-
   // Compute ELO progress bar toward next rank tier
   const eloProgress = myRankingDelta
     ? (() => {
@@ -322,12 +157,13 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
 
   return (
     <div style={activeMatchConfig ? { '--arena': `url("${getPublicAssetUrl(panoramaPath(activeMatchConfig.biome))}")` } as React.CSSProperties : undefined}
-      className="w-full h-full arcade-screen results overflow-y-auto overscroll-contain custom-scroll safe-screen">
+      className="w-full h-full arcade-screen results flex flex-col" data-still={skipAnim || undefined}>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scroll safe-screen safe-screen-tight-y">
       <div className="animate-fade-in-up max-w-5xl mx-auto space-y-5">
         {/* Title Banner */}
         <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase comic-border-sm">
-            <Trophy className="w-4 h-4" aria-hidden="true" /> Fin del Combate · {summary.totalTurns} Turnos
+            <Trophy className="w-4 h-4" aria-hidden="true" /> Fin del combate · {summary.totalTurns} {summary.totalTurns === 1 ? 'turno' : 'turnos'}
           </div>
           <h1
             className="text-4xl sm:text-5xl font-black comic-outline"
@@ -360,8 +196,9 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
         </div>
 
         {/* Animated Podium Canvas + Export Clip Button */}
-        <div className="flex flex-col items-center gap-2">
+        <div className="podium flex flex-col items-center gap-3">
           <canvas
+            aria-label="Podio del combate"
             ref={podiumRef}
             className="w-full max-w-[42.5rem] h-auto rounded-2xl comic-border"
           />
@@ -389,6 +226,8 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
               </button>
             )}
           </div>
+          {exportFailed && <p role="alert">{language === 'en' ? 'Export failed' : 'No se pudo guardar el podio'}</p>}
+          <div className="results-caption empty:hidden" ref={captionRef} />
         </div>
 
         {/* Trainer XP Progression + Shot of the Match Highlight Row */}
@@ -552,7 +391,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
                 <div
                   className="h-full rounded-full transition-[width] duration-1000 ease-out"
                   style={{
-                    width: `${eloBarAnimated ? eloProgress.pctAfter : eloProgress.pctBefore}%`,
+                    width: `${skipAnim || eloBarAnimated ? eloProgress.pctAfter : eloProgress.pctBefore}%`,
                     backgroundColor: myRankingDelta.tier.color,
                   }}
                 />
@@ -675,8 +514,9 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
         {/* Team stats (button to expand, filter players / CPU) */}
         <MatchStatsPanel summary={summary} config={activeMatchConfig} localPlayerId={inOnlineMatch ? playerId : undefined} />
 
-        {/* Navigation Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2 pb-4">
+      </div>
+      </div>
+      <footer className="results-actions flex flex-wrap items-center justify-center gap-3">
           {inOnlineMatch && lobby ? (
             <>
               <button
@@ -750,8 +590,7 @@ export function VictoryScreen({ summary }: VictoryScreenProps) {
               </button>
             </>
           )}
-        </div>
-      </div>
+      </footer>
     </div>
   );
 }

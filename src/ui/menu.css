@@ -76,14 +76,14 @@
   padding: .5rem;
   gap: .85rem;
 }
-.lobby .trainer, .lobby-nav button, .lobby .missions {
+.lobby :is(.trainer, .trainer-account, .missions), .lobby-nav button {
   background: linear-gradient(165deg, #223e6b, #101c41 75%);
   border: 1px solid #7295c8;
   box-shadow: 0 0 0 2px var(--ink), 0 3px var(--ink);
   color: white;
 }
-.lobby .trainer:hover, .lobby-nav button:hover { border-color: #fff4ad; }
-.trainer .text-slate-400, .trainer .text-slate-500, .missions .text-slate-400 { color: #c4daf4; }
+.lobby :is(.trainer, .trainer-account):hover, .lobby-nav button:hover { border-color: #fff4ad; }
+.trainer .text-slate-400, .trainer .text-slate-500, .trainer-account .text-slate-400, .missions .text-slate-400 { color: #c4daf4; }
 .lobby-actions, .lobby-modes { gap: .85rem; }
 .lobby .lobby-play, .lobby-mode {
   position: relative;
@@ -142,7 +142,7 @@
 .lobby-mode:nth-child(2) { background: linear-gradient(115deg,#6724b7, #9345de 65%, #ec98ff); }
 .lobby-mode:nth-child(3) { background: linear-gradient(115deg,#006366, #03967d 65%, #55f593); }
 .lobby-mode strong { font-size: 1.24rem; letter-spacing: .018em; }
-.lobby-mode span span { font-size: .68rem; }
+.lobby-mode span span { font-size: .735rem; text-wrap: balance; }
 .lobby-mode svg { width: 1.55rem; height: 1.55rem; flex-shrink: 0; stroke-width: 2.6; }
 .lobby-mode img {
   position: absolute;
@@ -165,7 +165,24 @@
 .lobby-mode.lobby-story img { top: -14%; }
 .lobby-mode:hover img { transform: scaleX(-1) rotate(0) scale(1.08); }
 .lobby-nav { gap: .5rem; margin-top: .16rem; }
-.lobby-nav button { flex-direction: column; font-size: .65rem; }
+.lobby-nav button { flex-direction: column; min-height: 44px; font-size: .7rem; }
+.lobby .trainer-account { min-height: 44px; }
+.trainer-account > svg { width: 1.65rem; height: 1.65rem; padding: .2rem; background: #04183a88; border: 1px solid #68d2ff80; border-radius: .55rem; }
+.missions > button { min-height: 2.15rem; }
+.missions > button > span { font-size: .69rem; }
+.lobby .lobby-multiplayer {
+  background: linear-gradient(115deg, #ffc846, #ffe58d);
+  border-color: #ffeda6;
+  box-shadow: inset 0 -4px #07133030, var(--rim);
+}
+.lobby .lobby-multiplayer + .lobby-multiplayer {
+  background: linear-gradient(115deg, #4fbfff, #b2ecff);
+  border-color: #bcf6ff;
+}
+.lobby .lobby-multiplayer + .lobby-multiplayer + .lobby-multiplayer {
+  background: linear-gradient(115deg, #47deaa, #bcffd8);
+  border-color: #cdffe4;
+}
 .lobby-nav svg { width: 1.05rem; height: 1.05rem; }
 .lobby button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 @media (min-width: 900px) and (min-height: 521px) {
@@ -209,14 +226,40 @@
   .lobby-mode span span, .lobby-play span:last-child { font-size: .625rem; }
   .lobby-nav button { padding-block: .2rem; }
 }
-@media (max-height: 520px) {
-  .lobby-modes { grid-template-columns: repeat(4,minmax(0,1fr)); gap: .5rem; }
-  .lobby-mode { flex-direction: column; text-align: center; padding: .4rem .1rem .5rem; gap: .25rem; }
-  .lobby-mode img { display: none; }
-  .lobby-mode strong { font: 900 .7rem Nunito, sans-serif; text-transform: none; letter-spacing: 0; }
-  .lobby-mode span span { font-size: .56rem; }
-  .lobby-mode svg { width: 1rem; height: 1rem; }
+/* Two wide modes per row leave enough space for the actual names on phones. */
+@media (max-height: 520px) and (min-width: 550px) {
+  .lobby {
+    max-width: 56rem;
+    grid-template-columns: minmax(0, .74fr) minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+  .lobby .lobby-logo { height: min(20dvh, 5rem); max-width: 95%; }
+  .lobby-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .lobby-mode { padding: .5rem 23% .65rem .6rem; gap: .25rem; min-height: 3.65rem; }
+  .lobby-mode span span { font-size: .65rem; }
+  .lobby-mode strong { font-size: .93rem; }
+  .lobby-mode svg { display: none; }
+  .lobby-modes .lobby-mode img { width: 32%; right: -7%; top: auto; bottom: -.3rem; }
   .lobby-nav button { padding-block: .22rem; }
+  .missions > button { min-height: 44px; }
+  .lobby .lobby-play { padding-inline: .5rem; }
+}
+@media (max-height: 520px) and (max-width: 759px) {
+  .lobby { gap: .8rem; }
+  .lobby-mode { padding: .45rem .25rem .55rem; justify-content: center; text-align: center; }
+  .lobby-mode img { display: none; }
+  .lobby-nav button { font-size: .62rem; }
+  .lobby-multiplayer { padding: .45rem; }
+}
+@media (max-height: 520px) and (max-width: 549px) {
+  .lobby { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 735px) and (min-height: 521px) {
+  .lobby { gap: .65rem; }
+  .lobby-actions, .lobby-modes { gap: .65rem; }
+}
+@media (pointer: coarse) {
+  .lobby .missions > button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lobby-play::before { animation: none; }

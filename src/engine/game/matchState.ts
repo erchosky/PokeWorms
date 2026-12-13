@@ -124,7 +124,7 @@ export function initMatch(engine: GameEngine): void {
   engine.activeWormCache = undefined;
   engine.wormById.clear();
   engine.terrainVersion = 0;
-  engine.lastHudSig = '';
+  engine.lastHudSig = -1;
   engine.cachedAmmoRef = null;
   engine.cachedAmmoKey = '';
   engine.lastDeltaBaseline = null;

@@ -63,6 +63,10 @@ export default defineConfig({
             return 'story-levels';
           }
           if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
+          // Keep the optional WebGL runtime cached across shader edits. Both
+          // pieces remain behind TerrainFinish's successful context probe.
+          if (id.endsWith('/node_modules/three/build/three.core.js')) return 'three-core';
+          if (id.includes('/node_modules/three/')) return 'three-webgl';
           if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
           if (id.includes('/src/renderer/')) return 'game-renderer';
           if (id.includes('/src/audio/')) return 'game-audio';

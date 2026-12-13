@@ -1,3 +1,4 @@
+import { classifyOnlineError } from '../OnlineErrorBanner';
 import { TrainerCard } from '../../profile/TrainerCard';
 import { FormEvent, useState } from 'react';
 import { History, LogOut, Loader2 } from 'lucide-react';
@@ -11,7 +12,7 @@ import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 export function RecoveryCodeNotice() {
   const code = useOnlineStore((s) => s.pendingRecoveryCode);
   const dismiss = useOnlineStore((s) => s.dismissRecoveryCode);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
   if (!code) return null;
   return (
     <div
@@ -29,12 +30,17 @@ export function RecoveryCodeNotice() {
         </code>
         <button
           type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(code).then(() => setCopied(true));
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              setCopyState('copied');
+            } catch {
+              setCopyState('manual');
+            }
           }}
           className="px-3 py-2 rounded-lg bg-slate-900 text-white font-black text-xs cursor-pointer"
         >
-          {copied ? '¡Copiado!' : 'Copiar'}
+          {copyState === 'copied' ? '¡Copiado!' : copyState === 'manual' ? 'Selecciona el código para copiarlo' : 'Copiar'}
         </button>
         <button
           type="button"
@@ -48,7 +54,7 @@ export function RecoveryCodeNotice() {
   );
 }
 
-export function AccountTabPanel() {
+export function AccountTabPanel({ initialMode = 'register' }: { initialMode?: 'login' | 'register' } = {}) {
   const account = useOnlineStore((s) => s.account);
   const recentMatches = useOnlineStore((s) => s.recentMatches);
   const busy = useOnlineStore((s) => s.busy);
@@ -67,15 +73,26 @@ export function AccountTabPanel() {
   const [rememberSession, setRememberSession] = useState(() => isRememberSessionEnabled());
   const [regenPw, setRegenPw] = useState('');
 
-  const [mode, setMode] = useState<'login' | 'register' | 'recover'>('register');
+  const [mode, changeMode] = useState<'login' | 'register' | 'recover'>(initialMode);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState(playerName);
   const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');
 
+  const setMode = (next: typeof mode) => {
+    if (busy || next === mode) return;
+    setSubmitError(null);
+    setPassword('');
+    setRecoveryInput('');
+    changeMode(next);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setSubmitError(null);
     setRememberSessionEnabled(rememberSession);
     if (mode === 'register') {
       await registerAccount(username, password, displayName);
@@ -87,14 +104,17 @@ export function AccountTabPanel() {
     } else {
       await loginAccount(username, password);
     }
+    // A native dialog sits above the global toast stack, so show the failure here too.
+    setSubmitError(useOnlineStore.getState().error);
   };
 
   if (!account) {
     return (
       <div className="max-w-lg mx-auto bg-slate-900/90 p-6 rounded-2xl comic-border space-y-4">
-        <div className="flex gap-2">
+        <div className="arcade-tabs flex gap-2">
           <button
             type="button"
+            aria-pressed={mode === 'register'}
             onClick={() => setMode('register')}
             className={`flex-1 py-2.5 rounded-xl font-black text-xs cursor-pointer ${
               mode === 'register'
@@ -102,10 +122,11 @@ export function AccountTabPanel() {
                 : 'bg-slate-800 text-slate-300'
             }`}
           >
-            Crear Cuenta Nueva
+            Crear cuenta
           </button>
           <button
             type="button"
+            aria-pressed={mode !== 'register'}
             onClick={() => setMode('login')}
             className={`flex-1 py-2.5 rounded-xl font-black text-xs cursor-pointer ${
               mode !== 'register'
@@ -113,7 +134,7 @@ export function AccountTabPanel() {
                 : 'bg-slate-800 text-slate-300'
             }`}
           >
-            Ya tengo Cuenta
+            Ya tengo cuenta
           </button>
         </div>
 
@@ -130,6 +151,7 @@ export function AccountTabPanel() {
               required
               minLength={3}
               maxLength={18}
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="ej. ash_kanto"
@@ -174,6 +196,7 @@ export function AccountTabPanel() {
               type="password"
               required
               minLength={8}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Mínimo 8 caracteres seguros"
@@ -191,6 +214,11 @@ export function AccountTabPanel() {
             Mantener sesión iniciada en este dispositivo (no lo marques en ordenadores compartidos)
           </label>
 
+          {submitError && (
+            <p role="alert" className="rounded-lg border border-rose-400/60 bg-rose-950 p-2 text-sm font-bold text-rose-100">
+              {classifyOnlineError(submitError, 'es').message}
+            </p>
+          )}
           <button
             type="submit"
             disabled={busy}
@@ -198,10 +226,10 @@ export function AccountTabPanel() {
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {mode === 'register'
-              ? 'Registrar Cuenta & Activar Ranking'
+              ? 'Crear cuenta y activar el ranking'
               : mode === 'recover'
                 ? 'Poner contraseña nueva'
-                : 'Iniciar Sesión'}
+                : 'Iniciar sesión'}
           </button>
           {mode !== 'register' && (
             <button

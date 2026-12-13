@@ -209,6 +209,7 @@ export interface GamepadInputFrame {
   navDown: boolean;
   confirmPressed: boolean;
   cancelPressed: boolean;
+  disconnected?: boolean;
   fireHeld: boolean;
   fireJustPressed: boolean;
   fireJustReleased: boolean;
@@ -324,9 +325,8 @@ export class GamepadPoller {
       this.activePadIndex = -1;
       if (this.wasConnected) {
         this.wasConnected = false;
-        const hadFire = this.prevFire;
         this.reset(true);
-        // Emit one clean release frame when a controller disconnects mid-walk or mid-charge!
+        // Losing a controller must never count as a deliberate release.
         return {
           left: false,
           right: false,
@@ -340,7 +340,8 @@ export class GamepadPoller {
           cancelPressed: false,
           fireHeld: false,
           fireJustPressed: false,
-          fireJustReleased: hadFire,
+          fireJustReleased: false,
+          disconnected: true,
           jumpForward: false,
           jumpBack: false,
           toggleArsenal: false,

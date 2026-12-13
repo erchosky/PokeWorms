@@ -1,3 +1,4 @@
+import { useCopyInvite } from '../useCopyInvite';
 import { FormEvent, useState } from 'react';
 import { Bell, Check, Copy, LogIn, Play, Send, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { getRankTierForElo } from '../../../net/protocol';
@@ -23,7 +24,7 @@ export function FriendsTabPanel({
   const joinRoomByCode = useOnlineStore((s) => s.joinRoomByCode);
 
   const [targetInput, setTargetInput] = useState('');
-  const [copied, setCopied] = useState(false);
+  const { copiedKey: copied, copyText } = useCopyInvite();
 
   if (!account) {
     return (
@@ -52,11 +53,7 @@ export function FriendsTabPanel({
     setTargetInput('');
   };
 
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(account.friendCode).catch(() => {});
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-  };
+  const handleCopy = () => copyText('friend', account.friendCode, 'Código de amigo');
 
   return (
     <div className="space-y-4">

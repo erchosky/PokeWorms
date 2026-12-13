@@ -9,6 +9,35 @@ import { musicSequencer } from '../../audio/MusicSequencer';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
 
+// Keyboard, gamepad and touch emit physical press/release edges. Convert once,
+// before local prediction and network transmission, so every device agrees.
+export function matchInputPatch(
+  engine: GameEngine,
+  patch: Partial<InputState>,
+  toggle: boolean,
+  online: boolean,
+): Partial<InputState> | null {
+  if (toggle && (patch.fireJustPressed || patch.fireJustReleased)) {
+    const weapon = engine.getActiveTeam()?.selectedWeapon;
+    if (weapon && getWeaponById(weapon).chargeable) {
+      if (patch.fireJustReleased) {
+        const { fireHeld: _held, fireJustReleased: _release, ...others } = patch;
+        return Object.keys(others).length ? others : null;
+      }
+      if (engine.turnMachine.phase === 'CHARGING' || engine.input.fireHeld) {
+        patch = { ...patch, fireHeld: false, fireJustPressed: false, fireJustReleased: true };
+      }
+    }
+  }
+  if (online && patch.fireJustReleased && patch.firePower === undefined) {
+    const worm = engine.getActiveWorm();
+    if (worm?.isCharging && Number.isFinite(worm.chargeRatio)) {
+      return { ...patch, firePower: Math.max(0.05, Math.min(1, worm.chargeRatio)) };
+    }
+  }
+  return patch;
+}
+
 const TARGET_CLICK_DRAG_THRESHOLD = 8;
 
 /** Everything the match input handlers need from MatchView's match-session effect. */
@@ -19,6 +48,7 @@ export interface MatchInputDeps {
   isOnline: boolean;
   onlineClient: ReturnType<typeof getLoadedOnlineClient>;
   canControlNow: () => boolean;
+  presenting?: () => boolean;
   sendOrSetInput: (patch: Partial<InputState>) => void;
   /** Latest canvas client rect (kept fresh by MatchView's resize handling). */
   getCanvasRect: () => DOMRect;
@@ -32,6 +62,9 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   const { engine, renderer, canvas, isOnline, onlineClient, canControlNow, sendOrSetInput, getCanvasRect } =
     deps;
 
+  const { presenting = () => false } = deps;
+  const blocked = (store = useGameStore.getState()) =>
+    presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen || store.photoMode;
   const canEquip = () => canControlNow() && canSwitchWeapon(engine.turnMachine.phase);
   let audioUnlockedOnce = false;
   const ensureAudioUnlocked = () => {
@@ -43,6 +76,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (presenting()) return;
     if (isEditableEventTarget(e.target)) {
       if (e.key === 'Escape') {
         (e.target as HTMLElement).blur();
@@ -121,13 +155,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       if (!e.repeat) sendOrSetInput({ down: true });
     } else if (matchesActionKey(code, 'fire', bindings)) {
       e.preventDefault();
-      if (!e.repeat) {
-        if (store.chargeMode === 'toggle' && engine.turnMachine.phase === 'CHARGING') {
-          sendOrSetInput({ fireHeld: false, fireJustReleased: true });
-        } else {
-          sendOrSetInput({ fireJustPressed: true, fireHeld: true });
-        }
-      }
+      if (!e.repeat) sendOrSetInput({ fireJustPressed: true, fireHeld: true });
     } else if (matchesActionKey(code, 'jumpForward', bindings)) {
       e.preventDefault();
       if (!e.repeat) sendOrSetInput({ jumpForward: true });
@@ -161,7 +189,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   };
 
   const onKeyUp = (e: KeyboardEvent) => {
-    if (isEditableEventTarget(e.target)) return;
+    if (blocked() || isEditableEventTarget(e.target)) return;
     const storeUp = useGameStore.getState();
     const bindings = storeUp.keyBindings;
     const code = e.code;
@@ -174,9 +202,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     } else if (matchesActionKey(code, 'aimDown', bindings)) {
       sendOrSetInput({ down: false });
     } else if (matchesActionKey(code, 'fire', bindings)) {
-      if (storeUp.chargeMode !== 'toggle') {
-        sendOrSetInput({ fireHeld: false, fireJustReleased: true });
-      }
+      sendOrSetInput({ fireHeld: false, fireJustReleased: true });
     }
   };
 
@@ -198,7 +224,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     ensureAudioUnlocked();
 
     const store = useGameStore.getState();
-    if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+    if (presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
 
     const worldPt = engine.camera.screenToWorld(
       e.clientX - getCanvasRect().left,
@@ -235,7 +261,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   }
 
   const onMouseMove = (e: MouseEvent) => {
-    if (isSyntheticMouse()) return;
+    if (isSyntheticMouse() || e.target !== canvas && !isDragging) return;
     const worldPt = engine.camera.screenToWorld(
       e.clientX - getCanvasRect().left,
       e.clientY - getCanvasRect().top,
@@ -256,7 +282,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       engine.camera.panByScreenDelta(dx, dy);
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
-    } else if (e.shiftKey && canControlNow()) {
+    } else if (e.shiftKey && !blocked() && canControlNow()) {
       engine.aimTowardWorldPoint(worldPt.x, worldPt.y);
       if (isOnline && onlineClient) onlineClient.sendAim(worldPt.x, worldPt.y);
     }
@@ -290,7 +316,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
     const store = useGameStore.getState();
-    if (store.pauseOpen || store.typeChartOpen) return;
+    if (blocked(store)) return;
     if (canEquip()) {
       store.setArsenalOpen(!store.arsenalOpen);
     }
@@ -307,7 +333,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     lastTouchAt = performance.now();
     ensureAudioUnlocked();
     const store = useGameStore.getState();
-    if (store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+    if (presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
     if (e.touches.length === 1) {
       touchPanning = true;
       touchMovedDist = 0;
@@ -384,6 +410,28 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     engine.centerCameraOnActiveWorm();
   };
 
+  // The online clock and the local arsenal keep running. Stop held actions at
+  // the transition itself, before the next simulation tick or a delayed keyup.
+  const cancelGesture = () => {
+    isDragging = pendingTargetClick = touchPanning = false;
+    lastPinchDist = 0;
+    renderer.hoverWorldX = renderer.hoverWorldY = null;
+  };
+  // Opening the online chat can redirect keyup to an input element.
+  const onFocusIn = (e: FocusEvent) => {
+    if (isEditableEventTarget(e.target) && !blocked() && canControlNow()) {
+      cancelGesture();
+      sendOrSetInput({ cancelCharge: true });
+    }
+  };
+  const unsubscribe = useGameStore.subscribe((next, prev) => {
+    if (blocked(next) === blocked(prev)) return;
+    cancelGesture();
+    if (blocked(next) && canControlNow()) sendOrSetInput({ cancelCharge: true });
+  });
+
+  window.addEventListener('focusin', onFocusIn);
+  window.addEventListener('blur', cancelGesture);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   canvas.addEventListener('mousedown', onMouseDown);
@@ -398,17 +446,20 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
   return () => {
-  window.removeEventListener('keydown', onKeyDown);
-  window.removeEventListener('keyup', onKeyUp);
-  canvas.removeEventListener('mousedown', onMouseDown);
-  canvas.removeEventListener('dblclick', onDblClick);
-  window.removeEventListener('mousemove', onMouseMove);
-  window.removeEventListener('mouseup', onMouseUp);
-  canvas.removeEventListener('wheel', onWheel);
-  canvas.removeEventListener('contextmenu', onContextMenu);
-  canvas.removeEventListener('touchstart', onTouchStart);
-  canvas.removeEventListener('touchmove', onTouchMove);
-  canvas.removeEventListener('touchend', onTouchEnd);
-  canvas.removeEventListener('touchcancel', onTouchCancel);
+    unsubscribe();
+    window.removeEventListener('focusin', onFocusIn);
+    window.removeEventListener('blur', cancelGesture);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    canvas.removeEventListener('mousedown', onMouseDown);
+    canvas.removeEventListener('dblclick', onDblClick);
+    window.removeEventListener('mousemove', onMouseMove);
+    window.removeEventListener('mouseup', onMouseUp);
+    canvas.removeEventListener('wheel', onWheel);
+    canvas.removeEventListener('contextmenu', onContextMenu);
+    canvas.removeEventListener('touchstart', onTouchStart);
+    canvas.removeEventListener('touchmove', onTouchMove);
+    canvas.removeEventListener('touchend', onTouchEnd);
+    canvas.removeEventListener('touchcancel', onTouchCancel);
   };
 }

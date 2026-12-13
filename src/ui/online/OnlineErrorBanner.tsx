@@ -6,6 +6,7 @@ interface Props {
   error: string | null;
   language: AppLanguage;
   onRetry?: () => void;
+  retrying?: boolean;
   onDismiss?: () => void;
 }
 
@@ -40,7 +41,7 @@ export function classifyOnlineError(raw: string, lang: AppLanguage): {
   return { kind: 'generic', message: raw || tr('online.err.generic', lang) };
 }
 
-export const OnlineErrorBanner: React.FC<Props> = ({ error, language, onRetry, onDismiss }) => {
+export const OnlineErrorBanner: React.FC<Props> = ({ error, language, onRetry, retrying, onDismiss }) => {
   if (!error) return null;
   const info = classifyOnlineError(error, language);
   const Icon =
@@ -55,19 +56,18 @@ export const OnlineErrorBanner: React.FC<Props> = ({ error, language, onRetry, o
         <Icon className="w-5 h-5 text-rose-300 shrink-0" aria-hidden="true" />
         <div className="min-w-0">
           <p className="text-xs sm:text-sm font-black">{info.message}</p>
-          {info.message !== error && (
-            <p className="text-[0.65rem] text-rose-300/80 truncate">{error}</p>
-          )}
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {onRetry && (
           <button
             type="button"
+            disabled={retrying}
+            aria-busy={retrying}
             onClick={onRetry}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer transition-transform active:scale-95"
+            className="min-h-11 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer transition-transform active:scale-95"
           >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <RefreshCw className={`w-3.5 h-3.5 ${retrying ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
             {tr('online.retry', language)}
           </button>
         )}

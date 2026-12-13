@@ -103,6 +103,7 @@ export interface CombatLogEntry {
 export type MatchSchemeId = 'classic' | 'roper' | 'chaos_1hp' | 'super_rain' | 'competitive' | 'custom';
 
 export interface SpeechBubbleEntity {
+  playerEmote?: boolean;
   id: string;
   wormId: string;
   ownerPlayerId?: string;
@@ -654,6 +655,8 @@ export interface HudSnapshot {
   activeWormType: ElementType;
   activeWormRole: PokemonRole;
   activeWormWeight: number;
+  lastShotAvailable: boolean;
+  followUp?: 'stopDig' | 'detonate';
   activeWormHp: number;
   activeWormMaxHp: number;
   activeWormStamina: number;

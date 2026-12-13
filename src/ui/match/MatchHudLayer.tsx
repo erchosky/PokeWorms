@@ -54,7 +54,7 @@ export const MatchHudLayer = memo(function MatchHudLayer({
   const isLocalPlayersTurn = Boolean(
     hud &&
       (inOnlineMatch
-        ? hud.activeWormOwnerPlayerId === onlinePlayerId && !hud.activeWormBotControlled
+        ? onlinePlayerId && hud.activeWormOwnerPlayerId === onlinePlayerId && !hud.activeWormBotControlled
         : hud.activeTeamController === 'human' && !hud.activeWormBotControlled),
   );
 

@@ -50,6 +50,11 @@ interface FloatingText {
   life: number;
   maxLife: number;
   sprite: CachedFloatingSprite | null;
+  side: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
 
 interface AmbientParticle {
@@ -232,6 +237,7 @@ export class ParticleSystem {
         life: 0,
         maxLife: 1,
         sprite: null,
+        side: 0, left: 0, right: 0, top: 0, bottom: 0,
       });
     }
   }
@@ -590,6 +596,7 @@ export class ParticleSystem {
     slot.life = life;
     slot.maxLife = life;
     slot.sprite = getOrBakeFloatingText(text, color);
+    slot.side = 0;
   }
 
   update(
@@ -691,9 +698,16 @@ export class ParticleSystem {
       if (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY) continue;
       ctx.fillStyle = a.color;
       if (isLeaf) {
-        // Native ellipse rotation parameter avoids save/translate/rotate/restore per leaf!
+        // A curling leaf turns edge-on as it falls. Keep the two tips
+        // sharp at small sizes, without a per-leaf matrix or image.
+        const dx = Math.cos(a.phase) * a.size * 1.38;
+        const dy = Math.sin(a.phase) * a.size * 1.38;
+        const curl = .67 + .35 * Math.sin(a.phase * 1.7);
+        ctx.globalAlpha = .44 + .4 * curl;
         ctx.beginPath();
-        ctx.ellipse(a.x, a.y, a.size * 1.4, a.size * 0.65, a.phase, 0, Math.PI * 2);
+        ctx.moveTo(a.x - dx, a.y - dy);
+        ctx.quadraticCurveTo(a.x - dy * curl, a.y + dx * curl, a.x + dx, a.y + dy);
+        ctx.quadraticCurveTo(a.x + dy * .48, a.y - dx * .48, a.x - dx, a.y - dy);
         ctx.fill();
       } else if (isWisp) {
         ctx.globalAlpha = 0.55 + Math.sin(a.phase) * 0.25;
@@ -873,25 +887,57 @@ export class ParticleSystem {
   /** @param uiScale extra size so damage numbers & labels stay readable on any screen. */
   renderFloatingTexts(ctx: CanvasRenderingContext2D, uiScale: number = 1): void {
     if (this.textCount === 0) return;
+    // The camera transform already includes zoom, DPR and shake. Compute
+    // limits in world units so that the layout survives a moving shot camera.
+    const { a, d, e, f } = ctx.getTransform();
+    const left = -e / a, right = (ctx.canvas.width - e) / a;
+    const compact = ctx.canvas.height / d < 550 * uiScale;
     ctx.save();
     for (let i = 0; i < this.textCount; i++) {
       const ft = this.texts[i];
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
-      const pop = ft.life > ft.maxLife - 0.15 ? 1.2 : 1.0;
-      const sc = ft.scale * pop * uiScale;
+      const pop = 1 + .16 * Math.max(0, 1 - (ft.maxLife - ft.life) / .16);
+      const width = ft.sprite?.w ?? (10 * ft.text.length + 18);
+      const sc = Math.min(ft.scale * pop * uiScale * (compact ? .84 : 1), (right - left) / width);
+      const dw = width * sc;
+      const dh = (ft.sprite?.h ?? 30) * sc;
+
+      // On a short display the ribbon of objectives sits directly above the
+      // name plates. Place the result beside the target, keeping the side
+      // stable even when the camera sweeps past the point of impact.
+      if (!ft.side) ft.side = ft.x < (left + right) * .5 ? 1 : -1;
+      const beside = compact || ft.y + f / d < 195 * uiScale;
+      const offset = beside ? ft.side * (42 * uiScale + dw * .5) : 0;
+      const x = Math.max(left + dw * .5, Math.min(right - dw * .5, ft.x + offset));
+      let y = ft.y - (beside ? 0 : 75 * uiScale);
+      // Fit simultaneous damage, affinity and status into separate rows.
+      // Only padded glyph bounds matter, not the transparent sprite margins.
+      const half = dh * .38;
+      ft.left = x - dw * .5;
+      ft.right = x + dw * .5;
+      for (let j = 0; j < i; j++) {
+        const previous = this.texts[j];
+        if (previous.right > ft.left && previous.left < ft.right &&
+            previous.bottom > y - half && previous.top < y + half) {
+          y = previous.top - half - .5;
+          // Earlier rows can now be in the way. Each move goes strictly up.
+          j = -1;
+        }
+      }
+      ft.top = y - half;
+      ft.bottom = y + half;
+      if (ft.x < left || ft.x > right || ft.bottom < -f / d) continue;
       ctx.globalAlpha = alpha;
       if (ft.sprite) {
-        const dw = ft.sprite.w * sc;
-        const dh = ft.sprite.h * sc;
-        ctx.drawImage(ft.sprite.canvas, ft.x - dw * 0.5, ft.y - dh * 0.5, dw, dh);
+        ctx.drawImage(ft.sprite.canvas, ft.left, y - dh * .5, dw, dh);
       } else {
-        ctx.font = `900 ${Math.round(16 * uiScale)}px ui-rounded, system-ui, sans-serif`;
+        ctx.font = `900 ${Math.round(16 * sc)}px ui-rounded, system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#1a1a1a';
-        ctx.fillText(ft.text, ft.x + 1.5, ft.y + 1.5);
+        ctx.fillText(ft.text, x + 1.5, y + 1.5);
         ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.fillText(ft.text, x, y);
       }
     }
     ctx.restore();

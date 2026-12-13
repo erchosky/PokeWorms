@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { LogIn, UserRound } from 'lucide-react';
 import { ModalDialog } from '../ModalDialog';
 import { AccountTabPanel } from '../online/social/AccountTabPanel';
 import { useOnlineStore } from '../../store/useOnlineStore';
@@ -9,11 +11,21 @@ import { TrainerCard } from './TrainerCard';
  */
 export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const account = useOnlineStore((s) => s.account);
+  const [signIn, setSignIn] = useState(false);
   return (
-    <ModalDialog open={open} onClose={onClose} title="Mi perfil" maxWidthClass="max-w-3xl">
+    <ModalDialog panorama="kanto_meadow" open={open} onClose={onClose} title="Mi perfil" maxWidthClass="max-w-3xl">
       <div className="space-y-4">
-        {!account && <TrainerCard />}
-        <AccountTabPanel />
+        {!account && (
+          <div className="arcade-tabs grid grid-cols-2 gap-2 text-sm font-black">
+            <button type="button" className="flex items-center justify-center gap-2 cursor-pointer" aria-pressed={!signIn} onClick={() => setSignIn(false)}>
+              <UserRound size={16} aria-hidden /> Progreso
+            </button>
+            <button type="button" className="flex items-center justify-center gap-2 cursor-pointer" aria-pressed={signIn} onClick={() => setSignIn(true)}>
+              <LogIn size={16} aria-hidden /> Iniciar sesión
+            </button>
+          </div>
+        )}
+        {account || signIn ? <AccountTabPanel initialMode="login" /> : <TrainerCard />}
       </div>
     </ModalDialog>
   );

@@ -1,15 +1,13 @@
+import { TouchControls } from './match/TouchControls';
+import { useTouchHints } from './inputMode';
+import './match/battle.css';
 import { canSwitchWeapon } from '../engine/TurnMachine';
 import { formatKeyCode } from '../engine/InputManager';
 import { memo, RefObject, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   Backpack,
   BookOpen,
   Camera,
-  ChevronsUp,
   Crosshair,
   Download,
   Flame,
@@ -43,29 +41,6 @@ import {
   onFullscreenChange,
   toggleFullscreen,
 } from './fullscreen';
-
-/** Hold-style touch button handlers: press -> true, release/cancel/leave -> false. */
-function holdHandlers(
-  onTouchInput: (patch: Partial<InputState>) => void,
-  key: 'left' | 'right' | 'up' | 'down',
-) {
-  const release = () => onTouchInput({ [key]: false });
-  return {
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      // Keep receiving events even if the thumb slides a bit off the button
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore (old browsers)
-      }
-      onTouchInput({ [key]: true });
-    },
-    onPointerUp: release,
-    onPointerCancel: release,
-    onLostPointerCapture: release,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  };
-}
 
 /** Minimum time a center banner stays readable, even if the engine clears it sooner. */
 const MIN_BANNER_MS = 2300;
@@ -247,40 +222,6 @@ function TurnPortraitCard({ card }: { card: TurnCardData }) {
   );
 }
 
-/** Max gap between two taps for a back-flip (matches the engine's upgrade window). */
-const DOUBLE_TAP_MS = 260;
-
-/**
- * One Jump button for touch: tap = jump forward, double tap = back-flip (high jump backwards).
- * The forward jump takes off on the first tap; a quick second tap upgrades it into the back-flip.
- */
-function TouchJumpButton({ onTouchInput }: { onTouchInput: (patch: Partial<InputState>) => void }) {
-  const lastTapRef = useRef(-Infinity);
-  return (
-    <button
-      type="button"
-      aria-label="Saltar (doble toque: salto mortal hacia atrás)"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        const now = performance.now();
-        if (now - lastTapRef.current <= DOUBLE_TAP_MS) {
-          lastTapRef.current = -Infinity;
-          onTouchInput({ jumpBack: true });
-          return;
-        }
-        lastTapRef.current = now;
-        onTouchInput({ jumpForward: true });
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-      className="game-btn w-[4rem] h-[4rem] short:w-[3.5rem] short:h-[3.5rem] flex flex-col items-center justify-center rounded-full bg-sky-600 active:bg-sky-400 active:scale-95 text-white font-black text-xs comic-border-sm transition-transform"
-    >
-      <ChevronsUp className="w-6 h-6" aria-hidden="true" />
-      Saltar
-      <span className="text-[0.5rem] font-bold text-sky-100/80 leading-none">×2 mortal</span>
-    </button>
-  );
-}
-
 interface GameHUDProps {
   unlockAllTurn1?: boolean;
   hud: HudSnapshot;
@@ -324,9 +265,6 @@ export const GameHUD = memo(function GameHUD({
   const showFps = useGameStore((s) => s.showFps);
   const textScale = useGameStore((s) => s.textScale);
   const language = useGameStore((s) => s.language);
-  const touchScale = useGameStore((s) => s.touchScale);
-  const touchOpacity = useGameStore((s) => s.touchOpacity);
-  const touchOffsetY = useGameStore((s) => s.touchOffsetY);
   const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
   const liveToast = useGameStore((s) => s.liveToast);
   const dismissLiveToast = useGameStore((s) => s.dismissLiveToast);
@@ -336,7 +274,7 @@ export const GameHUD = memo(function GameHUD({
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
   const [favoritesTurn, setFavoritesTurn] = useState<number | null>(null);
-  const favWheelOpen = favoritesTurn === hud.turnCount && canSwitchWeapon(hud.phase);
+  const favWheelOpen = favoriteWeapons.length > 0 && !arsenalOpen && favoritesTurn === hud.turnCount && canSwitchWeapon(hud.phase);
   const banner = useStickyBanner(hud.bannerText, hud.bannerColor);
   const turnCard = useTurnCard(hud);
   // Tutorial: its own guide card replaces the turn portrait
@@ -346,45 +284,17 @@ export const GameHUD = memo(function GameHUD({
   const untimedLevel = useGameStore((s) => practice || Boolean(findStoryLevel(s.activeMatchConfig?.story?.levelId)?.untimed));
 
   useEffect(() => {
-    const onToggleFav = () => setFavoritesTurn(turn => turn === hud.turnCount ? null : hud.turnCount);
+    const onToggleFav = () => {
+      if (!favoriteWeapons.length) setArsenalOpen(true);
+      else setFavoritesTurn(turn => turn === hud.turnCount ? null : hud.turnCount);
+    };
     window.addEventListener('pokeworms:toggle-favorites', onToggleFav);
     return () => {
       window.removeEventListener('pokeworms:toggle-favorites', onToggleFav);
     };
-  }, [hud.turnCount]);
+  }, [hud.turnCount, favoriteWeapons.length, setArsenalOpen]);
 
-  // Show touch controls on touch/coarse-pointer devices or narrow screens (via matchMedia listener, zero resize spam!)
-  const [showTouchControls, setShowTouchControls] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mqCoarse = window.matchMedia('(pointer: coarse)');
-    const mqNarrow = window.matchMedia('(max-width: 1023px)');
-    // Touch-only devices (phones, tablets, Windows tablet mode): primary pointer coarse, or touch
-    // available with no mouse/trackpad at all. Touchscreen laptops used with a mouse keep the
-    // clean PC HUD (keyboard + mouse), unless the window is narrow.
-    const mqTouchOnly = window.matchMedia('(any-pointer: coarse) and (not (any-pointer: fine))');
-    const update = () => {
-      const next = mqCoarse.matches || mqNarrow.matches || mqTouchOnly.matches;
-      setShowTouchControls((prev) => (prev === next ? prev : next));
-    };
-    update();
-    const listen = (mq: MediaQueryList) => {
-      if (mq.addEventListener) mq.addEventListener('change', update);
-      else mq.addListener(update);
-    };
-    const unlisten = (mq: MediaQueryList) => {
-      if (mq.removeEventListener) mq.removeEventListener('change', update);
-      else mq.removeListener(update);
-    };
-    listen(mqCoarse);
-    listen(mqNarrow);
-    listen(mqTouchOnly);
-    return () => {
-      unlisten(mqCoarse);
-      unlisten(mqNarrow);
-      unlisten(mqTouchOnly);
-    };
-  }, []);
+  const showTouchControls = useTouchHints();
 
   const isHumanTurn =
     canControlOverride !== undefined
@@ -428,13 +338,13 @@ export const GameHUD = memo(function GameHUD({
   const clockText = untimed ? '∞' : clockLong
     ? `${Math.floor(secondsDisplay / 60)}:${String(secondsDisplay % 60).padStart(2, '0')}`
     : secondsDisplay;
-  const timerUrgent =
+  const timerUrgent = !untimed &&
     (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING') &&
     secondsDisplay <= 5;
 
   // Tension cues (only on the local human's turn): red edge pulse when time is running out, the
   // active worm is close to fainting, or it is the team's last worm standing.
-  const humanTurn = hud.activeTeamController === 'human';
+  const humanTurn = isHumanTurn;
   const activeTeamHud = hud.teams.find((tm) => tm.id === hud.activeTeamId);
   const lastWormStanding = Boolean(!inTutorial && activeTeamHud && activeTeamHud.aliveCount === 1 && hud.teams.length > 1);
   const activeLowHp = hud.activeWormHp > 0 && hud.activeWormHp <= Math.max(20, hud.activeWormMaxHp * 0.25);
@@ -515,6 +425,7 @@ export const GameHUD = memo(function GameHUD({
   return (
     <div
       className={`battle-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}
+      data-online={canControlOverride !== undefined || undefined}
       data-arsenal-open={arsenalOpen || undefined}
     >
       {tensionLevel > 0 && (
@@ -531,7 +442,7 @@ export const GameHUD = memo(function GameHUD({
       {/* TOP BAR — Grouped Compact Chips + Auto-clearing Event Ticker */}
       <div className="flex items-start justify-between gap-2">
         {/* Left: Compact Action Icons */}
-        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+        <div className="battle-tools pointer-events-auto flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setPauseOpen(true)}
@@ -562,7 +473,7 @@ export const GameHUD = memo(function GameHUD({
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden md:inline short:hidden">{tr('hud.centerWorm', language)}</span>
           </button>
-          {onRepeatLastShot && canControl && (
+          {onRepeatLastShot && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && hud.lastShotAvailable && (
             <button
               type="button"
               onClick={onRepeatLastShot}
@@ -629,7 +540,7 @@ export const GameHUD = memo(function GameHUD({
             >
               <span className="text-amber-300">R{hud.roundCount}·T{hud.turnCount}</span>
               <span className="text-slate-600">|</span>
-              <span className="text-sky-200">{weatherDef.name} ({hud.weatherTurnsLeft}t)</span>
+              <span className="text-sky-200">{weatherDef.name}{!practice && ` (${hud.weatherTurnsLeft}t)`}</span>
             </span>
 
             {/* Grouped Chip 2: Active Worm + Type Icon + Role Icon + Stamina */}
@@ -644,8 +555,9 @@ export const GameHUD = memo(function GameHUD({
               </span>
               {(hud.activeTeamController !== 'human' || hud.activeWormBotControlled) && <span className="text-slate-400">(CPU)</span>}
               <span className="text-slate-600">|</span>
-              <span className="text-sky-300 tabular-nums" title="Estamina restante">
-                STM {hud.activeWormStamina}/{hud.activeWormMaxStamina}
+              <span className="battle-stamina text-sky-300 tabular-nums" title="Estamina restante">
+                <span>{language === 'en' ? 'Stamina' : 'Energía'}</span> {hud.activeWormStamina}/{hud.activeWormMaxStamina}
+                <i aria-hidden="true"><i style={{width: `${Math.min(100, 100 * hud.activeWormStamina / Math.max(1, hud.activeWormMaxStamina))}%`}} /></i>
               </span>
             </span>
 
@@ -731,7 +643,7 @@ export const GameHUD = memo(function GameHUD({
               ref={fpsRef}
               className="px-2 py-1 rounded bg-slate-950/92 text-emerald-400 font-mono font-bold text-xs comic-border-sm tabular-nums"
             >
-              60 FPS
+              — FPS
             </span>
           )}
         </div>
@@ -765,111 +677,33 @@ export const GameHUD = memo(function GameHUD({
 
       {/* BOTTOM BAR — Classic Worms Arcade Corners (Timer + Team HP left, Wind + Weapon + Minimap right) */}
       <div className="flex flex-col gap-2">
-        {/* Complete Touch Controls (coarse pointer OR < 1024px, customizable size/opacity/offset, >=44px targets!) */}
-        {showTouchControls && canControl && (
-          <div
-            className="pointer-events-auto flex items-end justify-between gap-2 px-1 short:px-0"
-            style={{
-              opacity: touchOpacity,
-              transform: `translateY(-${touchOffsetY}px) scale(${touchScale})`,
-              transformOrigin: 'bottom center',
+        {showTouchControls && isHumanTurn && hud.followUp && !arsenalOpen && (
+          <button type="button" className="battle-followup game-btn pointer-events-auto self-end"
+            onPointerDown={(event) => {
+              if (event.button === 0) onTouchInput({ fireJustPressed: true });
             }}
-          >
-            {/* Movement + aim: inverted-T pad (like keyboard arrows). Amber = walk, sky = aim */}
-            <div className="grid grid-cols-3 grid-rows-2 gap-1.5 short:gap-1" role="group" aria-label="Mover y apuntar">
-              <button
-                type="button"
-                aria-label="Subir mira"
-                {...holdHandlers(onTouchInput, 'up')}
-                className="game-btn col-start-2 row-start-1 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex flex-col items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
-              >
-                <ArrowUp className="w-6 h-6" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Mover izquierda"
-                {...holdHandlers(onTouchInput, 'left')}
-                className="game-btn col-start-1 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
-              >
-                <ArrowLeft className="w-6 h-6" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Bajar mira"
-                {...holdHandlers(onTouchInput, 'down')}
-                className="game-btn col-start-2 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
-              >
-                <ArrowDown className="w-6 h-6" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Mover derecha"
-                {...holdHandlers(onTouchInput, 'right')}
-                className="game-btn col-start-3 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
-              >
-                <ArrowRight className="w-6 h-6" aria-hidden="true" />
-              </button>
-              <span className="col-start-1 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-amber-300/90 pointer-events-none">
-                Mover
-              </span>
-              <span className="col-start-3 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-sky-300/90 pointer-events-none">
-                Apuntar
-              </span>
-            </div>
-
-            {/* Actions: girder rotation (only with Rock Girder) + single Jump button + big FIRE */}
-            <div className="hud-touch-actions flex items-end gap-1.5 sm:gap-2 short:gap-1.5">
-              {hud.selectedWeapon === 'rock_girder' && onRotateGirder && (
-                <div className="flex flex-col gap-1.5 short:gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onRotateGirder(-Math.PI / 12)}
-                    aria-label="Rotar viga a la izquierda"
-                    className="game-btn min-h-[2.75rem] short:min-h-[2.5rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
-                  >
-                    ⟲ Viga
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRotateGirder(Math.PI / 12)}
-                    aria-label="Rotar viga a la derecha"
-                    className="game-btn min-h-[2.75rem] short:min-h-[2.5rem] px-3 rounded-xl bg-slate-800 active:bg-amber-400 active:text-slate-950 text-white font-black text-xs comic-border-sm"
-                  >
-                    Viga ⟳
-                  </button>
-                </div>
-              )}
-              <TouchJumpButton onTouchInput={onTouchInput} />
-              <button
-                type="button"
-                aria-label="Fuego: mantén para cargar y suelta para disparar"
-                onPointerDown={(e) => {
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // ignore (old browsers)
-                  }
-                  onTouchInput({ fireJustPressed: true, fireHeld: true });
-                }}
-                onPointerUp={() =>
-                  onTouchInput({ fireHeld: false, fireJustReleased: true })
-                }
-                onPointerCancel={() =>
-                  onTouchInput({ cancelCharge: true })
-                }
-                onContextMenu={(e) => e.preventDefault()}
-                className="game-btn w-[5.25rem] h-[5.25rem] short:w-[4.75rem] short:h-[4.75rem] flex flex-col items-center justify-center rounded-full bg-rose-600 active:bg-rose-400 active:scale-95 text-white font-black text-base comic-border shadow-[0_0_18px_rgba(244,63,94,0.55)] transition-transform"
-              >
-                <Crosshair className="w-6 h-6" aria-hidden="true" />
-                FUEGO
-              </button>
-            </div>
-          </div>
+            onClick={(event) => {
+              if (!event.detail) onTouchInput({ fireJustPressed: true });
+            }}>
+            {hud.followUp === 'stopDig'
+              ? (language === 'en' ? 'Stop digging' : 'Parar de excavar')
+              : (language === 'en' ? 'Detonate' : 'Detonar')}
+          </button>
+        )}
+        {showTouchControls && canControl && !arsenalOpen && (
+          <TouchControls
+            girder={hud.selectedWeapon === 'rock_girder'}
+            charging={hud.phase === 'CHARGING'}
+            chargeable={weapon.chargeable}
+            retreat={hud.phase === 'RETREAT'}
+            onRotateGirder={onRotateGirder}
+            onTouchInput={onTouchInput}
+          />
         )}
 
         <div className="flex flex-wrap items-end justify-between gap-1.5 sm:gap-2 short:flex-nowrap">
           {/* Bottom-Left: Chunky Worms Arcade Clock + Compact Stacked Team HP Bars */}
-          <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2 min-w-0">
+          <div className="battle-team flex items-end gap-1.5 sm:gap-2 min-w-0">
             {/* Chunky WA Turn Timer Box (pulses red & scales up on final 5 seconds!) */}
             <div
               aria-label={untimed ? (language === 'en' ? 'No time limit' : 'Sin límite de tiempo') : `Tiempo restante: ${secondsDisplay} segundos`}
@@ -888,76 +722,85 @@ export const GameHUD = memo(function GameHUD({
                 : `R${hud.roundCount}`}
             </div>
 
-            {/* Compact Stacked Team Bars */}
-            <div className="scoreboard bg-slate-950/92 px-2.5 py-2 short:py-1.5 rounded-xl comic-border min-w-[9.375rem] sm:min-w-[13.4375rem] short:min-w-[11.25rem] space-y-1 short:space-y-0.5">
-              {hud.teams.map((t) => {
-                const pct = Math.max(
-                  0,
-                  Math.min(100, (t.totalHp / Math.max(1, t.maxTotalHp)) * 100),
-                );
-                const isTurn = t.id === hud.activeTeamId;
-                return (
-                  <div key={t.id} className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="text-[0.6875rem] font-black truncate w-[4rem] min-[400px]:w-[4.625rem] sm:w-[6.25rem] short:w-[5rem]"
-                        style={{ color: t.color }}
-                      >
-                        {isTurn ? '▶ ' : ''}
-                        {t.name}
-                      </span>
-                      <div className="flex-1 h-3 rounded bg-slate-800 border border-black overflow-hidden">
-                        <div
-                          className="team-life h-full transition-[width] duration-200"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: t.color,
-                          }}
-                        />
-                      </div>
-                      <span className="text-[0.625rem] font-black text-slate-200 tabular-nums w-7 text-right">
-                        {t.totalHp}
-                      </span>
-                      {t.chessClockRemaining !== undefined && (
+            <div className="battle-roster">
+              {hud.activeWormSkinId && (
+                <div className="battle-lead" style={{ borderColor: activeTeamHud?.color }}
+                  title={`${hud.activeWormName} · ${hud.activeWormHp}/${hud.activeWormMaxHp} HP`}>
+                  <WormPreviewCanvas skinId={hud.activeWormSkinId} size={56} animate={false} />
+                  <span>{Math.max(0, Math.round(hud.activeWormHp))} <small>HP</small></span>
+                </div>
+              )}
+              <div className="scoreboard bg-slate-950/92 px-2.5 py-2 short:py-1.5 rounded-xl comic-border min-w-[9.375rem] sm:min-w-[13.4375rem] short:min-w-[11.25rem] space-y-1 short:space-y-0.5">
+                {hud.teams.map((t) => {
+                  const pct = Math.max(
+                    0,
+                    Math.min(100, (t.totalHp / Math.max(1, t.maxTotalHp)) * 100),
+                  );
+                  const isTurn = t.id === hud.activeTeamId;
+                  return (
+                    <div key={t.id} className="space-y-0.5">
+                      <div className="flex items-center gap-2">
                         <span
-                          className={`chess-clock text-[0.8125rem] short:text-[0.75rem] leading-none font-black tabular-nums px-1.5 py-0.5 rounded-md border border-black/70 min-w-[2.75rem] text-center ${
-                            t.chessClockRemaining <= 20
-                              ? 'bg-rose-600 text-white animate-pulse'
-                              : isTurn
-                                ? 'bg-amber-300 text-slate-950'
-                                : 'bg-slate-800 text-amber-200'
-                          }`}
-                          title="Reloj de ajedrez del equipo"
+                          className="text-[0.6875rem] font-black truncate w-[4rem] min-[400px]:w-[4.625rem] sm:w-[6.25rem] short:w-[5rem]"
+                          title={t.name}
+                          style={{ color: isTurn ? '#fff8dd' : '#c9ddff' }}
                         >
-                          {Math.floor(t.chessClockRemaining / 60)}:
-                          {String(t.chessClockRemaining % 60).padStart(2, '0')}
+                          {isTurn ? '▶ ' : ''}
+                          {practice && !isTurn ? (language === 'en' ? 'Targets' : 'Blancos') : t.name}
                         </span>
-                      )}
-                    </div>
-                    {t.legendaryCharge > 0 && (
-                      <div className="flex items-center gap-1.5 pl-1">
-                        <span className="text-[0.5625rem] font-black text-amber-300">🌟</span>
-                        <div className="flex-1 h-1.5 rounded bg-slate-900 overflow-hidden">
+                        <div className="flex-1 h-3 rounded bg-slate-800 border border-black overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-400 transition-[width] duration-200"
-                            style={{ width: `${Math.min(100, t.legendaryCharge)}%` }}
+                            className="team-life h-full transition-[width] duration-200"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: t.color,
+                            }}
                           />
                         </div>
-                        <span className="text-[0.5625rem] font-bold text-amber-200 tabular-nums w-6 text-right">
-                          {t.legendaryCharge}%
+                        <span className="text-[0.625rem] font-black text-slate-200 tabular-nums w-7 text-right">
+                          {t.totalHp}
                         </span>
+                        {t.chessClockRemaining !== undefined && (
+                          <span
+                            className={`chess-clock text-[0.8125rem] short:text-[0.75rem] leading-none font-black tabular-nums px-1.5 py-0.5 rounded-md border border-black/70 min-w-[2.75rem] text-center ${
+                              t.chessClockRemaining <= 20
+                                ? 'bg-rose-600 text-white animate-pulse'
+                                : isTurn
+                                  ? 'bg-amber-300 text-slate-950'
+                                  : 'bg-slate-800 text-amber-200'
+                            }`}
+                            title="Reloj de ajedrez del equipo"
+                          >
+                            {Math.floor(t.chessClockRemaining / 60)}:
+                            {String(t.chessClockRemaining % 60).padStart(2, '0')}
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                      {t.legendaryCharge > 0 && (
+                        <div className="flex items-center gap-1.5 pl-1">
+                          <span className="text-[0.5625rem] font-black text-amber-300">🌟</span>
+                          <div className="flex-1 h-1.5 rounded bg-slate-900 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-400 transition-[width] duration-200"
+                              style={{ width: `${Math.min(100, t.legendaryCharge)}%` }}
+                            />
+                          </div>
+                          <span className="text-[0.5625rem] font-bold text-amber-200 tabular-nums w-6 text-right">
+                            {t.legendaryCharge}%
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           {/* Bottom-Right: Active Weapon + Classic Animated Wind Bar + Compact Minimap */}
-          <div className="hud-bottom-right pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
+          <div className="hud-bottom-right [&_button]:pointer-events-auto [&_canvas]:pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
             {/* Compact Weapon Pill + Right-Click Arsenal Button */}
-            <div className="equipment flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0"
+            <div className="equipment pointer-events-auto flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0"
               style={{ borderLeftColor: weaponType.color }}>
               <button
                 type="button"
@@ -1026,8 +869,8 @@ export const GameHUD = memo(function GameHUD({
                     {hud.airstrikeDirection === 1 ? 'Derecha →' : '← Izquierda'}
                   </button>
                 ) : (
-                  <p className="text-[0.625rem] text-slate-300 font-bold leading-tight">
-                    {showTouchControls ? 'Toca el arma para cambiar' : `Clic Der. / ${formatKeyCode(keys.arsenal)}: cambiar`}
+                  <p className="text-[0.6875rem] text-sky-200 font-extrabold leading-tight">
+                    {showTouchControls ? weaponType.label : `${weaponType.label} · ${formatKeyCode(keys.arsenal)}`}
                   </p>
                 )}
               </div>
@@ -1068,7 +911,7 @@ export const GameHUD = memo(function GameHUD({
                 </div>
               )}
 
-              {onSelectWeapon && (
+              {onSelectWeapon && favoriteWeapons.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setFavoritesTurn(favWheelOpen ? null : hud.turnCount)}
@@ -1091,7 +934,7 @@ export const GameHUD = memo(function GameHUD({
                 className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-[2.75rem] pointer-coarse:px-3 short:pointer-coarse:px-2 short:max-w-[6rem] short:leading-tight short:text-left rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
                 title={`Abrir Arsenal (Clic Derecho o ${formatKeyCode(keys.arsenal)})`}
               >
-                <Backpack className="w-3.5 h-3.5" aria-hidden="true" /> Coger otra arma
+                <Backpack className="w-4 h-4" aria-hidden="true" /> <span>Arsenal</span>
               </button>
             </div>
 

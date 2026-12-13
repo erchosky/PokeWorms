@@ -1,6 +1,6 @@
 # Modo Historia · «El Juego de Gloomworm»
 
-Documento de diseño. Quince capítulos construidos en tres arcos: Gloomworm (1-5), el Coleccionista (6-10, con Gloomworm de tu lado) y la Arquitecta (11-15, los fragmentos del tablero roto). Ver [Estado](#estado-de-la-construcción).
+La campaña tiene 20 capítulos en cuatro arcos. El juego de Gloomworm abarca los capítulos 1–5, el Coleccionista los 6–10, la Arquitecta los 11–15 y el Gran Plató los 16–20. Consulta el [estado de la construcción](#estado-de-la-construcción).
 
 ---
 
