@@ -5,6 +5,8 @@ import { MissionDef } from '../../data/missions';
 import { PokemonSkinId } from '../../data/pokemonSkins';
 import { CosmeticPreferences, MatchProgressionReward, TrainerProfile } from '../../data/progression';
 import { WeaponId } from '../../data/weapons';
+import type { StoryProgress } from '../../data/story/storyProgress';
+import type { StoryBetId, StoryLevelId, StoryLevelResult } from '../../data/story/storyTypes';
 import { KeyAction, KeyBindings } from '../../engine/InputManager';
 import { SavedLocalMatch } from '../../engine/MatchPersistence';
 import {
@@ -32,7 +34,29 @@ export interface LiveToastNotice {
   color?: string;
 }
 
-export type AppScreen = 'menu' | 'setup' | 'online' | 'playing' | 'victory';
+export type AppScreen = 'menu' | 'setup' | 'online' | 'playing' | 'victory' | 'story';
+
+/** The story level being played (kept to retry it with the same rules). */
+export interface StorySession {
+  levelId: StoryLevelId;
+  bets: StoryBetId[];
+  relaxed: boolean;
+  /** True when the level advances the chapter run; false for a replay of a finished node. */
+  asRunStep: boolean;
+}
+
+/** What the story result panel shows after a level. */
+export interface StoryResultView {
+  result: StoryLevelResult;
+  tokensWon: number;
+  xpGained: number;
+  leveledUp: boolean;
+  newRecruits: PokemonSkinId[];
+  firstClear: boolean;
+  chapterFinished: boolean;
+  asRunStep: boolean;
+  relaxed: boolean;
+}
 
 export interface PersistedSettings {
   // Audio, visuals & accessibility settings
@@ -71,6 +95,12 @@ export interface GameStoreState extends PersistedSettings {
   recentlyCompletedMissions: MissionDef[];
   trainerProfile: TrainerProfile;
 
+  // Story mode
+  storyProgress: StoryProgress;
+  storyChapter: number;
+  storySession: StorySession | null;
+  storyResult: StoryResultView | null;
+
   // Modals & modes
   arsenalOpen: boolean;
   typeChartOpen: boolean;
@@ -97,6 +127,15 @@ export interface GameStoreState extends PersistedSettings {
   rematch: () => void;
   restartSameSeed: () => void;
   returnToMenu: () => void;
+
+  // Story mode actions
+  openStory: () => void;
+  setStoryChapter: (chapterId: number) => void;
+  startStoryLevel: (levelId: StoryLevelId, bets: StoryBetId[], relaxed: boolean) => void;
+  finishStoryLevel: (summary: MatchSummary) => void;
+  retryStoryLevel: () => void;
+  closeStoryResult: () => void;
+  resetStoryChapter: (chapterId: number) => void;
 
   // Progression actions
   refreshTrainerProfile: () => void;

@@ -301,6 +301,16 @@ export function handleEngineEvent(audioEngine: SoundEngine, event: EngineEvent):
         synthSys.playTeleport(audioEngine);
       }
       break;
+    case 'story_prop_break':
+      if (!audioEngine.tryPlayWav('crate_open', { gain: 0.7, jitter: 0.06, worldX: wx })) {
+        synthSys.playPickup(audioEngine);
+      }
+      break;
+    case 'story_twist':
+      if (!audioEngine.tryPlayWav('biome_event', { gain: 0.66, jitter: 0.03, worldX: wx, minGapMs: 400 })) {
+        synthSys.playTeleport(audioEngine);
+      }
+      break;
     case 'grudge':
       if (!audioEngine.tryPlayWav('voice_angry', { gain: 0.6, jitter: 0.08, worldX: wx })) {
         synthSys.playPickup(audioEngine);

@@ -90,7 +90,9 @@ export function finishedObject(img: HTMLImageElement): HTMLCanvasElement | HTMLI
   const ratio = Math.min(1, 128 / Math.max(img.naturalWidth, img.naturalHeight));
   canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
   canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
-  const ctx = canvas.getContext('2d');
+  // Prepared the first time a weapon or item appears, mid-match: a CPU-backed
+  // canvas reads its pixels at once, where a GPU one waited 100 ms behind a 4K frame.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return img;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);

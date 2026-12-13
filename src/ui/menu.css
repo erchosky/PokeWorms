@@ -155,6 +155,14 @@
 }
 .lobby-mode:nth-child(2) img { top: -19%; }
 .lobby-mode:nth-child(3) img { top: -26%; }
+/* Story: Gloomworm's game (dark lime board, crimson edge) */
+.lobby-mode.lobby-story {
+  background:
+    radial-gradient(120% 140% at 100% 0%, #e11d4859, transparent 55%),
+    linear-gradient(115deg, #1a2e05, #3f6212 62%, #a3e635);
+  color: #f7fee7;
+}
+.lobby-mode.lobby-story img { top: -14%; }
 .lobby-mode:hover img { transform: scaleX(-1) rotate(0) scale(1.08); }
 .lobby-nav { gap: .5rem; margin-top: .16rem; }
 .lobby-nav button { flex-direction: column; font-size: .65rem; }
@@ -202,7 +210,7 @@
   .lobby-nav button { padding-block: .2rem; }
 }
 @media (max-height: 520px) {
-  .lobby-modes { grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; }
+  .lobby-modes { grid-template-columns: repeat(4,minmax(0,1fr)); gap: .5rem; }
   .lobby-mode { flex-direction: column; text-align: center; padding: .4rem .1rem .5rem; gap: .25rem; }
   .lobby-mode img { display: none; }
   .lobby-mode strong { font: 900 .7rem Nunito, sans-serif; text-transform: none; letter-spacing: 0; }

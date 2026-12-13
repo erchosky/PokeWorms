@@ -50,3 +50,76 @@ Evaluación provisional de las vistas finales según visual-scorecard.md y sus t
 ## Recursos utilizados
 
 Dirección con threejs-game-director y evidence-manifest.md. Bucle con threejs-gameplay-systems. Evaluación de arte con threejs-aaa-graphics-builder, visual-scorecard.md y scene-1 a scene-3. Lectura de impactos con threejs-aaa-vfx-builder. Interfaz con threejs-game-ui-designer y ui-patterns.md. Diagnóstico con threejs-debug-profiler y debug-playbook.md. Pruebas con threejs-qa-release, release-checks.md e inspect-threejs-canvas.mjs. Se conservó la arquitectura existente y se usó Playwright para la secuencia de entradas. No se generaron recursos externos.
+
+## Rendimiento en Alto y Ultra
+
+Petición del 12 de diciembre por la tarde: el juego daba sensación de lag en Alto y Ultra. Hay que ganar rendimiento sin perder calidad. Skills leídas: threejs-game-director y threejs-debug-profiler con debug-playbook.md.
+
+**Método.** Chrome 158 sin interfaz sobre un Apple M5 con Metal, sin renderizado por software. La ventana mide 2560 × 1305, como el monitor 2K de pruebas. Se probó con DPR 1 y 2. Se compararon dos builds de producción, la de HEAD y la modificada. Ambas usan la misma semilla, así que el mapa, la cámara y la escena coinciden. En cada escenario se tomaron 4 s en reposo y 14 s con un disparo, una explosión y el turno de la CPU. Las trazas de Chrome dan el tiempo ocupado por fotograma en el hilo principal y en el proceso de GPU. El tiempo de JavaScript se midió dentro del bucle del juego. Las causas se localizaron con el perfilador de CPU y con pruebas A/B que desactivaban capas en un build de desarrollo.
+
+**Causas encontradas.**
+
+1. La luz de los personajes usaba `readPixels` síncrono, con esperas de 10 a 25 ms. La luz depende del giro del cuerpo, así que la espera se repetía en cada fotograma mientras un personaje volaba. Además, cada sprite HD se deformaba en CPU, unos 44 ms en Ultra.
+2. El terreno se ampliaba con `imageSmoothingQuality = 'high'`, un filtro bicúbico que costaba unos 21 ms de GPU por fotograma a 4K.
+3. La primera vez que aparecía un arma, objeto o proyectil, `getImageData` leía un lienzo de GPU y esperaba unos 100 ms.
+4. Al disparar se codificaba el terreno completo de forma síncrona: 3 ms en caliente y 11 ms en frío.
+5. El escalado adaptativo bajaba la resolución al 75 % sin necesidad. Ocurría con el límite de 30 Hz de Chrome en batería y con los fotogramas irregulares de la carga inicial.
+6. El programa del shader de personajes se enlazaba al primer uso, con una pausa de unos 100 ms.
+
+**Cambios** (`src/renderer`, `src/ui/match` y el codificador RLE compartido):
+
+- `gl/characterShader.ts`: la deformación y la luz se hacen en un solo pase de GPU. El pase reproduce la misma red de deformación y la misma interpolación bilineal, e ilumina los cuatro texeles antes de mezclarlos. El resultado se copia de GPU a GPU. La CPU queda como respaldo sin WebGL. El programa se compila de forma asíncrona junto al del terreno.
+- `CanvasRenderer.ts`: el terreno se dibuja con suavizado `medium` y el resto mantiene `high`.
+- `spriteFinish.ts`: los objetos que se preparan durante la partida usan `willReadFrequently`.
+- `terrainMaskShared.ts`: el RLE compara cuatro bytes por paso y produce la misma salida. Lo cubre una prueba nueva. `MatchView.tsx` lleva el autoguardado a `requestIdleCallback`.
+- `MatchView.tsx`: no se adapta la resolución durante la intro, en los 2,5 s iniciales ni con un ritmo estable de 30 Hz o más. Se recupera cuando el ritmo vuelve a ser estable. En desarrollo se expone `window.__POKEWORMS_DEBUG__` para diagnóstico.
+
+**Paridad visual.** Se compararon la cadena original y la nueva en la misma página, con 4 personajes, con y sin destello y en tamaños de 128 y 384 px. La diferencia media fue de 0 en las 14 comparaciones. Como mucho 5 de unos 120 000 canales superaron 4/255, todos en bordes antialias. En el terreno ampliado a 4K, `medium` frente a `high` da una diferencia media de 0,77/255. La energía de gradiente sube de 985 a 1001, así que la imagen no es más blanda. En vista alejada ambas imágenes son idénticas.
+
+| Escenario (producción, misma semilla) | Resolución antes → ahora | FPS en acción | Fotogramas JS > 16 ms | p99 JS | GPU por fotograma en acción |
+| --- | --- | --- | --- | --- | --- |
+| Alto, DPR 1 | 1920 × 979 (75 %) → **2560 × 1305** | 87,8 → 87,9 | 0 → 2 | 6,9 → 2,8 ms | 0,9 → 1,6 ms* |
+| Ultra, DPR 1 | 2176 × 1109 → 2893 × 1475 | 80,0 → 86,0 | 1 → 1 | 10,1 → 1,6 ms | 1,5 → 6,5 ms* |
+| Alto, DPR 2 | 3840 × 1958 → **4034 × 2056** | 76,6 → **88,0** | **28 → 0** | 46,5 → **2,8 ms** | 8,4 → **1,9 ms** |
+| Ultra, DPR 2 | 2176 × 1109 (cae desde 4K) → **4034 × 2056** | 60,4 → **89,1** | **31 → 0** | 60,6 → **2,6 ms** | 14,8 → **2,0 ms** |
+
+\* Con DPR 1, la versión nueva dibuja con más resolución que la base, que ya había recortado la imagen. Por eso su coste de GPU no se puede comparar directamente.
+
+**Verificación.** Pasaron `npm test` (313 pruebas en 46 archivos), `npm run lint`, `npm run build`, `npm run typecheck:server` y `npm run build:server`. En la partida Ultra a 4K de la build de producción se recorrieron apuntar, cargar, volar, impactar y retroceder. No hubo errores de consola. Se revisaron capturas ampliadas de la luz de carga y del impacto.
+
+**Límites y pendientes.**
+
+- Las medidas se tomaron en un M5. En una GPU modesta las proporciones deberían mantenerse, pero no se ha comprobado.
+- Falta Safari, un móvil físico y el modo en línea.
+- Con DPR 1, Ultra supersamplea a 1,5×. Durante unos 3 s al inicio la GPU no llega a 60 FPS y la resolución baja a 2893 px, todavía por encima de la nativa. No se investigó más.
+- Queda un tirón de unos 10 ms al desprenderse trozos de terreno (`extractDetachedChunks`). Está en la simulación determinista compartida con el servidor y no se modificó.
+- Con Ahorro de energía y batería baja, Chrome limita la página a 30 Hz. El juego no puede evitarlo; ahora al menos conserva la resolución.
+
+## Multijugador, reloj y pantalla completa
+
+**Verificación.** Pasaron `npm test` (316 pruebas en 47 archivos, 3 nuevas en `tests/onlineSyncHealing.test.ts`), `npm run lint`, `npm run build`, `npm run typecheck:server` y `npm run build:server`.
+
+- Fotograma clave: un cliente con un enemigo desplazado 400 px y marcado como muerto sigue mal con un delta normal y queda idéntico al servidor tras el fotograma clave. Ocupa menos de 1,5 KB con 4 gusanos.
+- Búfer: con el ajuste anterior, un paquete con 50 ms de retraso abría un hueco de 80 ms (congelación). Con el nuevo todos los intervalos quedan entre 30 y 70 ms.
+- Navegador (vite dev, panel integrado): reloj de turno a 60 s, que muestra "60" a 30 px (antes "1:00" a unos 17 px). Reloj de ajedrez a 12–13 px y legible. Con el escalado ya en su mínimo (0,75 por eje), al pasar de 1024 × 768 a 800 × 450 la resolución sube a 0,935 por eje. Antes se quedaba en 0,75. Sin errores de consola.
+
+**Límites y pendientes.**
+
+- No se reprodujo en directo el caso de los enemigos invisibles. Se corrigieron los dos huecos de sincronización encontrados, pero falta una partida privada real con 3 o más clientes para confirmarlo.
+- No se midieron picos de ping reales en el servidor desplegado. Si el ping sube a la vez que caen los FPS, el retraso puede venir del propio fotograma del cliente y no de la red.
+- No se probó pantalla completa real a 2K ni en móvil.
+
+## Servidor: auditoría, mejoras y refactor
+
+**Verificación.** Pasaron `npm test` (351 pruebas en 50 archivos; 10 nuevas en `tests/serverMatchModules.test.ts` y la de desconexión ampliada), `npm run lint`, `npm run typecheck:server`, `npm run build` y `npm run build:server`.
+
+- Margen de reconexión, con servidor y sockets reales: tras cortar la conexión, los gusanos aparecen desconectados y sin bot. La CPU entra tras ≥ 5,75 s y el jugador recupera el control al volver.
+- Terreno: primera explosión de partida de 7,7–10,1 ms a < 2 ms. Con precalentamiento, el peor tick de tres partidas de IA es de 2,7 ms. La huella del motor es idéntica en simulación, red y guardado. Solo cambia `mirror`, por el ajuste de interpolación del cliente (6 instantáneas actualizadas).
+- Test de carga (24 jugadores, 6 partidas, Node local con tsx). CPU 5,3 % (antes 6,6 %). Tick p99 0,60–1,41 ms en tres ejecuciones (antes 0,75). +7 % de paquetes por los 30 Hz. 0 huecos de más de 100 ms.
+- Código: 359 líneas añadidas y 590 eliminadas en `server/`, además de 5 módulos nuevos. `simulation.ts` pasa de 246 a 110 líneas.
+
+**Límites y pendientes.**
+
+- Sigue habiendo un tick aislado de 10–14 ms por ejecución del test de carga. No es la primera explosión ni el recolector (pausas ≤ 5 ms). Está sin localizar.
+- El test de carga corre en el mismo Mac que el servidor. No se midió en el servidor desplegado.
+- La huella del motor depende de las ediciones del modo historia en curso. Hoy coincide, pero habrá que revisarla cuando esa sesión cierre sus cambios.

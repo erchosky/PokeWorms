@@ -78,6 +78,19 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
         });
       }
       break;
+    case 'story_prop_break':
+      if (event.x !== undefined && event.y !== undefined) {
+        const color = event.text === 'effigy' ? '#FACC15' : event.text === 'sprout' ? '#4ADE80' : '#D6D3D1';
+        canvasRenderer.particles.spawnExplosion(event.x, event.y, 30, color);
+        canvasRenderer.particles.spawnBounceStars(event.x, event.y - 10);
+        canvasRenderer.lightFlashes.push({ x: event.x, y: event.y, r: 120, life: 0.4, maxLife: 0.4, color: '#A3E635' });
+      }
+      break;
+    case 'story_twist':
+      if (event.x !== undefined && event.y !== undefined) {
+        canvasRenderer.particles.spawnExplosion(event.x, event.y, 26, '#4ADE80');
+      }
+      break;
     case 'evolution':
     case 'combo':
     case 'legendary_event':

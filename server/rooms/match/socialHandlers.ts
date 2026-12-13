@@ -3,6 +3,7 @@ import { validateWorldCoords } from '../../security/roomSecurity';
 import { sanitizeChatMessage } from '../../security/textSanitizer';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
+import { onMatchMessage } from './matchMessages';
 
 /** Chat and quick emotes. */
 export function registerSocialHandlers(matchRoom: PokeMatchRoom): void {
@@ -21,26 +22,19 @@ export function registerSocialHandlers(matchRoom: PokeMatchRoom): void {
     lobbySys.pushChat(matchRoom, player.playerId, player.name, player.teamIndex, clean, false, undefined, channel);
   });
 
-  matchRoom.onMessage<{ emoteId: QuickEmoteId; wx?: number; wy?: number }>('emote', (client, msg) => {
-    if (matchRoom.phase !== 'playing' || !matchRoom.engine) return;
-    if (!matchRoom.allowCooldown(`${client.sessionId}:emote`, 1200)) return;
-    const player = matchRoom.getPlayerByClient(client);
-    if (!player) return;
-    const def = QUICK_EMOTES.find((e) => e.id === msg?.emoteId);
-    if (!def) return;
-
-    matchRoom.engine.spawnPlayerEmote(player.playerId, def.bubbleText, def.color);
-
-    if (msg.wx !== undefined || msg.wy !== undefined) {
-      const ip = matchRoom.sessionIp.get(client.sessionId);
-      const coords = validateWorldCoords(msg.wx, msg.wy, {
-        ip,
-        userId: player.playerId,
-        messageType: 'emote',
-      });
+  onMatchMessage<{ emoteId?: QuickEmoteId; wx?: number; wy?: number }>(
+    matchRoom,
+    'emote',
+    'emote',
+    (msg, { player, engine, ip }) => {
+      const def = QUICK_EMOTES.find((e) => e.id === msg.emoteId);
+      if (!def) return;
+      engine.spawnPlayerEmote(player.playerId, def.bubbleText, def.color);
+      if (msg.wx === undefined && msg.wy === undefined) return;
+      const coords = validateWorldCoords(msg.wx, msg.wy, { ip, userId: player.playerId, messageType: 'emote' });
       if (coords) {
         matchRoom.broadcastTeamPing(player, coords.wx, coords.wy, `${def.icon} ${def.label}`, def.id);
       }
-    }
-  });
+    },
+  );
 }

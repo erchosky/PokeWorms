@@ -2,7 +2,7 @@ import { AuthContext, Client, Room } from '@colyseus/core';
 import { BIOMES, TOPOGRAPHIES } from '../../src/data/biomes';
 import { PokemonSkinId } from '../../src/data/pokemonSkins';
 import { GameEngine } from '../../src/engine/GameEngine';
-import { EngineEvent, MatchSchemeId } from '../../src/engine/types';
+import { MatchSchemeId } from '../../src/engine/types';
 import {
   LobbyPlayerInfo,
   LobbySettings,
@@ -14,7 +14,6 @@ import {
   OnlineTeamIndex,
   QuickEmoteId,
   SurrenderVoteState,
-  TerrainCarveOp,
 } from '../../src/net/protocol';
 import { ExpectedPlayerAssignment } from '../MatchmakerService';
 import { presenceRegistry } from '../presenceRegistry';
@@ -44,11 +43,14 @@ import * as sessionSys from './match/sessionLifecycle';
 import * as lobbySys from './match/lobbyState';
 import * as matchSys from './match/matchLifecycle';
 import * as simSys from './match/simulation';
+import { AfkTracker } from './match/afkTracker';
+import { MatchNetSync } from './match/netSync';
+import { tickScheduler, type TickTarget } from './match/tickScheduler';
 
 /** A room that declines to be created/joined on purpose (shown to the player, never logged as a bug). */
 export class RoomRefusedError extends Error {}
 
-export class PokeMatchRoom extends Room {
+export class PokeMatchRoom extends Room implements TickTarget {
   /**
    * Hard per-client cap across ALL message types (Colyseus defaults to Infinity). Legit clients send
    * input on key changes and aim at most ~30/s, so this only trips on floods: binary frames, requests
@@ -67,8 +69,6 @@ export class PokeMatchRoom extends Room {
   spectators = new Map<string, { playerId: string; name: string }>(); // sessionId -> read-only spectator
   tournament = new TournamentManager();
   playerChargeStartMs = new Map<string, number>();
-  cachedTerrainRleVersion = -1;
-  cachedTerrainRle: number[] | null = null;
   expectedAssignments = new Map<string, ExpectedPlayerAssignment>();
   autoStartRoom: boolean = false;
   isMatchedRoom: boolean = false;
@@ -90,16 +90,15 @@ export class PokeMatchRoom extends Room {
   surrenderTimers = new Map<OnlineTeamIndex, ReturnType<typeof setTimeout>>();
   endedBySurrender: boolean = false;
   matchExceptionCount: number = 0;
-  lastFootstepBroadcastAt: number = 0;
   surrenderedTeamIndex: OnlineTeamIndex | null = null;
   /** Humans for whom the CPU actually played at least one turn this match (disconnect / AFK cover). */
   cpuCoveredPlayerIds = new Set<string>();
 
   engine: GameEngine | null = null;
-  carveHistory: TerrainCarveOp[] = [];
-  carveHistoryStartVersion: number = 0;
-  pendingCarves: TerrainCarveOp[] = [];
-  pendingEvents: EngineEvent[] = [];
+  /** Terrain op history, queued events and state frames sent to clients (see netSync.ts). */
+  readonly net = new MatchNetSync();
+  /** AFK strikes, CPU takeovers and the reconnection grace period (see afkTracker.ts). */
+  readonly afk = new AfkTracker();
   simTick: number = 0;
   simAccumulator: number = 0;
   lastBroadcastPhase: string = '';
@@ -107,12 +106,8 @@ export class PokeMatchRoom extends Room {
   emptyMatchDisposeTimer: ReturnType<typeof setTimeout> | null = null;
   finishedEngineCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   pingBroadcastCounter: number = 0;
-  private simLoopTimer: ReturnType<typeof setInterval> | null = null;
-  private lastSimFrameAt: number = 0;
 
   // Per-client rate limit & security tracking
-  rateTimestamps = new Map<string, number>();
-  rateWindows = new Map<string, { count: number; resetAt: number }>();
   messageGuard = new RoomMessageGuard();
   sessionIp = new Map<string, string>();
   sessionGuestToken = new Map<string, string>();
@@ -123,15 +118,9 @@ export class PokeMatchRoom extends Room {
   disconnectedAtByPlayerId = new Map<string, number>();
   recentlyLeftLobby = new Map<string, number>();
   lastJoinLeaveChatAt = new Map<string, number>();
-  afkTimeouts = new Map<string, number>();
-  afkTakenOverIds = new Set<string>();
-  turnHadHumanInput: boolean = false;
-  lastTrackedTurnNumber: number = -1;
-  lastTurnOwnerPlayerId: string | undefined = undefined;
   roomLocked: boolean = false;
   serverPingProbe = new Map<string, { token: number; sentAt: number }>();
   pingProbeSeq = 1;
-  initialMatchInitSent = new Set<string>();
 
   override onCreate(options: MatchRoomCreateOptions = {}): void {
     // SECURITY FIX: Only MatchmakerService (authenticated with INTERNAL_MATCHMAKER_TOKEN) may set
@@ -260,34 +249,27 @@ export class PokeMatchRoom extends Room {
   }
 
   /**
-   * Starts the 60 Hz fixed-step loop for a match. Lobbies, countdowns and finished rooms never pay
-   * for it: the loop stops itself as soon as the room leaves the 'playing' phase.
-   * (Own timer instead of Colyseus setSimulationInterval, whose interval can't be fully released
-   * through the public API; errors are still routed to onUncaughtException as 'setTimestep'.)
+   * Joins the shared 60 Hz scheduler for the match. Lobbies, countdowns and finished rooms never
+   * pay for it: the loop leaves the scheduler as soon as the room is no longer 'playing'.
    */
   startSimulationLoop(): void {
-    if (this.simLoopTimer) return;
-    this.lastSimFrameAt = performance.now();
-    this.simLoopTimer = setInterval(() => {
-      const now = performance.now();
-      const deltaMs = now - this.lastSimFrameAt;
-      this.lastSimFrameAt = now;
-      try {
-        simSys.onSimulationFrame(this, deltaMs);
-      } catch (err) {
-        this.onUncaughtException(err instanceof Error ? err : new Error(String(err)), 'setTimestep');
-      }
-    }, 1000 / 60);
+    tickScheduler.add(this);
   }
 
   get isSimulationLoopRunning(): boolean {
-    return this.simLoopTimer !== null && this.simLoopTimer !== undefined;
+    return tickScheduler.has(this);
   }
 
   stopSimulationLoop(): void {
-    if (!this.simLoopTimer) return;
-    clearInterval(this.simLoopTimer);
-    this.simLoopTimer = null;
+    tickScheduler.remove(this);
+  }
+
+  onSchedulerFrame(deltaMs: number): void {
+    simSys.onSimulationFrame(this, deltaMs);
+  }
+
+  onSchedulerError(err: Error): void {
+    this.onUncaughtException(err, 'setTimestep');
   }
 
   scheduleMatchedGraceStart(delayMs: number): void {
@@ -393,25 +375,6 @@ export class PokeMatchRoom extends Room {
     }
   }
 
-  allowCooldown(key: string, minMs: number): boolean {
-    const now = Date.now();
-    const last = this.rateTimestamps.get(key) ?? 0;
-    if (now - last < minMs) return false;
-    this.rateTimestamps.set(key, now);
-    return true;
-  }
-
-  allowWindow(key: string, maxPerSec: number): boolean {
-    const now = Date.now();
-    const rec = this.rateWindows.get(key);
-    if (!rec || now >= rec.resetAt) {
-      this.rateWindows.set(key, { count: 1, resetAt: now + 1000 });
-      return true;
-    }
-    rec.count += 1;
-    return rec.count <= maxPerSec;
-  }
-
   private registerMessageHandlers(): void {
     connHandlers.registerConnectionHandlers(this);
     lobbyHandlers.registerLobbyHandlers(this);
@@ -421,11 +384,9 @@ export class PokeMatchRoom extends Room {
   }
 
   reclaimPlayerControl(player: LobbyPlayerInfo): void {
-    if (!this.engine || !this.afkTakenOverIds.has(player.playerId)) return;
-    this.afkTakenOverIds.delete(player.playerId);
-    this.afkTimeouts.delete(player.playerId);
+    if (!this.engine || !this.afk.takenOver.has(player.playerId)) return;
+    this.afk.reclaim(player.playerId);
     this.engine.setPlayerBotOverride(player.playerId, false, false);
-    this.turnHadHumanInput = true;
     lobbySys.pushChat(this,
       undefined,
       'Sistema',
@@ -517,6 +478,7 @@ export class PokeMatchRoom extends Room {
       this.finishedEngineCleanupTimer = null;
     }
     lobbySys.clearSurrenderTimers(this);
+    this.afk.cancelAllDisconnectGrace();
     presenceRegistry.revokeInvitesForCode(this.settings?.roomCode ?? '');
     presenceRegistry.clearActiveMatchesForRoom(this.roomId);
     const code = this.settings?.roomCode ?? '';
@@ -525,7 +487,6 @@ export class PokeMatchRoom extends Room {
     }
     this.messageGuard.dispose();
     this.serverPingProbe.clear();
-    this.initialMatchInitSent.clear();
     roomRegistry.releaseMatchRoom(this.roomId);
     connectionGuard.releaseRoomCreator(this.creatorKey, this.roomId);
   }

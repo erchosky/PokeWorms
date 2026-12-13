@@ -130,7 +130,9 @@ export class TerrainRelief {
 
   async prepare() {
     this.renderer.initTexture(this.large.texture);
-    await this.renderer.compileAsync(this.scene, this.camera);
+    this.characters ??= new CharacterShader(this.renderer);
+    // Linking the character program on first use froze a frame for about 100 ms.
+    await Promise.all([this.renderer.compileAsync(this.scene, this.camera), this.characters.prepare()]);
   }
 
   invalidate(x: number, y: number, width = this.raw.width, height = this.raw.height) {

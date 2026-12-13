@@ -24,11 +24,14 @@ export function updateRemoteJitterBuffer(engine: GameEngine, serverElapsedTime: 
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (engine.lastSnapshotReceivedAt > 0) {
     const arrivalDt = (now - engine.lastSnapshotReceivedAt) / 1000;
-    // Only sample true consecutive 20Hz packets (ignore idle skipped-delta gaps > 95ms so EMA never inflates!)
-    if (arrivalDt >= 0.025 && arrivalDt <= 0.095) {
+    // Sample consecutive packets only: 30 Hz during shots (33 ms), 20 Hz otherwise (50 ms).
+    // Idle gaps (> 95 ms, nothing changed) are ignored so the estimate never inflates.
+    if (arrivalDt >= 0.02 && arrivalDt <= 0.095) {
+      // Faster when the cadence speeds up, so 30 Hz frames are not interpolated over 50 ms
+      const weight = arrivalDt < engine.remoteSnapshotInterval ? 0.3 : 0.15;
       engine.remoteSnapshotInterval = Math.max(
-        0.045,
-        Math.min(0.085, engine.remoteSnapshotInterval * 0.85 + arrivalDt * 0.15),
+        0.03,
+        Math.min(0.085, engine.remoteSnapshotInterval * (1 - weight) + arrivalDt * weight),
       );
     }
   }

@@ -162,14 +162,10 @@ export function cancelCountdown(matchRoom: PokeMatchRoom): void {
 export function resetToLobby(matchRoom: PokeMatchRoom): void {
   matchRoom.autoDispose = true;
   matchRoom.engine = null;
-  matchRoom.carveHistory = [];
-  matchRoom.carveHistoryStartVersion = 0;
-  matchRoom.pendingCarves = [];
-  matchRoom.pendingEvents = [];
+  matchRoom.net.reset();
   matchRoom.lastRankingDeltas = [];
   clearSurrenderTimers(matchRoom);
-  matchRoom.afkTakenOverIds.clear();
-  matchRoom.initialMatchInitSent.clear();
+  matchRoom.afk.reset();
   matchRoom.phase = 'lobby';
   matchRoom.rematchVotes.clear();
   matchRoom.stayAsTeamVotes.clear();

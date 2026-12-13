@@ -7,7 +7,7 @@
 import { getHeldItemById } from '../../data/heldItems';
 import { getSkinById } from '../../data/pokemonSkins';
 import { getSchemeById } from '../../data/schemes';
-import { getWeaponById } from '../../data/weapons';
+import { getWeaponById, WEAPONS } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import {
   FIRE_REACTION_QUIPS,
@@ -108,7 +108,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
 
     // Periodic Biome Events (every 3 rounds starting at round 3; disabled in No-RNG competitive mode)
     const curRound = engine.turnMachine.roundCount;
-    if (!disableRng && !engine.config.tutorial && curRound >= 3 && curRound - engine.lastBiomeEventRound >= 3) {
+    if (!disableRng && !engine.config.tutorial && !engine.config.story && curRound >= 3 && curRound - engine.lastBiomeEventRound >= 3) {
       engine.lastBiomeEventRound = curRound;
       envSys.triggerBiomeEvent(engine);
     }
@@ -267,6 +267,8 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       }
 
     }
+    // Story: new rounds, Gloomworm's twists and the locked/wild wind (after the turn banner)
+    engine.story?.onTurnIntro();
   } else if (phase === 'PLAYER_CONTROL') {
     engine.bannerText = null;
     const curW = engine.getActiveWorm();
@@ -487,6 +489,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       skillshotBonusXp: engine.skillshots.totalBonusXp,
       isDailyChallenge: engine.config.isDailyChallenge,
       dailyDateKey: engine.config.dailyDateKey,
+      story: engine.story?.buildResult(),
     };
     const winners: WormEntity[] = [];
     for (const w of engine.worms) {
@@ -504,11 +507,19 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
         engine.matchSummary.winnerColor ?? '#FACC15',
       );
     }
-    engine.bannerText = engine.matchSummary.isDraw
-      ? '¡EMPATE EXPLOSIVO!'
-      : `¡VICTORIA DE ${engine.matchSummary.winnerTeamName?.toUpperCase()}!`;
-    engine.bannerColor = engine.matchSummary.winnerColor ?? '#FACC15';
-    engine.emitEvent({ type: 'victory' });
+    const storyResult = engine.matchSummary.story;
+    if (storyResult) {
+      const won = storyResult.outcome === 'victory';
+      engine.bannerText = won ? '¡NIVEL SUPERADO!' : 'DERROTA';
+      engine.bannerColor = won ? '#FACC15' : '#F43F5E';
+      if (won) engine.emitEvent({ type: 'victory' });
+    } else {
+      engine.bannerText = engine.matchSummary.isDraw
+        ? '¡EMPATE EXPLOSIVO!'
+        : `¡VICTORIA DE ${engine.matchSummary.winnerTeamName?.toUpperCase()}!`;
+      engine.bannerColor = engine.matchSummary.winnerColor ?? '#FACC15';
+      engine.emitEvent({ type: 'victory' });
+    }
   }
 
   hudSys.emitHudSnapshot(engine, true);
@@ -663,7 +674,7 @@ export function rotateToNextAliveTeamAndWorm(engine: GameEngine): void {
     const idx = (engine.activeTeamIndex + i) % engine.teams.length;
     const team = engine.teams[idx];
     const aliveIds = team.wormIds.filter((id) =>
-      engine.worms.some((w) => w.id === id && w.alive && w.hp > 0),
+      engine.worms.some((w) => w.id === id && w.alive && w.hp > 0 && !engine.story?.isCaged(id)),
     );
     if (aliveIds.length > 0) {
       engine.activeTeamIndex = idx;
@@ -680,7 +691,7 @@ export function selectNextWormForActiveTeam(engine: GameEngine): void {
   for (let i = 0; i < count; i++) {
     const idx = (team.nextWormIndex + i) % count;
     const wormId = team.wormIds[idx];
-    const w = engine.worms.find((x) => x.id === wormId && x.alive && x.hp > 0);
+    const w = engine.worms.find((x) => x.id === wormId && x.alive && x.hp > 0 && !engine.story?.isCaged(x.id));
     if (w) {
       engine.activeWormId = w.id;
       engine.activeWormCache = w;
@@ -700,4 +711,11 @@ export function ensureValidSelectedWeapon(engine: GameEngine, team: TeamState): 
     return;
   }
   team.selectedWeapon = 'flamethrower';
+  // Story levels can hand out a fixed arsenal without the bazooka: fall back to any usable weapon
+  if (!WeaponExecutor.hasAmmo(team, 'flamethrower')) {
+    const usable = WEAPONS.find(
+      (w) => (scheme.unlockAllTurn1 || w.unlockTurn <= Math.max(1, team.turnsTaken)) && WeaponExecutor.hasAmmo(team, w.id),
+    );
+    if (usable) team.selectedWeapon = usable.id;
+  }
 }

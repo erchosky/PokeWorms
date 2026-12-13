@@ -416,7 +416,10 @@ export const GameHUD = memo(function GameHUD({
   const ammoCount = hud.activeTeamAmmo[weapon.id] ?? 0;
   const secondsDisplay = Math.ceil(hud.turnTimer);
   const untimed = practice && (hud.phase === 'PLAYER_CONTROL' || hud.phase === 'CHARGING');
-  const clockText = untimed ? '∞' : secondsDisplay >= 60
+  // Plain seconds up to 99 (custom rooms allow 60 s turns): "1:00" squeezed into the round
+  // clock had to shrink to half size and was unreadable at play distance.
+  const clockLong = !untimed && secondsDisplay >= 100;
+  const clockText = untimed ? '∞' : clockLong
     ? `${Math.floor(secondsDisplay / 60)}:${String(secondsDisplay % 60).padStart(2, '0')}`
     : secondsDisplay;
   const timerUrgent =
@@ -869,7 +872,7 @@ export const GameHUD = memo(function GameHUD({
               {hud.phase === 'PLAYER_CONTROL' ||
               hud.phase === 'CHARGING' ||
               hud.phase === 'RETREAT'
-                ? <span className={!untimed && secondsDisplay >= 60 ? 'text-[0.58em] px-1' : undefined}>{clockText}</span>
+                ? <span className={clockLong ? 'text-[0.72em] px-1' : undefined}>{clockText}</span>
                 : `R${hud.roundCount}`}
             </div>
 
@@ -905,10 +908,12 @@ export const GameHUD = memo(function GameHUD({
                       </span>
                       {t.chessClockRemaining !== undefined && (
                         <span
-                          className={`text-[0.625rem] font-mono font-black tabular-nums px-1 rounded ${
+                          className={`chess-clock text-[0.8125rem] short:text-[0.75rem] leading-none font-black tabular-nums px-1.5 py-0.5 rounded-md border border-black/70 min-w-[2.75rem] text-center ${
                             t.chessClockRemaining <= 20
-                              ? 'bg-rose-600/80 text-white'
-                              : 'bg-slate-800 text-amber-300'
+                              ? 'bg-rose-600 text-white animate-pulse'
+                              : isTurn
+                                ? 'bg-amber-300 text-slate-950'
+                                : 'bg-slate-800 text-amber-200'
                           }`}
                           title="Reloj de ajedrez del equipo"
                         >

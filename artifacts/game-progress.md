@@ -7,3 +7,58 @@ El jugador elige ataque, ajusta ángulo y potencia y busca un impacto con ventaj
 Verificación prevista en Chrome de escritorio y en vista apaisada táctil. Comprobar disparo, cambio de turno, reinicio y récord. Sin trabajos externos pendientes.
 
 Terminado el reto y la revisión. El reinicio limpia las estrellas del intento y el menú conserva el máximo. Se corrigió el solapamiento táctil y se validaron ambos informes. Ver [resultados y siguientes mediciones](final-evidence.md). Sin procesos de generación pendientes.
+
+## Rendimiento en Alto y Ultra · 12 de diciembre, tarde
+
+Petición: ganar fluidez en Alto y Ultra sin perder calidad. Alcance limitado a la presentación (`src/renderer`, `src/ui/match`) y al codificador RLE compartido, cuya salida no cambia.
+
+Decisiones:
+
+- La luz y la deformación de los personajes se hacen en un solo pase de GPU y se copian GPU a GPU. Se elimina `readPixels`. Se descartó la lectura asíncrona con PBO: en Chrome `getBufferSubData` también esperaba al proceso de GPU y empeoró Ultra a 4K.
+- El terreno se dibuja con suavizado `medium`. El bicúbico de `high` costaba unos 20 ms de GPU por fotograma a 4K. La nitidez medida no empeora y en vista alejada la imagen es idéntica.
+- Los objetos y armas preparados al vuelo usan un lienzo de CPU (`willReadFrequently`). Se evita una espera de 100 ms por la lectura.
+- El escalado adaptativo ignora la carga inicial y los límites de refresco estables (30 Hz por batería). Antes recortaba la resolución al 75 % sin ganar fotogramas.
+- La codificación RLE salta cuatro bytes por paso. El autoguardado se mueve a `requestIdleCallback`.
+
+Resultados en [final-evidence.md](final-evidence.md#rendimiento-en-alto-y-ultra).
+
+## Multijugador, reloj y pantalla completa · 13 de diciembre
+
+Petición: partidas online sin tirones, enemigos que a veces no se veían en la sala privada personalizada, reloj inferior izquierdo poco legible y pérdida de calidad al salir de pantalla completa. Alcance: red (`src/net`, `server/rooms/match`, delta de `src/engine/game/networkSnapshot.ts`), HUD (`src/ui/GameHUD.tsx`) y escalado de `src/ui/match/MatchView.tsx`. La simulación determinista no cambia.
+
+Decisiones:
+
+- Los deltas solo llevan lo que cambió desde la emisión anterior. Los que llegaban antes de montar la vista se perdían sin más y nunca se repetían. Ahora el cliente cuenta los fotogramas recibidos desde el último `match_init` y, si la vista se monta con un `match_init` viejo, pide un estado completo.
+- Cada segundo el delta del servidor es también un fotograma clave de gusanos (posición, vida, `alive`, orientación, animación) y del turno. Corrige cualquier desincronización en ≤1 s por unos cientos de bytes.
+- Búfer de reproducción: suelo de 60 ms (antes 20) y crecimiento 0,25 (antes 0,15) solo mientras se mira. Al controlar el propio gusano sigue sin retardo. Absorbe un pico de 20 → 70 ms sin congelar.
+- El ping mostrado es la mediana de los 3 últimos sondeos con reloj monotónico, cada 2 s.
+- El reloj de turno muestra segundos hasta 99 sin encogerse. El reloj de ajedrez por equipo pasa de 10 px a 13 px, dorado en el turno propio y rojo bajo 20 s.
+- El escalado adaptativo guarda un presupuesto de píxeles en lugar de un DPR. Al salir de pantalla completa la ventana recupera la resolución al momento. Redimensionar ya no cuenta como FPS bajos.
+
+Resultados en [final-evidence.md](final-evidence.md#multijugador-reloj-y-pantalla-completa).
+
+## Servidor: auditoría, mejoras y refactor · 13 de diciembre
+
+Petición: auditar el servidor y aplicar todas las mejoras, refactor incluido. Alcance: `server/`, `src/engine/terrain/detachedChunks.ts` (mismo resultado, más rápido) e interpolación del cliente en `src/engine/game/networkApply.ts`. Otra sesión trabaja a la vez en el modo historia (`src/engine/*`, `src/data/story`). Se evitó tocar sus archivos.
+
+Decisiones:
+
+- Margen de reconexión de 6 s (`afkTracker.ts`). Una desconexión no consentida solo marca los gusanos como desconectados. La CPU entra al acabar el margen. Salir a propósito la activa al instante.
+- 30 Hz en `ACTION_ACTIVE`, `SETTLING` y `DAMAGE_RESOLUTION`; 20 Hz en el resto. El fotograma clave sigue cada 60 ticks. El cliente baja el mínimo de su intervalo de interpolación de 45 a 30 ms.
+- La primera explosión de cada partida clasificaba el mapa entero sin optimizar (5–10 ms de tick). La clasificación pasa a una función propia con salida temprana. La huella de simulación es idéntica.
+- Precalentamiento del motor al arrancar (~90 ms) y un único temporizador de 60 Hz para todas las salas (`tickScheduler.ts`). Si una sala falla, las demás siguen.
+- Refactor: `MatchNetSync` (historial de cráteres, cola de eventos, cadencia, payloads) y `AfkTracker` sustituyen 17 campos sueltos de la sala. `finishMatch()` sale del tick y los desempates de torneo pasan a `TournamentManager.resolveDuelWinner`. `onMatchMessage()` unifica las comprobaciones de los manejadores. `refuse()` agrupa los rechazos de `onAuth`. Los límites `allowWindow` y `allowCooldown` se integran en `RoomMessageGuard` como tipos `lenient`, que no suman avisos de spam. Se elimina `initialMatchInitSent`, que nunca se leía.
+
+Resultados en [final-evidence.md](final-evidence.md#servidor-auditoría-mejoras-y-refactor).
+
+## Modo historia · capítulo 1 · 13 de diciembre
+
+Petición: un modo historia que no sea monótono ni una copia del online, con el diseño de los capítulos 1 a 5 y el capítulo 1 construido. Diseño completo en [docs/modo-historia.md](../docs/modo-historia.md). Skills leídas: threejs-game-director y threejs-gameplay-systems (con `genre-design.md`).
+
+Decisiones:
+
+- Regla de oro: el online es justo, la historia es una trampa. Mapas hechos a mano, objetivos variados (jaulas, efigies, jefe por fases), giros de Gloomworm a mitad de partida, mapa con bifurcación, vida persistente, 3 estrellas, apuestas a cambio de fichas y pista / modo relajado tras dos derrotas.
+- `StoryRuntime` vive dentro de `GameEngine` solo si `MatchConfig.story` existe. Es determinista y no usa el guardado local. Las rondas siguen al jugador. La huella de simulación de las partidas normales no cambia.
+- Ajustes tras simular CPU contra CPU: los enemigos de cada nivel tienen un arsenal temático limitado, hay crestas que frenan empujones en el lado del jugador, el jefe es pesado y Gloomworm lo saca del agua con penalización (salvo que su zona esté inundada), y desde la ronda 14 el agua sube para que ningún nivel se atasque.
+
+Verificación: 24 pruebas nuevas (`tests/storyMode.test.ts`) y la suite completa en verde. Lint, comprobación del servidor y compilación limpios. 1-1 jugado de principio a fin en el navegador a 1280×720 con carga y disparo por teclado. Pendiente: vista horizontal de móvil (740×360) y jugar 1-2 a 1-5 en el navegador.

@@ -1,24 +1,24 @@
 import {
-  DataTexture, NearestFilter, Mesh, NoBlending, OrthographicCamera,
-  PlaneGeometry, Scene, ShaderMaterial, type WebGLRenderer,
+  DataTexture, FloatType, NearestFilter, Mesh, NoBlending, OrthographicCamera,
+  PlaneGeometry, RGFormat, Scene, ShaderMaterial, type WebGLRenderer,
 } from 'three';
-import { sameLighting, type CharacterLight, type CharacterPass } from '../characterLight';
+import type { CharacterLight, CharacterPass } from '../characterLight';
 import { characterNormals } from './characterNormals';
 import { TILE } from './reliefRegions';
 
+// Light and deform the character in one GPU pass. The animation lattice and the
+// bilinear sampling follow the CPU rig exactly; each of the four source texels is
+// lit before blending, as when the shaded sprite used to be read back and resampled.
+// The result is copied GPU to GPU, so drawing a lit pose never waits for the GPU.
 const fragmentShader = `
-uniform sampler2D paint, normals;
+uniform sampler2D paint, normals, lattice;
 uniform vec3 sky, ground, flash;
 uniform vec2 up, key, direction;
-uniform float power, energy;
-varying vec2 coord;
-void main() {
-  // DataTexture and readPixels agree on row order. The CPU animation rig
-  // then samples the shaded artwork, preserving exact registration at joints.
-  vec2 uv = coord;
-  vec4 ink = texture2D(paint,uv);
-  if (ink.a < .002) discard;
-  vec3 n = normalize(texture2D(normals,uv).rgb * 2. - 1.);
+uniform float power, energy, cell, scale, size, side;
+vec4 shade(ivec2 p) {
+  vec4 ink = texelFetch(paint, p, 0);
+  if (ink.a < .002) return vec4(0.);
+  vec3 n = normalize(texelFetch(normals, p, 0).rgb * 2. - 1.);
   vec3 sun = normalize(vec3(key,.58));
   float diffuse = dot(n,sun);
   float lower = max(0.,-dot(n.xy,up));
@@ -34,7 +34,30 @@ void main() {
   float spec = pow(max(0.,dot(n,normalize(ray+vec3(0.,0.,1.)))),12.);
   // Retain painted detail on pale skins even at the centre of an impact.
   lit += (1. - .76 * min(lit,vec3(1.))) * flash * power * (.06 + facing * .86 + spec * .56);
-  gl_FragColor = vec4(mix(ink.rgb, clamp(lit,0.,1.), pigment), ink.a);
+  // Quantise like the 8-bit buffer the CPU rig used to resample.
+  return floor(vec4(mix(ink.rgb, clamp(lit,0.,1.), pigment), ink.a) * 255. + .5) / 255.;
+}
+void main() {
+  // Output pixel in canvas order (row 0 at the top of the padded frame).
+  float x = floor(gl_FragCoord.x);
+  float y = side - 1. - floor(gl_FragCoord.y);
+  int row = int(floor(y / cell));
+  int col = int(floor(x / cell)) + 1;
+  float v = mod(y, cell) / cell;
+  float h = mod(x, cell) / cell;
+  vec2 last = mix(texelFetch(lattice, ivec2(col - 1, row), 0).xy,
+    texelFetch(lattice, ivec2(col - 1, row + 1), 0).xy, v) * scale;
+  vec2 next = mix(texelFetch(lattice, ivec2(col, row), 0).xy,
+    texelFetch(lattice, ivec2(col, row + 1), 0).xy, v) * scale;
+  vec2 uv = last + (next - last) * h;
+  if (uv.x < 0. || uv.y < 0. || uv.x >= size - 1. || uv.y >= size - 1.) {
+    gl_FragColor = vec4(0.);
+    return;
+  }
+  ivec2 i = ivec2(uv);
+  vec2 f = uv - vec2(i);
+  gl_FragColor = shade(i) * (1. - f.x) * (1. - f.y) + shade(i + ivec2(1, 0)) * f.x * (1. - f.y)
+    + shade(i + ivec2(0, 1)) * (1. - f.x) * f.y + shade(i + ivec2(1, 1)) * f.x * f.y;
 }`;
 
 function texture(bytes: Uint8Array, size: number) {
@@ -45,26 +68,23 @@ function texture(bytes: Uint8Array, size: number) {
 }
 
 export class CharacterShader implements CharacterPass {
-  private maps = new Map<HTMLCanvasElement, {
-    paint: DataTexture;
-    normals: DataTexture;
-    result: Uint8ClampedArray;
-    last?: CharacterLight;
-  }>();
+  private maps = new Map<HTMLCanvasElement, { paint: DataTexture; normals: DataTexture }>();
   private scene = new Scene();
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
   private geometry = new PlaneGeometry(2, 2);
   private material: ShaderMaterial;
+  private lattice?: DataTexture;
   private failed = false;
 
   constructor(private gl: WebGLRenderer) {
     this.material = new ShaderMaterial({
-      vertexShader: 'varying vec2 coord; void main(){coord=uv; gl_Position=vec4(position.xy,0.,1.);}',
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
       uniforms: {
-        paint: { value: null }, normals: { value: null },
+        paint: { value: null }, normals: { value: null }, lattice: { value: null },
         sky: { value: null }, ground: { value: null }, up: { value: null }, key: { value: null },
         energy: { value: 0 }, direction: { value: null }, flash: { value: null }, power: { value: 0 },
+        cell: { value: 1 }, scale: { value: 1 }, size: { value: 1 }, side: { value: 1 },
       },
     });
     const quad = new Mesh(this.geometry, this.material);
@@ -72,42 +92,56 @@ export class CharacterShader implements CharacterPass {
     this.scene.add(quad);
   }
 
-  paint(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight) {
+  /** Link the program off the main thread before the first character needs it. */
+  prepare() {
+    return this.gl.compileAsync(this.scene, this.camera);
+  }
+
+  draw(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight,
+    points: Float32Array, cells: number, out: CanvasRenderingContext2D) {
     const gl = this.gl;
-    const side = sprite.width;
-    if (this.failed || side > TILE || gl.getContext().isContextLost()) return;
+    const size = sprite.width;
+    const side = out.canvas.width;
+    if (this.failed || side > TILE || out.canvas.height !== side || gl.getContext().isContextLost()) return false;
+    const rows = Math.round(Math.sqrt(points.length / 2));
     const previousError = gl.debug.onShaderError;
     try {
       let maps = this.maps.get(sprite);
       if (!maps) {
-        const size = sprite.width;
         maps = {
           paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
           normals: texture(characterNormals(pixels, size), size),
-          result: new Uint8ClampedArray(pixels.length),
         };
         this.maps.set(sprite, maps);
       }
-      // Reuse the shaded pixels across poses. Re-render only if light actually changes.
-      if (sameLighting(maps.last, light)) return maps.result;
+      if (!this.lattice || this.lattice.image.width !== rows) {
+        this.lattice?.dispose();
+        this.lattice = new DataTexture(new Float32Array(rows * rows * 2), rows, rows, RGFormat, FloatType);
+        this.lattice.minFilter = this.lattice.magFilter = NearestFilter;
+      }
+      (this.lattice.image.data as Float32Array).set(points);
+      this.lattice.needsUpdate = true;
       const u = this.material.uniforms;
       u.paint.value = maps.paint;
       u.normals.value = maps.normals;
+      u.lattice.value = this.lattice;
       for (const [name, value] of Object.entries(light)) u[name].value = value;
+      u.cell.value = size / cells;
+      u.scale.value = size / 200;
+      u.size.value = size;
+      u.side.value = side;
       gl.debug.onShaderError = () => { this.failed = true; };
       gl.setViewport(0, 0, side, side);
       gl.setScissor(0, 0, side, side);
       gl.render(this.scene, this.camera);
-      if (this.failed || gl.getContext().isContextLost()) return;
-      const context = gl.getContext();
-      context.readPixels(0, 0, side, side, context.RGBA, context.UNSIGNED_BYTE,
-        new Uint8Array(maps.result.buffer));
-      if (context.isContextLost()) return;
-      maps.last = light;
-      return maps.result;
+      if (this.failed || gl.getContext().isContextLost()) return false;
+      // The viewport sits at the bottom left of the GL canvas.
+      out.clearRect(0, 0, side, side);
+      out.drawImage(gl.domElement, 0, gl.domElement.height - side, side, side, 0, 0, side, side);
+      return true;
     } catch {
       this.failed = true;
-      return;
+      return false;
     } finally {
       gl.debug.onShaderError = previousError;
       gl.setViewport(0, 0, TILE, TILE);
@@ -127,6 +161,7 @@ export class CharacterShader implements CharacterPass {
 
   dispose() {
     this.clearMaps();
+    this.lattice?.dispose();
     this.material.dispose();
     this.geometry.dispose();
   }

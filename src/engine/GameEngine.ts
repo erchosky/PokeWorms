@@ -1,4 +1,6 @@
 import { getSchemeById } from '../data/schemes';
+import { findStoryLevel } from '../data/story/storyCampaign';
+import type { StoryRuntime } from './story/StoryRuntime';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { WeatherId } from '../data/weather';
 import { AIController } from './AIController';
@@ -203,6 +205,8 @@ export class GameEngine {
   /** Replay of the shot behind `stats.bestShot`. */
   bestShotReplay: ShotReplayRecord | null = null;
   readonly tutorialSpawns = new Map<string, { x: number; y: number }>();
+  /** Story mode rules (objectives, props, twists, boss): null outside story levels. */
+  story: StoryRuntime | null = null;
 
   input: InputState = {
     left: false,
@@ -232,8 +236,8 @@ export class GameEngine {
       {
         turnTime: config.turnTime,
         suddenDeathTurn: config.suddenDeathTurn,
-        disableSafetySuddenDeath: Boolean(config.tutorial),
-        untimedAim: Boolean(config.practice),
+        disableSafetySuddenDeath: Boolean(config.tutorial || config.story),
+        untimedAim: Boolean(config.practice || findStoryLevel(config.story?.levelId)?.untimed),
       },
       {
         onPhaseEnter: (phase, prev) => turnSys.handlePhaseEnter(this, phase, prev),
@@ -248,7 +252,8 @@ export class GameEngine {
           this.config.crateFrequency > 0 &&
           round > this.lastCrateDropRound &&
           round % this.config.crateFrequency === 0,
-        isMatchOver: () => this.countSurvivingTeams() <= 1,
+        isMatchOver: () =>
+          this.story ? this.story.evaluate() !== null : this.countSurvivingTeams() <= 1,
         isActiveWormAliveForRetreat: () => {
           const w = this.getActiveWorm();
           return Boolean(w && w.alive && w.hp > 0);
@@ -948,7 +953,7 @@ export class GameEngine {
           controller: effectiveAiController,
           worm: activeWorm,
           team: activeTeam,
-          worms: this.worms,
+          worms: this.story ? this.story.aiVisibleWorms(this.worms) : this.worms,
           terrain: this.terrain,
           wind: this.wind,
           weather: this.weather,
@@ -1020,6 +1025,7 @@ export class GameEngine {
 
     combatSys.updateProjectiles(this, dt);
     wormSys.updateWorms(this, dt);
+    this.story?.update(dt);
     crateSys.updateCrates(this, dt);
     if (this.fallingChunks.length > 0) {
       terrainSys.updateFallingChunks(this, dt);
@@ -1215,8 +1221,8 @@ export class GameEngine {
    * Produces a compact quantized delta snapshot vs the last broadcast state.
    * Returns null if nothing meaningful changed since the previous broadcast (zero wasted bandwidth!).
    */
-  getNetworkDeltaSnapshot(tick: number): EngineDeltaSnapshot | null {
-    return netOut.getNetworkDeltaSnapshot(this, tick);
+  getNetworkDeltaSnapshot(tick: number, keyframe: boolean = false): EngineDeltaSnapshot | null {
+    return netOut.getNetworkDeltaSnapshot(this, tick, keyframe);
   }
 
   applyWireSync(sync: WireStateSync): void {

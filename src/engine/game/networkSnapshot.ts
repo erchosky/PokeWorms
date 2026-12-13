@@ -125,10 +125,16 @@ export function getNetworkSnapshot(
 /**
  * Produces a compact quantized delta snapshot vs the last broadcast state.
  * Returns null if nothing meaningful changed since the previous broadcast (zero wasted bandwidth!).
+ *
+ * `keyframe` also repeats every worm's position, life and facing plus the turn owner even if
+ * unchanged. Deltas never resend a field that did not change, so a client that missed one frame
+ * (view still mounting, a local prediction that drifted) would otherwise keep a wrong enemy
+ * forever; a periodic keyframe heals it within a second for a few hundred bytes.
  */
 export function getNetworkDeltaSnapshot(
   engine: GameEngine,
   tick: number,
+  keyframe: boolean = false,
 ): EngineDeltaSnapshot | null {
   const prev = engine.lastDeltaBaseline;
   if (!prev) {
@@ -444,12 +450,32 @@ export function getNetworkDeltaSnapshot(
       }
     }
 
+    if (keyframe) {
+      wd.al = cur.alive;
+      wd.hp = cur.hp;
+      wd.dr = cur.drowned;
+      if (cur.alive) {
+        wd.x = x;
+        wd.y = y;
+        wd.f = cur.facing;
+        wd.an = cur.animState;
+      }
+      wChanged = true;
+    }
+
     if (wChanged) {
       wormDeltas.push(wd);
       changed = true;
     }
   }
   if (wormDeltas.length > 0) delta.w = wormDeltas;
+  if (keyframe) {
+    delta.ph = engine.turnMachine.phase;
+    delta.ati = engine.activeTeamIndex;
+    delta.awi = engine.activeWormId;
+    delta.tc = engine.turnMachine.turnCount;
+    changed = true;
+  }
 
   // Projectiles (only send when count or quantized positions/fuse actually changed!)
   let projDirty = engine.projectiles.length !== prev.projectiles.length;

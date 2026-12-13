@@ -7,6 +7,8 @@ import { createProfileActions } from './game/profileActions';
 import { createSetupActions } from './game/setupActions';
 import { createMatchResultActions } from './game/matchResultActions';
 import { createSettingsActions } from './game/settingsActions';
+import { createStoryActions } from './game/storyActions';
+import { loadStoryProgress } from '../data/story/storyProgress';
 import { replaceLockedMembers } from './game/matchConfigFactory';
 export { TEAM_PALETTE, randomSeed, buildRandomMembers, sanitizeMatchConfig, createDefaultSetup, createQuickMatchConfig } from './game/matchConfigFactory';
 export type { TextScaleOption, ChargeModeOption, OverheadModeOption, LiveToastNotice, AppScreen } from './game/gameStoreTypes';
@@ -30,6 +32,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   recentlyCompletedMissions: [],
   trainerProfile: initialProfile,
 
+  storyProgress: loadStoryProgress(),
+  storyChapter: 1,
+  storySession: null,
+  storyResult: null,
+
   arsenalOpen: false,
   typeChartOpen: false,
   achievementsOpen: false,
@@ -50,6 +57,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setHud: (snapshot) => set({ hud: snapshot }),
 
   ...createMatchResultActions(set, get),
+
+  ...createStoryActions(set, get),
 
   setArsenalOpen: (arsenalOpen) => set({ arsenalOpen }),
   setTypeChartOpen: (typeChartOpen) => set({ typeChartOpen }),

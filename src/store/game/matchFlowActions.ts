@@ -113,7 +113,8 @@ export function createMatchFlowActions(
 
     returnToMenu: () =>
       set({
-        screen: 'menu',
+        // Leaving a story level goes back to the chapter map, not the main menu
+        screen: get().activeMatchConfig?.story ? 'story' : 'menu',
         activeMatchConfig: null,
         pendingResumeSave: null,
         hud: null,

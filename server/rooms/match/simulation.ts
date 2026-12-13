@@ -1,12 +1,11 @@
 import { FIXED_DT } from '../../../src/engine/types';
-import { balanceTelemetryStore } from '../../balanceTelemetryStore';
-import { presenceRegistry } from '../../presenceRegistry';
 import { roomRegistry } from '../../roomRegistry';
-import { MAX_SPECTATORS, maxPlayersFor } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
 import * as matchSys from './matchLifecycle';
-import * as rankingSys from './ranking';
+
+/** Ping table broadcast during a match: every 180 ticks (~3 s). */
+const PING_BROADCAST_EVERY_TICKS = 180;
 
 /**
  * Wall-clock driven fixed-step accumulator: timer jitter or a short event-loop stall no longer slows
@@ -40,207 +39,72 @@ export function onSimulationFrame(matchRoom: PokeMatchRoom, deltaMs: number): vo
   }
 }
 
+/** One deterministic step: simulate, track turns (AFK / CPU cover), then stream the state. */
 export function onSimulationTick(matchRoom: PokeMatchRoom): void {
-  // Skip simulation work completely while waiting in lobby / finished!
-  if (matchRoom.phase !== 'playing' || !matchRoom.engine) return;
+  const engine = matchRoom.engine;
+  if (matchRoom.phase !== 'playing' || !engine) return;
 
   const t0 = performance.now();
   try {
     matchRoom.simTick += 1;
-
-    // Always simulate at exact deterministic FIXED_DT (never skip 20Hz delta ticks or alter physics!)
-    matchRoom.engine.fixedStep(FIXED_DT, true);
+    // Always the exact deterministic FIXED_DT (never skip or stretch physics steps)
+    engine.fixedStep(FIXED_DT, true);
 
     const prevPhase = matchRoom.lastBroadcastPhase;
-    const curPhase = matchRoom.engine.turnMachine.phase;
-    const phaseChanged = curPhase !== matchRoom.lastBroadcastPhase;
-    if (phaseChanged) {
+    const curPhase = engine.turnMachine.phase;
+    if (curPhase !== prevPhase) {
       matchRoom.lastBroadcastPhase = curPhase;
-      const curTurn = matchRoom.engine.turnMachine.turnCount;
-      if (curPhase === 'PLAYER_CONTROL' && curTurn !== matchRoom.lastTrackedTurnNumber) {
-        matchRoom.lastTrackedTurnNumber = curTurn;
-        const activeW = matchRoom.engine.getActiveWorm();
-        matchRoom.lastTurnOwnerPlayerId =
-          activeW && !activeW.botControlled ? activeW.ownerPlayerId : undefined;
-        if (activeW?.botControlled && activeW.ownerPlayerId) {
-          matchRoom.cpuCoveredPlayerIds.add(activeW.ownerPlayerId);
-        }
-        matchRoom.turnHadHumanInput = false;
-      } else if (
-        prevPhase === 'PLAYER_CONTROL' &&
-        curPhase === 'SETTLING' &&
-        matchRoom.lastTurnOwnerPlayerId &&
-        !matchRoom.turnHadHumanInput
-      ) {
-        const afkId = matchRoom.lastTurnOwnerPlayerId;
-        const p = matchRoom.players.get(afkId);
-        if (p && p.connected) {
-          const strikes = (matchRoom.afkTimeouts.get(afkId) ?? 0) + 1;
-          matchRoom.afkTimeouts.set(afkId, strikes);
-          if (strikes === 1) {
-            lobbySys.pushChat(matchRoom,
-              undefined,
-              'Sistema',
-              -1,
-              `⚠️ Aviso AFK para ${p.name}: si agotas otro turno sin actuar, un bot tomará el control.`,
-              true,
-            );
-          } else if (strikes >= 2) {
-            matchRoom.afkTakenOverIds.add(afkId);
-            matchRoom.engine.setPlayerBotOverride(afkId, true);
-            // Do NOT apply immediate -24 ELO here: if the player reclaims control before match end, no penalty!
-            lobbySys.pushChat(matchRoom,
-              undefined,
-              'Sistema',
-              -1,
-              `🤖 ${p.name} estuvo AFK 2 turnos seguidos: la IA toma el control (pulsa cualquier tecla para retomarlo).`,
-              true,
-            );
-          }
-        }
-      }
+      onTurnPhaseChange(matchRoom, prevPhase, curPhase);
     }
 
     if (curPhase === 'MATCH_OVER') {
-      // Flush the last events + terrain ops (any kind, welds and girders included) in the same
-      // bundled delta used during play, before the final full snapshot below.
-      matchSys.broadcastDeltaSnapshot(matchRoom);
-      lobbySys.clearSurrenderTimers(matchRoom);
-      matchRoom.phase = 'finished';
-      matchRoom.autoDispose = true;
-      // Authoritatively record online match balance telemetry ONCE on the server!
-      balanceTelemetryStore.recordFromMatchSummary(matchRoom.engine.matchSummary);
-
-      if (matchRoom.tournament.isActive() && matchRoom.engine.matchSummary) {
-        const curMatch = matchRoom.tournament.getCurrentMatch();
-        let winnerId: string | null = null;
-        let tieReason = '';
-        const pA = curMatch?.playerAId ? matchRoom.players.get(curMatch.playerAId) : undefined;
-        const pB = curMatch?.playerBId ? matchRoom.players.get(curMatch.playerBId) : undefined;
-        const aConnected = Boolean(pA?.connected);
-        const bConnected = Boolean(pB?.connected);
-
-        if (matchRoom.engine.matchSummary.isDraw) {
-          // Deterministic tiebreaker so tournament brackets NEVER deadlock indefinitely on draws!
-          const sA = matchRoom.engine.matchSummary.teamStats.find((t) => t.teamId === 'team_1');
-          const sB = matchRoom.engine.matchSummary.teamStats.find((t) => t.teamId === 'team_2');
-          const dmgA = sA?.totalDamageDealt ?? 0;
-          const dmgB = sB?.totalDamageDealt ?? 0;
-          if (aConnected && !bConnected && curMatch?.playerAId) {
-            winnerId = curMatch.playerAId;
-            tieReason = 'por conexión activa';
-          } else if (!aConnected && bConnected && curMatch?.playerBId) {
-            winnerId = curMatch.playerBId;
-            tieReason = 'por conexión activa';
-          } else if (dmgA !== dmgB && curMatch) {
-            winnerId = dmgA > dmgB ? curMatch.playerAId : curMatch.playerBId;
-            tieReason = `por mayor daño (${Math.max(dmgA, dmgB)} vs ${Math.min(dmgA, dmgB)})`;
-          } else if (curMatch?.playerAId) {
-            winnerId = curMatch.playerAId;
-            tieReason = 'por mejor cabeza de serie';
-          }
-        } else {
-          const winIdx = matchRoom.engine.matchSummary.winnerTeamId === 'team_1' ? 0 : 1;
-          const rawWinnerId = winIdx === 0 ? curMatch?.playerAId : curMatch?.playerBId;
-          const otherId = winIdx === 0 ? curMatch?.playerBId : curMatch?.playerAId;
-          const rawWinnerConnected = winIdx === 0 ? aConnected : bConnected;
-          const otherConnected = winIdx === 0 ? bConnected : aConnected;
-          // Never allow an absent/disconnected player to advance via CPU victory!
-          if (!rawWinnerConnected && otherConnected && otherId) {
-            winnerId = otherId;
-            tieReason = 'por desconexión del rival (CPU no clasifica)';
-          } else {
-            winnerId = rawWinnerId ?? null;
-          }
-        }
-
-        if (winnerId) {
-          if (tieReason) {
-            const wName =
-              winnerId === curMatch?.playerAId ? curMatch?.playerAName : curMatch?.playerBName;
-            lobbySys.pushChat(matchRoom,
-              undefined,
-              'Sistema',
-              -1,
-              `🏆 Desempate del torneo: ${wName ?? 'Ganador'} avanza ${tieReason}.`,
-              true,
-            );
-          }
-          const nextBracket = matchRoom.tournament.recordWinner(winnerId);
-          if (nextBracket?.championName) {
-            lobbySys.pushChat(matchRoom,
-              undefined,
-              'Sistema',
-              -1,
-              `🏆 ¡${nextBracket.championName} se corona CAMPEÓN DEL TORNEO!`,
-              true,
-            );
-            const prev = matchRoom.tournament.getPreviousRoomSettings();
-            if (prev) {
-              matchRoom.settings.mode = prev.mode;
-              matchRoom.settings.fillWithBots = prev.fillWithBots;
-              matchRoom.maxClients = maxPlayersFor(prev.mode) + MAX_SPECTATORS;
-            }
-          } else {
-            const nextMatch = matchRoom.tournament.getCurrentMatch();
-            if (nextMatch) {
-              lobbySys.pushChat(matchRoom,
-                undefined,
-                'Sistema',
-                -1,
-                `🏆 Siguiente cruce del torneo: ${nextMatch.playerAName ?? '?'} vs ${nextMatch.playerBName ?? '?'}.`,
-                true,
-              );
-            }
-          }
-        }
-      }
-      presenceRegistry.clearActiveMatchesForRoom(matchRoom.roomId);
-      matchSys.broadcastFullSnapshot(matchRoom);
-      lobbySys.syncRegistry(matchRoom);
-      lobbySys.broadcastLobbyState(matchRoom);
-      // Defer synchronous SQLite ranking write safely with try/catch so errors never crash the process!
-      const finishedEngine = matchRoom.engine;
-      setImmediate(() => {
-        try {
-          rankingSys.recordMatchRanking(matchRoom, finishedEngine);
-          if (matchRoom.lastRankingDeltas.length > 0) {
-            matchRoom.broadcast('ranking_update', matchRoom.lastRankingDeltas);
-          }
-        } catch (err) {
-          console.error(`[PokeMatchRoom ${matchRoom.roomId}] recordMatchRanking error:`, err);
-        }
-      });
-      // Release heavy 2.6MB terrain & engine memory after victory screen has settled!
-      matchRoom.finishedEngineCleanupTimer = setTimeout(() => {
-        matchRoom.finishedEngineCleanupTimer = null;
-        if (matchRoom.phase === 'finished') {
-          matchRoom.engine = null;
-          matchRoom.carveHistory = [];
-        }
-      }, 8_000);
+      matchSys.finishMatch(matchRoom);
       return;
     }
 
-    // Consistent 20Hz cadence (avoid mid-cadence phase-change deltas that reset client interpolation!)
-    // Bundle events + terrain carves + state delta in ONE single WS frame!
-    if (matchRoom.simTick % 3 === 0) {
-      matchSys.broadcastDeltaSnapshot(matchRoom);
+    const { send, keyframe } = matchRoom.net.cadence(matchRoom.simTick, curPhase);
+    if (send) {
+      // Events + terrain ops + state delta bundled in ONE WebSocket frame
+      matchSys.broadcastDeltaSnapshot(matchRoom, keyframe);
     }
 
-    // Broadcast lightweight ping table every ~3s during match
     matchRoom.pingBroadcastCounter++;
-    if (matchRoom.pingBroadcastCounter >= 180) {
+    if (matchRoom.pingBroadcastCounter >= PING_BROADCAST_EVERY_TICKS) {
       matchRoom.pingBroadcastCounter = 0;
       const pings: Record<string, number> = {};
       for (const p of matchRoom.players.values()) {
-        if (p.connected && p.pingMs !== undefined) {
-          pings[p.playerId] = p.pingMs;
-        }
+        if (p.connected && p.pingMs !== undefined) pings[p.playerId] = p.pingMs;
       }
       matchRoom.broadcast('pings_update', pings);
     }
   } finally {
     roomRegistry.recordTickDuration(performance.now() - t0);
   }
+}
+
+function onTurnPhaseChange(matchRoom: PokeMatchRoom, prevPhase: string, curPhase: string): void {
+  const engine = matchRoom.engine!;
+  const active = curPhase === 'PLAYER_CONTROL' ? engine.getActiveWorm() : undefined;
+  // Humans the CPU actually played a turn for (disconnect / AFK cover) this match
+  if (active?.botControlled && active.ownerPlayerId) {
+    matchRoom.cpuCoveredPlayerIds.add(active.ownerPlayerId);
+  }
+  const verdict = matchRoom.afk.onPhaseChange(
+    prevPhase,
+    curPhase,
+    engine.turnMachine.turnCount,
+    active ? { playerId: active.ownerPlayerId, botControlled: Boolean(active.botControlled) } : null,
+    (playerId) => Boolean(matchRoom.players.get(playerId)?.connected),
+  );
+  if (!verdict) return;
+  const name = matchRoom.players.get(verdict.playerId)?.name ?? 'Jugador';
+  if (verdict.action === 'warn') {
+    lobbySys.pushChat(matchRoom, undefined, 'Sistema', -1,
+      `⚠️ Aviso AFK para ${name}: si agotas otro turno sin actuar, un bot tomará el control.`, true);
+    return;
+  }
+  // No ELO penalty here: reclaiming control before the end of the match costs nothing
+  engine.setPlayerBotOverride(verdict.playerId, true);
+  lobbySys.pushChat(matchRoom, undefined, 'Sistema', -1,
+    `🤖 ${name} estuvo AFK 2 turnos seguidos: la IA toma el control (pulsa cualquier tecla para retomarlo).`, true);
 }

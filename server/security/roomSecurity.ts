@@ -270,9 +270,15 @@ export type GuardedMessageKind =
   | 'weapon_action'
   | 'ping'
   | 'ping_ack'
-  | 'request_state';
+  | 'request_state'
+  | 'command'
+  | 'emote';
 
-const MESSAGE_LIMITS: Record<GuardedMessageKind, { max: number; windowMs: number }> = {
+/**
+ * Per-kind sliding windows. Going over a limit drops the message and counts a spam strike;
+ * `lenient` kinds (cosmetic, easy to mash by accident) only drop it.
+ */
+const MESSAGE_LIMITS: Record<GuardedMessageKind, { max: number; windowMs: number; lenient?: boolean }> = {
   input: { max: 60, windowMs: 1000 },
   aim: { max: 40, windowMs: 1000 },
   map_click: { max: 6, windowMs: 1000 },
@@ -283,7 +289,12 @@ const MESSAGE_LIMITS: Record<GuardedMessageKind, { max: number; windowMs: number
   ping: { max: 4, windowMs: 4000 },
   ping_ack: { max: 4, windowMs: 4000 },
   request_state: { max: 3, windowMs: 5000 },
+  /** Fuse / airstrike direction toggles. */
+  command: { max: 20, windowMs: 1000, lenient: true },
+  /** Quick emotes: one every 1.2 s. */
+  emote: { max: 1, windowMs: 1200, lenient: true },
 };
+const GUARDED_KINDS = Object.keys(MESSAGE_LIMITS) as GuardedMessageKind[];
 
 const SPAM_KICK_THRESHOLD = 25;
 const STRIKE_WINDOW_MS = 60_000;
@@ -315,6 +326,7 @@ export class RoomMessageGuard {
     const spec = MESSAGE_LIMITS[kind];
     const res = this.limiter.consume(`${client.sessionId}:${kind}`, spec.max, spec.windowMs);
     if (res.allowed) return true;
+    if (spec.lenient) return false;
 
     const now = Date.now();
     const cutoff = now - STRIKE_WINDOW_MS;
@@ -391,6 +403,7 @@ export class RoomMessageGuard {
   }
 
   cleanupSession(sessionId: string): void {
+    for (const kind of GUARDED_KINDS) this.limiter.resetKey(`${sessionId}:${kind}`);
     this.strikeTimestamps.delete(sessionId);
     this.lastChatBySession.delete(sessionId);
     this.kickedSessions.delete(sessionId);

@@ -91,7 +91,7 @@ export function computeTurnQueue(engine: GameEngine): {
     for (let i = 0; i < count; i++) {
       const idx = (cursors[teamIdx] + i) % count;
       const w = engine.wormById.get(t.wormIds[idx]);
-      if (w && w.alive && w.hp > 0) {
+      if (w && w.alive && w.hp > 0 && !engine.story?.isCaged(w.id)) {
         picked = w;
         cursors[teamIdx] = (idx + 1) % count;
         break;
@@ -233,6 +233,7 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     killCamActive: engine.killCamTimer > 0,
     eventLog: engine.eventLog.slice(),
     matchSummary: engine.matchSummary,
+    story: engine.story?.getHud(),
     turnQueue,
     turnsUntilMyTurn,
   };
@@ -294,6 +295,7 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
   h = Math.imul(h ^ (Math.floor((activeTeam?.legendaryCharge ?? 0) / 5) | 0), 16777619);
   h = Math.imul(h ^ (Math.ceil(activeTeam?.chessClockRemaining ?? -1) | 0), 16777619);
   h = Math.imul(h ^ engine.tickerId, 16777619);
+  h = Math.imul(h ^ (engine.story?.hudVersion ?? 0), 16777619);
   const bTxt = engine.bannerText ?? '';
   for (let i = 0; i < bTxt.length; i++) h = Math.imul(h ^ bTxt.charCodeAt(i), 16777619);
   const wth = engine.weather;

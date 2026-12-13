@@ -75,6 +75,8 @@ export interface NarratorLineEvent {
   cue: NarratorCueId;
   priority: number;
   at: number;
+  /** Scripted line (story mode) shown instead of a random line for the cue. */
+  text?: string;
 }
 type NarratorLineListener = (event: NarratorLineEvent) => void;
 
@@ -268,6 +270,14 @@ export class NarratorEngine {
       src.start();
     });
     return true;
+  }
+
+  /** Story mode: Gloomworm says a scripted line (subtitle only, no recording exists for it). */
+  showLine(text: string): void {
+    if (!this.enabled || this.suppressed) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.lastAnyPlayedAt = now;
+    for (const listener of this.lineListeners) listener({ cue: 'battle_start', priority: 95, at: now, text });
   }
 
   playWeather(weatherId: string): void {

@@ -382,9 +382,11 @@ export function paintCharacter(
     pose = last;
   } else {
     articulate(rig.points, skin.id, pose);
-    const lit = light && shader?.paint(sprite, rig.source, light);
-    sample(rig, lit ?? rig.source);
-    if (light && !lit) tintFallback(rig.ctx, light);
+    // High and Ultra light and deform on the GPU without reading pixels back.
+    if (!light || !shader?.draw(sprite, rig.source, light, rig.points, CELLS, rig.ctx)) {
+      sample(rig, rig.source);
+      if (light) tintFallback(rig.ctx, light);
+    }
     rig.usedShader = Boolean(shader);
     rig.lastPose = pose;
     rig.lastLight = light;

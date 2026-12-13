@@ -4,6 +4,7 @@ import { PokemonRole, PokemonSkinId } from '../data/pokemonSkins';
 import { ElementType } from '../data/typeChart';
 import { StatusEffectType, WeaponId } from '../data/weapons';
 import { WeatherId } from '../data/weather';
+import type { StoryHud, StoryLevelResult, StoryMatchConfig } from '../data/story/storyTypes';
 
 export const WORLD_WIDTH = 2400;
 export const WORLD_HEIGHT = 1100;
@@ -425,6 +426,8 @@ export interface MatchConfig {
   suddenDeathVariant?: SuddenDeathVariant;
   /** Time of day atmosphere variant (defaults deterministically from seed if omitted). */
   timeOfDay?: TimeOfDay;
+  /** Story mode level (offline only): hand-made map, objectives, twists and stars. */
+  story?: StoryMatchConfig;
 }
 
 export interface InputState {
@@ -496,7 +499,10 @@ export interface EngineEvent {
     | 'team_eliminated'
     | 'last_worm'
     | 'friendly_fire'
-    | 'miss_shot';
+    | 'miss_shot'
+    | 'story_prop_break'
+    | 'story_twist'
+    | 'story_line';
   x?: number;
   y?: number;
   radius?: number;
@@ -604,6 +610,8 @@ export interface MatchSummary {
   skillshotBonusXp?: number;
   /** Per-turn team HP history for the Victory Screen HP-over-time graph */
   hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
+  /** Story mode: outcome, stars and the player's worms at the end of the level. */
+  story?: StoryLevelResult;
 }
 
 export interface TurnQueueEntry {
@@ -684,4 +692,6 @@ export interface HudSnapshot {
   matchSummary: MatchSummary | null;
   turnQueue?: TurnQueueEntry[];
   turnsUntilMyTurn?: number | null;
+  /** Story mode objectives, alerts and boss bar. */
+  story?: StoryHud;
 }

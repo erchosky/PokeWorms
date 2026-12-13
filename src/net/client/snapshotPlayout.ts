@@ -28,10 +28,15 @@ export interface PlayoutScheduler {
 const SERVER_TICK_MS = 1000 / 60;
 /** Never buffer more than this, whatever the jitter (keeps turns responsive for spectators). */
 export const MAX_DELAY_MS = 220;
-/** Floor for the smooth-mode delay: covers timer granularity and small scheduling hiccups. */
-export const MIN_SMOOTH_DELAY_MS = 20;
-/** The delay grows/shrinks by at most this fraction of real time (0.85×–1.5× playback). */
-const DELAY_GROW_RATE = 0.15;
+/**
+ * Floor for the smooth-mode delay. Home Wi-Fi and mobile links regularly spike from ~20 ms to
+ * 70+ ms for a packet or two; a 20 ms floor turned each spike into a visible freeze-then-jump
+ * before the jitter estimate could react. While watching a turn (never while driving: see
+ * 'live') 60 ms more latency is invisible, and it absorbs a whole 50 ms spike.
+ */
+export const MIN_SMOOTH_DELAY_MS = 60;
+/** The delay grows/shrinks by at most this fraction of real time (0.75×–1.5× playback). */
+const DELAY_GROW_RATE = 0.25;
 const DELAY_SHRINK_RATE = 0.5;
 /** The fastest-packet clock reference relaxes this much per packet (tracks latency increases). */
 const CLOCK_RELAX_MS_PER_PACKET = 0.4;
@@ -169,7 +174,7 @@ export class SnapshotPlayoutBuffer<T> {
 
   private targetDelay(): number {
     if (this.mode() === 'live') return 0;
-    return Math.max(MIN_SMOOTH_DELAY_MS, Math.min(MAX_DELAY_MS, 12 + this.jitterMs * 1.6));
+    return Math.max(MIN_SMOOTH_DELAY_MS, Math.min(MAX_DELAY_MS, 20 + this.jitterMs * 1.6));
   }
 
   private observeArrival(serverMs: number, now: number): void {
