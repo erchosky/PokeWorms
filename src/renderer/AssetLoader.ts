@@ -287,8 +287,12 @@ export function getRoleIconUrl(role: PokemonRole): string {
   return getPublicAssetUrl(`sprites/roles/${role}.webp`);
 }
 
-export function getLogoUrl(): string {
-  return getPublicAssetUrl('sprites/ui/logo.webp');
+export function getLogoUrl(ultra = false): string {
+  return getPublicAssetUrl(ultra ? 'sprites/ui/logo_ultra.webp' : 'sprites/ui/logo.webp');
+}
+
+export function getMenuHeroUrl(id: 'charizorm' | 'pikaworm', ultra = false): string {
+  return getPublicAssetUrl(ultra ? `sprites/worms/${id}_ultra.webp` : `sprites/worms/${id}.webp`);
 }
 
 export function getGloomwormPortraitUrl(mood: GloomwormMood): string {

@@ -27,6 +27,7 @@ import {
   getTypeIconUrl,
   getWeaponIconUrl,
 } from '../renderer/AssetLoader';
+import { useGameStore } from '../store/useGameStore';
 
 export function renderWeaponFallbackGlyph(glyph: string, className = 'w-5 h-5') {
   switch (glyph) {
@@ -223,7 +224,11 @@ export function RoleSpriteIcon({ role, size = 18, className = '' }: RoleSpriteIc
 }
 
 export function PokeWormsLogo({ className = 'h-20 sm:h-24 w-auto' }: { className?: string }) {
+  const ultra = useGameStore((s) => s.particleQuality === 'ultra');
+  const [ultraFailed, setUltraFailed] = useState(false);
   const [failed, setFailed] = useState(false);
+  const useUltra = ultra && !ultraFailed;
+
   if (failed) {
     return (
       <span className="font-black tracking-tight text-4xl sm:text-6xl bg-gradient-to-b from-yellow-300 via-amber-400 to-rose-500 bg-clip-text text-transparent drop-shadow">
@@ -233,12 +238,18 @@ export function PokeWormsLogo({ className = 'h-20 sm:h-24 w-auto' }: { className
   }
   return (
     <img
-      src={getLogoUrl()}
+      src={getLogoUrl(useUltra)}
       alt="PokéWorms"
       decoding="async"
       fetchPriority="high"
       draggable={false}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (useUltra) {
+          setUltraFailed(true);
+        } else {
+          setFailed(true);
+        }
+      }}
       className={`object-contain select-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] ${className}`}
     />
   );
