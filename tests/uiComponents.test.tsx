@@ -117,7 +117,7 @@ describe('UI Components (jsdom)', () => {
     }
   });
 
-  it('renders utility weapon icons from their sprites (WebP, and SVG for the girder)', () => {
+  it('renders utility weapon icons from their WebP sprites', () => {
     const el = mount(
       <>
         <WeaponSpriteIcon weaponId="protect" fallbackGlyph="shield" />
@@ -131,7 +131,7 @@ describe('UI Components (jsdom)', () => {
     expect(sources).toHaveLength(3);
     expect(sources[0]).toContain('/weapons/icons/protect.webp');
     expect(sources[1]).toContain('/weapons/icons/heal_pulse.webp');
-    expect(sources[2]).toContain('/rock_girder.svg');
+    expect(sources[2]).toContain('/weapons/icons/rock_girder.webp');
   });
 
   it('renders ConfirmDialog and invokes onCancel / onConfirm callbacks', () => {

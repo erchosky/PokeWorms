@@ -2,6 +2,7 @@ import type { CharacterFlash } from './characterLight';
 import { usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { drawPracticeArc } from './canvas/practiceArc';
+import { buildBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
 import { drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
@@ -67,6 +68,7 @@ export class CanvasRenderer {
   skidEmitCooldown = new Map<string, number>();
   private mutedPlayerIds = new Set<string>();
   chunkSprites = new Map<string, HTMLCanvasElement>();
+  private biomeProps: PlacedBiomeProp[] = [];
 
   setMutedPlayerIds(ids: readonly string[]): void {
     this.mutedPlayerIds.clear();
@@ -115,6 +117,7 @@ export class CanvasRenderer {
       c.height = 0;
     }
     this.chunkSprites.clear();
+    this.biomeProps = [];
   }
   hillBiomeId: BiomeId | null = null;
   hillBandH: number = 0;
@@ -169,6 +172,14 @@ export class CanvasRenderer {
     const engine = this.pendingTerrain;
     if (!engine) return;
     this.terrainVisuals.rebuildFromMask(engine.terrain, engine.config.biome, engine.config.seed);
+    const storyXs = engine.story ? engine.story.props.map((p) => p.x) : [];
+    this.biomeProps = buildBiomeProps(
+      engine.terrain,
+      engine.config.biome,
+      engine.config.seed,
+      engine.waterLevel,
+      storyXs,
+    );
     this.pendingTerrain = undefined;
   }
 
@@ -355,6 +366,16 @@ export class CanvasRenderer {
     if (this.terrainVisuals.needsTextureRefresh()) {
       this.terrainVisuals.repaintWithTextures(engine.terrain);
     }
+    // Illustrated biome surface props tucked behind the terrain edge (zero occlusion of worms/crates)
+    drawBiomeProps(
+      ctx,
+      engine,
+      this.biomeProps,
+      viewMinX,
+      viewMaxX,
+      this.particles.graphicsQuality,
+      engine.timeOfDay,
+    );
     const sx = Math.max(0, Math.floor(viewMinX));
     const sy = Math.max(0, Math.floor(viewMinY));
     const sw = Math.min(WORLD_WIDTH - sx, Math.ceil(viewMaxX - sx));

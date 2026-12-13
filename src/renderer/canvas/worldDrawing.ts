@@ -6,7 +6,7 @@ import { BiomeDef } from '../../data/biomes';
 import { GameEngine } from '../../engine/GameEngine';
 import { SURFACE_ZONE_META } from '../../engine/SurfaceZoneManager';
 import { CrateEntity, LastShotRecord, SurfaceZoneEntity, WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
-import { assetLoader, BIOME_FLUID_STRIP } from '../AssetLoader';
+import { assetLoader, BIOME_FLUID_STRIP, type SurfaceZoneSpriteId } from '../AssetLoader';
 import { OUTLINE } from './rendererShared';
 
 export function drawSurfaceZone(
@@ -18,6 +18,49 @@ export function drawSurfaceZone(
   const zx = z.x;
   const zy = z.y;
   const pulse = 1 + Math.sin(t * 4.5 + zx * 0.05) * 0.06;
+
+  const spriteId: SurfaceZoneSpriteId =
+    z.kind === 'bush' ? (z.grown ? 'bush_grown' : 'bush_small') : z.kind;
+  const spr = assetLoader.getSurfaceZone(spriteId);
+  if (spr && spr.naturalWidth > 0) {
+    const aspect = spr.naturalWidth / Math.max(1, spr.naturalHeight);
+    ctx.save();
+    if (z.kind === 'smoke' || z.kind === 'steam') {
+      const bob = Math.sin(t * 2.2 + zx * 0.04) * 4;
+      const w = z.radius * 2.05 * pulse;
+      const h = w / aspect;
+      ctx.globalAlpha = z.kind === 'smoke' ? 0.82 : 0.78;
+      ctx.drawImage(spr, zx - w * 0.5, zy - h * 0.72 + bob, w, h);
+    } else if (z.kind === 'psychic') {
+      const sz = z.radius * 2.08 * pulse;
+      ctx.translate(zx, zy);
+      ctx.rotate(t * 0.65);
+      ctx.globalAlpha = 0.86;
+      ctx.drawImage(spr, -sz * 0.5, -sz * 0.5, sz, sz);
+    } else if (z.kind === 'bush') {
+      const w = z.radius * (z.grown ? 1.85 : 1.35);
+      const h = w / aspect;
+      const sway = Math.sin(t * 2.6 + zx * 0.03) * 0.035;
+      ctx.translate(zx, zy + 4);
+      ctx.rotate(sway);
+      ctx.globalAlpha = z.grown ? 0.92 : 0.88;
+      ctx.drawImage(spr, -w * 0.5, -h + 4, w, h);
+    } else if (z.kind === 'fire' || z.kind === 'cursed') {
+      const flicker = 1 + Math.sin(t * 11 + zx * 0.1) * 0.05;
+      const w = z.radius * 2.15 * pulse;
+      const h = (w / aspect) * flicker;
+      ctx.globalAlpha = z.kind === 'fire' ? 0.95 : 0.9;
+      ctx.drawImage(spr, zx - w * 0.5, zy + 6 - h, w, h);
+    } else {
+      // Ground puddles / patches: water, ice, toxic, mud
+      const w = z.radius * 2.15 * pulse;
+      const h = w / aspect;
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(spr, zx - w * 0.5, zy + 6 - h * 0.75, w, h);
+    }
+    ctx.restore();
+    return;
+  }
 
   if (z.kind === 'smoke' || z.kind === 'steam') {
     ctx.fillStyle = meta.color;
