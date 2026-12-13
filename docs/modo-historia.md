@@ -1,6 +1,6 @@
 # Modo Historia · «El Juego de Gloomworm»
 
-Documento de diseño. Capítulos 1 a 5 completos y construidos, el 6 como cierre (ver [Estado](#estado-de-la-construcción)).
+Documento de diseño. Diez capítulos construidos: los cinco primeros contra Gloomworm y los cinco siguientes, con Gloomworm de tu lado, contra el Coleccionista (ver [Estado](#estado-de-la-construcción)).
 
 ---
 
@@ -267,11 +267,77 @@ Combate contra tres rivales en un mapa con un centro bajo y dos alturas.
 
 **Final del capítulo:** Gloomworm huye a la Cueva Celeste. Arranca el capítulo 6.
 
-## 10. Capítulo 6 · Cueva Celeste · «Fin del juego» (cierre)
+## 10. Capítulo 6 · Cueva Celeste · «Fin del juego»
 
-Gloomworm en persona, con las reglas de las cinco salas mezcladas en un solo combate de cuatro fases. Pendiente de diseño fino cuando los capítulos 2 a 5 estén jugados.
+**Regla de la sala:** todas las reglas anteriores resuenan, y llegan dos nuevas: **portales de cristal** y **bombas con cuenta atrás**.
+**Gloomworm:** juega en casa. Al vencerle, el tablero **no se rompe**: no era el dueño.
 
----
+| Nivel | Idea | Estrellas 2 y 3 |
+|---|---|---|
+| 6-1 Ecos | Marea + viento anunciado a la vez; dos botiquines y dos cajas trampa idénticas | Ahogar a 1 · Ninguna baja |
+| 6-2 Cristales | Llegar a la salida alta solo por portales; al llegar el primero, se agrieta el islote central | Todo el equipo llega · En 7 rondas |
+| 6-3A Bombas de relojería (difícil) | Bombas con número que estallan en cadena; úsalas contra los artificieros. **Recompensa:** Casco Dentado | 1 KO con bomba · Ninguna baja |
+| 6-3B Lago subterráneo (fácil) | Islotes, portales y tres cajas (una trampa) con el agua subiendo. **Recompensa:** curación | Todas las cajas buenas · En 4 rondas |
+| 6-4 El trono vacío | **Controlar una zona** tres rondas mientras llegan refuerzos | Ninguna baja · En 8 rondas |
+
+**Jefe 6-5 · Gloomworm.** Coraza de mugre que solo quema el Fuego → apagón y saltos entre cristales con sus leales → gas tóxico y sus dos últimas bombas. **Final:** «No era el dueño. Es el Coleccionista. Llévame contigo». Se une al equipo y pasa a narrar a tu favor.
+
+## 10b. Capítulo 7 · Pradera Marchita · «La huida»
+
+**Regla de la sala:** **gas tóxico** que sube cada ronda y quita vida al final de la ronda a quien esté debajo (no ahoga: obliga a subir).
+**Gloomworm:** ahora te guía. Mismo sarcasmo, nuevo objetivo.
+
+| Nivel | Idea | Estrellas 2 y 3 |
+|---|---|---|
+| 7-1 El Notario | **Escolta** a un testigo débil hasta la salida; si cae, pierdes | Llega con 40 PV · El gas no toca a nadie |
+| 7-2 Niebla tóxica | El valle se llena de gas; botiquines y trampas en el fondo | El gas no toca a nadie · En 9 rondas |
+| 7-3A Asedio (difícil) | **Aguantar 6 rondas** en una colina contra tres oleadas por los dos lados. **Recompensa:** Banda Focus | Ninguna baja · Nadie baja de 30 PV |
+| 7-3B Invernadero (fácil) | Puzle de efigies con 5 disparos mientras sube el gas. **Recompensa:** curación | 4 disparos · Doble rotura |
+| 7-4 La colina marchita | El gas empuja a todos hacia la cima, que es la **zona** a controlar | El gas no toca a nadie · En 7 rondas |
+
+**Jefe 7-5 · La Recaudadora (Togeworm).** Escudo que solo cede a la **Lucha**: hay que acercarse y pegarle con la Cola Férrea → gas y minas → se intercambia de sitio con tus gusanos con viento loco.
+
+## 10c. Capítulo 8 · Islas a la Deriva · «El archipiélago»
+
+**Regla de la sala:** **portales entre islas** sueltas y marea.
+
+| Nivel | Idea | Estrellas 2 y 3 |
+|---|---|---|
+| 8-1 Saltos | Cadena de portales hasta la última isla con todo el equipo | Ninguna baja · En 6 rondas |
+| 8-2 Contrabando | Recoger 3 cajas buenas entre 5 (2 trampas) con marea alta | Todas las buenas · Ninguna baja |
+| 8-3A Tormenta (difícil) | Viento de 100 que miente, mareas de 80 y abordaje por el centro. **Recompensa:** Botas Pesadas | Ahogar a 2 · Ninguna baja |
+| 8-3B Faro roto (fácil) | Campanas en islas distintas, en orden, con un portal de apoyo. **Recompensa:** curación | Sin desafinar · 5 disparos |
+| 8-4 Bombas a la deriva | Bombas junto a los artilleros; una en tu isla para la ronda 6 | 2 KO con bombas · En 9 rondas |
+
+**Jefe 8-5 · El Almirante (Greniworm).** Salta de isla en isla → siembra bombas (una en tu isla) → tsunami con viento loco.
+
+## 10d. Capítulo 9 · Volcán Helado · «Fuego y hielo»
+
+**Regla de la sala:** bombas, grietas y puentes de hielo sobre lava.
+
+| Nivel | Idea | Estrellas 2 y 3 |
+|---|---|---|
+| 9-1 Campo minado | Seis bombas en cadena entre los dos bandos | 2 KO con bombas · Ninguna baja |
+| 9-2 Rey del cráter | **Zona** en el fondo del cráter con grietas alrededor | Ninguna baja · En 7 rondas |
+| 9-3A Escolta en llamas (difícil) | Llevar al Cartógrafo por puentes de hielo mientras sube la lava. **Recompensa:** Restos | Llega con 50 PV · En 7 rondas |
+| 9-3B Forja fría (fácil) | Terrazas heladas unidas por portales hasta unas termas. **Recompensa:** curación | En 3 rondas · Sin herramientas |
+| 9-4 Asedio volcánico | **Aguantar 6 rondas** en la cima con grietas que te siguen | Ninguna baja · 1 KO con erupción |
+
+**Jefe 9-5 · Dragón de Escarcha (Dragoworm).** Escarcha que solo derrite el Fuego → vuela de pico en pico con grietas → bombas en el valle y lava.
+
+## 10e. Capítulo 10 · Cumbre del Tablero · «El Coleccionista»
+
+**Regla de la sala:** todas a la vez. La primera sala repite las **jaulas** del capítulo 1, a oscuras.
+
+| Nivel | Idea | Estrellas 2 y 3 |
+|---|---|---|
+| 10-1 La galería | Tres aliados en jaulas, a oscuras, vigilados | Liberar en 3 rondas · Ninguna baja |
+| 10-2 Todas las reglas | Marea + viento que miente + grietas | 1 KO con erupción · En 10 rondas |
+| 10-3A La última oleada (difícil) | **Aguantar 7 rondas** contra cuatro oleadas y minas. **Recompensa:** Pañuelo Elección | Ninguna baja · Nadie baja de 25 PV |
+| 10-3B El archivo secreto (fácil) | Tres documentos a oscuras unidos por portales: explican cómo romper el tablero. **Recompensa:** curación | En 3 rondas · Sin herramientas |
+| 10-4 Rey del tablero | **Zona** 4 rondas con gas desde los bordes y dos bombas al lado | El gas no toca a nadie · 1 KO con bomba |
+
+**Jefe final 10-5 · El Coleccionista (Mewtworm).** Vitrina psíquica que solo atraviesa el **Fantasma** (hay cajas de Bola Sombra en el campo) → apagón, copias de los guardianes y cambios de sitio → gas, bombas y viento loco. **Final:** el tablero se rompe y todas las salas quedan libres.
 
 ## 11. Lista contra la monotonía
 
@@ -301,12 +367,25 @@ Antes de dar por bueno un nivel:
 
 | Parte | Estado |
 |---|---|
-| Documento de diseño (capítulos 1 a 5) | Hecho |
+| Documento de diseño (capítulos 1 a 10) | Hecho |
 | Capítulo 1 (6 niveles con la bifurcación) | Jugable y probado en navegador (1-1 completo) |
-| Capítulos 2 a 5 (24 niveles) | Construidos y compilados, **sin probar en partida** |
+| Capítulos 2 a 10 (54 niveles) | Construidos y compilados, **sin probar en partida** |
 | Desbloqueo en orden, guardianes reclutados en el equipo de cada capítulo | Hecho |
 | Mapa, tarjeta de reglas, apuestas, resultado y reintento | Hecho |
-| Capítulo 6 · Cueva Celeste | Solo diseño |
+
+### Mecánicas nuevas de los capítulos 6 a 10
+
+| Mecánica | Dónde aparece |
+|---|---|
+| Portales por parejas de color (los usan los dos bandos) | 6-2, 6-3B, capítulo 8, 9-3B, 10-3B |
+| Bombas con cuenta atrás que estallan al recibir un golpe, en cadena | 6-3A, jefe 6, 8-4, jefe 8, 9-1, jefe 9, 10-4, jefe 10 |
+| Gas tóxico que sube y daña al final de la ronda | capítulo 7, jefe 6, 10-4, jefe 10 |
+| Zona que controlar al final de la ronda (resta si la ocupa el rival) | 6-4, 7-4, 9-2, 10-4 |
+| Escolta de un protegido (si cae, pierdes) | 7-1, 9-3A |
+| Cajas trampa idénticas a las buenas | 6-1, 6-3B, 7-2, 8-2 |
+| Aguantar N rondas contra oleadas | 7-3A, 9-4, 10-3A |
+| Jefe con escudo que solo cede a la Lucha (cuerpo a cuerpo) | jefe 7 |
+| Jefe con escudo que solo cede al Fantasma | jefe 10 |
 
 ### Mecánicas del motor que usan los capítulos 2 a 5
 

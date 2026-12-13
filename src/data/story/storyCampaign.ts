@@ -5,6 +5,11 @@ import { CHAPTER_2_LEVELS } from './chapter2';
 import { CHAPTER_3_LEVELS } from './chapter3';
 import { CHAPTER_4_LEVELS } from './chapter4';
 import { CHAPTER_5_LEVELS } from './chapter5';
+import { CHAPTER_6_LEVELS } from './chapter6';
+import { CHAPTER_7_LEVELS } from './chapter7';
+import { CHAPTER_8_LEVELS } from './chapter8';
+import { CHAPTER_9_LEVELS } from './chapter9';
+import { CHAPTER_10_LEVELS } from './chapter10';
 import type {
   StoryBetDef,
   StoryBetId,
@@ -88,7 +93,60 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
     startingRoster: STARTERS,
     rosterCap: 6,
   },
+  {
+    id: 6,
+    title: 'Fin del juego',
+    subtitle: 'Cristales, bombas y Gloomworm en persona',
+    biomeLabel: 'Cueva Celeste',
+    playable: true,
+    steps: [{ level: '6-1' }, { level: '6-2' }, { fork: ['6-3A', '6-3B'] }, { level: '6-4' }, { level: '6-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 7,
+    title: 'La huida',
+    subtitle: 'Gas tóxico que sube',
+    biomeLabel: 'Pradera Marchita',
+    playable: true,
+    steps: [{ level: '7-1' }, { level: '7-2' }, { fork: ['7-3A', '7-3B'] }, { level: '7-4' }, { level: '7-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 8,
+    title: 'El archipiélago',
+    subtitle: 'Portales entre islas a la deriva',
+    biomeLabel: 'Islas a la Deriva',
+    playable: true,
+    steps: [{ level: '8-1' }, { level: '8-2' }, { fork: ['8-3A', '8-3B'] }, { level: '8-4' }, { level: '8-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 9,
+    title: 'Fuego y hielo',
+    subtitle: 'Bombas, grietas y puentes de hielo',
+    biomeLabel: 'Volcán Helado',
+    playable: true,
+    steps: [{ level: '9-1' }, { level: '9-2' }, { fork: ['9-3A', '9-3B'] }, { level: '9-4' }, { level: '9-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 10,
+    title: 'El Coleccionista',
+    subtitle: 'Todas las reglas a la vez',
+    biomeLabel: 'Cumbre del Tablero',
+    playable: true,
+    steps: [{ level: '10-1' }, { level: '10-2' }, { fork: ['10-3A', '10-3B'] }, { level: '10-4' }, { level: '10-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
 ];
+
+/** Last chapter of the story: beating its boss breaks the board. */
+export const FINAL_CHAPTER = 10;
 
 const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_1_LEVELS,
@@ -96,6 +154,11 @@ const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_3_LEVELS,
   ...CHAPTER_4_LEVELS,
   ...CHAPTER_5_LEVELS,
+  ...CHAPTER_6_LEVELS,
+  ...CHAPTER_7_LEVELS,
+  ...CHAPTER_8_LEVELS,
+  ...CHAPTER_9_LEVELS,
+  ...CHAPTER_10_LEVELS,
 ];
 
 const LEVELS = new Map<StoryLevelId, StoryLevelDef>(ALL_LEVELS.map((l) => [l.id, l]));

@@ -65,7 +65,7 @@ export function MainMenu() {
   const openLocalMultiplayerSetup = useGameStore((s) => s.openLocalMultiplayerSetup);
   const openStory = useGameStore((s) => s.openStory);
   const storyProgress = useGameStore((s) => s.storyProgress);
-  const storyStars = [1, 2, 3, 4, 5].reduce(
+  const storyStars = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].reduce(
     (acc, id) => {
       const t = chapterStarTotal(storyProgress, id);
       return { got: acc.got + t.got, max: acc.max + t.max };
@@ -274,7 +274,7 @@ export function MainMenu() {
                     title={language === 'en' ? 'Story' : 'Historia'}
                     subtitle={
                       storyStars.got > 0
-                        ? `${language === 'en' ? 'Chapters 1-5' : 'Capítulos 1-5'} · ${storyStars.got}/${storyStars.max} ★`
+                        ? `${language === 'en' ? 'Chapters 1-10' : 'Capítulos 1-10'} · ${storyStars.got}/${storyStars.max} ★`
                         : language === 'en' ? "Gloomworm's game" : 'El juego de Gloomworm'
                     }
                     portrait="gloomworm"
