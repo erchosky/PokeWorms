@@ -1,3 +1,4 @@
+import { getBiomeById } from '../../data/biomes';
 import { getSkinById } from '../../data/pokemonSkins';
 import { STORY_PLAYER_TEAM_ID } from '../../data/story/storyCampaign';
 import { fossilForLevel } from '../../data/story/storyFossils';
@@ -2314,7 +2315,11 @@ export class StoryRuntime {
     }
     if (this.level.roundLimit) alerts.push(`Ronda ${Math.min(this.round, this.level.roundLimit)} de ${this.level.roundLimit}`);
     if (this.waterRise && this.baseWater > this.waterRise.maxLevel) {
-      alerts.push(this.level.biome === 'cinnabar_volcano' ? 'La lava sube cada ronda' : 'El agua sube cada ronda');
+      const biome = getBiomeById(this.level.biome);
+      const subject = biome.fluidDestination.startsWith('a la ')
+        ? `La ${biome.fluidName}`
+        : `El ${biome.fluidName}`;
+      alerts.push(`${subject} sube cada ronda`);
     }
     if (this.tide) alerts.push(this.tide.high ? 'Marea alta · baja la próxima ronda' : 'Marea baja · sube la próxima ronda');
     if (this.windMode === 'fixed' && this.windValue !== 0) alerts.push('Viento fijado por Gloomworm');

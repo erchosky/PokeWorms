@@ -18,7 +18,7 @@ import { ALL_NARRATOR_CUES } from '../../src/audio/narratorCues';
 import { moodForNarratorCue } from '../../src/ui/GloomwormPortrait';
 import { buildBiomeProps } from '../../src/renderer/canvas/biomeProps';
 import { TerrainGenerator } from '../../src/engine/TerrainGenerator';
-import { TerrainMask } from '../../src/engine/TerrainMask';
+import { TERRAIN_WOOD, TerrainMask } from '../../src/engine/TerrainMask';
 import { INITIAL_WATER_LEVEL, WORLD_HEIGHT, WORLD_WIDTH } from '../../src/engine/types';
 
 const PUBLIC_DIR = resolve(process.cwd(), 'public');
@@ -89,16 +89,27 @@ describe('Visual asset integrity & biome props', () => {
     }
   });
 
-  it('places biome props deterministically on intact ground without touching simulation', () => {
-    for (const biomeId of ['viridian_ruins', 'cinnabar_volcano', 'kanto_meadow'] as const) {
-      const mask = new TerrainMask(WORLD_WIDTH, WORLD_HEIGHT);
-      TerrainGenerator.generate(mask, biomeId, 'islands', 12345);
-      const a = buildBiomeProps(mask, biomeId, 12345, INITIAL_WATER_LEVEL);
-      const b = buildBiomeProps(mask, biomeId, 12345, INITIAL_WATER_LEVEL);
-      expect(a.length, `No props placed for ${biomeId}`).toBeGreaterThan(0);
-      expect(a).toEqual(b);
-      for (const prop of a) {
-        expect(mask.isSolid(prop.x, prop.anchorY)).toBe(true);
+  it('places biome props deterministically on intact ground with headroom and never on wood', () => {
+    for (const biome of BIOMES) {
+      for (const topo of ['islands', 'cavern', 'sky_pass'] as const) {
+        const mask = new TerrainMask(WORLD_WIDTH, WORLD_HEIGHT);
+        TerrainGenerator.generate(mask, biome.id, topo, 12345);
+        const a = buildBiomeProps(mask, biome.id, 12345, INITIAL_WATER_LEVEL);
+        const b = buildBiomeProps(mask, biome.id, 12345, INITIAL_WATER_LEVEL);
+        expect(a).toEqual(b);
+        if (topo === 'islands') {
+          expect(a.length, `No props placed for ${biome.id}`).toBeGreaterThan(0);
+        }
+        for (const prop of a) {
+          expect(mask.isSolid(prop.x, prop.anchorY)).toBe(true);
+          expect(mask.get(prop.x, prop.y)).not.toBe(TERRAIN_WOOD);
+          if (!prop.ceiling) {
+            expect(mask.isSolid(prop.x - prop.halfFootprint, prop.anchorY)).toBe(true);
+            expect(mask.isSolid(prop.x + prop.halfFootprint, prop.anchorY)).toBe(true);
+            // Headroom check: prop must not pierce rock ceiling/overhang directly above
+            expect(mask.isSolid(prop.x, Math.max(8, prop.y - prop.height))).toBe(false);
+          }
+        }
       }
     }
   });
