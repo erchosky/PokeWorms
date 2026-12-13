@@ -133,7 +133,7 @@ export function createMatchmakingActions(
     joinByCode: async (rawCode) => {
       const code = normalizeJoinCode(rawCode);
       if (!code) {
-        get().pushToast('error', 'Introduce un código de sala o de grupo.');
+        get().pushToast('error', 'Introduce un código de sala o de grupo válido.');
         return;
       }
       set({ busy: true, error: null, chatMessages: [] });
@@ -208,12 +208,20 @@ export function createMatchmakingActions(
 
 /**
  * Accepts what players actually paste: "PKW·ABC123", "pkw-abc123", " abc 123 ", or a full invite
- * link (?sala=ABC123 / ?grupo=ABC123). Returns the bare 6-char code (uppercase, alphanumeric).
+ * link (?sala=ABC123 / ?grupo=ABC123). Returns the bare code (6 chars, or 5 for older rooms).
  */
 export function normalizeJoinCode(raw: string): string {
-  const fromLink = /[?&](?:sala|grupo)=([^&#\s]+)/i.exec(raw);
-  const source = fromLink ? decodeURIComponent(fromLink[1]) : raw;
+  const fromLink = /[?&](?:sala|grupo)=([^&#\s]*)/i.exec(raw);
+  let source = raw;
+  if (fromLink) {
+    try {
+      source = decodeURIComponent(fromLink[1]);
+    } catch {
+      return '';
+    }
+  }
   const clean = source.toUpperCase().replace(/[^A-Z0-9]/g, '');
   // Visible codes are prefixed "PKW·": strip it only when it is clearly a prefix (code is 6 chars).
-  return clean.length > 6 && clean.startsWith('PKW') ? clean.slice(3) : clean;
+  const code = clean.length > 6 && clean.startsWith('PKW') ? clean.slice(3) : clean;
+  return code.length === 5 || code.length === 6 ? code : '';
 }

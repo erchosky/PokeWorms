@@ -466,30 +466,56 @@ export function drawFluid(
     ctx.stroke(crest);
     ctx.restore();
   }
-  ctx.beginPath();
-  for (let x = startX; x < endX; x += 42) {
-    const phase = x * .43 + t * 1.6;
-    const px = x + Math.sin(phase) * 12;
-    const py = waterLevel + 17 + Math.cos(x * .18 - t * 2) * 6;
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + 13 + Math.cos(phase) * 9, py - 1);
+  // The culling interval advances in 28 px steps. Anchor the glints to
+  // world coordinates so they no longer jump sideways on camera pans.
+  if (stripId !== 'mist') {
+    ctx.beginPath();
+    for (let x = Math.floor(startX / 42) * 42; x < endX; x += 42) {
+      const phase = x * .43 + t * 1.6;
+      const px = x + Math.sin(phase) * 12;
+      const py = waterLevel + 17 + Math.cos(x * .18 - t * 2) * 6;
+      const length = 13 + Math.cos(phase) * 9;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + length, py - 1);
+      if (reflection && length > 14) {
+        ctx.moveTo(px + 4, py + 4);
+        ctx.lineTo(px + length * .59, py + 3);
+      }
+    }
+    ctx.globalAlpha = strip ? .32 : .68;
+    ctx.stroke();
   }
-  ctx.globalAlpha = stripId === 'mist' ? 0 : strip ? .32 : .68;
-  ctx.stroke();
 
-  // Surface bubbles (single globalAlpha + frustum culled!)
+  // Thin, refracted highlights over the submerged reflection. One fill
+  // for the whole band regardless of resolution, no second texture pass.
+  if (reflection) {
+    ctx.fillStyle = biome.fluidSurface;
+    ctx.globalAlpha = .23;
+    ctx.beginPath();
+    for (let x = Math.floor(startX / 86) * 86; x < endX; x += 86) {
+      const wave = Math.sin(x * .23 - t * 1.4);
+      const px = x + 17 * wave;
+      const py = waterLevel + 39 + Math.cos(x * .054 + t * 1.6) * 12;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + 18, py - 2);
+      ctx.lineTo(px + 51 + wave * 12, py);
+      ctx.lineTo(px + 24, py + 1);
+    }
+    ctx.fill();
+  }
+
   ctx.fillStyle = biome.fluidHighlight;
   ctx.globalAlpha = 0.55;
+  ctx.beginPath();
   for (let i = 0; i < 18; i++) {
     const bx = (i * 157 + t * (biome.isLavaLike ? 12 : 28)) % WORLD_WIDTH;
     if (bx < startX || bx > endX) continue;
-    const by =
-      waterLevel + 14 + ((i * 43) % 55) + Math.sin(t * 4 + i) * 4;
+    const by = waterLevel + 14 + ((i * 43) % 55) + Math.sin(t * 4 + i) * 4;
     const br = biome.isLavaLike ? 3 + Math.sin(t * 6 + i) * 2 : 2.5;
-    ctx.beginPath();
-    ctx.arc(bx, by, Math.max(1, br), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(bx + br, by);
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
   }
+  ctx.fill();
 
   ctx.restore();
 }

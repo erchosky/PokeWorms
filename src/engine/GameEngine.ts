@@ -164,7 +164,7 @@ export class GameEngine {
   lastShotWeaponNoRetreat: boolean = false;
   private hudEmitTimer: number = 0;
   hudDirty: boolean = false;
-  lastHudSig: string = '';
+  lastHudSig = -1;
   cachedAmmoRef: Record<WeaponId, number> | null = null;
   cachedAmmoKey: string = '';
   suddenDeathAnnounced: boolean = false;
@@ -335,7 +335,7 @@ export class GameEngine {
       (active && active.alive && active.ownerPlayerId === playerId ? active : undefined) ??
       this.worms.find((w) => w.alive && w.ownerPlayerId === playerId);
     if (!target) return;
-    this.spawnSpeechBubble(target, text.slice(0, 64), 2.4, color);
+    this.spawnSpeechBubble(target, text.slice(0, 64), 2.4, color, true);
   }
 
   forceTeamDefeat(teamId: string): void {
@@ -1060,6 +1060,7 @@ export class GameEngine {
     text: string,
     duration: number = 2.4,
     color?: string,
+    playerEmote = false,
   ): void {
     // Guided tutorial: the quips would cover the dummy (and the hints); free practice keeps them
     if (this.config.tutorial && !this.config.practice) return;
@@ -1069,6 +1070,7 @@ export class GameEngine {
     this.speechBubbles = this.speechBubbles.filter((b) => b.wormId !== worm.id);
     this.speechBubbles.push({
       id: this.nextId('bubble'),
+      ...(playerEmote ? { playerEmote: true } : {}),
       wormId: worm.id,
       ownerPlayerId: worm.ownerPlayerId,
       x: worm.x,

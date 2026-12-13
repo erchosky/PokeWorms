@@ -81,6 +81,12 @@ export interface WormDrawOptions {
 
 const OUTLINE = '#141416';
 const BASE_SPRITE_DRAW_SIZE = 49;
+// Contact line in the original illustration, measured on the 128 px bake.
+// Most skins have a five-pixel transparent gutter. Ludicoworm has 23 px.
+const footLine: Partial<Record<PokemonSkinId, number>> = {
+  ludicoworm: 105 / 128,
+  gloomworm: 120 / 128,
+};
 
 export function drawContactShadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   ctx.save();
@@ -164,7 +170,16 @@ export class WormRenderer {
       ctx.save();
       ctx.scale(scale, scale);
       ctx.rotate(opts.slopeAngle);
-      drawContactShadow(ctx, 0, 15, 23 * pose.scaleX, 5);
+      // A hard contact core and a cast penumbra parallel to the slope.
+      // The key moves toward the horizon at dawn, lengthening the cast.
+      if (opts.biome) {
+        const dawn = opts.daylight === 'dawn';
+        const opacity = ctx.globalAlpha;
+        ctx.globalAlpha = opacity * (opts.daylight === 'night' ? .48 : .62);
+        drawContactShadow(ctx, dawn ? 13 : 7, 18, dawn ? 31 : 27, 6);
+        ctx.globalAlpha = opacity;
+      }
+      drawContactShadow(ctx, 0, 16, 23 * pose.scaleX, 4);
       drawFootDust(ctx, opts, pose);
       if (opts.isActive && opts.showOverhead) {
         const pulse = (Math.sin(t * 4) + 1) / 2;
@@ -205,18 +220,22 @@ export class WormRenderer {
       ctx.fillRect(-r, -r - 6 * scale, 2 * r, 2 * r);
     }
 
+    // Keep feet on their physics anchor and let taller story guardians clear
+    // their own HUD. Portraits use the original framing.
+    const drawSize = BASE_SPRITE_DRAW_SIZE * (opts.wormId ? 1.15 : 1) * (opts.skinId === 'snorworm' ? 1.08 : 1);
+    const plateY = (15 - drawSize) * scale;
     const hasOwnerLine = Boolean(opts.ownerName && opts.ownerName !== opts.name);
     // Grow the plate + arrow upward from just above the head (the worm itself keeps its size)
     const overheadScale = opts.overheadScale ?? 1;
     const scaleOverhead = Boolean(opts.showOverhead && opts.name) && !isDying;
     if (scaleOverhead) {
       ctx.save();
-      ctx.translate(0, -33);
+      ctx.translate(0, plateY);
       ctx.scale(overheadScale, overheadScale);
       ctx.translate(0, 16);
     }
     if (opts.isActive && opts.showOverhead && !isDying) {
-      const ay = (hasOwnerLine ? -86 : -73) + Math.sin(t * 7) * 2;
+      const ay = (hasOwnerLine ? -78 : -64) + Math.sin(t * 7) * 2;
       ctx.fillStyle = '#ffdb35';
       ctx.strokeStyle = '#0a1532';
       ctx.lineJoin = 'round';
@@ -246,19 +265,20 @@ export class WormRenderer {
         Boolean(opts.disconnected),
         opts.teamShape,
         opts.rankColor,
+        opts.recentDamageTaken,
       );
       if (tag) {
         ctx.drawImage(tag.canvas, -tag.w * 0.5, -tag.h - 17, tag.w, tag.h);
       }
 
-      // Smooth draining HP micro-bar + cumulative recent damage badge (-35)
+      // The live drain runs inside the pre-baked health track.
       if (opts.maxHp > 0) {
-        const bw = 36;
-        const bh = 3.5;
-        const by = -20;
+        const bw = 34;
+        const bh = 3;
+        const by = -24;
         const curRatio = Math.max(0, Math.min(1, opts.hp / opts.maxHp));
         const dispRatio = Math.max(curRatio, Math.min(1, (opts.displayHp ?? opts.hp) / opts.maxHp));
-        ctx.fillStyle = 'rgba(11, 16, 32, 0.85)';
+        ctx.fillStyle = '#24375a';
         ctx.fillRect(-bw * 0.5 - 1, by - 1, bw + 2, bh + 2);
         if (dispRatio > curRatio + 0.005) {
           ctx.fillStyle = '#F87171';
@@ -266,17 +286,6 @@ export class WormRenderer {
         }
         ctx.fillStyle = curRatio > 0.5 ? '#4ADE80' : curRatio > 0.25 ? '#FACC15' : '#EF4444';
         ctx.fillRect(-bw * 0.5, by, bw * curRatio, bh);
-
-        if (opts.recentDamageTaken && opts.recentDamageTaken > 0) {
-          ctx.font = '900 10px ui-rounded, system-ui, sans-serif';
-          ctx.textAlign = 'left';
-          ctx.strokeStyle = OUTLINE;
-          ctx.lineWidth = 2.8;
-          const dmgTxt = `-${Math.round(opts.recentDamageTaken)}`;
-          ctx.strokeText(dmgTxt, bw * 0.5 + 4, by + 3);
-          ctx.fillStyle = '#FCA5A5';
-          ctx.fillText(dmgTxt, bw * 0.5 + 4, by + 3);
-        }
       }
 
       if (scaleOverhead) ctx.restore();
@@ -395,11 +404,11 @@ export class WormRenderer {
           // Sits above the name plate, so it grows with it (same pivot just above the head)
           if (scaleOverhead) {
             ctx.save();
-            ctx.translate(0, -33);
+            ctx.translate(0, plateY);
             ctx.scale(overheadScale, overheadScale);
             ctx.translate(0, 16);
           }
-          ctx.drawImage(badge.canvas, -badge.w * 0.5, -87 - (hasOwnerLine ? 14 : 0), badge.w, badge.h);
+          ctx.drawImage(badge.canvas, -badge.w * 0.5, -78 - (hasOwnerLine ? 14 : 0), badge.w, badge.h);
           if (scaleOverhead) ctx.restore();
         }
       }
@@ -461,12 +470,10 @@ export class WormRenderer {
     }
 
     const sprite = opts.hdSprite ?? (opts.shiny ? spriteLoader.getShiny(opts.skinId) : null) ?? spriteLoader.getSprite(opts.skinId);
-    const drawSize =
-      BASE_SPRITE_DRAW_SIZE * (opts.wormId ? 1.065 : 1) * (opts.skinId === 'snorworm' ? 1.08 : 1.0);
 
     if (sprite) {
       const drawX = -drawSize * 0.5;
-      const drawY = 17 - drawSize;
+      const drawY = opts.wormId ? 16 - drawSize * (footLine[opts.skinId] ?? 123 / 128) : 17 - drawSize;
       const angle = isFlying || opts.skidding ? opts.airSpinAngle
         : (pose.flip ?? 0) + opts.slopeAngle * .8 + extraTilt;
       const light = opts.biome && opts.daylight && opts.flashes

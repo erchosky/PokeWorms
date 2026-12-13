@@ -231,10 +231,12 @@ export function getOrBakeOverhead(
   teamShape?: string,
   /** Online rank of the worm's owner (Silver or above): a medal in its colour on the name plate. */
   rankColor?: string,
+  recentDamage = 0,
 ): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
   const scale = getUiBakeScale();
   const hpInt = Math.max(0, Math.ceil(hp));
+  const damage = Math.max(0, Math.round(recentDamage));
   const low = hp / Math.max(1, maxHp) <= 0.25 ? 1 : 0;
   const badge = disconnected ? 'wifi' : botControlled ? 'bot' : '';
   const showOwner = ownerName && ownerName !== name ? ownerName : '';
@@ -243,7 +245,7 @@ export function getOrBakeOverhead(
   const badgeImg = !showOwner || !badge
     ? null
     : assetLoader.getWormFx(badge === 'wifi' ? 'badge_disconnected' : 'badge_bot');
-  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${badgeImg ? 'img' : ''}|${rankColor ?? ''}|${scale}`;
+  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${damage}|${low}|${teamColor}|${badge}|${badgeImg ? 'img' : ''}|${rankColor ?? ''}|${scale}`;
 
   const cached = overheadCache.get(key);
   if (cached) {
@@ -257,62 +259,66 @@ export function getOrBakeOverhead(
     if (firstKey) overheadCache.delete(firstKey);
   }
 
-  const cw = 160;
-  const ch = showOwner ? 58 : 44;
   const c = document.createElement('canvas');
-  c.width = Math.ceil(cw * scale);
-  c.height = Math.ceil(ch * scale);
   const g = c.getContext('2d');
   if (!g) return null;
+  const displayName = !showOwner && badge === 'wifi' ? `${shapePrefix}[OFF] ${name}`
+    : !showOwner && badge === 'bot' && !name.startsWith('[CPU]') ? `${shapePrefix}[CPU] ${name}`
+      : shapePrefix + name;
+  const ownerLabel = badgeImg ? showOwner
+    : badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
+  const font = '1000 12px Nunito, ui-rounded, system-ui, sans-serif';
+  const ownerFont = '800 10px Nunito, ui-rounded, system-ui, sans-serif';
+  const medal = rankColor ? 13 : 0;
+  const icon = badgeImg ? 15 : 0;
+  g.font = font;
+  const width = Math.max(43, Math.min(156, Math.ceil(g.measureText(displayName).width) + 10 + medal));
+  g.font = ownerFont;
+  const ownerWidth = showOwner ? Math.min(156, Math.ceil(g.measureText(ownerLabel).width) + icon) : 0;
+  // Allocate just the label we need. This also cuts transparent overdraw for
+  // crowded matches (three training targets are only 49 CSS pixels apart).
+  const cw = Math.max(width, ownerWidth) + 4;
+  const ch = showOwner ? 51 : 37;
+  c.width = Math.ceil(cw * scale);
+  c.height = Math.ceil(ch * scale);
   g.scale(scale, scale);
-
-  const cx = cw * 0.5;
+  const cx = cw * .5;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-
-  let cursorY = 10;
+  const cursorY = showOwner ? 24 : 10;
   if (showOwner) {
-    g.font = '800 9.5px Nunito, ui-rounded, system-ui, sans-serif';
+    g.font = ownerFont;
     g.lineWidth = 3;
     g.strokeStyle = OUTLINE;
-    const ownerLabel = badgeImg
-      ? showOwner
-      : badge === 'wifi' ? `📵 ${showOwner}` : badge === 'bot' ? `🤖 ${showOwner}` : showOwner;
-    const iconSize = 12;
-    const textW = Math.min(cw - 6 - (badgeImg ? iconSize + 3 : 0), g.measureText(ownerLabel).width);
-    const textX = badgeImg ? cx + (iconSize + 3) / 2 : cx;
-    g.strokeText(ownerLabel, textX, cursorY, cw - 6 - (badgeImg ? iconSize + 3 : 0));
+    const textX = cx + icon / 2;
+    g.strokeText(ownerLabel, textX, 7, ownerWidth - icon);
     g.fillStyle = '#E2E8F0';
-    g.fillText(ownerLabel, textX, cursorY, cw - 6 - (badgeImg ? iconSize + 3 : 0));
-    if (badgeImg) {
-      g.drawImage(badgeImg, textX - textW / 2 - iconSize - 3, cursorY - iconSize / 2 - 0.5, iconSize, iconSize);
-    }
-    cursorY += 13;
+    g.fillText(ownerLabel, textX, 7, ownerWidth - icon);
+    if (badgeImg) g.drawImage(badgeImg, cx - ownerWidth / 2, 1, 12, 12);
   }
 
-  const displayName = !showOwner
-    ? badge === 'wifi'
-      ? `${shapePrefix}[OFF] ${name}`
-      : badge === 'bot' && !name.startsWith('[CPU]')
-        ? `${shapePrefix}[CPU] ${name}`
-        : `${shapePrefix}${name}`
-    : `${shapePrefix}${name}`;
-
-  g.font = '1000 12.5px Nunito, ui-rounded, system-ui, sans-serif';
-  const medal = rankColor ? 13 : 0;
-  const width = Math.min(cw - 4, Math.ceil(g.measureText(displayName).width) + 14 + medal);
-  const plate = g.createLinearGradient(0, cursorY - 8, 0, cursorY + 9);
-  plate.addColorStop(0, '#273e69');
-  plate.addColorStop(1, '#071330');
-  g.fillStyle = plate;
-  g.strokeStyle = teamColor;
-  g.lineWidth = 2;
+  // One two-tier pennant: team trim, name above the health readout and a
+  // recessed track for the live damage animation (drawn by WormRenderer).
+  const left = cx - width / 2;
+  const top = cursorY - 8;
+  const plate = g.createLinearGradient(0, top, 0, top + 32);
+  plate.addColorStop(0, '#314977');
+  plate.addColorStop(.46, '#152647');
+  plate.addColorStop(.47, '#091932');
+  plate.addColorStop(1, '#061020');
   g.beginPath();
-  g.roundRect(cx - width / 2, cursorY - 8, width, 17, 8);
+  g.roundRect(left, top, width, 33, [8, 8, 5, 5]);
+  g.fillStyle = plate;
   g.fill();
+  g.lineWidth = 3.5;
+  g.strokeStyle = '#050d21';
+  g.stroke();
+  g.lineWidth = 1.6;
+  g.strokeStyle = teamColor;
   g.stroke();
   g.fillStyle = '#fff';
-  g.fillText(displayName, cx + medal / 2, cursorY, width - 10 - medal);
+  g.font = font;
+  g.fillText(displayName, cx + medal / 2, cursorY, width - 8 - medal);
   if (rankColor) {
     // Rank medal: a gem in the tier colour at the left end of the plate
     const mx = cx - width / 2 + 9;
@@ -329,19 +335,16 @@ export function getOrBakeOverhead(
     g.stroke();
   }
 
-  const hpText = `${hpInt}`;
-  const boxY = cursorY + 18;
-  g.fillStyle = '#0b132b';
-  g.beginPath();
-  g.roundRect(cx - 19, boxY - 8, 38, 17, 4);
-  g.fill();
-  g.fillStyle = teamColor;
-  g.fillRect(cx - 18, boxY - 7, 3, 14);
-  g.fillRect(cx + 15, boxY - 7, 3, 14);
-
-  g.font = '1000 13px Nunito, ui-rounded, system-ui, sans-serif';
+  g.font = '1000 12px Nunito, ui-rounded, system-ui, sans-serif';
   g.fillStyle = low ? '#FCA5A5' : '#FFFFFF';
-  g.fillText(hpText, cx, boxY + 0.5);
+  // A separate floating number on the right used to overlap the next worm.
+  const half = Math.min(26, (width - 4) * .5);
+  g.fillText(String(hpInt), damage ? cx - half * .5 : cx, cursorY + 13.5, damage ? half - 1 : 34);
+  if (damage) {
+    g.font = '900 10px Nunito, ui-rounded, system-ui, sans-serif';
+    g.fillStyle = '#FCA5A5';
+    g.fillText(`-${damage}`, cx + half * .5, cursorY + 13.5, half - 1);
+  }
 
   const entry: CachedUiBitmap = { canvas: c, w: cw, h: ch };
   overheadCache.set(key, entry);

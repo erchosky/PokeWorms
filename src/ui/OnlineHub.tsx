@@ -1,3 +1,4 @@
+import { useMenuGamepadNav } from './useMenuGamepadNav';
 import { useEffect } from 'react';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { MatchLobbyView } from './online/hub/MatchLobbyView';
@@ -7,6 +8,7 @@ import { OnlineHubHomeView } from './online/hub/OnlineHubHomeView';
 // ==================== ROOT ONLINE HUB SHELL ====================
 
 export function OnlineHub() {
+  useMenuGamepadNav(true);
   const hasLobby = useOnlineStore((s) => Boolean(s.lobby));
   const hasParty = useOnlineStore((s) => Boolean(s.party));
   const refreshServerStatus = useOnlineStore((s) => s.refreshServerStatus);

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, Award, Coins, Crown, Flame, Lock, RotateCcw, Skull, Star, Swords, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Award, Coins, Crown, Flame, Lock, RotateCcw, Star, Swords, Trophy } from 'lucide-react';
 import { getSkinById } from '../../data/pokemonSkins';
 import {
   chapterBossSkin,
@@ -23,8 +23,9 @@ import {
   StoryNodeState,
   storyOverview,
 } from '../../data/story/storyProgress';
+import { objectiveLabel } from '../../data/story/storyText';
 import { CHAPTER_LINES } from '../../data/story/storyLines';
-import type { StoryLevelId } from '../../data/story/storyTypes';
+import type { StoryLevelDef, StoryLevelId } from '../../data/story/storyTypes';
 import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getPublicAssetUrl, panoramaPath } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
@@ -75,6 +76,24 @@ function layoutChapter(chapter: StoryChapterDef): { nodes: MapNode[]; edges: [Ma
 function edgePath(a: MapNode, b: MapNode): string {
   const mx = (a.x + b.x) / 2;
   return `M ${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}`;
+}
+
+// Preview the encounter using its authored cast and props. Keep unrevealed
+// guardians in silhouette until the player reaches their room.
+function RoomArtwork({ level }: { level: StoryLevelDef }) {
+  const boss = level.enemies?.members.find(m => m.boss);
+  const guest = level.captives?.[0];
+  const actor = boss ?? guest ?? level.enemies?.members[0];
+  const crate = level.goldCrate || level.objectives.some(o => o.kind === 'collect_crates');
+  const item = crate ? 'crates/rare_weapon' : level.reward === 'heal_team' ? 'crates/medkit' : null;
+  const sprite = !boss && item ? item : actor ? `worms/${actor.skinId}` : 'ui/crosshair';
+  return (
+    <span className="story-scene" aria-hidden="true">
+      <img alt="" src={getPublicAssetUrl(`sprites/${sprite}.webp`)} />
+      {guest?.cageId && !boss && !item &&
+        <img className="story-cage" alt="" src={getPublicAssetUrl('sprites/story/cage.webp')} />}
+    </span>
+  );
 }
 
 function gloomLine(chapter: StoryChapterDef, run: StoryChapterRun, states: Record<string, StoryNodeState>, unlocked: boolean): string {
@@ -134,10 +153,24 @@ export function StoryScreen() {
   const layout = layoutChapter(chapter);
   const stars = chapterStarTotal(progress, chapter.id);
   const unlocked = chapter.playable && isChapterUnlocked(progress, chapter.id);
+  const available = unlocked
+    ? layout.nodes.filter(({ id }) => states[id] === 'available').map(({ id }) => getStoryLevel(id))
+    : [];
   const firstLevel = chapter.playable ? getStoryLevel(chapterLevelIds(chapter)[0]) : null;
   const art = getPublicAssetUrl(panoramaPath(firstLevel?.biome ?? 'kanto_meadow'));
 
-  useMenuGamepadNav(!briefingId && !storyResult && !bossRushOpen && !showMedalFinale, () => setScreen('menu'));
+  // Native dialogs scope the D-pad and handle Back. Keep navigation alive
+  // through the briefing and results so a controller can start the next room.
+  useMenuGamepadNav(true, storyResult || showMedalFinale ? undefined : () => setScreen('menu'));
+
+  const chapterTabs = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = chapterTabs.current;
+    const active = row?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!row || !active) return;
+    row.scrollLeft += active.getBoundingClientRect().left - row.getBoundingClientRect().left
+      - (row.clientWidth - active.offsetWidth) / 2;
+  }, [chapter.id]);
 
   const selectAct = (actId: (typeof STORY_ACTS)[number]['id']) => {
     if (!isActRevealed(progress, actId)) return;
@@ -176,7 +209,7 @@ export function StoryScreen() {
           </div>
           <div className="story-overview" aria-label="Progreso de la campaña">
             <div className="flex items-center justify-between gap-2 text-[0.65rem] short:text-[0.6rem] font-black">
-              <span className="text-lime-300">{overview.percent} % de la campaña</span>
+              <span className="text-lime-300">{overview.percentLabel} % de la campaña</span>
               <span className="text-slate-300" title="Capítulos con todas las estrellas">
                 <Trophy className="inline w-3 h-3 -mt-0.5 text-amber-300" aria-hidden="true" /> {overview.chaptersMastered} dominados
               </span>
@@ -254,7 +287,7 @@ export function StoryScreen() {
                 <span className="flex items-center gap-1 text-[0.6rem] font-black uppercase tracking-widest">
                   {!revealed && <Lock className="w-3 h-3" aria-hidden="true" />} Acto {act.roman}
                 </span>
-                <span className="font-black text-xs sm:text-sm short:text-[0.7rem] leading-tight truncate">
+                <span className="max-w-full font-black text-xs sm:text-sm short:text-[0.7rem] leading-tight truncate">
                   {revealed ? act.title : '??? · Misterio'}
                 </span>
                 <span className="text-[0.58rem] text-slate-300/80 leading-tight">
@@ -266,7 +299,7 @@ export function StoryScreen() {
         </nav>
 
         {/* Chapters of the active Act (4–6 tabs: all visible at 1280×720 with zero spoilers) */}
-        <nav className="story-tabs" aria-label={`Capítulos del Acto ${activeAct.roman}`}>
+        <nav ref={chapterTabs} className="story-tabs" aria-label={`Capítulos del Acto ${activeAct.roman}`}>
           {actChapters.map((c) => {
             const chUnlocked = isChapterUnlocked(progress, c.id);
             const chStars = chapterStarTotal(progress, c.id);
@@ -301,7 +334,7 @@ export function StoryScreen() {
 
         <div className="story-body">
           {/* Map */}
-          <section className="story-panel flex flex-col p-3 short:p-2 min-h-0" aria-label={`Mapa del capítulo ${chapter.id}`}>
+          <section className="story-panel story-board flex flex-col p-3 short:p-2 min-h-0" aria-label={`Mapa del capítulo ${chapter.id}`}>
             <div className="flex items-baseline gap-2 flex-wrap">
               <h2 className="story-title text-xl short:text-base">{chapter.id} · {chapter.title}</h2>
               <span className="text-xs short:text-[0.65rem] font-bold text-lime-200/80">
@@ -309,22 +342,18 @@ export function StoryScreen() {
               </span>
             </div>
             {unlocked ? (
-              <div className="flex-1 min-h-0 flex items-center">
+              <div className="story-track flex-1 min-h-0 flex items-center custom-scroll">
                 <div className="story-map">
-                  <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} aria-hidden="true">
+                  <svg preserveAspectRatio="none" viewBox={`0 0 ${MAP_W} ${MAP_H}`} aria-hidden="true">
                     {layout.edges.map(([a, b]) => {
                       const lit = states[a.id] === 'done' && states[b.id] !== 'skipped' && states[b.id] !== 'locked';
                       const dead = states[a.id] === 'skipped' || states[b.id] === 'skipped';
                       return (
-                        <path
-                          key={`${a.id}-${b.id}`}
-                          d={edgePath(a, b)}
-                          fill="none"
-                          stroke={lit ? '#a3e635' : dead ? '#ffffff14' : '#ffffff40'}
-                          strokeWidth={lit ? 9 : 6}
-                          strokeDasharray={lit ? undefined : '14 12'}
-                          strokeLinecap="round"
-                        />
+                        <g key={`${a.id}-${b.id}`} fill="none" strokeLinecap="round" opacity={dead ? .3 : 1}>
+                          <path d={edgePath(a, b)} stroke="#06153199" strokeWidth="13" />
+                          <path d={edgePath(a, b)} stroke={lit ? 'var(--lime)' : '#fff4bd'}
+                            strokeWidth={lit ? 7 : 5} strokeDasharray={lit ? undefined : '10 13'} />
+                        </g>
                       );
                     })}
                   </svg>
@@ -343,17 +372,16 @@ export function StoryScreen() {
                         data-boss={node.boss}
                         aria-label={label}
                         title={label}
+                        tabIndex={state === 'locked' || (state === 'skipped' && !run.finished) ? -1 : 0}
                         aria-disabled={state === 'locked' || (state === 'skipped' && !run.finished)}
                         onClick={() => openNode(node.id)}
                       >
                         <span className="story-medal">
-                          {state === 'locked' ? (
-                            <Lock className="w-[40%] h-[40%]" aria-hidden="true" />
-                          ) : node.boss ? (
-                            state === 'done' ? <Crown className="w-[46%] h-[46%]" aria-hidden="true" /> : <Skull className="w-[46%] h-[46%]" aria-hidden="true" />
-                          ) : (
-                            level.code
-                          )}
+                          <RoomArtwork level={level} />
+                          <span className="story-seal">
+                            {state === 'locked' ? <Lock aria-hidden /> :
+                              state === 'done' ? <Crown aria-hidden /> : level.code}
+                          </span>
                           {node.branch && (
                             <span
                               className="story-tag"
@@ -376,7 +404,7 @@ export function StoryScreen() {
               </div>
             ) : (
               <div className="flex-1 grid place-items-center text-center p-4">
-                <div className="max-w-md space-y-2">
+                <div className="story-closed max-w-md space-y-2">
                   <Lock className="w-10 h-10 mx-auto text-lime-300/70" aria-hidden="true" />
                   <p className="story-title text-xl">{chapter.playable ? 'Sala cerrada' : 'Sala en obras (sin licencia)'}</p>
                   <p className="text-sm text-slate-300">
@@ -390,11 +418,16 @@ export function StoryScreen() {
           </section>
 
           {/* Team */}
-          <aside className="story-panel flex flex-col gap-2 p-3 short:p-2 min-h-0 overflow-y-auto custom-scroll" aria-label="Tu equipo">
-            <h2 className="story-title text-lg short:text-sm">Tu equipo</h2>
+          <aside className="story-panel story-party flex flex-col gap-2 p-3 short:p-2 min-h-0 overflow-y-auto custom-scroll" aria-label="Tu equipo">
+            <h2 className="story-title text-lg short:text-sm">{unlocked ? 'Tu equipo' : 'Equipo inicial'}</h2>
             <p className="text-[0.68rem] short:hidden leading-snug text-slate-300">
               La vida se mantiene entre niveles. Quien cae vuelve <b className="text-rose-300">herido</b> al siguiente.
             </p>
+            {unlocked && run.roster.length === 1 && (
+              <div className="story-leader" aria-hidden>
+                <WormPreviewCanvas skinId={run.roster[0].skinId} size={142} animate />
+              </div>
+            )}
             {chapter.playable ? (
               <ul className="flex flex-col gap-1.5">
                 {run.roster.map((m) => {
@@ -422,6 +455,26 @@ export function StoryScreen() {
                 })}
               </ul>
             ) : null}
+            {available.length > 0 && (
+              <div className="mt-auto space-y-2 border-t border-sky-200/20 pt-2">
+                <h3 className="text-xs font-black uppercase tracking-wide text-amber-300">
+                  {available.length > 1 ? 'Elige una ruta' : 'Siguiente sala'}
+                </h3>
+                {available.map((level) => (
+                  <button
+                    key={level.id}
+                    type="button"
+                    className="story-entry"
+                    onClick={() => openNode(level.id)}
+                  >
+                    <strong>{level.code} · {level.title}</strong>
+                    <span className="short:hidden">
+                      {level.objectives.map((o) => objectiveLabel(o, level)).join(' · ')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {progress.recruits.length > 0 && (
               <div className="mt-1 p-2 rounded-xl bg-amber-400/10 border border-amber-300/30">
                 <p className="text-[0.6rem] font-black uppercase tracking-widest text-amber-300">Guardianes reclutados</p>

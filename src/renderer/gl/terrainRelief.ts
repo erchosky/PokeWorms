@@ -37,11 +37,19 @@ void main() {
   float key = exposure(p, ivec2(-1,-3), ivec3(-6,-12,-19), 1);
   float under = exposure(p, ivec2(1,3), ivec3(6,10,17), -1);
   vec3 colour = ink.rgb * (vec3(.91,.93,.99) + clamp(slope * .66, -.22, .24));
-  colour *= 1. - .48 * under;
+  // The cut face reads as stone in the shade. Colour the back edge with
+  // reflected light, leaving an occlusion band just below the top crust.
+  float lip = max(0., air(p + ivec2(-7, 27)) - key);
+  colour *= 1. - .52 * under - .14 * lip;
   colour += sunlight * key * (.13 + .36 * ink.rgb);
   float depth = smoothstep(410., 1000., tileBottom - gl_FragCoord.y);
   colour = mix(colour, colour * vec3(.54,.62,.76) + bounce * .32, depth);
   colour += bounce * under * under;
+  vec3 core = mix(vec3(.23,.36,.78),bounce * 2.8,.66);
+  float lowerEdge = smoothstep(.18,.96,under);
+  colour += core * lowerEdge * (.25 + .22 * ink.b);
+  // One sample from the key side catches vertical cliff rims and tunnels.
+  colour += sunlight * air(p - ivec2(4,0)) * (.045 + .27 * ink.rgb);
   if (ultra) {
     // Build a broad bevel from the silhouette and a finer normal from the
     // illustrated grain. All samples stay within the same 32px update halo.

@@ -6,13 +6,15 @@ import { characterMotion, drawSignature, paintCharacter } from '../renderer/char
 
 // Keep the original high-resolution artwork for the two large portraits. The battle
 // renderer uses the same joints on much smaller textures.
-export function MenuCharacters() {
+export function MenuCharacters({ paused }: { paused: boolean }) {
   const ultra = useGameStore(s => s.particleQuality === 'ultra');
+  const pause = useRef<((value: boolean) => void) | null>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const g = canvas?.getContext('2d');
     if (!canvas || !g) return;
+    delete canvas.dataset.ready;
     const extent = ultra ? 1120 : 800;
     canvas.width = canvas.height = extent;
     g.scale(extent / 800, extent / 800);
@@ -29,6 +31,7 @@ export function MenuCharacters() {
         ctx.drawImage(image, 0, 0, 384, 384);
         finishSprite(ctx, true);
         hero.ready = true;
+        schedule();
       };
       image.src = `${import.meta.env.BASE_URL}sprites/worms/${id}.webp`;
       return hero;
@@ -40,7 +43,7 @@ export function MenuCharacters() {
     let frame = 0, previous = -100;
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
-      if (now - previous < (ultra ? 16 : 32) || reduce.matches || !canvas.offsetWidth || document.querySelector('dialog[open]') || !heroes.every(h => h.ready)) return;
+      if (now - previous < (ultra ? 16 : 32)) return;
       previous = now;
       pitch += (target - pitch) * .14;
       const time = now / 1000;
@@ -61,13 +64,35 @@ export function MenuCharacters() {
       });
       if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
     };
+    // Keep the last painted frame behind a dialog. No layout reads per frame
+    // and no ticker at all while offscreen, loading or using reduced motion.
+    let blocked = true;
+    let visible = typeof IntersectionObserver === 'undefined';
+    function schedule() {
+      cancelAnimationFrame(frame);
+      if (!blocked && visible && !document.hidden && !reduce.matches && heroes.every(h => h.ready)) {
+        frame = requestAnimationFrame(draw);
+      }
+    }
+    pause.current = (value) => { blocked = value; schedule(); };
+    const observer = visible ? null : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      schedule();
+    });
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', schedule);
+    reduce.addEventListener('change', schedule);
     window.addEventListener('pointermove', look, { passive: true });
-    frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
+      pause.current = null;
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', schedule);
+      reduce.removeEventListener('change', schedule);
       window.removeEventListener('pointermove', look);
       heroes.forEach(({ image }) => { image.onload = null; });
     };
   }, [ultra]);
+  useEffect(() => pause.current?.(paused), [paused, ultra]);
   return <canvas ref={ref} width={800} height={800} aria-hidden="true" />;
 }

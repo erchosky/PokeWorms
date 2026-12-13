@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChatChannel, QUICK_EMOTES, QuickEmoteId } from '../net/protocol';
+import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { onlineTeamStyle, roomModeLabel } from '../net/teams';
 
@@ -119,7 +120,7 @@ const OnlineChatSection = memo(function OnlineChatSection({
       {!chatOpen && recentChatVisible && visibleMessages.length > 0 && (
         <div
           onClick={() => setChatOpen(true)}
-          className="pointer-events-auto w-72 bg-slate-950/90 hover:bg-slate-950/95 rounded-xl border border-slate-700/80 px-3 py-2 space-y-1 text-xs transition-opacity cursor-pointer"
+          className="network-notice pointer-events-auto w-72 bg-slate-950/90 hover:bg-slate-950/95 rounded-xl border border-slate-700/80 px-3 py-2 space-y-1 text-xs transition-opacity cursor-pointer"
         >
           {visibleMessages.slice(-4).map((m) => (
             <div key={m.id} className="leading-snug truncate">
@@ -148,7 +149,7 @@ const OnlineChatSection = memo(function OnlineChatSection({
       )}
 
       {chatOpen && (
-        <div className="pointer-events-auto w-80 max-w-[calc(100vw-1.5rem)] bg-slate-900/95 rounded-2xl comic-border-sm p-3 short:p-2 flex flex-col gap-2 short:gap-1">
+        <div className="network-sheet pointer-events-auto w-80 max-w-[calc(100vw-1.5rem)] bg-slate-900/95 rounded-2xl comic-border-sm p-3 short:p-2 flex flex-col gap-2 short:gap-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               {(['all', 'team'] as const).map((ch) => (
@@ -252,6 +253,10 @@ const OnlineChatSection = memo(function OnlineChatSection({
               onChange={(e) => setChatText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setChatOpen(false);
+                }
               }}
               placeholder={
                 chatChannel === 'team' ? 'Mensaje a tu equipo...' : 'Mensaje a todos...'
@@ -292,6 +297,7 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
   const voteSurrender = useOnlineStore((s) => s.voteSurrender);
   const reclaimControl = useOnlineStore((s) => s.reclaimControl);
 
+  const arsenalOpen = useGameStore(s => s.arsenalOpen);
   const [chatOpen, setChatOpen] = useState(false);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [confirmSurrender, setConfirmSurrender] = useState(false);
@@ -344,10 +350,12 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
     activeWormOwnerPlayerId === playerId &&
     activeWormBotControlled;
 
+  if (arsenalOpen) return null;
+
   return (
-    <div className="network-overlay pointer-events-none fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+3.5rem)] left-[max(0.75rem,env(safe-area-inset-left))] short:top-[calc(max(0.5rem,env(safe-area-inset-top))+3rem)] z-20 flex flex-col items-start gap-2 max-w-[calc(100vw-1.5rem)]">
+    <div data-expanded={chatOpen || emoteOpen || undefined} className="network-overlay pointer-events-none fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+3.5rem)] left-[max(0.75rem,env(safe-area-inset-left))] short:top-[calc(max(0.5rem,env(safe-area-inset-top))+3rem)] z-20 flex flex-col items-start gap-2 max-w-[calc(100vw-1.5rem)]">
       {/* Turn Status + Ping + Reconnecting Badge */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+      <div className="network-turn pointer-events-auto flex flex-wrap items-center gap-1.5">
         <div
           className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black comic-border-sm ${
             isLocalPlayersTurn
@@ -370,12 +378,12 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
           {!isLocalPlayersTurn &&
             typeof turnsUntilMyTurn === 'number' &&
             turnsUntilMyTurn > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-200 text-[0.625rem] font-black">
+              <span className="short:hidden px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-200 text-[0.625rem] font-black">
                 Tu turno en {turnsUntilMyTurn}
               </span>
             )}
           {lobby?.roomCode && (
-            <span className="px-1.5 py-0.5 rounded bg-slate-950/35 text-[0.625rem] font-mono">
+            <span className="short:hidden px-1.5 py-0.5 rounded bg-slate-950/35 text-[0.625rem] font-mono">
               {roomModeLabel(lobby.settings.mode)} · {lobby.roomCode}
             </span>
           )}
@@ -405,33 +413,40 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
       </div>
 
       {/* Action Buttons: Chat, Emotes/Pings, Surrender */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+      <div className="network-actions pointer-events-auto flex flex-wrap items-center gap-1.5">
         <button
           type="button"
-          onClick={() => setChatOpen((v) => !v)}
+          onClick={() => {
+            setEmoteOpen(false);
+            setChatOpen(v => !v);
+          }}
           aria-expanded={chatOpen}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/92 hover:bg-slate-800 text-xs font-extrabold text-sky-300 border border-slate-700 cursor-pointer"
         >
           <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-          Chat ({chatCount})
+          Chat <span className="short:hidden">({chatCount})</span>
         </button>
 
         {!isWatchingOnly && (
           <button
             type="button"
-            onClick={() => setEmoteOpen((v) => !v)}
+            onClick={() => {
+              setChatOpen(false);
+              setEmoteOpen(v => !v);
+            }}
             aria-expanded={emoteOpen}
             aria-label="Abrir rueda de emotes y pings rápidos"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/92 hover:bg-slate-800 text-xs font-extrabold text-amber-300 border border-slate-700 cursor-pointer"
           >
             <Smile className="w-3.5 h-3.5" aria-hidden="true" />
-            Emotes / Ping
+            <span className="short:hidden">Emotes / Ping</span>
           </button>
         )}
 
         {canSurrender && (
           <button
             type="button"
+            aria-label={confirmSurrender ? 'Confirmar rendición' : 'Rendirse'}
             disabled={alreadyVotedSurrender}
             onClick={() => {
               if (!activeSurrender && !confirmSurrender) {
@@ -448,18 +463,18 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
               ? `Rendirse (${activeSurrender.votes.length}/${activeSurrender.required})`
               : confirmSurrender
                 ? '¿Confirmar rendición?'
-                : 'Rendirse'}
+                : <span className="short:hidden">Rendirse</span>}
           </button>
         )}
 
-        <span className="hidden md:inline-block px-2 py-1 rounded-lg bg-slate-950/75 text-[0.625rem] font-bold text-slate-300 border border-slate-800">
+        <span className="hidden xl:inline-block short:hidden px-2 py-1 rounded-lg bg-slate-950/75 text-[0.625rem] font-bold text-slate-300 border border-slate-800">
           Alt+Clic: Ping táctico
         </span>
       </div>
 
       {/* Quick Emote & Ping Wheel */}
       {emoteOpen && (
-        <div className="pointer-events-auto animate-pop-in w-72 bg-slate-900/95 rounded-2xl comic-border-sm p-2.5">
+        <div className="network-sheet pointer-events-auto animate-pop-in w-72 bg-slate-900/95 rounded-2xl comic-border-sm p-2.5">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[0.6875rem] font-black uppercase text-amber-300">
               Pings y Emotes Rápidos

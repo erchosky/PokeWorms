@@ -148,11 +148,6 @@ export class CanvasRenderer {
   minimapH: number = 0;
   private lastTrailPruneAt: number = 0;
 
-  // Cached teleport validity (only recompute when cursor moves >= 3px!)
-  lastTeleCheckX: number = -9999;
-  lastTeleCheckY: number = -9999;
-  lastTeleValid: boolean = false;
-
   // Reusable options object so we never allocate per-worm per-frame
   private readonly wormDrawOpts: WormDrawOptions = {
     x: 0,
@@ -424,6 +419,14 @@ export class CanvasRenderer {
     } else {
       this.reflection.reset();
     }
+
+    // Grade the scenery before the actors. Their lights already incorporate
+    // the biome and time of day. A second night wash hid dark skins, health
+    // meters and even the trajectory in caverns. Story darkness stays on top.
+    ctx.save();
+    ctx.setTransform(ctx.canvas.width / vw, 0, 0, ctx.canvas.height / vh, 0, 0);
+    const darkness = lightingSys.drawAmbientDarkness(ctx, engine, vw, vh);
+    ctx.restore();
 
     // 3b. Surface Zones (fire, toxic, water, ice, bush, psychic, mud, cursed, smoke, steam)
     for (let i = 0; i < engine.surfaceZones.zones.length; i++) {
@@ -711,7 +714,7 @@ export class CanvasRenderer {
           ? engine.targetCursorY
           : this.hoverWorldY;
         if (tx !== null && ty !== null) {
-          overlayDraw.drawTargetOverlay(this, ctx, wDef.id, tx, ty, engine, t);
+          overlayDraw.drawTargetOverlay(ctx, wDef.id, tx, ty, engine, t);
         }
       }
     }
@@ -738,9 +741,7 @@ export class CanvasRenderer {
 
     ctx.restore();
 
-    // 11a. Ambient darkness (caves, haunted tower, night) then additive dynamic lights on top of it:
-    // explosion/ability flashes, glowing projectiles and burning zones.
-    const darkness = lightingSys.drawAmbientDarkness(ctx, engine, vw, vh);
+    // 11a. Add flashes and local highlights over the finished action.
     if (this.lightFlashes.length > 0 || darkness > 0.05 || ultra) {
       ctx.save();
       ctx.translate(vw * 0.5 + cam.shakeOffsetX, vh * 0.5 + cam.shakeOffsetY);
@@ -761,15 +762,14 @@ export class CanvasRenderer {
     const clampedAlpha = Math.min(1, alpha);
     const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
     if (!this.cleanFrame && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
-      // Keep short screens clear during the shot without suppressing player messages.
-      const hideBanter = vh <= 520 &&
-        (engine.turnMachine.phase === 'CHARGING' || engine.turnMachine.phase === 'ACTION_ACTIVE');
+      // On phones, reserve the space above fighters for aim, labels and real chat.
+      const hideBanter = vh <= 520 || engine.config.practice;
       // Layout pass: place every visible bubble, then nudge overlapping ones apart so
       // two worms talking side by side never cover each other's text.
       const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
       for (let i = 0; i < engine.speechBubbles.length; i++) {
         const b = engine.speechBubbles[i];
-        if ((hideBanter || engine.config.practice) && !b.ownerPlayerId) continue;
+        if (hideBanter && !b.playerEmote) continue;
         if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
         if (WormRenderer.speechBubbleAlpha(b) <= 0.02) continue;
         const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;

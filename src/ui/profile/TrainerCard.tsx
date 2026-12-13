@@ -41,7 +41,8 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
   const beaten = new Set(story.recruits);
   const unlocked = getUnlockedOfflineSkins(profile);
   const shinies = POKEMON_SKINS.filter((s) => isShinyUnlocked(profile, s.id)).length;
-  const achievementsDone = new Set(profile.unlockedAchievements).size;
+  const achievements = new Set(profile.unlockedAchievements);
+  const achievementsDone = ACHIEVEMENTS.filter(({ id }) => achievements.has(id)).length;
   const masteryGold = Object.values(profile.creatureMastery ?? {}).filter((e) => getMasteryTier(e).tier === 'gold').length;
   const favourites = Object.entries(profile.creatureMastery ?? {})
     .map(([id, e]) => ({ id: id as PokemonSkinId, e, score: getMasteryTier(e).score }))
@@ -55,12 +56,13 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
   return (
     <div className="space-y-3">
       {/* Who */}
-      <section className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/90 border border-slate-700">
+      <section className="trainer-identity flex items-center gap-3 p-3 rounded-2xl border border-sky-300/40">
         {!hideIdentity && <img src={wormSrc(avatar)} alt="" className="w-16 h-16 object-contain -scale-x-100 shrink-0" />}
         <div className="flex-1 min-w-0">
           {!hideIdentity && <p className="text-lg font-black text-white truncate leading-tight">{name}</p>}
-          <p className="text-xs font-bold text-amber-300">
-            Nivel {lv.level} · {getTrainerTitle(lv.level)}
+          <p className="flex flex-wrap justify-between gap-x-2 text-xs font-bold text-amber-300">
+            <span>Nivel {lv.level} · {getTrainerTitle(lv.level)}</span>
+            <span className="text-sky-100 tabular-nums">{lv.currentLevelXp} / {lv.nextLevelXp} XP</span>
           </p>
           <div className="mt-1 h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
             <div className="h-full bg-gradient-to-r from-amber-400 to-emerald-400" style={{ width: `${Math.round(lv.progressRatio * 100)}%` }} />
@@ -75,7 +77,7 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
           <span className="inline-flex items-center gap-1.5">
             <BookOpen className="w-4 h-4" aria-hidden="true" /> El Juego de Gloomworm
           </span>
-          <span className="text-slate-300 normal-case tracking-normal">{overview.percent} %</span>
+          <span className="text-slate-300 normal-case tracking-normal">{overview.percentLabel} %</span>
         </h3>
         <div className="grid grid-cols-3 gap-2 text-center">
           <Stat label="Capítulos" value={`${overview.chaptersBeaten}/${STORY_GUARDIANS.length}`} />
@@ -83,7 +85,7 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
           <Stat label="Dominados" value={String(overview.chaptersMastered)} />
         </div>
         <p className="text-[0.6875rem] font-bold text-slate-400">Guardianes vencidos: se desbloquean en todo el juego.</p>
-        <ul className="flex flex-wrap gap-1" aria-label="Guardianes de la historia">
+        <ul className="grid grid-cols-5 sm:grid-cols-10 gap-1" aria-label="Guardianes de la historia">
           {STORY_GUARDIANS.map((g) => {
             const got = beaten.has(g.skinId);
             const exclusive = STORY_EXCLUSIVE_SKINS.includes(g.skinId);
@@ -92,7 +94,7 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
               <li
                 key={g.chapter}
                 title={got ? `${skinName} · capítulo ${g.chapter}` : `Capítulo ${g.chapter}: ${g.title}${exclusive ? ' (solo en la historia)' : ''}`}
-                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-lg flex items-center justify-center border ${
+                className={`relative aspect-square min-w-0 rounded-lg flex items-center justify-center border ${
                   got ? 'bg-lime-400/15 border-lime-400/60' : exclusive ? 'bg-slate-800 border-fuchsia-400/50' : 'bg-slate-800 border-slate-700'
                 }`}
               >
@@ -121,7 +123,7 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
         <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
           <Sparkles className="w-4 h-4" aria-hidden="true" /> Colección
         </h3>
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
           <Stat label="Poké-Worms" value={`${unlocked.size}/${POKEMON_SKINS.length}`} />
           <Stat label="Variocolor" value={String(shinies)} />
           <Stat label="Logros" value={`${achievementsDone}/${ACHIEVEMENTS.length}`} />
@@ -218,13 +220,13 @@ function FossilArchive() {
   useSyncExternalStore(subscribeFossils, getFossilsVersion, getFossilsVersion);
   const found = new Set(loadFoundFossils());
   return (
-    <section className="p-3 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
-      <h3 className="flex items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-yellow-200">
+    <details className="p-3 rounded-2xl bg-slate-900/90 border border-slate-700 space-y-2">
+      <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-yellow-200">
         <span>🦴 Archivo de Gloomworm</span>
         <span className="text-slate-300 normal-case tracking-normal">
-          {found.size}/{STORY_FOSSILS.length} páginas
+          {found.size}/{STORY_FOSSILS.length} páginas ▾
         </span>
-      </h3>
+      </summary>
       <p className="text-[0.6875rem] font-bold text-slate-400">
         Cada capítulo esconde un fósil en su segundo nivel. Vuela la roca donde destella para leer su pasado.
       </p>
@@ -240,13 +242,13 @@ function FossilArchive() {
               </details>
             </li>
           ) : (
-            <li key={f.id} className="rounded-xl bg-slate-800/70 border border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-500">
+            <li key={f.id} className="rounded-xl bg-slate-800/70 border border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-400">
               {f.chapter}. Página sin desenterrar · nivel {f.levelId}
             </li>
           ),
         )}
       </ul>
-    </section>
+    </details>
   );
 }
 

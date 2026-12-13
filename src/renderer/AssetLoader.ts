@@ -190,11 +190,16 @@ const TERRAIN_TILE_SIZE = 256;
 const TERRAIN_CRUST_WIDTH = 512;
 const TERRAIN_CRUST_HEIGHT = 34;
 
+// CSS variables are resolved relative to the consuming stylesheet in /assets/.
+// Anchor the production build's relative base once to the page, including when
+// the game is served from a subdirectory or opened with a room query string.
+const publicBase = import.meta.env.BASE_URL || './';
+const assetBase = publicBase === './' && typeof document !== 'undefined'
+  ? new URL('./', document.baseURI).href
+  : publicBase.endsWith('/') ? publicBase : `${publicBase}/`;
+
 export function getPublicAssetUrl(relativePath: string): string {
-  const base = import.meta.env.BASE_URL || './';
-  const normalized = base.endsWith('/') ? base : `${base}/`;
-  const clean = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
-  return `${normalized}${clean}`;
+  return assetBase + (relativePath.startsWith('/') ? relativePath.slice(1) : relativePath);
 }
 
 export function panoramaPath(id: BiomeId): string {

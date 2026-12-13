@@ -30,9 +30,16 @@ npm run server       # Servidor Colyseus + API (http://localhost:2567)
 npm run dev:online   # Cliente + Servidor a la vez
 ```
 
+## Guía del proyecto
+
+- [Historia y reglas de los capítulos](docs/modo-historia.md) y [salas online](docs/ONLINE.md).
+- [Decisiones de desarrollo](artifacts/game-progress.md) y [últimas verificaciones](artifacts/final-evidence.md).
+- Las auditorías, listas de recursos y planes de trabajo anteriores se conservan en [el archivo histórico](docs/historico/). Describen versiones pasadas. Para comprobar qué funciona hoy, consulta los scripts de `package.json` y las pruebas de cada área.
+
 ## Calidad y pruebas
 ```bash
-npm test                  # 13 suites Vitest (física, determinismo, seguridad, online, UI jsdom)
+npm test                  # Todas las pruebas de Vitest
+npm test -- tests/story   # Solo campaña. También puedes elegir engine, game, online, renderer, server, ui o integration
 npm run lint              # ESLint sobre src, tests y server
 npx tsc -b                # Typecheck completo (app + tests)
 npm run typecheck:server  # Typecheck del servidor

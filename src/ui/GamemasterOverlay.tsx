@@ -1,7 +1,9 @@
+import { createPortal } from 'react-dom';
 import { memo, useEffect, useRef, useState } from 'react';
 import { narratorEngine, NarratorLineEvent } from '../audio/NarratorEngine';
 import { GAMEMASTER_NAME, GAMEMASTER_SKIN, pickGamemasterLine } from '../data/gamemasterLines';
 import { useGameStore } from '../store/useGameStore';
+import { useOnlineStore } from '../store/useOnlineStore';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
 /** Reading time per line: a base plus a bit per character, clamped so long lines stay readable. */
@@ -23,14 +25,15 @@ interface ShownLine {
  * sinister box (top-left; middle-left on short landscape phones, where the top is full of HUD). Pure HTML in rem units, so it
  * scales with each screen's UI size and stays sharp on any monitor.
  */
-export const GamemasterOverlay = memo(function GamemasterOverlay() {
+export const GamemasterOverlay = memo(function GamemasterOverlay({ resultsCaption }: { resultsCaption?: HTMLDivElement | null }) {
   const language = useGameStore((s) => s.language);
   const narratorEnabled = useGameStore((s) => s.narratorEnabled);
+  const online = useOnlineStore(s => s.inOnlineMatch);
   const onResults = useGameStore((s) => s.screen === 'victory');
   const shotActive = useGameStore((s) => s.hud?.phase === 'CHARGING' || s.hud?.phase === 'ACTION_ACTIVE');
   // Only over a match and its results: on the menus (story map, main menu with its demo battle,
   // setup) the box covered their own headers and cards, and the story map has its own Gloomworm
-  const hidden = useGameStore((s) => s.pauseOpen || s.photoMode || (s.screen !== 'playing' && s.screen !== 'victory'));
+  const hidden = useGameStore((s) => s.pauseOpen || s.arsenalOpen || s.photoMode || (s.screen !== 'playing' && s.screen !== 'victory'));
   // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const [line, setLine] = useState<ShownLine | null>(null);
@@ -62,13 +65,15 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
 
   if (!line || !narratorEnabled || hidden || inTutorial) return null;
 
-  return (
+  const caption = (
     <div
       key={line.id}
+      data-match-caption={!onResults || undefined}
+      data-online-caption={online && !onResults || undefined}
       role="status"
       aria-live="polite"
       className={`${shotActive && !onResults ? 'short:hidden' : ''} pointer-events-none fixed z-40 left-[max(0.5rem,env(safe-area-inset-left))] ${
-        onResults ? 'bottom-[max(0.5rem,env(safe-area-inset-bottom))]' : 'top-[max(3.5rem,calc(env(safe-area-inset-top)+3rem))] short:top-[25%]'
+        onResults ? 'static' : 'top-[max(3.5rem,calc(env(safe-area-inset-top)+3rem))] short:top-[25%]'
       } w-[min(24rem,calc(100vw-1rem))] short:w-[min(15rem,38vw)] animate-fade-in-up transition-opacity duration-500 ${
         line.fading ? 'opacity-0' : 'opacity-100'
       }`}
@@ -99,4 +104,6 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
       </div>
     </div>
   );
+  if (!onResults) return caption;
+  return resultsCaption ? createPortal(caption, resultsCaption) : null;
 });

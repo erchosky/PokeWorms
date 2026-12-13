@@ -11,6 +11,7 @@ interface ModalDialogProps {
   panorama?: BiomeId;
   maxWidthClass?: string;
   children: ReactNode;
+  footer?: ReactNode;
 }
 
 /**
@@ -25,6 +26,7 @@ export function ModalDialog({
   panorama,
   maxWidthClass = 'max-w-4xl',
   children,
+  footer,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
@@ -89,7 +91,7 @@ export function ModalDialog({
       }}
       className={`m-auto w-[94vw] ${maxWidthClass} modal-box rounded-2xl bg-slate-900/95 text-slate-100 p-0 comic-border overflow-hidden`}
     >
-      <div className="flex items-center justify-between gap-4 px-4 py-3 sm:px-5 sm:py-4 short:py-2 bg-slate-800/90 border-b-2 border-slate-950">
+      <div className="modal-header flex items-center justify-between gap-4 px-4 py-3 sm:px-5 sm:py-4 short:py-2 bg-slate-800/90 border-b-2 border-slate-950">
         <div>
           <h1
             id={titleId}
@@ -105,7 +107,7 @@ export function ModalDialog({
           type="button"
           onClick={onClose}
           aria-label="Cerrar ventana"
-          className="p-2 rounded-xl bg-slate-700 hover:bg-rose-600 text-white transition-colors comic-border-sm cursor-pointer"
+          className="p-2.5 shrink-0 rounded-xl bg-slate-700 hover:bg-rose-600 text-white transition-colors comic-border-sm cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -113,6 +115,7 @@ export function ModalDialog({
       <div className="p-4 sm:p-5 short:p-3 overflow-y-auto overscroll-contain modal-body custom-scroll">
         {children}
       </div>
+      {footer}
     </dialog>
   );
 }
@@ -147,7 +150,7 @@ export function ConfirmDialog({
     <ModalDialog open={open} onClose={onCancel} title={title} maxWidthClass="max-w-md">
       <div className="space-y-4">
         <p className="text-sm text-slate-200 leading-relaxed">{message}</p>
-        <div className="flex items-center justify-end gap-2.5 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
           <button
             type="button"
             autoFocus

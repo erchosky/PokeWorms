@@ -55,7 +55,7 @@
     0 4px var(--ink),0 10px 24px #000b255c;
 }
 [data-quality="ultra"] .lobby { --rim: 0 0 0 2px #071330,0 5px 0 2px #071330,0 13px 15px #06133877; }
-[data-quality="ultra"] .lobby :is(.trainer,.missions,.lobby-nav button) {
+[data-quality="ultra"] .lobby :is(.trainer,.trainer-account,.missions,.lobby-nav button) {
   background: var(--panel);
   border-color: #9ddaff;
   box-shadow: var(--enamel),0 0 0 2px var(--ink);
@@ -68,6 +68,7 @@
 [data-quality="ultra"] .lobby-mode { --tile: linear-gradient(117deg,#143aa5,#0076ec 65%,#60fbff); }
 [data-quality="ultra"] .lobby-mode:nth-child(2) { --tile: linear-gradient(117deg,#531d9b,#a335da 65%,#ff8bdf); }
 [data-quality="ultra"] .lobby-mode:nth-child(3) { --tile: linear-gradient(117deg,#07516a,#008c7a 65%,#5bf8b1); }
+[data-quality="ultra"] .lobby-mode.lobby-story { --tile: linear-gradient(117deg,#253907,#446914 62%,#bcf34e); }
 [data-quality="ultra"] .lobby-nav svg { color: #a4efff; filter: drop-shadow(0 1px 5px #21bbff80); }
 [data-quality="ultra"] .lobby :is(button:enabled:hover,button:focus-visible) {
   border-color:#fff8bc;
@@ -107,55 +108,6 @@
 [data-quality="ultra"] .network-room [role="tab"][aria-selected="true"],
 [data-quality="ultra"] .draft-room .biome-tile[aria-pressed="true"] {
   box-shadow: inset 0 2px #ffffff8a,0 0 0 2px #fff7c0,0 0 18px #ffa72b70;
-}
-[data-quality="ultra"] .network-room :is(#online-quick-title,#online-friends-title) {
-  font: 400 1.14rem var(--display);
-  text-shadow: 0 2px #060e2a;
-}
-[data-quality="ultra"] .network-room .queue-duel {
-  position:relative;
-  isolation:isolate;
-  overflow:hidden;
-  color:#fff;
-  text-shadow:0 2px 3px #061434;
-  border-color:#051932;
-  background:linear-gradient(100deg,#02354e6b,#062437aa 53%,#06143470),
-    url('/art/viridian_ruins.webp') center / cover;
-}
-[data-quality="ultra"] .queue-duel::before,
-[data-quality="ultra"] .queue-duel::after {
-  content:"";
-  position:absolute;
-  inset:0 auto 0 -6%;
-  width:38%;
-  background:url('/sprites/worms/charizorm.webp') center / contain no-repeat;
-  filter:drop-shadow(0 2px 0 #090e39) drop-shadow(0 -2px #fffaa1);
-  z-index:-1;
-}
-[data-quality="ultra"] .queue-duel::after {
-  left:auto;
-  right:-6%;
-  background-image:url('/sprites/worms/blastworm.webp');
-  transform:scaleX(-1);
-}
-[data-quality="ultra"] .queue-duel span:first-child {
-  background:var(--gold);
-  color:var(--ink);
-  text-shadow:0 1px #fffb9b;
-  font:400 1.2rem var(--display);
-  padding:.42rem .8rem;
-  border-radius:.8rem;
-  box-shadow:inset 0 2px #fff8,0 3px #a44516,0 5px var(--ink);
-  margin-bottom:.45rem;
-}
-[data-quality="ultra"] .queue-duel span:last-child {
-  opacity:1;
-  background:#061434cf;
-  padding:.15rem .5rem;
-  border-radius:1rem;
-}
-@media (max-width:639px) {
-  [data-quality="ultra"] .network-room .queue-duel { min-height:6.5rem; }
 }
 [data-quality="ultra"] .versus-team {
   box-shadow:inset 0 3px #fff9,0 0 0 2px #ffffff90,0 7px var(--ink),0 0 26px #738cff80;

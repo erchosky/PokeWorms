@@ -27,6 +27,18 @@ function hexToRgb(hex: string): [number, number, number] {
 const SHADE_DEPTH = 64;
 const surfaceLight = Float32Array.from({ length: SHADE_DEPTH + 1 }, (_, d) =>
   0.76 + 0.3 * (1 - d / SHADE_DEPTH) ** 2 + (d <= 6 ? 0.21 : 0));
+// The sky is often more than half the mask. Skip it four pixels at a time
+// on full repaints. Start at the first occupied *row*, even on odd widths.
+function firstSolidRow(mask: TerrainMask): number {
+  const { data, width } = mask;
+  const words = new Uint32Array(data.buffer, data.byteOffset, data.length >>> 2);
+  let i = 0;
+  while (i < words.length && !words[i]) i++;
+  let pixel = i * 4;
+  while (pixel < data.length && data[pixel] === TERRAIN_AIR) pixel++;
+  return Math.floor(pixel / width);
+}
+
 const LUT_SIZE = 256;
 const SIN_LUT = new Float32Array(LUT_SIZE);
 for (let i = 0; i < LUT_SIZE; i++) {
@@ -144,6 +156,9 @@ export class TerrainVisuals {
   private readonly depthFromTop: Int16Array;
   private readonly crustDepth: Uint8Array;
   private readonly xWaveLut: Int8Array;
+  // World-space offsets, shared by full, partial and detached-chunk painting.
+  private readonly strataDip: Int8Array;
+  private readonly strataDrift: Int8Array;
   private readonly scorchMap: Uint8Array; // 0..255 blast scorch intensity per pixel
   private palette: BiomePalette;
   private biomeId: BiomeId = 'kanto_meadow';
@@ -223,6 +238,8 @@ export class TerrainVisuals {
     this.depthFromTop = new Int16Array(width);
     this.crustDepth = new Uint8Array(width);
     this.xWaveLut = new Int8Array(width);
+    this.strataDip = new Int8Array(width);
+    this.strataDrift = new Int8Array(height);
     this.scorchMap = new Uint8Array(width * height);
     this.palette = buildPalette('kanto_meadow');
   }
@@ -337,8 +354,8 @@ export class TerrainVisuals {
       const crustTile = pack.crust;
 
       if (soilTile) {
-        const tx = x & (soilTile.width - 1);
-        const ty = y & (soilTile.height - 1);
+        const tx = (x + this.strataDrift[y]) & (soilTile.width - 1);
+        const ty = (y + this.strataDip[x]) & (soilTile.height - 1);
         const tIdx = (ty * soilTile.width + tx) << 2;
         const td = soilTile.data;
         r = td[tIdx];
@@ -488,8 +505,19 @@ export class TerrainVisuals {
     const crust = this.crustDepth;
     const xWave = this.xWaveLut;
 
+    const first = firstSolidRow(mask);
+    // Clear stale pixels after a restart on a lower island.
+    px.fill(0, 0, first * w * 4);
+    depth.fill(first ? 0 : 999);
+
+    // Low-frequency folds keep the painted root and stone clusters from
+    // repeating on a 256 px grid. Keep the surface strip on the collision edge.
+    const phase = (seed & 255) * Math.PI / 128;
+    for (let y = 0; y < h; y++) {
+      this.strataDrift[y] = Math.round(33 * Math.sin(y * .008 + phase) + 7 * Math.sin(y * .021));
+    }
     for (let x = 0; x < w; x++) {
-      depth[x] = 999;
+      this.strataDip[x] = Math.round(28 * Math.sin(x * .009 - phase) + 8 * Math.sin(x * .023 + phase));
       const tuft = Math.sin(x * 0.085) * 4 + Math.sin(x * 0.24) * 3.5 + rng.next() * 3;
       crust[x] = Math.max(8, Math.min(22, (12 + tuft) | 0));
       xWave[x] = Math.round(Math.sin(x * 0.02) * 14);
@@ -500,9 +528,9 @@ export class TerrainVisuals {
     const stride = this.soilSource?.width ?? 1;
     const yMask = (this.soilSource?.height ?? 1) - 1;
     const words = new Uint32Array(px.buffer, px.byteOffset, px.byteLength / 4);
-    for (let y = 0; y < h; y++) {
+    for (let y = first; y < h; y++) {
       const rowOff = y * w;
-      const tileRow = (y & yMask) * stride;
+      const drift = this.strataDrift[y];
       const yBelow3 = y + 3 < h ? (y + 3) * w : -1;
       for (let x = 0; x < w; x++) {
         const idx = rowOff + x;
@@ -520,7 +548,8 @@ export class TerrainVisuals {
           (x >= 3 && data[idx - 3] === TERRAIN_AIR) ||
           (x + 3 < w && data[idx + 3] === TERRAIN_AIR);
         if (soil && mat === TERRAIN_EARTH && d >= SHADE_DEPTH && !isBorder && !scorchMap[idx]) {
-          words[idx] = soil[tileRow + (x & (stride - 1))];
+          const ty = (y + this.strataDip[x]) & yMask;
+          words[idx] = soil[ty * stride + ((x + drift) & (stride - 1))];
           continue;
         }
         this.shadeMaterialPixel(px, pIdx, x, y, mat, d, isBorder, preserveScorch ? scorchMap[idx] : 0);
@@ -583,7 +612,7 @@ export class TerrainVisuals {
     }
     for (let y = sy; y <= ey; y++) {
       const rowOff = y * w;
-      const tileRow = (y & yMask) * stride;
+      const drift = this.strataDrift[y];
       const yAbove6 = y >= 6 ? (y - 6) * w : -1;
       const yBelow3 = y + 3 < h ? (y + 3) * w : -1;
       const yBelow6 = y + 6 < h ? (y + 6) * w : -1;
@@ -618,7 +647,8 @@ export class TerrainVisuals {
         }
 
         if (soil && mat === TERRAIN_EARTH && d >= SHADE_DEPTH && !border && !scorchMap[idx]) {
-          words[idx] = soil[tileRow + (x & (stride - 1))];
+          const ty = (y + this.strataDip[x]) & yMask;
+          words[idx] = soil[ty * stride + ((x + drift) & (stride - 1))];
           continue;
         }
         this.shadeMaterialPixel(px, pIdx, x, y, mat, d, border, scorchMap[idx]);

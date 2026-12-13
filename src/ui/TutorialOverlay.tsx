@@ -6,31 +6,9 @@ import { TypeSpriteIcon } from './AssetIcons';
 import { getTypeEffectiveness, TYPE_META } from '../data/typeChart';
 import { getWeaponById, type WeaponId } from '../data/weapons';
 import { PRACTICE_COUNTERS, PRACTICE_DUMMY_TYPES, resolveTutorialKey } from '../data/tutorial';
-import { isGamepadConnected, TOUCH_UI_QUERIES } from './inputMode';
+import { isGamepadConnected, useTouchHints } from './inputMode';
 import { useGameStore } from '../store/useGameStore';
 import { useTutorialStore } from '../store/useTutorialStore';
-
-/** Same rule the HUD uses to show the on-screen touch controls. */
-function useTouchHints(): boolean {
-  const [touch, setTouch] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const queries = TOUCH_UI_QUERIES.map((q) => window.matchMedia(q));
-    const update = () => setTouch(queries.some((q) => q.matches));
-    update();
-    for (const q of queries) {
-      if (q.addEventListener) q.addEventListener('change', update);
-      else q.addListener(update);
-    }
-    return () => {
-      for (const q of queries) {
-        if (q.removeEventListener) q.removeEventListener('change', update);
-        else q.removeListener(update);
-      }
-    };
-  }, []);
-  return touch;
-}
 
 /** True while a gamepad is connected (the tutorial then shows pad buttons instead of keys). */
 function useGamepadConnected(): boolean {
@@ -53,6 +31,8 @@ type PracticeProps = { onSelectWeapon: (id: WeaponId) => void };
 
 export function TutorialOverlay(props: PracticeProps) {
   const practice = useGameStore((s) => Boolean(s.activeMatchConfig?.practice));
+  const hidden = useGameStore(s => s.arsenalOpen || s.photoMode);
+  if (hidden) return null;
   return practice ? <PracticeBanner {...props} /> : <GuidedTutorialOverlay />;
 }
 

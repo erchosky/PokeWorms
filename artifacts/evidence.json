@@ -1,4 +1,9 @@
-{"version":1,"runId":"practice-dec12-b","captures":[
-  {"mode":"desktop","state":null,"report":"artifacts/practice-dec12-b/desktop.json"},
-  {"mode":"mobile","state":null,"report":"artifacts/practice-dec12-b/mobile.json"}
-]}
+{
+  "version": 1,
+  "runId": "polish-dec13-c",
+  "captures": [
+    {"mode":"desktop","state":null,"report":"artifacts/polish-dec13-c/desktop.json"},
+    {"mode":"mobile","state":null,"report":"artifacts/polish-dec13-c/mobile.json"}
+  ],
+  "artifacts": ["artifacts/polish-dec13-c/menu.webp","artifacts/polish-dec13-c/historia.webp","artifacts/polish-dec13-c/mapas.webp","artifacts/polish-dec13-c/sala.webp","artifacts/polish-dec13-c/online.webp","artifacts/polish-dec13-c/combate.webp","artifacts/polish-dec13-c/biomas.webp"]
+}

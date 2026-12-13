@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { soundEngine } from '../audio/SoundEngine';
 
 /** Ignore pad input for this long after a menu opens (the button that opened it may still be held). */
@@ -42,7 +42,7 @@ function pickActivePad(pads: ArrayLike<PadLike | null>): PadLike | null {
 
 function isVisible(el: HTMLElement): boolean {
   if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
-  if (el.closest('[aria-hidden="true"]')) return false;
+  if (el.closest('[aria-hidden="true"], [inert]') || getComputedStyle(el).visibility === 'hidden') return false;
   const r = el.getBoundingClientRect();
   return r.width > 0 && r.height > 0;
 }
@@ -65,7 +65,7 @@ function getFocusables(scope: ParentNode): HTMLElement[] {
 }
 
 /** Spatial navigation: nearest element whose center lies in the pressed direction. */
-function findNext(current: HTMLElement | null, items: HTMLElement[], dx: number, dy: number): HTMLElement | null {
+export function findNext(current: HTMLElement | null, items: HTMLElement[], dx: number, dy: number): HTMLElement | null {
   if (items.length === 0) return null;
   if (!current || !items.includes(current)) return items[0];
   const cr = current.getBoundingClientRect();
@@ -121,6 +121,8 @@ function adjustValue(el: HTMLElement, dir: -1 | 1): boolean {
  * Buttons held while the menu opens are ignored until released.
  */
 export function useMenuGamepadNav(enabled: boolean, onBack?: () => void): void {
+  const goBack = useEffectEvent(() => onBack?.());
+  const canGoBack = Boolean(onBack);
   useEffect(() => {
     if (!enabled || typeof window === 'undefined' || typeof navigator === 'undefined' || !navigator.getGamepads) {
       return;
@@ -134,7 +136,14 @@ export function useMenuGamepadNav(enabled: boolean, onBack?: () => void): void {
     let prevB = true;
 
     const tick = (now: number) => {
-      const pad = pickActivePad(navigator.getGamepads() as unknown as ArrayLike<PadLike | null>);
+      rafId = 0;
+      let pad: PadLike | null;
+      try {
+        pad = pickActivePad(navigator.getGamepads());
+      } catch {
+        // Embedded browsers can deny the gamepad permission.
+        return;
+      }
       if (pad) {
         const btn = (i: number) => Boolean(pad.buttons[i]?.pressed);
         const axX = pad.axes[0] ?? 0;
@@ -151,8 +160,9 @@ export function useMenuGamepadNav(enabled: boolean, onBack?: () => void): void {
           lastMoveAt = now;
           const active = document.activeElement as HTMLElement | null;
           const horizontal = (left || right) && !(up || down);
-          if (!(horizontal && active && adjustValue(active, right ? 1 : -1))) {
-            const items = getFocusables(getScope());
+          const scope = getScope();
+          if (!(horizontal && active && scope.contains(active) && adjustValue(active, right ? 1 : -1))) {
+            const items = getFocusables(scope);
             const dx = left ? -1 : right ? 1 : 0;
             const dy = up ? -1 : down ? 1 : 0;
             const next = findNext(active && items.includes(active) ? active : null, items, dx, dy);
@@ -177,18 +187,29 @@ export function useMenuGamepadNav(enabled: boolean, onBack?: () => void): void {
             // B closes the front-most native dialog (fires its onClose), like Escape would
             soundEngine.playUiClick();
             scope.close();
-          } else if (onBack) {
+          } else if (canGoBack) {
             soundEngine.playUiClick();
-            onBack();
+            goBack();
           }
         }
         prevA = btnA;
         prevB = btnB;
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        prevA = prevB = true;
       }
-      rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, onBack]);
+    // The browser emits gamepadconnected on first interaction. A single initial
+    // poll covers pads which were already connected before this menu opened.
+    const wake = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(tick);
+    };
+    window.addEventListener('gamepadconnected', wake);
+    wake();
+    return () => {
+      window.removeEventListener('gamepadconnected', wake);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [enabled, canGoBack]);
 }

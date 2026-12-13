@@ -93,7 +93,6 @@ export function drawWeatherOverlay(
 }
 
 export function drawTargetOverlay(
-  canvasRenderer: CanvasRenderer,
   ctx: CanvasRenderingContext2D,
   weaponId: string,
   wx: number,
@@ -137,27 +136,12 @@ export function drawTargetOverlay(
     ctx.fillStyle = '#FEF08A';
     ctx.fillText(arrow, 0, -27);
   } else if (weaponId === 'teleport') {
-    // Cache area check when pointer moves < 3px
-    if (
-      Math.abs(wx - canvasRenderer.lastTeleCheckX) >= 3 ||
-      Math.abs(wy - canvasRenderer.lastTeleCheckY) >= 3
-    ) {
-      canvasRenderer.lastTeleCheckX = wx;
-      canvasRenderer.lastTeleCheckY = wy;
-      const activeId = engine.activeWormId;
-      const overlapsWorm = engine.worms.some(
-        (w) =>
-          w.alive &&
-          w.hp > 0 &&
-          w.id !== activeId &&
-          Math.hypot(w.x - wx, w.y - wy) < WORM_HALF_W * 2 + 4,
-      );
-      canvasRenderer.lastTeleValid =
-        !overlapsWorm &&
-        wy < engine.waterLevel - 22 &&
-        engine.terrain.isAreaClear(wx, wy, 10, 14);
-    }
-    const valid = canvasRenderer.lastTeleValid;
+    // Match WeaponExecutor exactly. A stationary cursor can still become
+    // blocked by an opponent, a terrain edit, or rising water between turns.
+    const valid = wy <= engine.waterLevel - 22 &&
+      engine.terrain.isAreaClear(wx, wy, WORM_HALF_W - 1, WORM_HALF_H - 1) &&
+      !engine.worms.some((w) => w.alive && w.hp > 0 && w.id !== engine.activeWormId &&
+        Math.hypot(w.x - wx, w.y - wy) < WORM_HALF_W * 2 + 4);
     ctx.strokeStyle = valid ? '#4ADE80' : '#EF4444';
     ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.22)' : 'rgba(239, 68, 68, 0.22)';
     ctx.lineWidth = 2.5;
@@ -186,7 +170,7 @@ export function drawTargetOverlay(
       const dy = w.y - wy;
       return Math.abs(dx * cos + dy * sin) <= halfLen && Math.abs(-dx * sin + dy * cos) <= halfThick;
     });
-    const valid = !overlapsWorm && wy < engine.waterLevel - 16 && wy > 40;
+    const valid = !overlapsWorm && wy <= engine.waterLevel - 16 && wy >= 40;
     ctx.save();
     ctx.rotate(engine.girderAngle);
     ctx.fillStyle = valid ? 'rgba(148, 163, 184, 0.45)' : 'rgba(239, 68, 68, 0.35)';
@@ -252,15 +236,41 @@ export function drawOffscreenWormArrows(
   const maxSx = vw - margin;
   const minSy = 66;
   const maxSy = vh - 76;
+  // A camera return can send the entire opposing team off the same edge.
+  // Reserve one bit per row on each side, above the touch controls.
+  const sideBottom = vh <= 520 ? Math.max(minSy, vh - 164) : maxSy;
+  const rows = Math.max(1, Math.min(31, 1 + Math.floor((sideBottom - minSy) / 34)));
+  const spacing = Math.max(34, (sideBottom - minSy) / 30);
+  let leftRows = 0, rightRows = 0;
   ctx.save();
   for (let i = 0; i < engine.worms.length; i++) {
     const w = engine.worms[i];
     if (!w.alive || w.hp <= 0) continue;
     const sx = vw * 0.5 + (w.x - cam.x) * cam.zoom;
     const sy = vh * 0.5 + (w.y - cam.y) * cam.zoom;
-    if (sx >= 16 && sx <= vw - 16 && sy >= 46 && sy <= vh - 56) continue;
+    // Keep the distance badge off a visible worm as the camera slides
+    // past it. The top and bottom have fixed HUD bands, the sides don't.
+    if (sx >= 0 && sx <= vw && sy >= 46 && sy <= vh - 56) continue;
     const clampedX = Math.max(minSx, Math.min(maxSx, sx));
-    const clampedY = Math.max(minSy, Math.min(maxSy, sy));
+    let clampedY = Math.max(minSy, Math.min(maxSy, sy));
+    if (sx < 0 || sx > vw) {
+      const used = sx < 0 ? leftRows : rightRows;
+      let best = -1;
+      let nearest = Infinity;
+      for (let row = 0; row < rows; row++) {
+        if (used & (1 << row)) continue;
+        const y = sideBottom - spacing * row;
+        if (Math.abs(sy - y) < nearest) {
+          nearest = Math.abs(sy - y);
+          best = row;
+          clampedY = y;
+        }
+      }
+      if (best >= 0) {
+        if (sx < 0) leftRows |= 1 << best;
+        else rightRows |= 1 << best;
+      }
+    }
     const angle = Math.atan2(sy - clampedY, sx - clampedX);
     const distMeters = Math.max(1, Math.round(Math.hypot(w.x - cam.x, w.y - cam.y) / 24));
     const color = canvasRenderer.teamColorMap.get(w.teamId) ?? '#FACC15';

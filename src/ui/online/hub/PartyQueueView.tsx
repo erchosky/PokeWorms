@@ -1,3 +1,4 @@
+import { useCopyInvite } from '../useCopyInvite';
 import { FormEvent, memo, useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -76,10 +77,9 @@ export const PartyQueueView = memo(function PartyQueueView() {
   const kickPartyMember = useOnlineStore((s) => s.kickPartyMember);
   const leaveParty = useOnlineStore((s) => s.leaveParty);
   const sendChat = useOnlineStore((s) => s.sendChat);
-  const pushToast = useOnlineStore((s) => s.pushToast);
 
   const [chatInput, setChatInput] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedKey, copyText } = useCopyInvite();
   const [showQr, setShowQr] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [pendingPartyKick, setPendingPartyKick] = useState<{ playerId: string; name: string } | null>(null);
@@ -127,13 +127,6 @@ export const PartyQueueView = memo(function PartyQueueView() {
   );
   const rc = party.readyCheck;
   const hasAcceptedReady = Boolean(rc?.myAccepted);
-
-  const copyText = (key: string, text: string, label: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedKey(key);
-    pushToast('success', `${label} copiado al portapapeles.`);
-    window.setTimeout(() => setCopiedKey(null), 1800);
-  };
 
   const handleShare = async () => {
     if (!canNativeShare) {

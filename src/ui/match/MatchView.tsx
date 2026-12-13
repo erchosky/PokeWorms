@@ -5,7 +5,7 @@ import { getSchemeById } from '../../data/schemes';
 import { WeaponId, WEAPONS } from '../../data/weapons';
 import type { ShotReplayRecord } from '../../engine/ShotReplay';
 import { GameEngine } from '../../engine/GameEngine';
-import { GamepadPoller } from '../../engine/InputManager';
+import { GamepadPoller, isEditableEventTarget } from '../../engine/InputManager';
 import { saveLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
 import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState, TimeOfDay } from '../../engine/types';
@@ -29,7 +29,7 @@ import '../story/storyCinematic.css';
 import { isPhonePortrait } from '../orientation';
 import { useTutorialStore } from '../../store/useTutorialStore';
 import { createTutorialDirector, TutorialDirector } from '../tutorialDirector';
-import { attachMatchInputHandlers } from './matchInputHandlers';
+import { attachMatchInputHandlers, matchInputPatch } from './matchInputHandlers';
 import { reportOfflineMatchTelemetry } from './offlineTelemetry';
 import { attachOnlineMatchHandlers, HiddenTerrainBacklog } from './onlineMatchSync';
 import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPanels';
@@ -46,6 +46,10 @@ export function MatchView() {
   const [pauseReplay, setPauseReplay] = useState<ShotReplayRecord | null>(null);
   const [loopError, setLoopError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(false);
+  const inputRef = useRef<{
+    apply: (patch: Partial<InputState>) => void;
+    reset: (cancel: boolean) => void;
+  } | null>(null);
   const introVisible = useRef(false);
   const closeIntro = useCallback(() => {
     introVisible.current = false;
@@ -272,8 +276,8 @@ export function MatchView() {
     // Story chapter openers and guardians get their own in-engine scene instead of the VS card
     // (story matches are never saved, so every story match is a fresh one)
     let storyScenePending = !isOnline && !manual && hasPendingStoryScene(activeMatchConfig.story?.levelId);
-    introVisible.current = isFreshLocalMatch && !storyScenePending;
-    setShowIntro(isFreshLocalMatch && !storyScenePending);
+    introVisible.current = isFreshLocalMatch && !manual && !storyScenePending;
+    setShowIntro(introVisible.current);
     setIntroTimeOfDay(engine.timeOfDay);
     soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
     if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave) {
@@ -324,43 +328,22 @@ export function MatchView() {
       setHud(engine.getHudSnapshot());
     }
 
-    const canControlNow = () => engine.canPlayerControl(localPlayerId);
+    const canControlNow = () => (!isOnline || Boolean(localPlayerId)) && engine.canPlayerControl(localPlayerId);
     const sendOrSetInput = (patch: Partial<InputState>) => {
-      if (isOnline && onlineClient) {
-        if (canControlNow()) {
-          // Client-side local prediction + lag-proof shot power!
-          let wirePatch = patch;
-          if (patch.fireJustReleased && patch.firePower === undefined) {
-            const w = engine.getActiveWorm();
-            if (w && w.isCharging && Number.isFinite(w.chargeRatio)) {
-              wirePatch = { ...patch, firePower: Math.max(0.05, Math.min(1, w.chargeRatio)) };
-            }
-          }
-          engine.setInput(wirePatch);
-          onlineClient.sendInput(wirePatch);
-        }
-      } else {
-        engine.setInput(patch);
-      }
+      if (isOnline && (!onlineClient || !canControlNow())) return;
+      const input = matchInputPatch(engine, patch, useGameStore.getState().chargeMode === 'toggle', isOnline);
+      if (!input) return;
+      engine.setInput(input);
+      onlineClient?.sendInput(input);
     };
     const sendOrResetInputs = (cancelCharge: boolean) => {
-      if (isOnline && onlineClient) {
-        engine.resetInputs(cancelCharge);
-        if (cancelCharge) {
-          onlineClient.sendInput({ cancelCharge: true });
-        } else {
-          onlineClient.sendInput({
-            left: false,
-            right: false,
-            up: false,
-            down: false,
-            fireHeld: false,
-          });
-        }
-      } else {
-        engine.resetInputs(cancelCharge);
+      engine.resetInputs(cancelCharge);
+      if (canControlNow()) {
+        onlineClient?.sendInput(cancelCharge ? { cancelCharge: true } :
+          { left: false, right: false, up: false, down: false, fireHeld: false });
       }
     };
+    inputRef.current = { apply: sendOrSetInput, reset: sendOrResetInputs };
 
     // Cached viewport, DPR (adaptive!), canvas rect, and minimap context (zero layout thrash!)
     // The canvas' own CSS box is the source of truth (works with mobile toolbars, iPad split view,
@@ -393,8 +376,7 @@ export function MatchView() {
     let cachedMinimapCtx: CanvasRenderingContext2D | null = null;
     let minimapAccum = 0;
 
-    // Let the five texture decodes overlap the opaque VS intro. Physics and input
-    // continue normally and skipping the intro immediately enables the fallback.
+    // Decode terrain during the opaque VS intro, with a fallback if skipped.
     let warmingUp = isFreshLocalMatch && !manual;
     const warmupDeadline = performance.now() + 250;
     let pendingDprChange = false;
@@ -501,6 +483,7 @@ export function MatchView() {
       onlineClient,
       canControlNow,
       sendOrSetInput,
+      presenting: () => introVisible.current || storyScenePending || storyCinematic.active,
       getCanvasRect: () => canvasRect,
     });
 
@@ -575,6 +558,21 @@ export function MatchView() {
           const plan = buildStoryCinematic(engine);
           if (plan) storyCinematic.start(plan, engine.camera);
         }
+        // Let TURN_INTRO settle the camera under the VS card. Never spend the
+        // player's clock, charge a shot or advance the AI behind a presentation.
+        if (introVisible.current || storyCinematic.active) {
+          const pad = gamepadPoller.poll();
+          if (!gamepadWasInModal) gamepadWasInModal = true;
+          else if (!pausedNow && (pad?.confirmPressed || pad?.pausePressed || pad?.cancelPressed)) {
+            if (introVisible.current) closeIntro();
+            else storyCinematic.skip(engine.camera);
+          }
+          if (introVisible.current && engine.turnMachine.phase !== 'TURN_INTRO') {
+            engine.paused = true;
+            rafId = requestAnimationFrame(frame);
+            return;
+          }
+        }
         if (storyCinematic.active) {
           engine.paused = true;
           if (!document.hidden) {
@@ -587,12 +585,13 @@ export function MatchView() {
         }
 
         // Poll Gamepad controller (preserves toggle-button edge state so Start/Y never flicker!)
-        if (pausedNow || store.arsenalOpen) {
+        if (introVisible.current) {
+          // Input was consumed by the presentation above.
+        } else if (pausedNow || store.arsenalOpen || store.typeChartOpen || store.pauseOpen || rotateBlocked || (isOnline && isEditableEventTarget(document.activeElement))) {
           gamepadWasInModal = true;
           if (gamepadWasActive) {
             gamepadWasActive = false;
             gamepadPoller.reset(false);
-            sendOrResetInputs(true);
           }
           const gpModal = gamepadPoller.poll();
           if (gpModal) {
@@ -622,18 +621,21 @@ export function MatchView() {
           }
         } else {
           const gp = gamepadPoller.poll();
+          if (gp?.disconnected && gamepadWasActive) {
+            gamepadWasActive = false;
+            sendOrResetInputs(true);
+          }
           if (gamepadWasInModal) {
             // First frame after a menu/modal closed: the button that closed it (B = jump,
             // A = fire, Start…) is still held. This poll only primes edge detection so it
             // can never leak into the match as a jump or a shot.
             gamepadWasInModal = false;
-          } else if (gp) {
+          } else if (gp && !gp.disconnected) {
             if (gp.pausePressed) {
-              sendOrResetInputs(true);
               store.setPauseOpen(true);
             } else {
               const anyGp =
-                gp.left || gp.right || gp.up || gp.down || gp.fireHeld || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
+                gp.left || gp.right || gp.up || gp.down || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
               if (anyGp || gamepadWasActive) {
                 gamepadWasActive = anyGp;
                 sendOrSetInput({
@@ -641,7 +643,7 @@ export function MatchView() {
                   right: gp.right,
                   up: gp.up,
                   down: gp.down,
-                  fireHeld: gp.fireHeld,
+                  fireHeld: gp.fireJustPressed || gp.fireJustReleased ? gp.fireHeld : undefined,
                   fireJustPressed: gp.fireJustPressed,
                   fireJustReleased: gp.fireJustReleased,
                   jumpForward: gp.jumpForward,
@@ -649,7 +651,6 @@ export function MatchView() {
                 });
               }
               if (gp.toggleArsenal && canControlNow() && (canSwitchWeapon(engine.turnMachine.phase) || engine.turnMachine.phase === 'CHARGING')) {
-                sendOrResetInputs(true);
                 store.setArsenalOpen(true);
               }
               if (gp.centerCamera) engine.centerCameraOnActiveWorm();
@@ -872,6 +873,7 @@ export function MatchView() {
     if (!manual) rafId = requestAnimationFrame(frame);
 
     return () => {
+      inputRef.current = null;
       if (import.meta.env.DEV) delete debugWindow.__POKEWORMS_DEBUG__;
       if (import.meta.env.DEV && !isOnline) delete debugWindow.render_game_to_text;
       if (manual) delete debugWindow.advanceTime;
@@ -892,7 +894,7 @@ export function MatchView() {
       tutorialDirector?.dispose();
       if (isTutorial) narratorEngine.setSuppressed(false);
     };
-  }, [activeMatchConfig, matchRunId, setHud, finishMatch]);
+  }, [activeMatchConfig, matchRunId, setHud, finishMatch, closeIntro]);
 
   const handleSelectWeapon = useCallback(
     (id: WeaponId) => {
@@ -940,39 +942,14 @@ export function MatchView() {
     link.click();
   }, []);
 
-  const handleTouchInput = useCallback(
-    (patch: Partial<InputState>) => {
-      if (inOnlineMatch) {
-        let wirePatch = patch;
-        if (patch.fireJustReleased && patch.firePower === undefined) {
-          const w = engineRef.current?.getActiveWorm();
-          if (w && w.isCharging && Number.isFinite(w.chargeRatio)) {
-            wirePatch = { ...patch, firePower: Math.max(0.05, Math.min(1, w.chargeRatio)) };
-          }
-        }
-        engineRef.current?.setInput(wirePatch);
-        getLoadedOnlineClient()?.sendInput(wirePatch);
-      } else {
-        engineRef.current?.setInput(patch);
-      }
-    },
-    [inOnlineMatch],
-  );
+  const handleTouchInput = useCallback((patch: Partial<InputState>) => {
+    const store = useGameStore.getState();
+    if (introVisible.current || storyCinematic.active || store.pauseOpen || store.photoMode ||
+        store.typeChartOpen || store.arsenalOpen) return;
+    inputRef.current?.apply(patch);
+  }, []);
 
-  const handleResetInputs = useCallback(() => {
-    if (inOnlineMatch) {
-      engineRef.current?.resetInputs(false);
-      getLoadedOnlineClient()?.sendInput({
-        left: false,
-        right: false,
-        up: false,
-        down: false,
-        fireHeld: false,
-      });
-    } else {
-      engineRef.current?.resetInputs(false);
-    }
-  }, [inOnlineMatch]);
+  const handleResetInputs = useCallback(() => inputRef.current?.reset(false), []);
 
   const handleGetEmoteTarget = useCallback(() => {
     const r = rendererRef.current;

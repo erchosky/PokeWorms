@@ -172,7 +172,7 @@ export function SeasonFinale({
 
         <ul className="flex flex-wrap justify-center gap-2 text-xs font-black">
           <li className="story-chip"><Star className="w-4 h-4 text-amber-300 fill-amber-300" aria-hidden="true" /> {overview.stars}/{overview.maxStars} estrellas</li>
-          <li className="story-chip">{overview.percent} % campaña</li>
+          <li className="story-chip">{overview.percentLabel} % campaña</li>
           <li className="story-chip">{band.length} jefes reclutados</li>
           <li className="story-chip">{overview.chaptersMastered} capítulos dominados</li>
           <li className="story-chip">{progress.tokens} fichas en B</li>

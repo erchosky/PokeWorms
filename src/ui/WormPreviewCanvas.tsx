@@ -144,8 +144,13 @@ export function WormPreviewCanvas({
     };
 
     let unsubTick: (() => void) | null = null;
+    const reduce = animate ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
+    let inView = false;
     const setVisible = (visible: boolean) => {
-      if (!animate) {
+      inView = visible;
+      if (!animate || reduce?.matches) {
+        unsubTick?.();
+        unsubTick = null;
         if (visible) renderAt(0);
         return;
       }
@@ -158,16 +163,18 @@ export function WormPreviewCanvas({
       }
     };
 
+    const updateMotion = () => setVisible(inView);
+    reduce?.addEventListener('change', updateMotion);
     const unobserve = observeVisibility(canvas, setVisible);
 
     const unsubSprite = spriteLoader.subscribe((loadedSkinId) => {
       if (loadedSkinId && loadedSkinId !== skinId) return;
-      renderAt(animate ? (performance.now() - startEpoch) / 1000 : 0);
+      if (inView) renderAt(unsubTick ? (performance.now() - startEpoch) / 1000 : 0);
     });
-    renderAt(animate ? (performance.now() - startEpoch) / 1000 : 0);
 
     return () => {
       portrait?.clear();
+      reduce?.removeEventListener('change', updateMotion);
       unobserve();
       unsubTick?.();
       unsubSprite();

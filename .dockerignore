@@ -11,5 +11,6 @@ server/data
 *.sqlite-wal
 *.sqlite-shm
 *.log
-SECURITY_AUDIT*.md
+artifacts
+docs
 .DS_Store

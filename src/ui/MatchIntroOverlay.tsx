@@ -29,15 +29,17 @@ export const MatchIntroOverlay: React.FC<Props> = ({ config, timeOfDay, onComple
     const tFade = window.setTimeout(() => setFading(true), 1750);
     const tDone = window.setTimeout(() => onComplete(), 2150);
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
-        onComplete();
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) onComplete();
       }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.clearTimeout(tFade);
       window.clearTimeout(tDone);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [onComplete]);
 

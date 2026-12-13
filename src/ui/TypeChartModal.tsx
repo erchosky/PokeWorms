@@ -1,5 +1,5 @@
 import { memo, startTransition, useEffect, useMemo, useState } from 'react';
-import { Lock, Sparkles, Volume2 } from 'lucide-react';
+import { Lock, Search, Sparkles, Volume2 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
 import { getSkinLore, POKEMON_SKINS, ROLE_META } from '../data/pokemonSkins';
 import { POKEDEX_ENTRIES } from '../data/pokedexEntries';
@@ -37,6 +37,15 @@ interface TypeChartModalProps {
 /** Cards drawn in the first frame: the panel shows up at once, the rest fill in right after. */
 const FIRST_FRAME_CARDS = 6;
 
+function searchTerm(value: string) {
+  return value.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+const indexedSkins = POKEMON_SKINS.map((skin) => ({
+  skin,
+  terms: searchTerm([skin.name, skin.inspiration, TYPE_META[skin.type].label, ROLE_META[skin.role].label].join(' ')),
+}));
+
 export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: TypeChartModalProps) {
   const [showAllCards, setShowAllCards] = useState(false);
   useEffect(() => {
@@ -48,6 +57,11 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
     return () => cancelAnimationFrame(id);
   }, [open]);
   const [tab, setTab] = useState<'pokedex' | 'matrix' | 'telemetry'>('pokedex');
+  const [query, setQuery] = useState('');
+  const term = searchTerm(query);
+  const matches = term
+    ? indexedSkins.filter((entry) => entry.terms.includes(term)).map(({ skin }) => skin)
+    : POKEMON_SKINS;
   const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
   const trainerProfile = useGameStore((s) => s.trainerProfile);
   const language = useGameStore((s) => s.language);
@@ -70,9 +84,10 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
       maxWidthClass="max-w-5xl"
     >
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 mb-5">
+      <div className="arcade-tabs flex items-center flex-wrap gap-2 mb-4">
         <button
           type="button"
+          aria-pressed={tab === 'pokedex'}
           onClick={() => setTab('pokedex')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'pokedex'
@@ -84,6 +99,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'matrix'}
           onClick={() => setTab('matrix')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'matrix'
@@ -95,6 +111,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'telemetry'}
           onClick={() => setTab('telemetry')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'telemetry'
@@ -104,11 +121,30 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         >
           Equilibrio ({telemetry?.totalMatches ?? 0} partidas)
         </button>
+        {tab === 'pokedex' && (
+          <label className="ml-auto flex flex-1 items-center gap-2 min-w-[10rem] rounded-xl px-2.5 bg-slate-950/70 border border-sky-300/40 focus-within:border-sky-200">
+            <Search size={16} className="text-sky-300" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={language === 'en' ? 'Name, type, role' : 'Nombre, tipo, rol'}
+              aria-label={language === 'en' ? 'Search Pokédex' : 'Buscar en la Pokédex'}
+              className="min-w-0 flex-1 py-2 text-sm font-bold text-white placeholder:text-slate-400"
+            />
+            <span role="status" className="text-xs font-black text-sky-200 tabular-nums">{matches.length}</span>
+          </label>
+        )}
       </div>
 
       {tab === 'pokedex' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {(showAllCards ? POKEMON_SKINS : POKEMON_SKINS.slice(0, FIRST_FRAME_CARDS)).map((skin) => {
+        <div className="dex-list grid grid-cols-1 gap-3.5">
+          {matches.length === 0 && (
+            <p className="col-span-full py-4 text-center text-sm font-bold">
+              {language === 'en' ? 'No matches. Try another name, type or role.' : 'Sin resultados. Prueba otro nombre, tipo o rol.'}
+            </p>
+          )}
+          {(showAllCards ? matches : matches.slice(0, FIRST_FRAME_CARDS)).map((skin) => {
             const tMeta = TYPE_META[skin.type];
             const rMeta = ROLE_META[skin.role];
             const st = telemetry?.skins[skin.id];
@@ -137,7 +173,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
             return (
               <div
                 key={skin.id}
-                className={`flex gap-3.5 p-3.5 rounded-2xl bg-slate-800/80 border-2 transition-colors ${
+                className={`dex-entry flex gap-3.5 p-3.5 rounded-2xl bg-slate-800/80 border-2 transition-colors ${
                   isUnlocked
                     ? 'border-slate-700 hover:border-amber-400/60'
                     : 'border-slate-800/90 opacity-75'
@@ -149,7 +185,8 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                   onClick={() => soundEngine.playCry(skin.id, undefined, 0.65)}
                   title={language === 'en' ? `Play ${skin.name}'s cry` : `Escuchar grito de ${skin.name}`}
                   aria-label={`Escuchar grito de ${skin.name}`}
-                  className="relative shrink-0 flex flex-col items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 p-1.5 border border-slate-700 hover:border-amber-400 cursor-pointer transition-colors group"
+                  style={{ '--type-color': tMeta.color } as React.CSSProperties}
+                  className="dex-portrait shrink-0 flex flex-col items-center justify-center rounded-xl bg-slate-900/80 hover:bg-slate-800 p-1.5 border border-slate-700 hover:border-amber-400 cursor-pointer transition-colors group"
                 >
                   <WormPreviewCanvas skinId={skin.id} size={72} shiny={shinyOn} />
                   <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-950/85 text-sky-300 group-hover:text-amber-300">
@@ -166,7 +203,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                 </button>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2">
                       <span className="font-black text-lg text-white">
                         {skin.name}
                       </span>
@@ -174,7 +211,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                         ({skin.inspiration})
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-black uppercase border border-black/40"
                         style={{
@@ -205,7 +242,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                     <span className="text-slate-200">{skin.passiveDescription}</span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-slate-300">
-                    <span className="italic text-amber-200/80 truncate">“{skin.tagline}”</span>
+                    <span className="italic text-amber-200/90">“{skin.tagline}”</span>
                     <span className={`px-1.5 py-0.5 rounded border text-[0.625rem] font-black shrink-0 ${masteryCls}`}>
                       ★ {language === 'en' ? mastery.labelEn : mastery.labelEs}
                     </span>
@@ -235,7 +272,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                   {/* Your own record with this Poké-Worm + mastery progress */}
                   <div className="mt-1.5 rounded-lg px-2.5 py-1.5 bg-slate-900/80 border border-slate-700/70 space-y-1">
                     {mine && mine.matches > 0 ? (
-                      <div className="grid grid-cols-5 gap-1 text-center">
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-1 text-center">
                         {[
                           { k: language === 'en' ? 'Matches' : 'Partidas', v: mine.matches },
                           { k: language === 'en' ? 'Wins' : 'Victorias', v: myWinRate !== null ? `${mine.wins ?? 0} (${myWinRate}%)` : '—' },
@@ -244,8 +281,8 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                           { k: language === 'en' ? 'Best shot' : 'Mejor tiro', v: mine.bestShot ?? '—' },
                         ].map((cell) => (
                           <div key={cell.k} className="min-w-0">
-                            <div className="text-[0.75rem] font-black text-white tabular-nums truncate">{cell.v}</div>
-                            <div className="text-[0.5625rem] font-bold uppercase text-slate-500 truncate">{cell.k}</div>
+                            <div className="text-[0.75rem] font-black text-white tabular-nums wrap-anywhere">{cell.v}</div>
+                            <div className="text-[0.5625rem] font-bold uppercase text-slate-400">{cell.k}</div>
                           </div>
                         ))}
                       </div>
@@ -260,13 +297,13 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                       <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                         <div className="h-full bg-gradient-to-r from-orange-400 via-slate-200 to-amber-300" style={{ width: `${Math.max(0, Math.min(100, masteryPct))}%` }} />
                       </div>
-                      <span className="text-[0.625rem] font-black text-slate-400 shrink-0">
+                      <span className="text-[0.625rem] font-black text-slate-400">
                         {nextTier
                           ? `${language === 'en' ? 'Next' : 'Siguiente'}: ${masteryRewardText(nextTier, trainerProfile, language)}`
                           : language === 'en' ? 'Mastery complete' : 'Maestría completa'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       {shinyUnlocked ? (
                         <button
                           type="button"

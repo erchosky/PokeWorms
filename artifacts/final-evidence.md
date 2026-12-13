@@ -1,3 +1,43 @@
+# PokéWorms · revisión del 13 de diciembre de 2026
+
+[Menú](polish-dec13-c/menu.webp) · [Historia](polish-dec13-c/historia.webp) · [Relieves](polish-dec13-c/mapas.webp) · [Seis biomas](polish-dec13-c/biomas.webp) · [Sala](polish-dec13-c/sala.webp) · [Combate](polish-dec13-c/combate.webp)
+
+## Qué ha cambiado
+
+Los encuentros usan los personajes, jaulas y recompensas del nivel. Las seis miniaturas del selector se calculan con su semilla por turnos. El podio, los diálogos y las salas comparten el tratamiento de los botones y las escenas. En batalla hay más contraste de figura y suelo, contornos con luz, indicadores separados y corrección de la doble sombra nocturna. Se conserva la calidad guardada y la alternativa 2D. La distribución relativa ahora resuelve los fondos desde la página y evita las peticiones fallidas a assets/art.
+
+## Resultados y límites
+
+- Chrome 158, ANGLE Metal en Apple M5. En Práctica Ultra con cámara fija y semilla 424242, la primera pasada redujo la mediana de 20 repintados completos de 8 a 5,7 ms en escritorio y de 8 a 6,1 en móvil emulado. Parciales de 0,4 ms en ambas versiones. Sin WebGL pasó de 7,7 a 5,9 y de 7,4 a 5,8 ms.
+- Segunda pasada con 48 llamadas a render por vista, semilla 321. Alto de escritorio siguió en 0,2 ms. Ultra en Islas Espuma pasó de 0,5 a 0,6 ms. Son tiempos de JavaScript. No equivalen a FPS ni miden la espera de la GPU. El menú dejó de programar 90 cuadros de retratos cada 1,5 s con Ajustes abierto o movimiento reducido. Al volver recuperó los 90.
+- El inspector adaptado a Chrome entra en Práctica y cambia de tipo en móvil. Estado libre sin gancho de escenario. El lienzo visible es 2D y renderBudget es nulo. Los contadores WebGL del informe son acumulados. La medición directa de los pasos internos registró 2 geometrías, 10–14 texturas y hasta 6 llamadas por cuadro estable.
+- En local se comprobó salto de introducción sin disparar, carga y segundo toque, cambio de favorito, excavación, repetición, foto, reinicio y revancha. El podio produjo WebM con 72 cuadros y PNG alternativo. Para forzar derrota, victoria y recompensas de 1-1 se manipularon posiciones y estados en desarrollo. Tras recargar persistieron tres estrellas, dos rescatados y acceso a 1-2.
+- Dos clientes locales llegaron a combate. En otra prueba con 16 jugadores y cuatro salas durante 40 s, el p99 del tick fue 0,72 ms y hubo cero intervalos superiores a 100 ms entre 5568 paquetes. Pendientes Internet real, Safari, móvil y mando físicos y una campaña completa.
+
+## Valoración visual
+
+Comparación interna con la isla anterior y las tres referencias de la rúbrica. La secuencia incluye carga, vuelo, daño, estrella y vuelta al turno.
+
+| Categoría | Antes | Ahora | Evidencia |
+|---|---:|---:|---|
+| Dirección | 2 | 3 | El mismo lenguaje de carteles y medallas desde el mapa hasta el resultado |
+| Protagonista | 2 | 3 | Postura, luz lateral, sombra y retrato activo |
+| Rivales | 2 | 2 | Tipo y vida legibles, las etiquetas aún compiten en grupos |
+| Interacción | 2 | 3 | Ventaja, daño y estrella real al acertar |
+| Mundo | 2 | 3 | Seis paisajes con vegetación y profundidad propias |
+| Materiales | 2 | 2 | Suelo estratificado y biseles, aún se repiten motivos |
+| Luz | 2 | 2 | Mejor separación nocturna, iluminación ilustrada |
+| Movimiento | 2 | 2 | Anticipación, vuelo e impacto sincronizados |
+| Interfaz | 1 | 2 | Controles accesibles, queda poco margen en pantallas bajas |
+| Rendimiento | 2 | 3 | Comparativas por escena y ruta 2D |
+
+Media de 1,9 a 2,5. Es una valoración de las vistas revisadas. No acredita todas las combinaciones de tamaño, escala y multijugador.
+
+Recursos leídos en la revisión y las tareas gráficas asociadas. threejs-game-director y evidence-manifest, threejs-gameplay-systems, threejs-game-ui-designer y ui-patterns, threejs-aaa-graphics-builder y visual-scorecard, threejs-aaa-vfx-builder y vfx-architecture, threejs-debug-profiler y debug-playbook, threejs-qa-release y release-checks, visual-test-harness y playtest-bot.
+
+---
+
+Integración final con 660 pruebas de 57 archivos, lint, build, typecheck:server y build:server superados. Entropía, densidad de bordes y contraste de 6,50 / 0,440 / 96,4 en escritorio y 6,74 / 0,456 / 131,1 en horizontal táctil.
 # PokéWorms · revisión del 12 de diciembre de 2026
 
 ## Decisiones de dirección

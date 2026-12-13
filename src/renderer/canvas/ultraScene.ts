@@ -88,26 +88,32 @@ export class UltraScene {
     const lush = id === 'viridian_ruins' || id === 'kanto_meadow';
     const [, dark, light] = palettes[id];
     const t = engine.elapsedTime;
-    for (const a of this.anchors) {
-      if (a.x < x - 30 || a.x > x + w + 30 || a.y < y || a.y > Math.min(engine.waterLevel, y + h + 25)) continue;
-      const sway = lush ? Math.sin(t * 2 + a.x * .024) * 3 + engine.wind * .045 : 0;
-      for (let j = -1; j <= 1; j++) {
-        const base = a.x + j * 4;
-        const tip = base + j * 6 + sway;
-        const top = a.y - a.size * (j ? .56 : 1);
-        ctx.fillStyle = dark;
-        ctx.beginPath();
-        ctx.moveTo(base - 5, a.y + 3);
-        ctx.lineTo(tip, top);
-        ctx.lineTo(base + 5, a.y + 3);
-        ctx.fill();
-        ctx.fillStyle = light;
-        ctx.beginPath();
-        ctx.moveTo(base - 4, a.y);
-        ctx.lineTo(tip, top);
-        ctx.lineTo(base, a.y);
-        ctx.fill();
+    // Batch the dark silhouettes and their lit edges into two fills. Long
+    // leaves bow with the wind, mineral clusters keep their cut facets.
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.fillStyle = pass ? light : dark;
+      ctx.beginPath();
+      for (const a of this.anchors) {
+        if (a.x < x - 30 || a.x > x + w + 30 || a.y < y || a.y > Math.min(engine.waterLevel, y + h + 25)) continue;
+        const sway = lush ? Math.sin(t * 2 + a.x * .024) * 3 + engine.wind * .045 : 0;
+        for (let j = -1; j <= 1; j++) {
+          const base = a.x + j * 4;
+          const tip = base + j * 6 + sway;
+          const top = a.y - a.size * (j ? .45 + (a.x + j * 5) % 9 * .035 : 1);
+          ctx.moveTo(base - (pass ? 2 : 4), a.y + 2);
+          if (lush) {
+            ctx.quadraticCurveTo(base - 4, top + 2, tip, top);
+            ctx.quadraticCurveTo(base + (pass ? -1 : 4), top + 5, base + (pass ? 0 : 4), a.y + 2);
+          } else {
+            ctx.lineTo(tip - 3, top + 4);
+            ctx.lineTo(tip, top);
+            ctx.lineTo(tip + (pass ? 0 : 4), top + 3);
+            ctx.lineTo(base + (pass ? 0 : 5), a.y + 2);
+          }
+          ctx.closePath();
+        }
       }
+      ctx.fill();
     }
     ctx.restore();
   }

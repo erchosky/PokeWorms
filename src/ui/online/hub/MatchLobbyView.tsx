@@ -1,5 +1,6 @@
+import { useCopyInvite } from '../useCopyInvite';
 import { getPublicAssetUrl, panoramaPath } from '../../../renderer/AssetLoader';
-import { FormEvent, memo, useState } from 'react';
+import { FormEvent, memo, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bot,
@@ -18,8 +19,11 @@ import {
   X,
 } from 'lucide-react';
 import { BIOMES, TOPOGRAPHIES } from '../../../data/biomes';
-import { HELD_ITEMS, HeldItemId } from '../../../data/heldItems';
-import { HeldItemSpriteIcon } from '../../AssetIcons';
+import { ROLE_META, getSkinById } from '../../../data/pokemonSkins';
+import { TYPE_META } from '../../../data/typeChart';
+import { WormPreviewCanvas } from '../../WormPreviewCanvas';
+import { HELD_ITEMS, HeldItemId, getHeldItemById } from '../../../data/heldItems';
+import { HeldItemSpriteIcon, TypeSpriteIcon } from '../../AssetIcons';
 import { MATCH_SCHEMES } from '../../../data/schemes';
 import { getLoadedOnlineClient } from '../../../net/onlineRuntime';
 import { OnlineRoomMode } from '../../../net/protocol';
@@ -54,15 +58,22 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const setRoomLocked = useOnlineStore((s) => s.setRoomLocked);
   const sendChat = useOnlineStore((s) => s.sendChat);
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
-  const pushToast = useOnlineStore((s) => s.pushToast);
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedKey, copyText } = useCopyInvite();
   const [showQr, setShowQr] = useState(false);
   const [pendingKick, setPendingKick] = useState<{ playerId: string; name: string } | null>(null);
 
+  const history = useRef<HTMLDivElement>(null);
+  const followChat = useRef(true);
+  useEffect(() => {
+    const node = history.current;
+    if (node && followChat.current) node.scrollTop = node.scrollHeight;
+  }, [chatMessages]);
+
   if (!lobby) return null;
+  const skin = getSkinById(playerSkinId);
 
   const mySessionId = getLoadedOnlineClient()?.getMatchSessionId() ?? null;
   const me = lobby.players.find((p) => p.playerId === playerId);
@@ -72,13 +83,6 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const inviteUrl = buildInviteUrl('sala', lobby.roomCode);
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const mapSeed = lobby.settings.mapSeed ?? 1337;
-
-  const copyText = (key: string, text: string, label: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedKey(key);
-    pushToast('success', `${label} copiado al portapapeles.`);
-    window.setTimeout(() => setCopiedKey(null), 1800);
-  };
 
   const handleShare = async () => {
     if (!canNativeShare) {
@@ -99,6 +103,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
   const handleChatSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
+    followChat.current = true;
     sendChat(chatInput, 'all');
     setChatInput('');
   };
@@ -114,9 +119,9 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
         <div
           role="alert"
           aria-live="assertive"
-          className="fixed inset-0 z-40 bg-slate-950/92 backdrop-blur-xs flex items-center justify-center safe-screen overflow-y-auto"
+          className="fixed inset-0 z-40 bg-slate-950/92 backdrop-blur-xs flex safe-screen safe-screen-tight-y overflow-y-auto"
         >
-          <div className="animate-pop-in max-w-lg w-full bg-slate-900 rounded-3xl comic-border p-6 text-center space-y-4">
+          <div className="m-auto animate-pop-in max-w-lg w-full bg-slate-900 rounded-3xl comic-border p-6 text-center space-y-4 short:p-2 short:space-y-1">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-widest">
               ¡TODOS A SUS PUESTOS! · {roomModeLabel(lobby.settings.mode)}
               {lobby.isRankedMatch ? ' · RANKED' : ''}
@@ -129,11 +134,11 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                 seed={mapSeed}
                 width={380}
                 height={170}
-                className="w-full max-w-[23.75rem] h-auto"
+                className="w-full max-w-[23.75rem] h-auto short:max-h-[38dvh] object-contain"
               />
             </div>
 
-            <div className="text-7xl sm:text-8xl font-black text-amber-300 comic-outline leading-none tabular-nums">
+            <div className="text-7xl sm:text-8xl short:text-5xl font-black text-amber-300 comic-outline leading-none tabular-nums">
               {Math.max(1, lobby.countdownSeconds)}
             </div>
             <p className="text-sm font-extrabold text-slate-200">
@@ -315,13 +320,17 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
 
           <InviteFriendsStrip />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 short:gap-2">
+          <div className="room-panels grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 short:gap-2">
             {/* You: Poké-Worm + held item (full skin grid lives in the profile modal) */}
             <div className="bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 space-y-3">
               <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
                 Tu Poké-Worm
               </h3>
-              <TrainerChip onClick={() => setProfileOpen(true)} className="w-full" />
+              <div className="room-portrait">
+                <WormPreviewCanvas skinId={playerSkinId} size={142} />
+                <span><TypeSpriteIcon type={skin.type} /> {TYPE_META[skin.type].label} · {ROLE_META[skin.role].label}</span>
+              </div>
+              <TrainerChip onClick={() => setProfileOpen(true)} className="w-full" disabled={lobby.phase !== 'lobby'} />
               <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-300">
                 <span className="inline-flex items-center gap-1.5">
                   <HeldItemSpriteIcon
@@ -351,6 +360,10 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                   ))}
                 </select>
               </label>
+              <p className="room-perk">
+                <b>{skin.passiveName}</b> {skin.passiveDescription}
+                {me?.heldItem && me.heldItem !== 'none' && <span>{getHeldItemById(me.heldItem).description}</span>}
+              </p>
             </div>
 
           {/* Match Settings + Seed Map Thumbnail */}
@@ -524,11 +537,16 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
           </div>
 
           {/* Lobby Chat */}
-          <div className="bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 flex flex-col h-56 sm:col-span-2 lg:col-span-1 lg:h-auto">
+          <div className="room-chat bg-slate-900/90 rounded-2xl comic-border p-3 sm:p-4 flex flex-col h-56 sm:col-span-2 lg:col-span-1">
             <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 mb-2">
               Chat de Sala
             </h3>
-            <div className="flex-1 overflow-y-auto custom-scroll space-y-1.5 pr-1 text-xs min-h-[5rem]">
+            <div ref={history} role="log" aria-label="Mensajes de la sala"
+              onScroll={event => {
+                const node = event.currentTarget;
+                followChat.current = node.scrollHeight - node.clientHeight - node.scrollTop < 24;
+              }}
+              className="flex-1 overflow-y-auto custom-scroll space-y-1.5 pr-1 text-xs min-h-[5rem]">
               {chatMessages.map((m) => (
                 <div key={m.id} className="leading-snug">
                   {m.system ? (
@@ -554,15 +572,13 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
                 maxLength={140}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                }}
                 placeholder="Escribe a la sala..."
                 aria-label="Escribir mensaje en el chat de la sala"
                 className="flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white"
               />
               <button
                 type="submit"
+                disabled={!chatInput.trim()}
                 aria-label="Enviar mensaje"
                 className="min-h-11 min-w-11 flex items-center justify-center rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer"
               >

@@ -4,7 +4,7 @@ import type { PokemonSkinId } from './pokemonSkins';
  * The guardian each story chapter recruits when its boss falls. Beating one unlocks that
  * Poké-Worm for the whole game (Quick Match, Custom, local multiplayer and the Pokédex), on top of
  * any other way it can be earned. Kept as plain data so progression.ts can read it without loading
- * the campaign; tests/storyGuardians.test.ts checks it against the chapters.
+ * the campaign; tests/story/storyGuardians.test.ts checks it against the chapters.
  */
 export const STORY_GUARDIANS: readonly { chapter: number; skinId: PokemonSkinId; title: string }[] = [
   { chapter: 1, skinId: 'torterworm', title: 'el Guardián de la Pradera' },

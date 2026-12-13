@@ -24,10 +24,14 @@ vec4 shade(ivec2 p) {
   float lower = max(0.,-dot(n.xy,up));
   float edge = 1. - n.z;
   float gloss = pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),22.);
-  float pigment = smoothstep(.08,.38,max(ink.r,max(ink.g,ink.b)));
-  vec3 lit = ink.rgb * (vec3(.69) + sky * (.18 + .32 * diffuse));
-  lit += ground * (.045 + lower * .34) * (.5 + ink.rgb * .5);
-  lit += sky * (gloss * .16 + edge * .26);
+  float pigment = smoothstep(.06,.32,max(ink.r,max(ink.g,ink.b)));
+  // A cool half-tone under the belly, coloured bounce from the terrain
+  // and a narrow rim facing the key. Keep the original dark ink intact.
+  float rim = smoothstep(.06,.43,edge) * max(0.,dot(n.xy,key));
+  vec3 lit = ink.rgb * (vec3(.64,.66,.72) + sky * (.15 + .35 * diffuse));
+  lit += ground * (.025 + lower * .29) * (.5 + ink.rgb * .5);
+  lit += sky * (gloss * .18 + edge * .20 + rim * .56) * (1. - .62 * ink.rgb);
+  lit += vec3(.12,.22,.34) * smoothstep(.18,.48,edge) * (1. - rim);
   lit += vec3(1.,.72,.23) * energy * energy * (.025 + .48 * edge);
   vec3 ray = normalize(vec3(direction,.62));
   float facing = max(0.,dot(n,ray));

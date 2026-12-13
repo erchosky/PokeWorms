@@ -11,3 +11,6 @@ dist-server/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+playwright-report/
+test-results/
+.vitest/
