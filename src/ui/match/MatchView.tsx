@@ -31,6 +31,7 @@ import { reportOfflineMatchTelemetry } from './offlineTelemetry';
 import { attachOnlineMatchHandlers, HiddenTerrainBacklog } from './onlineMatchSync';
 import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPanels';
 import { MatchHudLayer } from './MatchHudLayer';
+import { StoryMatchHud } from '../story/StoryMatchHud';
 
 export function MatchView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -167,14 +168,18 @@ export function MatchView() {
           snapshot.turnCount !== lastSavedTurn
         ) {
           lastSavedTurn = snapshot.turnCount;
-          window.setTimeout(() => {
+          // Serialising the terrain and writing storage takes a few ms: wait for idle
+          // time between frames instead of stealing the first frame of the turn.
+          const save = () => {
             if (engineRef.current === engine) {
               const savedOk = saveLocalMatch(engine.exportLocalSaveState());
               if (!savedOk) {
                 reportClientError('saveLocalMatch', 'No se pudo guardar la partida local (cuota/almacenamiento)', false);
               }
             }
-          }, 0);
+          };
+          if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(save, { timeout: 300 });
+          else window.setTimeout(save, 0);
         }
         if (
           snapshot.phase === 'MATCH_OVER' &&
@@ -191,14 +196,17 @@ export function MatchView() {
           if (localMatch) reportOfflineMatchTelemetry(summary, activeMatchConfig);
           victoryTimeoutRef.current = window.setTimeout(() => {
             victoryTimeoutRef.current = null;
-            finishMatch(summary, localPlayerId);
-          }, 2000);
+            // Story levels fold the result into the chapter run and go back to the map
+            if (summary.story) useGameStore.getState().finishStoryLevel(summary);
+            else finishMatch(summary, localPlayerId);
+          }, summary.story ? 2600 : 2000);
         }
       },
       onEvent: (ev) => {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
         tutorialDirector?.onEvent(ev);
+        if (ev.type === 'story_line' && ev.text) narratorEngine.showLine(ev.text);
         if (activeMatchConfig.practice && ev.type === 'damage' && (ev.value ?? 0) > 0) {
           const target = engine.worms.find(w => w.id === ev.wormId);
           if (target && target.teamId !== engine.getTutorialHumanTeamId()) {
@@ -368,8 +376,11 @@ export function MatchView() {
       targetDprFor(useGameStore.getState().particleQuality, window.devicePixelRatio || 1);
     let appliedQuality = useGameStore.getState().particleQuality;
     let targetHighDpr = qualityTargetDpr();
-    let dynamicDprCap = targetHighDpr;
-    let dpr = dynamicDprCap;
+    // The FPS back-off is stored as a backing-store pixel budget, not as a DPR: fill cost follows
+    // the pixel count, so after a slow fullscreen at 2K/4K the smaller window gets its full
+    // resolution back at once instead of staying blurry until the back-off timer expires.
+    let adaptivePixelBudget = Number.POSITIVE_INFINITY;
+    let dpr = targetHighDpr;
     let canvasRect = initial.rect;
     const computeMinimapVisible = (w: number, h: number) => w >= 640 && h > 520;
     let minimapVisible = computeMinimapVisible(logicalW, logicalH);
@@ -391,12 +402,17 @@ export function MatchView() {
       if (qual !== appliedQuality) {
         // Preset changed in Settings: start again from the new preset's resolution
         appliedQuality = qual;
-        dynamicDprCap = targetHighDpr;
+        adaptivePixelBudget = Number.POSITIVE_INFINITY;
       }
-      dpr = Math.min(dynamicDprCap, targetHighDpr);
+      const area = logicalW * logicalH;
       // Hard cap on backing-store pixels (4K max; iOS Safari kills canvases above ~16.7M px)
-      const pixelBudgetDpr = Math.sqrt(qualityProfile(qual).maxPixels / (logicalW * logicalH));
-      dpr = Math.max(0.5, Math.min(dpr, pixelBudgetDpr));
+      const pixelBudgetDpr = Math.sqrt(qualityProfile(qual).maxPixels / area);
+      // FPS back-off, never below the Low floor
+      const adaptiveDpr = Math.max(
+        Math.min(targetHighDpr, 0.75),
+        Math.sqrt(adaptivePixelBudget / area),
+      );
+      dpr = Math.max(0.5, Math.min(targetHighDpr, pixelBudgetDpr, adaptiveDpr));
       const nextW = Math.round(logicalW * dpr);
       const nextH = Math.round(logicalH * dpr);
       if (canvas.width !== nextW) canvas.width = nextW;
@@ -419,6 +435,11 @@ export function MatchView() {
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = 0;
         resize();
+        // Entering/leaving fullscreen or dragging the window costs a few uneven frames:
+        // they must not be read as a slow GPU (that used to blur the game after fullscreen).
+        lowFpsStreak = highFpsStreak = 0;
+        fpsFrames = fpsRawAccum = fpsRawSq = 0;
+        dprSettleUntil = Math.max(dprSettleUntil, performance.now() + 1500);
       });
     };
     window.addEventListener('resize', scheduleResize);
@@ -435,7 +456,9 @@ export function MatchView() {
       renderer.particles.setQuality(st.particleQuality);
       engine.camera.ultraCinematics = st.particleQuality === 'ultra';
       lowFpsStreak = highFpsStreak = dprDownscaleCount = dprUpscaleAllowedAt = 0;
-      fpsFrames = fpsRawAccum = 0;
+      fpsFrames = fpsRawAccum = fpsRawSq = 0;
+      dprSettleUntil = performance.now() + 2500;
+      adaptivePixelBudget = Number.POSITIVE_INFINITY;
       scheduleResize();
     });
 
@@ -491,10 +514,14 @@ export function MatchView() {
     let lastTime = performance.now();
     let fpsFrames = 0;
     let fpsRawAccum = 0;
+    let fpsRawSq = 0;
     let lowFpsStreak = 0;
     let highFpsStreak = 0;
     let dprDownscaleCount = 0;
     let dprUpscaleAllowedAt = 0;
+    // Loading textures, the VS intro and resizes cost a few uneven frames. They say
+    // nothing about the device, so resolution only adapts once play has settled.
+    let dprSettleUntil = performance.now() + 2500;
     const gamepadPoller = new GamepadPoller();
     let gamepadWasInModal = false;
     let gamepadWasActive = false;
@@ -712,18 +739,31 @@ export function MatchView() {
           // Accurate raw-dt FPS meter + bidirectional dynamic DPR scaling!
           fpsFrames++;
           fpsRawAccum += rawDt;
+          fpsRawSq += rawDt * rawDt;
           if (fpsRawAccum >= 0.5) {
             const fps = Math.round(fpsFrames / fpsRawAccum);
+            // Battery saver, low-power modes and 30 Hz screens deliver metronome-like
+            // frames: that is a refresh cap, not a GPU struggling. Lowering the
+            // resolution there only blurs the picture without adding a single frame.
+            const meanDt = fpsRawAccum / fpsFrames;
+            const jitterMs = Math.sqrt(Math.max(0, fpsRawSq / fpsFrames - meanDt * meanDt)) * 1000;
+            const refreshCapped = fps >= 28 && jitterMs < 0.8;
             if (fpsRef.current) {
               fpsRef.current.textContent = `${fps} FPS`;
             }
+            if (introVisible.current) dprSettleUntil = now + 2000;
+            const settling = now < dprSettleUntil;
             // Adaptive DPR backoff (x0.75 steps) only if FPS stays under 40, never below the Low floor
             const dprFloor = Math.min(targetHighDpr, 0.75);
-            if (fps < 40 && dynamicDprCap > dprFloor + 0.01) {
+            if (settling) {
+              lowFpsStreak = 0;
+              highFpsStreak = 0;
+            } else if (fps < 40 && !refreshCapped && dpr > dprFloor + 0.01) {
               lowFpsStreak++;
               highFpsStreak = 0;
               if (lowFpsStreak >= 4) {
-                dynamicDprCap = Math.max(dprFloor, Math.round(dynamicDprCap * 0.75 * 100) / 100);
+                // x0.75 resolution per axis = 56% of the pixels currently drawn
+                adaptivePixelBudget = Math.round(canvas.width * canvas.height * 0.5625);
                 dprDownscaleCount++;
                 const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
                 dprUpscaleAllowedAt = performance.now() + backoffMs;
@@ -731,15 +771,15 @@ export function MatchView() {
                 pendingDprChange = true;
               }
             } else if (
-              fps >= 58 &&
-              dynamicDprCap < targetHighDpr &&
+              (fps >= 58 || refreshCapped) &&
+              Number.isFinite(adaptivePixelBudget) &&
               dprDownscaleCount < 3 &&
               performance.now() >= dprUpscaleAllowedAt
             ) {
               highFpsStreak++;
               lowFpsStreak = 0;
               if (highFpsStreak >= 12) {
-                dynamicDprCap = targetHighDpr;
+                adaptivePixelBudget = Number.POSITIVE_INFINITY;
                 highFpsStreak = 0;
                 pendingDprChange = true;
               }
@@ -749,6 +789,7 @@ export function MatchView() {
             }
             fpsFrames = 0;
             fpsRawAccum = 0;
+            fpsRawSq = 0;
           }
         }
 
@@ -776,7 +817,9 @@ export function MatchView() {
     const debugWindow = window as Window & {
       render_game_to_text?: () => string;
       advanceTime?: (ms: number) => void;
+      __POKEWORMS_DEBUG__?: unknown;
     };
+    if (import.meta.env.DEV) debugWindow.__POKEWORMS_DEBUG__ = { renderer, engine };
     if (import.meta.env.DEV && !isOnline) {
       debugWindow.render_game_to_text = () => JSON.stringify({
         phase: engine.turnMachine.phase, paused: engine.paused, timer: engine.turnMachine.turnTimer,
@@ -806,6 +849,7 @@ export function MatchView() {
     if (!manual) rafId = requestAnimationFrame(frame);
 
     return () => {
+      if (import.meta.env.DEV) delete debugWindow.__POKEWORMS_DEBUG__;
       if (import.meta.env.DEV && !isOnline) delete debugWindow.render_game_to_text;
       if (manual) delete debugWindow.advanceTime;
       cancelAnimationFrame(rafId);
@@ -997,6 +1041,7 @@ export function MatchView() {
 
       <Suspense fallback={null}>
         {activeMatchConfig?.tutorial && <TutorialOverlay onSelectWeapon={handleSelectWeapon} />}
+        {activeMatchConfig?.story && <StoryMatchHud />}
 
         {pauseOpen && (
           <PauseModal

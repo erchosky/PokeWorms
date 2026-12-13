@@ -71,10 +71,19 @@ export class OnlineClientManager {
   // Buffer terrain carves arriving between match_init and MatchView mount (fixes terrain desync!)
   pendingTerrainOps: TerrainCarveOp[] = [];
   handlersMounted = false;
+  /**
+   * State frames received since the last match_init. A match view that mounts while this is
+   * non-zero would start from a stale snapshot: deltas only carry what changed since the previous
+   * broadcast, and frames that arrived before the view was listening (sprites still loading, a
+   * remount) are gone. The view then asks for a fresh full state.
+   */
+  stateSyncsSinceInit = 0;
 
   // Ping / RTT measurement
   pingIntervalId: number | null = null;
   myPingMs = 0;
+  /** Last RTT probes; the shown ping is their median. */
+  recentPingSamples: number[] = [];
   lastPingsMap: Record<string, number> = {};
 
   // Silent automatic reconnection with exponential backoff
@@ -98,6 +107,11 @@ export class OnlineClientManager {
   /** The match view tells the buffer when the local player is driving their worm (no added delay). */
   setPlayoutModeProvider(provider: (() => PlayoutMode) | null): void {
     this.statePlayout.setModeProvider(provider);
+  }
+
+  /** True when the stored match_init no longer describes the live match (see stateSyncsSinceInit). */
+  isMatchInitStale(): boolean {
+    return this.stateSyncsSinceInit > 0;
   }
 
   setMatchHandlers(handlers: OnlineMatchHandlers): void {

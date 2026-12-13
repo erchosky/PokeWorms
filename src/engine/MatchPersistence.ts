@@ -69,7 +69,7 @@ const SAVED_MATCH_KEY = 'pokeworms_saved_local_match_v1';
 
 /** Only ordinary offline matches and daily challenges own the local resume slot. */
 export function usesLocalSave(config: MatchConfig, online: boolean): boolean {
-  return !online && !config.tutorial && !config.practice && !config.demoMode;
+  return !online && !config.tutorial && !config.practice && !config.demoMode && !config.story;
 }
 
 export function saveLocalMatch(record: SavedLocalMatch): boolean {

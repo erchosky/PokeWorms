@@ -8,6 +8,54 @@ import {
 } from './terrainMaskShared';
 import type { TerrainMask } from '../TerrainMask';
 
+/**
+ * Marks which coarse 8x8 cells hold terrain (sampled every other pixel) and which hold cavern-roof
+ * bedrock. Kept as its own small function so V8 optimises the hot loop early: inlined in the big
+ * extractor, the first full-map pass of each match ran unoptimised and cost 5-10 ms of server tick.
+ * A cell stops sampling as soon as its answer can no longer change (same result as a full scan).
+ */
+function classifyCoarseCells(
+  maskGrid: TerrainMask,
+  bedrock: Uint8Array,
+  rMin: number,
+  rMax: number,
+  cMin: number,
+  cMax: number,
+): void {
+  const cols = maskGrid.coarseCols;
+  const solid = maskGrid.coarseSolid;
+  const w = maskGrid.width;
+  const h = maskGrid.height;
+  const data = maskGrid.data;
+  for (let r = rMin; r <= rMax; r++) {
+    const py0 = r * COARSE_CELL;
+    const pyEnd = Math.min(h, py0 + COARSE_CELL);
+    const isCavernBedrockRow = py0 < 24;
+    const rOff = r * cols;
+    for (let c = cMin; c <= cMax; c++) {
+      const px0 = c * COARSE_CELL;
+      const pxEnd = Math.min(w, px0 + COARSE_CELL);
+      let hasSolid = 0;
+      let hasBedrock = 0;
+      scan: for (let py = py0; py < pyEnd; py += 2) {
+        const rowOff = py * w;
+        for (let px = px0; px < pxEnd; px += 2) {
+          const m = data[rowOff + px];
+          if (m === TERRAIN_AIR) continue;
+          hasSolid = 1;
+          if (!isCavernBedrockRow) break scan;
+          if (m === TERRAIN_ROCK) {
+            hasBedrock = 1;
+            break scan;
+          }
+        }
+      }
+      solid[rOff + c] = hasSolid;
+      bedrock[rOff + c] = hasBedrock;
+    }
+  }
+}
+
 export function extractDetachedChunks(
   maskGrid: TerrainMask,
   cx: number,
@@ -87,36 +135,7 @@ export function extractDetachedChunks(
   maskGrid.dirtyMaxR = -1;
 
   if (hasCellsToRefresh) {
-    for (let r = rMin; r <= rMax; r++) {
-      const py0 = r * COARSE_CELL;
-      const pyEnd = Math.min(h, py0 + COARSE_CELL);
-      const isCavernBedrockRow = py0 < 24;
-      const rOff = r * cols;
-
-      for (let c = cMin; c <= cMax; c++) {
-        const px0 = c * COARSE_CELL;
-        const pxEnd = Math.min(w, px0 + COARSE_CELL);
-        let hasSolid = false;
-        let hasBedrock = false;
-
-        for (let py = py0; py < pyEnd; py += 2) {
-          const rowOff = py * w;
-          for (let px = px0; px < pxEnd; px += 2) {
-            const m = data[rowOff + px];
-            if (m !== TERRAIN_AIR) {
-              hasSolid = true;
-              if (m === TERRAIN_ROCK && isCavernBedrockRow) {
-                hasBedrock = true;
-              }
-            }
-          }
-        }
-
-        const cIdx = rOff + c;
-        solid[cIdx] = hasSolid ? 1 : 0;
-        bedrock[cIdx] = hasBedrock ? 1 : 0;
-      }
-    }
+    classifyCoarseCells(maskGrid, bedrock, rMin, rMax, cMin, cMax);
   }
 
   // Seed BFS queue from all solid anchored cells (ground row, cavern roof bedrock, or custom island anchors)

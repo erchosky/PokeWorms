@@ -8,6 +8,7 @@ import { PartyRoom } from './rooms/PartyRoom';
 import { PokeMatchRoom } from './rooms/PokeMatchRoom';
 import { roomRegistry } from './roomRegistry';
 import { serverMetrics } from './serverMetrics';
+import { warmUpSimulation } from './warmup';
 
 const PORT = Number(process.env.PORT || 2567);
 // When running behind a reverse proxy (TRUST_PROXY=true), bind loopback only by default
@@ -115,6 +116,14 @@ process.on('SIGINT', () => beginGracefulDrain('SIGINT'));
 
 async function main() {
   serverMetrics.start();
+  // Compile the simulation hot paths before the first real match (see warmup.ts)
+  if (process.env.SKIP_WARMUP !== 'true') {
+    try {
+      console.log(`[Server] Motor precalentado en ${Math.round(warmUpSimulation())} ms`);
+    } catch (err) {
+      console.error('[Server] El precalentamiento falló (se continúa sin él):', err);
+    }
+  }
   await gameServer.listen(PORT, BIND_HOST);
   console.log(`\n🔥 PokéWorms Colyseus Server escuchando en http://${BIND_HOST}:${PORT}`);
   console.log(`   WebSocket:   ws://${BIND_HOST}:${PORT} (maxPayload: 8 KB)`);

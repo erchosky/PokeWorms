@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { narratorEngine, NarratorLineEvent } from '../audio/NarratorEngine';
 import { GAMEMASTER_NAME, GAMEMASTER_SKIN, pickGamemasterLine } from '../data/gamemasterLines';
 import { useGameStore } from '../store/useGameStore';
@@ -14,6 +14,8 @@ interface ShownLine {
   text: string;
   fading: boolean;
   duration: number;
+  /** Scripted story line: generic commentary waits until it has been read. */
+  story?: boolean;
 }
 
 /**
@@ -30,14 +32,18 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
   // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const [line, setLine] = useState<ShownLine | null>(null);
+  const storyUntil = useRef(0);
 
   useEffect(() => {
     let seq = 0;
     return narratorEngine.onLine((ev: NarratorLineEvent) => {
-      const text = pickGamemasterLine(ev.cue, language === 'en' ? 'en' : 'es');
+      if (!ev.text && Date.now() < storyUntil.current) return;
+      const text = ev.text ?? pickGamemasterLine(ev.cue, language === 'en' ? 'en' : 'es');
       if (!text) return;
       seq += 1;
-      setLine({ id: seq, text, fading: false, duration: lineDurationMs(text) });
+      const duration = lineDurationMs(text) + (ev.text ? 900 : 0);
+      if (ev.text) storyUntil.current = Date.now() + duration;
+      setLine({ id: seq, text, fading: false, duration, story: Boolean(ev.text) });
     });
   }, [language]);
 

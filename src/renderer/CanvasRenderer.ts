@@ -2,6 +2,7 @@ import type { CharacterFlash } from './characterLight';
 import { usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { drawPracticeArc } from './canvas/practiceArc';
+import { drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
 import { Reflection } from './canvas/reflection';
@@ -363,7 +364,14 @@ export class CanvasRenderer {
       terrain = this.terrainVisuals.finish.source(terrain,
         usesRelief(this.particles.graphicsQuality) && !engine.config.demoMode, engine.timeOfDay, biome.id, ultra);
       this.ultraScene?.shore(ctx, engine, terrain, this.terrainVisuals.visualVersion, sx, sy, sw, sh);
+      // The terrain is enlarged about 2-3x on Retina and 4K. Chrome's 'high' quality
+      // runs a bicubic filter over every screen pixel (about 20 ms of GPU per frame at
+      // 4K) yet looked no sharper than bilinear on the painted ground; it shrinks
+      // through mipmaps with either setting.
+      const smoothing = ctx.imageSmoothingQuality;
+      ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(terrain, sx, sy, sw, sh, sx, sy, sw, sh);
+      ctx.imageSmoothingQuality = smoothing;
     }
 
     const visibleBottom = cam.y + (vh * .5 - cam.shakeOffsetY) / cam.zoom;
@@ -536,6 +544,10 @@ export class CanvasRenderer {
       }
       opts.x = drawX;
       opts.y = drawY;
+      // Story guardian: drawn larger, feet kept on the ground
+      const storyScale = engine.story ? engine.story.visualScale(worm.id) : 1;
+      opts.scale = storyScale;
+      if (storyScale !== 1) opts.y = drawY - (storyScale - 1) * 16;
       opts.facing = worm.facing;
       opts.aimAngle = worm.aimAngle;
       opts.skinId = worm.skinId;
@@ -626,6 +638,9 @@ export class CanvasRenderer {
         }
       }
     }
+
+    // 7b. Story props over the worms (cage bars cover their prisoner), boss leaf armour
+    if (engine.story) drawStoryLayer(ctx, engine, t, alpha, viewMinX, viewMaxX);
 
     // 8. Projectiles (interpolated WITHOUT mutating proj.x/proj.y, frustum culled using interpolated coords!)
     for (let i = 0; i < engine.projectiles.length; i++) {

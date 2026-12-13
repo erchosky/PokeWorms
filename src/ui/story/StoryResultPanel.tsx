@@ -1,0 +1,135 @@
+import { useEffect, useRef } from 'react';
+import { ArrowRight, Lightbulb, Map, RotateCcw } from 'lucide-react';
+import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
+import { getSkinById } from '../../data/pokemonSkins';
+import { getStoryLevel } from '../../data/story/storyCampaign';
+import { levelStarLabels } from '../../data/story/storyText';
+import type { StoryLevelId } from '../../data/story/storyTypes';
+import { getPublicAssetUrl } from '../../renderer/AssetLoader';
+import { useGameStore } from '../../store/useGameStore';
+import { WormPreviewCanvas } from '../WormPreviewCanvas';
+
+const DEFEAT_TAUNTS = [
+  'Ay. Eso ha tenido que doler. A mí no, claro.',
+  'Otra vez será. O no. Me da igual, yo me divierto igual.',
+  'Te estás convirtiendo en mi juguete favorito. Eso no es bueno para ti.',
+];
+
+/** Result of a story level: stars, Gloomworm's line, rewards and an instant retry. */
+export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId) => void }) {
+  const view = useGameStore((s) => s.storyResult);
+  const streak = useGameStore((s) => (view ? s.storyProgress.defeatStreak[view.result.levelId] ?? 0 : 0));
+  const retryStoryLevel = useGameStore((s) => s.retryStoryLevel);
+  const closeStoryResult = useGameStore((s) => s.closeStoryResult);
+  const primaryRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    primaryRef.current?.focus();
+  }, [view]);
+
+  if (!view) return null;
+  const { result } = view;
+  const level = getStoryLevel(result.levelId);
+  const won = result.outcome === 'victory';
+  const labels = levelStarLabels(level);
+  const joined = view.asRunStep
+    ? result.playerWorms.filter((w) => w.joinsRoster && w.freed && w.alive)
+    : [];
+  const gloom = won ? level.outro : DEFEAT_TAUNTS[(streak - 1 + DEFEAT_TAUNTS.length) % DEFEAT_TAUNTS.length];
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center p-3 bg-black/70 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="story-result-title">
+      <div className="story-panel w-[min(40rem,96vw)] max-h-[96vh] overflow-y-auto custom-scroll p-5 short:p-3 flex flex-col gap-3 short:gap-2 animate-pop-in">
+        <div className="text-center">
+          <p className="text-xs short:text-[0.6rem] font-black uppercase tracking-[0.25em] text-lime-300">{level.code} · {level.title}</p>
+          <h2 id="story-result-title" className={`story-title text-4xl short:text-2xl ${won ? '' : '!text-rose-300'}`}>
+            {won ? '¡Nivel superado!' : 'Derrota'}
+          </h2>
+          {!won && result.defeatReason && <p className="text-sm font-bold text-rose-200">{result.defeatReason}</p>}
+        </div>
+
+        <div className="story-result-stars" aria-label={`${result.stars.filter(Boolean).length} de 3 estrellas`}>
+          {result.stars.map((on, i) => (
+            <span key={i} className="story-result-star" data-on={on} style={{ animationDelay: `${0.25 + i * 0.22}s` }} aria-hidden="true">★</span>
+          ))}
+        </div>
+        <ul className="grid gap-1 text-sm short:text-xs font-bold">
+          {labels.map((label, i) => (
+            <li key={label} className={`flex items-center gap-2 ${result.stars[i] ? 'text-amber-200' : 'text-slate-500'}`}>
+              <span aria-hidden="true">{result.stars[i] ? '★' : '☆'}</span>
+              <span className={view.relaxed && i === 2 ? 'line-through' : ''}>{label}</span>
+              {view.relaxed && i === 2 && <span className="text-[0.65rem] text-sky-300 no-underline">(modo relajado)</span>}
+            </li>
+          ))}
+        </ul>
+
+        <div className="story-gloom">
+          <span className="story-gloom-face"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={44} /></span>
+          <p className="text-sm short:text-xs font-bold italic text-lime-50">«{gloom}»</p>
+        </div>
+
+        {won && (
+          <ul className="flex flex-wrap gap-2 text-xs font-black">
+            <li className="story-chip">+{view.xpGained} XP</li>
+            {view.tokensWon > 0 && <li className="story-chip text-lime-300">+{view.tokensWon} fichas</li>}
+            {view.firstClear && <li className="story-chip text-amber-300">¡Primera vez!</li>}
+            {view.leveledUp && <li className="story-chip text-amber-300">¡Subes de nivel!</li>}
+            {view.asRunStep && level.reward === 'heal_team' && <li className="story-chip text-emerald-300">Equipo curado</li>}
+            {!view.asRunStep && <li className="story-chip text-sky-300">Repetición: solo cuentan las estrellas</li>}
+          </ul>
+        )}
+
+        {(joined.length > 0 || view.newRecruits.length > 0) && (
+          <div className="flex flex-wrap gap-2">
+            {[...joined.map((w) => w.skinId), ...view.newRecruits].map((id) => (
+              <span key={id} className="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-xl bg-lime-400/15 border border-lime-400/50">
+                <img alt="" src={getPublicAssetUrl(`sprites/worms/${id}.webp`)} className="w-9 h-9 object-contain -scale-x-100" />
+                <span className="text-sm font-black">{getSkinById(id).name} se une a tu equipo</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {view.chapterFinished && (
+          <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
+            ¡Capítulo completado! Los capítulos 2 a 5 ya están diseñados y llegarán pronto. Puedes repetir cualquier nivel, también el camino que no elegiste, para conseguir estrellas.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {won ? (
+            <>
+              <button type="button" className="story-btn story-btn-ghost" onClick={retryStoryLevel}>
+                <RotateCcw className="w-4 h-4" aria-hidden="true" /> Repetir
+              </button>
+              <button ref={primaryRef} type="button" className="story-btn story-btn-primary px-6" onClick={closeStoryResult}>
+                Continuar <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="story-btn story-btn-ghost" onClick={closeStoryResult}>
+                <Map className="w-4 h-4" aria-hidden="true" /> Mapa
+              </button>
+              {streak >= 2 && (
+                <button
+                  type="button"
+                  className="story-btn story-btn-ghost text-amber-200"
+                  onClick={() => {
+                    closeStoryResult();
+                    onShowHint(result.levelId);
+                  }}
+                >
+                  <Lightbulb className="w-4 h-4" aria-hidden="true" /> Pista y modo relajado
+                </button>
+              )}
+              <button ref={primaryRef} type="button" className="story-btn story-btn-primary px-6" onClick={retryStoryLevel}>
+                <RotateCcw className="w-4 h-4" aria-hidden="true" /> Reintentar
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

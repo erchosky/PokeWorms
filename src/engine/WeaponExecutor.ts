@@ -54,6 +54,8 @@ export interface WeaponHostContext {
   onTerrainSupportCheck?: (cx: number, cy: number, radius: number) => void;
   onTerrainGirderStamped?: (cx: number, cy: number, angleRad: number) => void;
   onWeaponFired?: (weaponId: WeaponId, worm: WormEntity, team: TeamState, power: number) => void;
+  /** Story mode: a melee swing also hits cages / effigies / sprouts in reach. */
+  onMeleeStrike?: (x: number, y: number, radius: number, damage: number) => void;
   recordTerrainDestroyed: (teamId: string | undefined, px: number) => void;
   applyHitToWorm: (hit: BlastHitResult, attacker: WormEntity | undefined, attackerTeamId: string | undefined) => void;
   triggerExplosion: (params: {
@@ -387,6 +389,7 @@ export class WeaponExecutor {
       for (const hit of hits) {
         host.applyHitToWorm(hit, worm, team.id);
       }
+      host.onMeleeStrike?.(worm.x + dirX * 30, worm.y + dirY * 30, weapon.blastRadius, weapon.baseDamage);
       if (hits.length > 0) {
         host.triggerShake(10, 0.3);
       }

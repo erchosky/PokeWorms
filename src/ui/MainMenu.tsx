@@ -15,6 +15,7 @@ import {
   RotateCw,
   Settings,
   Sliders,
+  Skull,
   Smartphone,
   Users,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   getUnlockedOfflineSkins,
 } from '../data/progression';
 import { bestPracticeStars, hasCompletedTutorial } from '../data/tutorial';
+import { chapterStarTotal } from '../data/story/storyProgress';
 import { loadLocalMatch } from '../engine/MatchPersistence';
 import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
@@ -61,6 +63,9 @@ export function MainMenu() {
   const claimMission = useGameStore((s) => s.claimMission);
   const language = useGameStore((s) => s.language);
   const openLocalMultiplayerSetup = useGameStore((s) => s.openLocalMultiplayerSetup);
+  const openStory = useGameStore((s) => s.openStory);
+  const storyProgress = useGameStore((s) => s.storyProgress);
+  const storyStars = chapterStarTotal(storyProgress, 1);
   const [view, setView] = useState<'home' | 'multiplayer'>('home');
 
   // Always on: navigation is scoped to the front-most dialog, so menu modals work with a pad too.
@@ -257,6 +262,18 @@ export function MainMenu() {
                     portrait="venuworm"
                     onClick={click(() => setScreen('setup'))}
                   />
+                  <ModeCard
+                    className="lobby-story"
+                    icon={<Skull className="w-4 h-4" aria-hidden="true" />}
+                    title={language === 'en' ? 'Story' : 'Historia'}
+                    subtitle={
+                      storyStars.got > 0
+                        ? `${language === 'en' ? 'Chapter 1' : 'Capítulo 1'} · ${storyStars.got}/${storyStars.max} ★`
+                        : language === 'en' ? "Gloomworm's game" : 'El juego de Gloomworm'
+                    }
+                    portrait="gloomworm"
+                    onClick={click(openStory)}
+                  />
                 </div>
 
                 {/* Secondary navigation */}
@@ -350,6 +367,7 @@ function ModeCard({
   subtitle,
   tooltip,
   portrait,
+  className = '',
   onClick,
 }: {
   icon: ReactNode;
@@ -357,6 +375,7 @@ function ModeCard({
   subtitle: string;
   tooltip?: string;
   portrait: string;
+  className?: string;
   onClick: () => void;
 }) {
   return (
@@ -365,7 +384,7 @@ function ModeCard({
       title={tooltip}
       onMouseEnter={() => soundEngine.playUiHover()}
       onClick={onClick}
-      className={`lobby-mode rounded-xl font-black min-w-0 ${TACTILE}`}
+      className={`lobby-mode rounded-xl font-black min-w-0 ${className} ${TACTILE}`}
     >
       {icon}
       <span className="min-w-0">

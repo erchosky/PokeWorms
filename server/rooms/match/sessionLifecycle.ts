@@ -14,9 +14,16 @@ import {
   maxPlayersFor,
 } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
+import { DISCONNECT_GRACE_MS } from './afkTracker';
 import * as customRoom from './customRoom';
 import * as lobbySys from './lobbyState';
 import * as matchSys from './matchLifecycle';
+
+/** Rejects a join: frees the connection slot taken for this IP and shows `message` to the player. */
+function refuse(ip: string, message: string): never {
+  connectionGuard.releaseConnection(ip);
+  throw new Error(message);
+}
 
 export function onAuth(
   matchRoom: PokeMatchRoom,
@@ -62,22 +69,18 @@ export function onAuth(
   // Block rejoining after being kicked for spam or kicked by host
   // (for accounts: strictly by playerId; for guests: playerId + short 5-min guest IP cooldown!)
   if (matchRoom.messageGuard.isKicked(playerId, resolved.ip, resolved.isAccount)) {
-    connectionGuard.releaseConnection(resolved.ip);
-    throw new Error('Has sido expulsado de esta sala.');
+    refuse(resolved.ip, 'Has sido expulsado de esta sala.');
   }
 
   if (wantsSpectate) {
     if (matchRoom.isRankedMatch) {
-      connectionGuard.releaseConnection(resolved.ip);
-      throw new Error('No se puede espectar una partida ranked.');
+      refuse(resolved.ip, 'No se puede espectar una partida ranked.');
     }
     if (matchRoom.roomLocked) {
-      connectionGuard.releaseConnection(resolved.ip);
-      throw new Error('Esta sala está bloqueada por el anfitrión.');
+      refuse(resolved.ip, 'Esta sala está bloqueada por el anfitrión.');
     }
     if (matchRoom.spectators.size >= MAX_SPECTATORS) {
-      connectionGuard.releaseConnection(resolved.ip);
-      throw new Error('Límite de espectadores alcanzado en esta sala.');
+      refuse(resolved.ip, 'Límite de espectadores alcanzado en esta sala.');
     }
     return {
       playerId,
@@ -94,22 +97,19 @@ export function onAuth(
   // Enforce explicit player capacity separately from spectator capacity so spectators NEVER steal player slots!
   const playerCapacity = maxPlayersFor(matchRoom.settings.mode);
   if (!matchRoom.players.has(playerId) && matchRoom.players.size >= playerCapacity) {
-    connectionGuard.releaseConnection(resolved.ip);
-    throw new Error('La sala está llena.');
+    refuse(resolved.ip, 'La sala está llena.');
   }
 
   const recentLobbyExp = matchRoom.recentlyLeftLobby.get(playerId);
   const wasRecentLobbyMember = Boolean(recentLobbyExp && recentLobbyExp > Date.now());
   if (matchRoom.roomLocked && !matchRoom.players.has(playerId) && !wasRecentLobbyMember) {
-    connectionGuard.releaseConnection(resolved.ip);
-    throw new Error('Esta sala está bloqueada por el anfitrión.');
+    refuse(resolved.ip, 'Esta sala está bloqueada por el anfitrión.');
   }
 
   // Limit simultaneous rooms created per account/player (only for non-matchmaker rooms on first join)
   if (!matchRoom.isMatchedRoom && matchRoom.players.size === 0 && !matchRoom.creatorKey) {
     if (!connectionGuard.canCreateRoom(playerId)) {
-      connectionGuard.releaseConnection(resolved.ip);
-      throw new Error('Ya tienes demasiadas salas abiertas simultáneamente.');
+      refuse(resolved.ip, 'Ya tienes demasiadas salas abiertas simultáneamente.');
     }
   }
 
@@ -119,10 +119,7 @@ export function onAuth(
     matchRoom.expectedAssignments.size > 0 &&
     !matchRoom.expectedAssignments.has(playerId)
   ) {
-    connectionGuard.releaseConnection(resolved.ip);
-    throw new Error(
-      'Esta sala es una partida emparejada privada para los jugadores asignados.',
-    );
+    refuse(resolved.ip, 'Esta sala es una partida emparejada privada para los jugadores asignados.');
   }
 
   // During playing/countdown: allow existing players OR late-arriving expected matched players!
@@ -130,8 +127,7 @@ export function onAuth(
     const isExisting = matchRoom.players.has(playerId);
     const isExpectedLate = matchRoom.expectedAssignments.has(playerId);
     if (!playerId || (!isExisting && !isExpectedLate)) {
-      connectionGuard.releaseConnection(resolved.ip);
-      throw new Error('La partida ya ha comenzado.');
+      refuse(resolved.ip, 'La partida ya ha comenzado.');
     }
   }
 
@@ -174,11 +170,7 @@ export function onJoin(
     // Do NOT send pre-join chat history or team surrender votes to spectators
     client.send('lobby_state', lobbySys.getLobbySnapshot(matchRoom, false, undefined, true));
     if (matchRoom.phase === 'playing' && matchRoom.engine) {
-      const initPayload = matchSys.buildMatchInitPayload(matchRoom, false);
-      if (initPayload) {
-        client.send('match_init', initPayload);
-        matchRoom.initialMatchInitSent.add(client.sessionId);
-      }
+      matchSys.sendMatchInitToClient(matchRoom, client);
     }
     lobbySys.broadcastLobbyState(matchRoom, client);
     return;
@@ -190,7 +182,9 @@ export function onJoin(
   }
   matchRoom.recentlyLeftLobby.delete(playerId);
   matchRoom.disconnectedAtByPlayerId.delete(playerId);
-  matchRoom.afkTimeouts.delete(playerId);
+  matchRoom.afk.forgetStrikes(playerId);
+  // Back within the grace period: the CPU never touched their worms
+  matchRoom.afk.cancelDisconnectGrace(playerId);
 
   if (matchRoom.emptyMatchDisposeTimer) {
     clearTimeout(matchRoom.emptyMatchDisposeTimer);
@@ -411,14 +405,6 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
   }
   matchRoom.sessionGuestToken.delete(client.sessionId);
   matchRoom.messageGuard.cleanupSession(client.sessionId);
-  // Per-session rate-limit keys are `${sessionId}:...`: drop them so long-lived lobbies don't grow forever.
-  const sessionPrefix = `${client.sessionId}:`;
-  for (const key of matchRoom.rateTimestamps.keys()) {
-    if (key.startsWith(sessionPrefix)) matchRoom.rateTimestamps.delete(key);
-  }
-  for (const key of matchRoom.rateWindows.keys()) {
-    if (key.startsWith(sessionPrefix)) matchRoom.rateWindows.delete(key);
-  }
 
   if (matchRoom.spectators.delete(client.sessionId)) {
     lobbySys.broadcastLobbyState(matchRoom);
@@ -442,9 +428,10 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
   if (matchRoom.phase === 'playing') {
     player.connected = false;
     matchRoom.disconnectedAtByPlayerId.set(playerId, Date.now());
-    matchRoom.engine?.setPlayerBotOverride(playerId, true, true);
 
     if (consented) {
+      matchRoom.afk.cancelDisconnectGrace(playerId);
+      matchRoom.engine?.setPlayerBotOverride(playerId, true, true);
       presenceRegistry.clearActiveMatch(playerId, matchRoom.roomId);
       presenceRegistry.setStatus(playerId, 'online');
 
@@ -465,10 +452,20 @@ export function onLeave(matchRoom: PokeMatchRoom, client: Client, code?: number)
         `🤖 ${player.name} abandonó el combate (la CPU cubre sus turnos).`,
       );
     } else {
-      presenceRegistry.setActiveMatchAiCovering(playerId, true);
+      // A blip must not hand the current shot to the AI: the worms wait (turn clock running) for
+      // DISCONNECT_GRACE_MS, and only then does the CPU cover until the player is back.
+      // (an AFK takeover already in place stays: only the "disconnected" badge changes)
+      matchRoom.engine?.setPlayerBotOverride(playerId, matchRoom.afk.takenOver.has(playerId), true);
+      matchRoom.afk.startDisconnectGrace(playerId, () => {
+        const p = matchRoom.players.get(playerId);
+        if (matchRoom.phase !== 'playing' || !matchRoom.engine || !p || p.connected) return;
+        matchRoom.engine.setPlayerBotOverride(playerId, true, true);
+        presenceRegistry.setActiveMatchAiCovering(playerId, true);
+        matchSys.broadcastDeltaSnapshot(matchRoom);
+      });
       lobbySys.pushThrottledJoinLeaveChat(matchRoom,
         playerId,
-        `⚡ ${player.name} se desconectó — la CPU cubre sus turnos hasta que reconecte.`,
+        `⚡ ${player.name} se desconectó — si no vuelve en ${Math.round(DISCONNECT_GRACE_MS / 1000)} s, la CPU cubre sus turnos.`,
       );
     }
 

@@ -40,6 +40,7 @@ export function deliverStateSync(manager: OnlineClientManager, sync: WireStateSy
       }
     }
   }
+  manager.stateSyncsSinceInit++;
   manager.matchHandlers.onStateSync?.(sync);
 }
 
@@ -179,6 +180,7 @@ export async function leaveMatchRoom(manager: OnlineClientManager): Promise<void
   manager.lastMatchInProgress = false;
   manager.pendingTerrainOps = [];
   manager.statePlayout.reset();
+  manager.stateSyncsSinceInit = 0;
   if (manager.aimFlushTimer !== null) {
     window.clearTimeout(manager.aimFlushTimer);
     manager.aimFlushTimer = null;
@@ -223,7 +225,14 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
       }
     }
     if (typeof d?.t === 'number') {
-      manager.myPingMs = Math.max(0, Math.min(999, Math.round(Date.now() - d.t)));
+      const rtt = Math.max(0, Math.min(999, Math.round(pingClock() - d.t)));
+      // Median of the last 3 probes: one late packet (Wi-Fi power save, a busy frame) no longer
+      // flips the indicator to red, while a real latency rise shows within two probes.
+      const recent = manager.recentPingSamples;
+      recent.push(rtt);
+      if (recent.length > 3) recent.shift();
+      const sorted = [...recent].sort((a, b) => a - b);
+      manager.myPingMs = sorted[Math.floor(sorted.length / 2)];
       manager.lifecycle.onPingsUpdate?.(manager.lastPingsMap, manager.myPingMs);
     }
   });
@@ -241,6 +250,8 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   room.onMessage<MatchInitPayload>('match_init', (payload) => {
     // Everything older than this (re)init is applied first, then timing restarts from scratch
     manager.statePlayout.reset();
+    // This full state supersedes every frame received before it
+    manager.stateSyncsSinceInit = 0;
     manager.lastMatchInProgress = true;
     manager.pendingTerrainOps = [];
     manager.lifecycle.onMatchStarted?.(payload);
@@ -342,17 +353,23 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
 }
 
 // ==================== PING / LATENCY LOOP ====================
+/** Monotonic clock for RTT probes (Date.now() can jump with NTP / system clock changes). */
+function pingClock(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 export function startPingLoop(manager: OnlineClientManager, room: Room): void {
   stopPingLoop(manager);
+  manager.recentPingSamples = [];
   const sendPing = () => {
     try {
-      room.send('ping', { t: Date.now(), lastRttMs: manager.myPingMs });
+      room.send('ping', { t: pingClock(), lastRttMs: manager.myPingMs });
     } catch {
       // ignore
     }
   };
   sendPing();
-  manager.pingIntervalId = window.setInterval(sendPing, 3000);
+  manager.pingIntervalId = window.setInterval(sendPing, 2000);
 }
 
 export function stopPingLoop(manager: OnlineClientManager): void {

@@ -245,6 +245,7 @@ export function triggerExplosion(
   for (const hit of hits) {
     applyHitToWorm(engine, hit, attacker, attackerTeamId, attackType, weaponId === 'mine' ? undefined : weaponId);
   }
+  engine.story?.onBlast(cx, cy, blastRadius, baseDamage);
 
   // Hydro Pump water flow pushes nearby worms slightly downhill!
   if (weaponId === 'hydro_pump') {
@@ -411,6 +412,11 @@ export function applyHitToWorm(
 ): void {
   const target = engine.worms.find((w) => w.id === hit.wormId);
   if (!target || !target.alive || target.hp <= 0) return;
+  if (engine.story) {
+    // A caged prisoner is out of reach; the phase-1 guardian shrugs off non-super hits
+    if (engine.story.isCaged(target.id)) return;
+    hit = engine.story.filterHit(target, hit);
+  }
 
   // Protect defensive shield absorbs the incoming hit cleanly!
   if (target.shieldActive && hit.damage > 0) {

@@ -186,6 +186,25 @@ describe('TerrainMask', () => {
     expect(hasRock).toBe(true);
   });
 
+  it('encodes the same runs as a byte-by-byte scan, aligned or not', () => {
+    const naive = (data: Uint8Array) => {
+      const out: number[] = [];
+      for (let i = 0; i < data.length;) {
+        let j = i + 1;
+        while (j < data.length && data[j] === data[i]) j++;
+        out.push(data[i], j - i);
+        i = j;
+      }
+      return out;
+    };
+    const data = new Uint8Array(4099);
+    for (let i = 0; i < data.length; i++) data[i] = i < 1200 ? 0 : i < 1203 ? 2 : (i * 7919 >> 9) % 3;
+    data.fill(1, 2000, 2600);
+    for (const view of [data, data.subarray(1), data.subarray(3, 4098), new Uint8Array(0), new Uint8Array([5])]) {
+      expect(encodeMaskRle(view)).toEqual(naive(view));
+    }
+  });
+
   it('round-trips lossless RLE, keeps hard-stone tunnels passable (>=36px), and anchors floating islands cleanly', () => {
     // 1. Lossless RLE round-trip
     const mask = new TerrainMask(160, 120);

@@ -18,6 +18,7 @@ import {
 import { mountApiRoutes } from '../server/apiRoutes';
 import { PartyRoom } from '../server/rooms/PartyRoom';
 import { PokeMatchRoom } from '../server/rooms/PokeMatchRoom';
+import { DISCONNECT_GRACE_MS } from '../server/rooms/match/afkTracker';
 import { roomRegistry } from '../server/roomRegistry';
 import { connectionGuard } from '../server/security/ConnectionGuard';
 import { rateLimiter } from '../server/security/RateLimiter';
@@ -351,9 +352,24 @@ describe('Colyseus Online Multiplayer (1v1, 4v4, Party Matchmaking)', () => {
       },
       8000,
     );
+    // Reconnection grace: an unconsented drop first only flags the worms as disconnected (a Wi-Fi
+    // blip must not hand the shot to the CPU); the AI covers once the grace period expires.
+    const graceSyncPromise = waitForMessage<WireStateSync>(
+      room1,
+      'state_sync',
+      (sync) => {
+        mirror1.applyWireSync(sync);
+        const mine = mirror1.worms.filter((w) => p2WormIds.has(w.id));
+        return mine.every((w) => w.disconnected === true && w.botControlled === false);
+      },
+      4000,
+    );
+    const droppedAt = Date.now();
     await room2.leave(false);
+    await graceSyncPromise;
 
     await aiCoverSyncPromise;
+    expect(Date.now() - droppedAt).toBeGreaterThanOrEqual(DISCONNECT_GRACE_MS - 250);
     expect(
       mirror1.worms
         .filter((w) => p2WormIds.has(w.id))

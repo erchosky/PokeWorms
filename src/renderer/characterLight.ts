@@ -56,5 +56,11 @@ export function sameLighting(a: CharacterLight | undefined, b: CharacterLight | 
 }
 
 export interface CharacterPass {
-  paint(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight): Uint8ClampedArray | undefined;
+  /**
+   * Light and deform `sprite` into `out` on the GPU. `points` is the rig lattice
+   * (source coordinates on the 200 px reference square, `cells` + 3 per row).
+   * False when the pass is unavailable: the caller then resamples on the CPU.
+   */
+  draw(sprite: HTMLCanvasElement, pixels: Uint8ClampedArray, light: CharacterLight,
+    points: Float32Array, cells: number, out: CanvasRenderingContext2D): boolean;
 }

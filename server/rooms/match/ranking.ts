@@ -81,7 +81,7 @@ export function recordMatchRanking(
     // Only penalize AFK if STILL AFK at match end, or disconnected for >= 45s (never punish a 2s blip!)
     const droppedAt = matchRoom.disconnectedAtByPlayerId.get(p.playerId);
     const longDisconnect = !p.connected && droppedAt !== undefined && now - droppedAt >= 45_000;
-    const stillAfk = matchRoom.afkTakenOverIds.has(p.playerId);
+    const stillAfk = matchRoom.afk.takenOver.has(p.playerId);
     if (!abandoned && (longDisconnect || stillAfk)) {
       if (!summary.isDraw && winnerTeamIndex === p.teamIndex) {
         // Their team still won (with CPU cover): no penalty, but no win credit either.

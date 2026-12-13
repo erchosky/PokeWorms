@@ -103,6 +103,19 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
     },
   });
 
+  // The view was built from the stored match_init. If state frames arrived since (dropped while
+  // this view was loading, or a remount mid-match), that snapshot is stale and deltas never
+  // repeat unchanged fields: ask for a fresh full state instead of keeping enemies, turn owner
+  // or life totals wherever the old snapshot left them.
+  if (onlineClient.isMatchInitStale()) {
+    resyncInFlight = true;
+    lastResyncRequestAt = Date.now();
+    onlineClient.requestStateSync({
+      includeChat: false,
+      knownTerrainVersion: engine.terrainVersion,
+    });
+  }
+
   // Driving your own worm: no playout delay (it is predicted locally). Watching: smooth playback.
   onlineClient.setPlayoutModeProvider(() => {
     const phase = engine.turnMachine.phase;

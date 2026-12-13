@@ -1,3 +1,4 @@
+import type { MatchSummary } from '../../src/engine/types';
 import { OnlineRoomMode, TournamentBracketState, TournamentMatchSlot } from '../../src/net/protocol';
 
 export interface TournamentSeedPlayer {
@@ -149,6 +150,57 @@ export class TournamentManager {
     const cur = this.getCurrentMatch();
     if (!cur) return false;
     return cur.playerAId === playerId || cur.playerBId === playerId;
+  }
+
+  /**
+   * Who advances from the duel whose match just ended. Draws get a deterministic tiebreaker
+   * (still connected > more damage > better seed) so brackets never deadlock, and a player who
+   * is gone never advances on a CPU win while the rival is still here.
+   */
+  resolveDuelWinner(
+    summary: Pick<MatchSummary, 'isDraw' | 'winnerTeamId' | 'teamStats'>,
+    isConnected: (playerId: string) => boolean,
+  ): { winnerId: string | null; winnerName: string | null; tieReason: string } {
+    const cur = this.getCurrentMatch();
+    const none = { winnerId: null, winnerName: null, tieReason: '' };
+    if (!cur) return none;
+    const aConnected = Boolean(cur.playerAId && isConnected(cur.playerAId));
+    const bConnected = Boolean(cur.playerBId && isConnected(cur.playerBId));
+    let winnerId: string | null = null;
+    let tieReason = '';
+
+    if (summary.isDraw) {
+      const dmgA = summary.teamStats.find((t) => t.teamId === 'team_1')?.totalDamageDealt ?? 0;
+      const dmgB = summary.teamStats.find((t) => t.teamId === 'team_2')?.totalDamageDealt ?? 0;
+      if (aConnected && !bConnected && cur.playerAId) {
+        winnerId = cur.playerAId;
+        tieReason = 'por conexión activa';
+      } else if (!aConnected && bConnected && cur.playerBId) {
+        winnerId = cur.playerBId;
+        tieReason = 'por conexión activa';
+      } else if (dmgA !== dmgB) {
+        winnerId = dmgA > dmgB ? cur.playerAId : cur.playerBId;
+        tieReason = `por mayor daño (${Math.max(dmgA, dmgB)} vs ${Math.min(dmgA, dmgB)})`;
+      } else if (cur.playerAId) {
+        winnerId = cur.playerAId;
+        tieReason = 'por mejor cabeza de serie';
+      }
+    } else {
+      const aWon = summary.winnerTeamId === 'team_1';
+      const rawWinnerId = aWon ? cur.playerAId : cur.playerBId;
+      const otherId = aWon ? cur.playerBId : cur.playerAId;
+      const rawWinnerConnected = aWon ? aConnected : bConnected;
+      const otherConnected = aWon ? bConnected : aConnected;
+      if (!rawWinnerConnected && otherConnected && otherId) {
+        winnerId = otherId;
+        tieReason = 'por desconexión del rival (CPU no clasifica)';
+      } else {
+        winnerId = rawWinnerId ?? null;
+      }
+    }
+    if (!winnerId) return none;
+    const winnerName = winnerId === cur.playerAId ? cur.playerAName : cur.playerBName;
+    return { winnerId, winnerName: winnerName ?? null, tieReason };
   }
 
   recordWinner(winnerPlayerId: string): TournamentBracketState | null {

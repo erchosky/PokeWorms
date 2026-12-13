@@ -9,6 +9,9 @@ import { getSkinById } from '../../data/pokemonSkins';
 import { getSchemeById } from '../../data/schemes';
 import { createInitialAmmo, WEAPONS, WeaponId } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
+import { findStoryLevel } from '../../data/story/storyCampaign';
+import { generateStoryTerrain } from '../story/storyTerrain';
+import { groundSurfaceY, StoryRuntime } from '../story/StoryRuntime';
 import { SuddenDeathManager } from '../SuddenDeathManager';
 import { SAVE_APP_VERSION, SAVE_SCHEMA_VERSION, SavedLocalMatch, SavedWormExtras } from '../MatchPersistence';
 import { PRNG } from '../PRNG';
@@ -36,7 +39,11 @@ import * as netIn from './networkApply';
 export function initMatch(engine: GameEngine): void {
   // Separate RNG streams for terrain vs spawns vs match combat for strict determinism
   const isTutorial = Boolean(engine.config.tutorial);
-  if (isTutorial) {
+  const storyLevel = engine.config.story ? findStoryLevel(engine.config.story.levelId) : undefined;
+  engine.story = null;
+  if (storyLevel) {
+    generateStoryTerrain(engine.terrain, storyLevel.terrain);
+  } else if (isTutorial) {
     TerrainGenerator.generateTutorial(engine.terrain);
   } else {
     TerrainGenerator.generate(
@@ -50,7 +57,12 @@ export function initMatch(engine: GameEngine): void {
   const spawnRng = new PRNG(engine.config.seed ^ 0x3c3c3c3c);
   const teamSizes = engine.config.teams.map((t) => t.members.length);
   const totalWorms = teamSizes.reduce((s, n) => s + n, 0);
-  const spawnPoints = isTutorial
+  const spawnPoints = storyLevel && engine.config.story
+    ? StoryRuntime.spawnXs(storyLevel, engine.config.story, teamSizes).map((x) => ({
+        x,
+        y: groundSurfaceY(engine.terrain, x) - WORM_HALF_H - 1,
+      }))
+    : isTutorial
     ? engine.getTutorialSpawnPoints(teamSizes)
     : TerrainGenerator.findSpawnPoints(
         engine.terrain,
@@ -238,6 +250,11 @@ export function initMatch(engine: GameEngine): void {
     engine.teamById.set(teamObj.id, teamObj);
   }
 
+  if (storyLevel && engine.config.story) {
+    engine.story = new StoryRuntime(engine, storyLevel, engine.config.story);
+    engine.story.setup();
+  }
+
   engine.stats.initTeams(engine.teams);
   engine.replayRecorder.start(engine.config);
   // Randomize starting team deterministically, EXCEPT Quick Match (humanFirst) or Tutorial where player acts immediately!
@@ -347,8 +364,9 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
           engine.emitFloatingText(worm.x, worm.y - 42, `-${recoil} Vidasfera`, '#F43F5E', 0.92);
         }
       }
-      void team;
+      engine.story?.onWeaponFired(team.id);
     },
+    onMeleeStrike: (x, y, radius, damage) => engine.story?.onBlast(x, y, radius, damage),
     recordTerrainDestroyed: (tid, px) =>
       engine.stats.recordTerrainDestroyed(tid, px),
     applyHitToWorm: (h, atk, tid) => combatSys.applyHitToWorm(engine, h, atk, tid),

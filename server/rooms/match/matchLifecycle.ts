@@ -1,14 +1,18 @@
 import { Client } from '@colyseus/core';
 import { GameEngine } from '../../../src/engine/GameEngine';
-import { encodeMaskRle } from '../../../src/engine/TerrainMask';
 import { MatchConfig } from '../../../src/engine/types';
-import { MatchInitPayload, TerrainCarveOp } from '../../../src/net/protocol';
+import { MatchInitPayload } from '../../../src/net/protocol';
+import { balanceTelemetryStore } from '../../balanceTelemetryStore';
 import { presenceRegistry } from '../../presenceRegistry';
 import { roomRegistry } from '../../roomRegistry';
-import { MAX_CARVE_HISTORY, MAX_SPECTATORS, maxPlayersFor, randomSeed } from './roomShared';
+import { MAX_SPECTATORS, maxPlayersFor, randomSeed } from './roomShared';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
+import * as rankingSys from './ranking';
 import { buildMatchTeams } from './teams';
+
+/** The finished engine (terrain mask ~2.6 MB) is released once the victory screen has settled. */
+const FINISHED_ENGINE_RELEASE_MS = 8_000;
 
 // ==================== AUTHORITATIVE MATCH LIFECYCLE ====================
 export function buildMatchConfig(matchRoom: PokeMatchRoom): MatchConfig {
@@ -38,15 +42,6 @@ export function buildMatchConfig(matchRoom: PokeMatchRoom): MatchConfig {
     chessClockIncrement: matchRoom.settings.chessClockIncrement ?? 8,
     legendaryEventEnabled: matchRoom.settings.legendaryEventEnabled !== false,
   };
-}
-
-export function pushCarveOp(matchRoom: PokeMatchRoom, op: TerrainCarveOp): void {
-  matchRoom.carveHistory.push(op);
-  if (matchRoom.carveHistory.length > MAX_CARVE_HISTORY) {
-    const overflow = matchRoom.carveHistory.length - MAX_CARVE_HISTORY;
-    matchRoom.carveHistory.splice(0, overflow);
-    matchRoom.carveHistoryStartVersion += overflow;
-  }
 }
 
 export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
@@ -132,24 +127,14 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
   }
 
   const config = buildMatchConfig(matchRoom);
-  matchRoom.carveHistory = [];
-  matchRoom.carveHistoryStartVersion = 0;
-  matchRoom.cachedTerrainRleVersion = -1;
-  matchRoom.cachedTerrainRle = null;
-  matchRoom.pendingCarves = [];
-  matchRoom.pendingEvents = [];
+  matchRoom.net.reset();
   matchRoom.lastRankingDeltas = [];
   matchRoom.simTick = 0;
   matchRoom.simAccumulator = 0;
   matchRoom.phase = 'playing';
   matchRoom.autoDispose = false;
-  matchRoom.afkTimeouts.clear();
-  matchRoom.afkTakenOverIds.clear();
+  matchRoom.afk.reset();
   matchRoom.disconnectedAtByPlayerId.clear();
-  matchRoom.initialMatchInitSent.clear();
-  matchRoom.turnHadHumanInput = false;
-  matchRoom.lastTrackedTurnNumber = -1;
-  matchRoom.lastTurnOwnerPlayerId = undefined;
 
   matchRoom.participatingPlayerIds.clear();
   const activeDuel = matchRoom.tournament.isActive() ? matchRoom.tournament.getCurrentMatch() : null;
@@ -164,49 +149,7 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
     matchRoom.isRankedMatch = false;
   }
 
-  matchRoom.engine = new GameEngine(config, {
-    onEvent: (ev) => {
-      // Footsteps fire every 0.18 s while walking: forward at most ~3/s to every client (pure cosmetics)
-      if (ev.type === 'footstep') {
-        const nowMs = Date.now();
-        if (nowMs - matchRoom.lastFootstepBroadcastAt < 340) return;
-        matchRoom.lastFootstepBroadcastAt = nowMs;
-      }
-      matchRoom.pendingEvents.push(ev);
-    },
-    onTerrainCarved: (cx, cy, radius, isFire) => {
-      const op: TerrainCarveOp = {
-        kind: 'circle',
-        cx: Math.round(cx),
-        cy: Math.round(cy),
-        radius: Math.round(radius),
-        ...(isFire ? { isFire: true } : {}),
-      };
-      pushCarveOp(matchRoom, op);
-      matchRoom.pendingCarves.push(op);
-    },
-    onTerrainBeamCarved: (x0, y0, x1, y1, radius, isFire) => {
-      const op: TerrainCarveOp = {
-        kind: 'beam',
-        x0: Math.round(x0),
-        y0: Math.round(y0),
-        x1: Math.round(x1),
-        y1: Math.round(y1),
-        radius: Math.round(radius),
-        ...(isFire ? { isFire: true } : {}),
-      };
-      pushCarveOp(matchRoom, op);
-      matchRoom.pendingCarves.push(op);
-    },
-    onTerrainChunkWelded: (op) => {
-      pushCarveOp(matchRoom, op);
-      matchRoom.pendingCarves.push(op);
-    },
-    onTerrainGirderStamped: (op) => {
-      pushCarveOp(matchRoom, op);
-      matchRoom.pendingCarves.push(op);
-    },
-  });
+  matchRoom.engine = new GameEngine(config, matchRoom.net.engineListeners());
 
   for (const p of matchRoom.players.values()) {
     if (!matchRoom.participatingPlayerIds.has(p.playerId)) continue;
@@ -226,14 +169,9 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
   lobbySys.syncRegistry(matchRoom);
   lobbySys.broadcastLobbyState(matchRoom);
 
-  // Pre-build ONE shared MatchInitPayload instead of serializing per-client!
+  // ONE shared payload for everyone; it also becomes the delta baseline
   const sharedPayload = buildMatchInitPayload(matchRoom, true);
-  if (sharedPayload) {
-    matchRoom.broadcast('match_init', sharedPayload);
-    for (const c of matchRoom.clients) {
-      matchRoom.initialMatchInitSent.add(c.sessionId);
-    }
-  }
+  if (sharedPayload) matchRoom.broadcast('match_init', sharedPayload);
 }
 
 export function buildMatchInitPayload(
@@ -242,45 +180,13 @@ export function buildMatchInitPayload(
   knownTerrainVersion?: number,
 ): MatchInitPayload | null {
   if (!matchRoom.engine) return null;
-  const tv = matchRoom.engine.terrainVersion;
-  let carves: TerrainCarveOp[];
-  let fromTv: number | undefined;
-  let terrainRle: number[] | undefined;
-
-  if (
-    knownTerrainVersion !== undefined &&
-    knownTerrainVersion >= matchRoom.carveHistoryStartVersion &&
-    knownTerrainVersion <= tv &&
-    tv - knownTerrainVersion <= 200
-  ) {
-    const sliceStart = knownTerrainVersion - matchRoom.carveHistoryStartVersion;
-    carves = sliceStart < matchRoom.carveHistory.length ? matchRoom.carveHistory.slice(sliceStart) : [];
-    fromTv = knownTerrainVersion;
-  } else if (matchRoom.carveHistoryStartVersion > 0 || matchRoom.carveHistory.length > 300) {
-    // Lossless RLE terrain snapshot when history was truncated or long (>300 ops) so reconnecting
-    // players ALWAYS recover 100% exact terrain with zero lost craters!
-    carves = [];
-    fromTv = tv;
-    if (matchRoom.cachedTerrainRleVersion !== tv || !matchRoom.cachedTerrainRle) {
-      matchRoom.cachedTerrainRle = encodeMaskRle(matchRoom.engine.terrain.data);
-      matchRoom.cachedTerrainRleVersion = tv;
-    }
-    terrainRle = matchRoom.cachedTerrainRle;
-  } else {
-    carves = matchRoom.carveHistory;
-    fromTv = 0;
-  }
-
-  return {
-    config: matchRoom.engine.config,
-    carveHistory: carves,
-    fromTerrainVersion: fromTv,
-    terrainVersion: tv,
-    ...(terrainRle ? { terrainRle } : {}),
-    isRankedMatch: matchRoom.isRankedMatch,
-    snapshot: matchRoom.engine.getNetworkSnapshot(matchRoom.simTick, updateBaseline),
-    hud: matchRoom.engine.getHudSnapshot(),
-  };
+  return matchRoom.net.buildInitPayload(
+    matchRoom.engine,
+    matchRoom.simTick,
+    matchRoom.isRankedMatch,
+    updateBaseline,
+    knownTerrainVersion,
+  );
 }
 
 export function sendMatchInitToClient(
@@ -289,10 +195,7 @@ export function sendMatchInitToClient(
   knownTerrainVersion?: number,
 ): void {
   const payload = buildMatchInitPayload(matchRoom, false, knownTerrainVersion);
-  if (payload) {
-    client.send('match_init', payload);
-    matchRoom.initialMatchInitSent.add(client.sessionId);
-  }
+  if (payload) client.send('match_init', payload);
 }
 
 /** Ends the current match without results/ELO after an internal error. */
@@ -312,28 +215,84 @@ export function abortMatchAfterError(
 
 export function broadcastFullSnapshot(matchRoom: PokeMatchRoom): void {
   if (!matchRoom.engine) return;
-  matchRoom.broadcast('state_sync', matchRoom.engine.getNetworkSnapshot(matchRoom.simTick));
+  matchRoom.broadcast('state_sync', matchRoom.net.fullSnapshot(matchRoom.engine, matchRoom.simTick));
 }
 
-export function broadcastDeltaSnapshot(matchRoom: PokeMatchRoom): void {
+/** Sends the next state frame (with queued events and terrain ops) if anything changed. */
+export function broadcastDeltaSnapshot(matchRoom: PokeMatchRoom, keyframe: boolean = false): void {
   if (!matchRoom.engine) return;
-  const events = matchRoom.pendingEvents.length > 0 ? matchRoom.pendingEvents : null;
-  const carves = matchRoom.pendingCarves.length > 0 ? matchRoom.pendingCarves : null;
-  if (events) matchRoom.pendingEvents = [];
-  if (carves) matchRoom.pendingCarves = [];
+  const delta = matchRoom.net.takeDelta(matchRoom.engine, matchRoom.simTick, keyframe);
+  if (delta) matchRoom.broadcast('state_sync', delta);
+}
 
-  let delta = matchRoom.engine.getNetworkDeltaSnapshot(matchRoom.simTick);
-  if (!delta && (events || carves)) {
-    delta = {
-      d: 1,
-      tk: matchRoom.simTick,
-      tv: matchRoom.engine.terrainVersion,
-      et: Math.round(matchRoom.engine.elapsedTime * 10) / 10,
-    };
+/**
+ * The simulation reached MATCH_OVER: flush the last frame, settle tournaments, record telemetry
+ * and ranking (off the tick), and schedule the engine's release.
+ */
+export function finishMatch(matchRoom: PokeMatchRoom): void {
+  const engine = matchRoom.engine;
+  if (!engine) return;
+  // Last events + terrain ops in the usual bundled frame, before the final full snapshot
+  broadcastDeltaSnapshot(matchRoom);
+  lobbySys.clearSurrenderTimers(matchRoom);
+  matchRoom.afk.cancelAllDisconnectGrace();
+  matchRoom.phase = 'finished';
+  matchRoom.autoDispose = true;
+  // Online balance telemetry is recorded authoritatively ONCE, here
+  balanceTelemetryStore.recordFromMatchSummary(engine.matchSummary);
+
+  if (matchRoom.tournament.isActive() && engine.matchSummary) {
+    settleTournamentDuel(matchRoom, engine.matchSummary);
   }
-  if (delta) {
-    if (events) delta.ev = events;
-    if (carves) delta.cv = carves;
-    matchRoom.broadcast('state_sync', delta);
+
+  presenceRegistry.clearActiveMatchesForRoom(matchRoom.roomId);
+  broadcastFullSnapshot(matchRoom);
+  lobbySys.syncRegistry(matchRoom);
+  lobbySys.broadcastLobbyState(matchRoom);
+  // The SQLite ranking write runs after this tick, isolated so an error never crashes the process
+  setImmediate(() => {
+    try {
+      rankingSys.recordMatchRanking(matchRoom, engine);
+      if (matchRoom.lastRankingDeltas.length > 0) {
+        matchRoom.broadcast('ranking_update', matchRoom.lastRankingDeltas);
+      }
+    } catch (err) {
+      console.error(`[PokeMatchRoom ${matchRoom.roomId}] recordMatchRanking error:`, err);
+    }
+  });
+  matchRoom.finishedEngineCleanupTimer = setTimeout(() => {
+    matchRoom.finishedEngineCleanupTimer = null;
+    if (matchRoom.phase === 'finished') {
+      matchRoom.engine = null;
+      matchRoom.net.reset();
+    }
+  }, FINISHED_ENGINE_RELEASE_MS);
+}
+
+function settleTournamentDuel(
+  matchRoom: PokeMatchRoom,
+  summary: NonNullable<GameEngine['matchSummary']>,
+): void {
+  const system = (text: string) => lobbySys.pushChat(matchRoom, undefined, 'Sistema', -1, text, true);
+  const { winnerId, winnerName, tieReason } = matchRoom.tournament.resolveDuelWinner(
+    summary,
+    (playerId) => Boolean(matchRoom.players.get(playerId)?.connected),
+  );
+  if (!winnerId) return;
+  if (tieReason) system(`🏆 Desempate del torneo: ${winnerName ?? 'Ganador'} avanza ${tieReason}.`);
+  const bracket = matchRoom.tournament.recordWinner(winnerId);
+  if (bracket?.championName) {
+    system(`🏆 ¡${bracket.championName} se corona CAMPEÓN DEL TORNEO!`);
+    const prev = matchRoom.tournament.getPreviousRoomSettings();
+    if (prev) {
+      matchRoom.settings.mode = prev.mode;
+      matchRoom.settings.fillWithBots = prev.fillWithBots;
+      matchRoom.maxClients = maxPlayersFor(prev.mode) + MAX_SPECTATORS;
+    }
+    return;
+  }
+  const next = matchRoom.tournament.getCurrentMatch();
+  if (next) {
+    system(`🏆 Siguiente cruce del torneo: ${next.playerAName ?? '?'} vs ${next.playerBName ?? '?'}.`);
   }
 }

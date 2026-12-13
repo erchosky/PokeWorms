@@ -251,6 +251,8 @@ export function updateWorms(engine: GameEngine, dt: number): void {
       }
     }
 
+    // Story: a caged prisoner hangs in its cage (StoryRuntime pins it there)
+    if (engine.story?.isCaged(worm.id)) continue;
     const isActive = worm.id === activeWorm?.id;
     const ropeControls =
       isActive && worm.rope.active
@@ -368,6 +370,7 @@ export function updateWorms(engine: GameEngine, dt: number): void {
 export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath: boolean): void {
   if (!worm.alive) return;
   if (engine.isTutorialProtected(worm) && engine.respawnTutorialWorm(worm)) return;
+  if (engine.story?.rescueBossFromWater(worm)) return;
   worm.alive = false;
   worm.drowned = true;
   worm.hp = 0;

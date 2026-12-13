@@ -27,6 +27,9 @@ const OnlineHub = lazyWithPreload(() =>
 const VictoryScreen = lazyWithPreload(() =>
   import('./ui/VictoryScreen').then((m) => ({ default: m.VictoryScreen })),
 );
+const StoryScreen = lazyWithPreload(() =>
+  import('./ui/story/StoryScreen').then((m) => ({ default: m.StoryScreen })),
+);
 const TypeChartModal = lazyWithPreload(() =>
   import('./ui/TypeChartModal').then((m) => ({ default: m.TypeChartModal })),
 );
@@ -51,7 +54,7 @@ export default function App() {
       musicSequencer.setTrack(getBattleTrackForBiome(activeMatchConfig?.biome));
     } else if (screen === 'victory') {
       musicSequencer.setTrack('victory_screen');
-    } else if (screen === 'menu' || screen === 'setup' || screen === 'online') {
+    } else if (screen === 'menu' || screen === 'setup' || screen === 'online' || screen === 'story') {
       musicSequencer.setTrack('main_menu');
     }
   }, [screen, activeMatchConfig?.biome, typeChartOpen]);
@@ -106,6 +109,7 @@ export default function App() {
       void TypeChartModal.preload();
       void AchievementsModal.preload();
       void MatchSetup.preload();
+      void StoryScreen.preload();
     };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -145,6 +149,7 @@ export default function App() {
         >
           {screen === 'setup' && <MatchSetup />}
           {screen === 'online' && <OnlineHub />}
+          {screen === 'story' && <StoryScreen />}
           {screen === 'playing' && <MatchView />}
           {screen === 'victory' && lastSummary && (
             <VictoryScreen summary={lastSummary} />
