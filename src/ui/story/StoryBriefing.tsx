@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Coins, Flag, Lightbulb, Play, ShieldHalf, Star } from 'lucide-react';
 import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
+import { getWeaponById } from '../../data/weapons';
 import {
   availableBets,
   betTokens,
@@ -56,7 +57,9 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
             <span className="hidden short:block"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={36} /></span>
           </span>
           <div className="min-w-0 space-y-1">
-            <p className="text-[0.625rem] font-black uppercase tracking-[0.18em] text-lime-400">Gloomworm</p>
+            <p className="text-[0.625rem] font-black uppercase tracking-[0.18em] text-lime-400">
+              Gloomworm <span className="text-rose-400">· Maestro del Juego</span>
+            </p>
             {level.intro.map((line) => (
               <p key={line} className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{line}»</p>
             ))}
@@ -75,9 +78,18 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
               {level.defeatIfCaptivesLost && (
                 <li className="flex gap-1.5 text-rose-300"><span>✕</span>Pierdes si se ahogan todos los prisioneros</li>
               )}
-              {level.playerAmmo && (
+              {level.defeatOnNoAmmo && (
                 <li className="flex gap-1.5 text-rose-300"><span>✕</span>Pierdes si te quedas sin disparos</li>
               )}
+              {level.roundLimit && (
+                <li className="flex gap-1.5 text-rose-300"><span>✕</span>Tienes {level.roundLimit} rondas</li>
+              )}
+              {level.playerBanned && level.playerBanned.length > 0 && (
+                <li className="flex gap-1.5 text-amber-300"><span>!</span>Gloomworm te confisca: {level.playerBanned.map((w) => getWeaponById(w).name).join(', ')}</li>
+              )}
+              {level.darkness ? (
+                <li className="flex gap-1.5 text-violet-300"><span>!</span>Sala a oscuras: solo ves cerca de tus gusanos</li>
+              ) : null}
             </ul>
             {reward && <p className="mt-2 text-xs font-black text-lime-300">Recompensa: {reward}</p>}
             {level.captives && level.captives.length > 0 && (
@@ -123,7 +135,7 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
         {bets.length > 0 && (
           <section className="p-3 short:p-2 rounded-xl border-2 border-dashed border-lime-700/60 bg-lime-950/30">
             <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-lime-300 mb-1.5">
-              <Coins className="w-3.5 h-3.5" aria-hidden="true" /> Apuestas de Gloomworm <span className="normal-case tracking-normal text-lime-200/60 font-bold">· opcionales</span>
+              <Coins className="w-3.5 h-3.5" aria-hidden="true" /> Apuestas de Gloomworm <span className="normal-case tracking-normal text-lime-200/60 font-bold">· en B y opcionales</span>
             </h3>
             <div className="flex flex-wrap gap-2">
               {bets.map((b) => {

@@ -105,12 +105,17 @@ export const StoryMatchHud = memo(function StoryMatchHud() {
               className="h-full rounded-full transition-[width] duration-500"
               style={{
                 width: `${bossPct}%`,
-                background: boss.shield ? 'linear-gradient(90deg,#166534,#4ade80,#bbf7d0)' : 'linear-gradient(90deg,#9f1239,#e11d48,#fb7185)',
+                background: boss.shield && !boss.armor ? 'linear-gradient(90deg,#166534,#4ade80,#bbf7d0)' : 'linear-gradient(90deg,#9f1239,#e11d48,#fb7185)',
               }}
             />
           </div>
-          {boss.shield && (
-            <p className="mt-0.5 flex items-center justify-center gap-1 text-[0.68rem] short:text-[0.58rem] font-black text-emerald-200 drop-shadow-[0_1px_0_#000]">
+          {boss.armor && boss.armor.hp > 0 && (
+            <div className="mt-0.5 h-2 short:h-1.5 rounded-full bg-black/80 border border-black overflow-hidden" role="img" aria-label={`Armadura ${boss.armor.hp} de ${boss.armor.max}`}>
+              <div className="h-full rounded-full bg-gradient-to-r from-sky-700 via-sky-400 to-cyan-200 transition-[width] duration-500" style={{ width: `${(boss.armor.hp / Math.max(1, boss.armor.max)) * 100}%` }} />
+            </div>
+          )}
+          {(boss.shield || boss.phase === 1) && (
+            <p className={`mt-0.5 flex items-center justify-center gap-1 text-[0.68rem] short:text-[0.58rem] font-black drop-shadow-[0_1px_0_#000] ${boss.armor && boss.armor.hp > 0 ? 'text-sky-200' : 'text-emerald-200'}`}>
               <Leaf className="w-3 h-3" aria-hidden="true" /> {boss.shieldLabel}
             </p>
           )}

@@ -2,7 +2,7 @@ import type { CharacterFlash } from './characterLight';
 import { usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { drawPracticeArc } from './canvas/practiceArc';
-import { drawStoryLayer } from './canvas/storyProps';
+import { drawStoryDarkness, drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
 import { Reflection } from './canvas/reflection';
@@ -684,6 +684,11 @@ export class CanvasRenderer {
     // 10b. Interactive weather splashes/snow glints on terrain surfaces
     if (engine.weather === 'rain' || engine.weather === 'hail') {
       worldDraw.drawTerrainWeatherImpacts(ctx, engine, viewMinX, viewMaxX, t);
+    }
+
+    // 10c. Story dark rooms: only your worms, lit candles and fresh shots light the view
+    if (engine.story && engine.story.darkness > 0) {
+      drawStoryDarkness(ctx, engine, viewMinX, viewMinY, viewMaxX, viewMaxY);
     }
 
     // 11. Explosions, splashes, debris, stars & floating texts

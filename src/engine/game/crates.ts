@@ -201,7 +201,7 @@ export function updateCrates(engine: GameEngine, dt: number): void {
     // Medkit & Ammo pickup ONLY for alive worms with HP > 0 (never resurrect 0 HP worms!)
     for (const worm of engine.worms) {
       if (!worm.alive || worm.hp <= 0) continue;
-      if (engine.story?.isCaged(worm.id)) continue;
+      if (engine.story?.isBenched(worm.id)) continue;
       if (Math.hypot(worm.x - crate.x, worm.y - crate.y) < 26) {
         crate.alive = false;
         const team = engine.teams.find((t) => t.id === worm.teamId);

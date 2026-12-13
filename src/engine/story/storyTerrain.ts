@@ -1,5 +1,5 @@
 import type { StoryTerrainDef } from '../../data/story/storyTypes';
-import { TERRAIN_EARTH, TERRAIN_ROCK, TerrainMask } from '../TerrainMask';
+import { TERRAIN_EARTH, TERRAIN_ICE, TERRAIN_ROCK, TerrainMask } from '../TerrainMask';
 import { INITIAL_WATER_LEVEL, WORLD_HEIGHT, WORLD_WIDTH } from '../types';
 
 /** Cosine interpolation keeps hand-placed control points smooth without overshooting them. */
@@ -59,7 +59,7 @@ export function generateStoryTerrain(mask: TerrainMask, def: StoryTerrainDef): v
   }
 
   for (const p of def.platforms ?? []) {
-    const material = p.rock ? TERRAIN_ROCK : TERRAIN_EARTH;
+    const material = p.rock ? TERRAIN_ROCK : p.ice ? TERRAIN_ICE : TERRAIN_EARTH;
     const r = Math.min(p.h * 0.5, 14);
     const x0 = Math.floor((p.x - p.w / 2) * sx);
     const x1 = Math.ceil((p.x + p.w / 2) * sx);

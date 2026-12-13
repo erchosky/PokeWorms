@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowRight, Lightbulb, Map, RotateCcw } from 'lucide-react';
 import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
-import { getStoryLevel } from '../../data/story/storyCampaign';
+import { getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
 import { levelStarLabels } from '../../data/story/storyText';
 import type { StoryLevelId } from '../../data/story/storyTypes';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
@@ -10,9 +10,13 @@ import { useGameStore } from '../../store/useGameStore';
 import { WormPreviewCanvas } from '../WormPreviewCanvas';
 
 const DEFEAT_TAUNTS = [
-  'Ay. Eso ha tenido que doler. A mí no, claro.',
-  'Otra vez será. O no. Me da igual, yo me divierto igual.',
-  'Te estás convirtiendo en mi juguete favorito. Eso no es bueno para ti.',
+  'Ay, madre mía qué hostión. Eso no te lo cubre ni la Seguridad Social ni la enfermera Joy.',
+  '¡OH DIOS MÍO, HAN MATADO A TU EQUIPO! …Qué drama. Venga, echa otra moneda, pringao.',
+  'Has durado menos que un contrato indefinido en hostelería. Dale a reintentar, máquina.',
+  'Con esa puntería de madera no pasas ni del primer cazabichos de Ruta 2. Qué cuadro.',
+  'Te estás convirtiendo en mi juguete favorito del bazar. Y ya sabes cómo acaban los juguetes aquí.',
+  '¿Eso era una estrategia o se te ha dormido el gato encima del teclado? Inténtalo otra vez, tronco.',
+  'Si esto lo ve el Profesor Oak te cambia por un Magikarp cojo y aún sale ganando.',
 ];
 
 /** Result of a story level: stars, Gloomworm's line, rewards and an instant retry. */
@@ -92,7 +96,8 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
 
         {view.chapterFinished && (
           <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
-            ¡Capítulo completado! Los capítulos 2 a 5 ya están diseñados y llegarán pronto. Puedes repetir cualquier nivel, también el camino que no elegiste, para conseguir estrellas.
+            ¡Capítulo {level.chapter} ventilado! {level.boss?.name ?? 'El guardián'} ha mandado a Gloomworm a freír espárragos y se une a tu banda
+            {getStoryChapter(level.chapter + 1)?.playable ? ` para ${getStoryChapter(level.chapter + 1)?.biomeLabel}` : ' (la Cueva Celeste llegará pronto)'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.
           </p>
         )}
 

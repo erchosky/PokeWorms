@@ -1,6 +1,6 @@
 # Modo Historia · «El Juego de Gloomworm»
 
-Documento de diseño. Capítulos 1 a 5 completos, el 6 como cierre. El capítulo 1 está construido y es jugable (ver [Estado](#estado-de-la-construcción)).
+Documento de diseño. Capítulos 1 a 5 completos y construidos, el 6 como cierre (ver [Estado](#estado-de-la-construcción)).
 
 ---
 
@@ -302,6 +302,42 @@ Antes de dar por bueno un nivel:
 | Parte | Estado |
 |---|---|
 | Documento de diseño (capítulos 1 a 5) | Hecho |
-| Capítulo 1 completo (6 niveles con la bifurcación) | Jugable |
-| Mapa del capítulo, tarjeta de reglas, apuestas, resultado y reintento | Hecho |
-| Capítulos 2 a 5 | Diseñados, sin construir. En el mapa aparecen como «Próximamente» |
+| Capítulo 1 (6 niveles con la bifurcación) | Jugable y probado en navegador (1-1 completo) |
+| Capítulos 2 a 5 (24 niveles) | Construidos y compilados, **sin probar en partida** |
+| Desbloqueo en orden, guardianes reclutados en el equipo de cada capítulo | Hecho |
+| Mapa, tarjeta de reglas, apuestas, resultado y reintento | Hecho |
+| Capítulo 6 · Cueva Celeste | Solo diseño |
+
+### Mecánicas del motor que usan los capítulos 2 a 5
+
+| Mecánica | Dónde aparece |
+|---|---|
+| Marea alta/baja cada ronda, con aviso | 2-1, 2-2, 2-3A, jefe 2 |
+| Viento anunciado una ronda antes (y que miente una vez) | 2-3A, 2-4 |
+| Banderas / metas (una, varias o todo el equipo) | 2-2, 2-3A, 3-2, 3-3B, 5-3B |
+| Refuerzos que llegan por oleadas (y nunca dejan la sala atascada) | 2-2, jefe 2, 4-3A, jefe 4, 5-4 |
+| Cajas que recoger antes de que se las lleve el agua | 2-3B |
+| Grietas, rocas y temblores marcados que estallan al final de la ronda | 3-1, jefe 3, 5-3A, jefe 5 |
+| Derrumbes de terreno anunciados | 3-2, 4-2, 5-1, 5-3A, jefe 5 |
+| Armas confiscadas / regaladas al rival | 3-3A |
+| Cuenta atrás condicionada a que sigan en pie unos objetos (la forja) | 3-4 |
+| Armadura que solo agrieta un tipo | jefe 3 |
+| Oscuridad con luces suaves (tus gusanos, velas, disparos, destellos enemigos) | capítulo 4 |
+| Velas que se encienden con Fuego (y Gloomworm sopla una) | 4-1 |
+| Campanas en orden (fallar reinicia la melodía) | 4-3B |
+| Sala de espejos: enemigos con la piel de tu equipo e intercambio de sitio | 4-4 |
+| Jefe que intercambia su sitio con tus gusanos, sombras que explotan | jefe 4 |
+| Palancas que tienden puentes (y una trampa) | 5-1 |
+| Ladrón de armas: roba tu arma más usada y la esconde en una caja | 5-2 |
+| Deserción: un secuaz se pasa a tu bando | 5-4 |
+| Jefe que salta de isla en isla / cava bajo tus gusanos | jefes 2 y 5 |
+
+### Diferencias con el diseño de arriba
+
+- **2-2 El faro:** en vez de defender el faro, hay que subir a encenderlo; al hacerlo llega la oleada del mar (y llega igual en la ronda 6).
+- **2-3B Pesca:** se recogen 3 cajas de rocas que la marea inunda, con Látigo Cepa y vigas.
+- **Jefe 2:** los remolinos son una marea enloquecida y llegan dos rémoras; el tsunami es agua que sube rápido.
+- **3-3B y 5-3B:** puzles de alcanzar metas con herramientas contadas y límite de rondas.
+- **Jefe 4:** el auténtico brilla en la oscuridad; las Sombras son señuelos con poca vida que revientan al caer.
+- **4-2 Pisos:** los suelos se hunden al final de las rondas 3, 5 y 7 (el primero, el tuyo).
+- **Capítulo 5:** el equipo puede llevar hasta 6 gusanos (los 3 iniciales y los guardianes vencidos).
