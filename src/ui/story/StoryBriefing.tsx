@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Coins, Flag, Lightbulb, Play, ShieldHalf, Star } from 'lucide-react';
-import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
 import { getWeaponById } from '../../data/weapons';
 import {
@@ -20,7 +19,7 @@ import { useGameStore } from '../../store/useGameStore';
 import { autoFullscreenOnTouch } from '../fullscreen';
 import { ModalDialog } from '../ModalDialog';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
-import { WormPreviewCanvas } from '../WormPreviewCanvas';
+import { GloomwormPortrait, moodForText } from '../GloomwormPortrait';
 
 /** Gloomworm's rules card: shown before every story level (and with the hint after two defeats). */
 export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onClose: () => void }) {
@@ -48,6 +47,13 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
   const consequences = useMemo(() => storyConsequences(levelId, progress), [levelId, progress]);
   const fossil = fossilForLevel(levelId);
   const fossilFound = Boolean(fossil && loadFoundFossils().includes(fossil.id));
+
+  const briefingMood = useMemo(() => {
+    if (streak >= 2) return streak % 2 === 0 ? 'cackle' : 'tired';
+    if (level.boss) return 'wired';
+    if (memory) return moodForText(memory, 'skeptical');
+    return moodForText(level.intro.join(' '), level.chapter % 2 === 0 ? 'snack' : 'smug');
+  }, [level, memory, streak]);
 
   const toggleBet = (id: StoryBetId) =>
     setPicked((cur) => (cur.includes(id) ? cur.filter((b) => b !== id) : [...cur, id]));
@@ -81,8 +87,8 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
         {/* Gloomworm's two lines */}
         <div className="flex items-start gap-3 p-2.5 short:p-1.5 rounded-2xl border-2 bg-[#0b0f0a]" style={{ borderColor: '#4d7c0f', boxShadow: '0 0 22px rgba(132,204,22,.2)' }}>
           <span className="shrink-0 rounded-xl border border-lime-700/70 overflow-hidden" style={{ background: 'radial-gradient(circle at 50% 35%, rgba(190,18,60,.35) 0%, rgba(10,12,9,.95) 70%)' }}>
-            <span className="block short:hidden"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={56} /></span>
-            <span className="hidden short:block"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={36} /></span>
+            <span className="block short:hidden"><GloomwormPortrait mood={briefingMood} size={56} /></span>
+            <span className="hidden short:block"><GloomwormPortrait mood={briefingMood} size={36} /></span>
           </span>
           <div className="min-w-0 space-y-1">
             <p className="text-[0.625rem] font-black uppercase tracking-[0.18em] text-lime-400">

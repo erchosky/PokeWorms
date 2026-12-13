@@ -27,6 +27,15 @@ const PROP_SPECS: Partial<Record<BiomeId, readonly PropSpec[]>> = {
   kanto_meadow: [
     { id: 'tree', height: 84, weight: 2 },
     { id: 'bush', height: 28, weight: 3 },
+    { id: 'flowers', height: 24, weight: 3 },
+    { id: 'fence', height: 30, weight: 2 },
+    { id: 'signpost', height: 44, weight: 1 },
+  ],
+  cinnabar_volcano: [
+    { id: 'obsidian_rock', height: 36, weight: 3 },
+    { id: 'lava_vent', height: 34, weight: 3 },
+    { id: 'bones', height: 24, weight: 2 },
+    { id: 'warning_sign', height: 44, weight: 1 },
   ],
   seafoam_islands: [
     { id: 'pine_snow', height: 78, weight: 3 },

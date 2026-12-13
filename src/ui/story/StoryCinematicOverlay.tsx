@@ -1,7 +1,7 @@
 import { memo, useEffect, useSyncExternalStore } from 'react';
 import { SkipForward } from 'lucide-react';
-import { GAMEMASTER_NAME, GAMEMASTER_SKIN } from '../../data/gamemasterLines';
-import { WormPreviewCanvas } from '../WormPreviewCanvas';
+import { GAMEMASTER_NAME } from '../../data/gamemasterLines';
+import { GloomwormPortrait, moodForText } from '../GloomwormPortrait';
 import { storyCinematic } from './storyCinematic';
 
 /**
@@ -58,7 +58,10 @@ export const StoryCinematicOverlay = memo(function StoryCinematicOverlay({ onSki
       {cap && (cap.kind === 'gloom' || cap.line) && (
         <div key={`g${snap.shot}`} className="story-cine-gloom">
           <span className="story-cine-face" aria-hidden="true">
-            <WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={44} />
+            <GloomwormPortrait
+              mood={moodForText(cap.line ?? '', cap.kind === 'boss' ? 'wired' : 'smug')}
+              size={48}
+            />
           </span>
           <p>
             <span className="block text-[0.6rem] font-black uppercase tracking-[0.18em] text-lime-400">{GAMEMASTER_NAME}</span>

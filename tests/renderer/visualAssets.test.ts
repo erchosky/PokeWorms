@@ -6,10 +6,16 @@ import { HELD_ITEMS } from '../../src/data/heldItems';
 import { WEAPONS } from '../../src/data/weapons';
 import {
   BIOME_PROP_IDS,
+  getGloomwormPortraitUrl,
   getHeldItemIconUrl,
+  getTombstoneIconUrl,
   getWeaponIconUrl,
+  GLOOMWORM_MOODS,
+  STORY_PROP_SPRITE_IDS,
   SURFACE_ZONE_SPRITE_IDS,
 } from '../../src/renderer/AssetLoader';
+import { ALL_NARRATOR_CUES } from '../../src/audio/narratorCues';
+import { moodForNarratorCue } from '../../src/ui/GloomwormPortrait';
 import { buildBiomeProps } from '../../src/renderer/canvas/biomeProps';
 import { TerrainGenerator } from '../../src/engine/TerrainGenerator';
 import { TerrainMask } from '../../src/engine/TerrainMask';
@@ -33,10 +39,11 @@ describe('Visual asset integrity & biome props', () => {
     }
   });
 
-  it('ships an icon for every equippable held item', () => {
+  it('ships a WebP icon for every equippable held item', () => {
     for (const item of HELD_ITEMS) {
       if (item.id === 'none') continue;
       const url = getHeldItemIconUrl(item.id);
+      expect(url.endsWith('.webp'), `Expected WebP icon for ${item.id}, got ${url}`).toBe(true);
       assertNonEmpty(url.replace(/^\.\//, '').replace(/^\//, ''));
     }
   });
@@ -58,27 +65,41 @@ describe('Visual asset integrity & biome props', () => {
     }
   });
 
-  it('ships all 11 surface zone sprites, 4 fossils, story cages and biome props', () => {
+  it('ships all surface zones, fossils, story props, tombstones, Gloomworm portraits and biome props', () => {
     for (const z of SURFACE_ZONE_SPRITE_IDS) assertNonEmpty(`sprites/zones/${z}.webp`);
     for (const k of [0, 1, 2, 3]) assertNonEmpty(`sprites/terrain/fossil_${k}.webp`);
-    assertNonEmpty('sprites/story/cage.webp');
-    assertNonEmpty('sprites/story/cage_damaged.webp');
-    for (const [biomeId, propIds] of Object.entries(BIOME_PROP_IDS)) {
-      for (const propId of propIds ?? []) {
-        assertNonEmpty(`sprites/props/${biomeId}/${propId}.webp`);
+    for (const storyId of STORY_PROP_SPRITE_IDS) assertNonEmpty(`sprites/story/${storyId}.webp`);
+    for (const style of ['pokeball', 'crystal', 'crown', 'skull'] as const) {
+      assertNonEmpty(getTombstoneIconUrl(style).replace(/^\.\//, '').replace(/^\//, ''));
+    }
+    for (const mood of GLOOMWORM_MOODS) {
+      assertNonEmpty(getGloomwormPortraitUrl(mood).replace(/^\.\//, '').replace(/^\//, ''));
+    }
+    // Every shipped Gloomworm portrait mood is mapped to at least one live narrator cue.
+    const usedMoods = new Set(ALL_NARRATOR_CUES.map((cue) => moodForNarratorCue(cue)));
+    for (const mood of GLOOMWORM_MOODS) {
+      expect(usedMoods.has(mood), `Unused Gloomworm mood in narrator cue table: ${mood}`).toBe(true);
+    }
+    for (const biome of BIOMES) {
+      const propIds = BIOME_PROP_IDS[biome.id] ?? [];
+      expect(propIds.length, `Biome ${biome.id} has no props`).toBeGreaterThan(0);
+      for (const propId of propIds) {
+        assertNonEmpty(`sprites/props/${biome.id}/${propId}.webp`);
       }
     }
   });
 
   it('places biome props deterministically on intact ground without touching simulation', () => {
-    const mask = new TerrainMask(WORLD_WIDTH, WORLD_HEIGHT);
-    TerrainGenerator.generate(mask, 'viridian_ruins', 'islands', 12345);
-    const a = buildBiomeProps(mask, 'viridian_ruins', 12345, INITIAL_WATER_LEVEL);
-    const b = buildBiomeProps(mask, 'viridian_ruins', 12345, INITIAL_WATER_LEVEL);
-    expect(a.length).toBeGreaterThan(0);
-    expect(a).toEqual(b);
-    for (const prop of a) {
-      expect(mask.isSolid(prop.x, prop.anchorY)).toBe(true);
+    for (const biomeId of ['viridian_ruins', 'cinnabar_volcano', 'kanto_meadow'] as const) {
+      const mask = new TerrainMask(WORLD_WIDTH, WORLD_HEIGHT);
+      TerrainGenerator.generate(mask, biomeId, 'islands', 12345);
+      const a = buildBiomeProps(mask, biomeId, 12345, INITIAL_WATER_LEVEL);
+      const b = buildBiomeProps(mask, biomeId, 12345, INITIAL_WATER_LEVEL);
+      expect(a.length, `No props placed for ${biomeId}`).toBeGreaterThan(0);
+      expect(a).toEqual(b);
+      for (const prop of a) {
+        expect(mask.isSolid(prop.x, prop.anchorY)).toBe(true);
+      }
     }
   });
 });

@@ -40,6 +40,7 @@ import './match/pause.css';
 import { ConfirmDialog, ModalDialog } from './ModalDialog';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 import type { ShotReplayRecord } from '../engine/ShotReplay';
+import { getTombstoneIconUrl } from '../renderer/AssetLoader';
 import { getWeaponById } from '../data/weapons';
 
 const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
@@ -480,10 +481,10 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
               label={tr('cosmetics.tombstone', language)}
               slot="tombstoneStyle"
               options={[
-                { id: 'pokeball', label: 'Pokéball' },
-                { id: 'crystal', label: '💎 Cristal' },
-                { id: 'crown', label: '👑 Corona' },
-                { id: 'skull', label: '💀 Calavera' },
+                { id: 'pokeball', label: 'Pokéball', icon: getTombstoneIconUrl('pokeball') },
+                { id: 'crystal', label: 'Cristal', icon: getTombstoneIconUrl('crystal') },
+                { id: 'crown', label: 'Corona', icon: getTombstoneIconUrl('crown') },
+                { id: 'skull', label: 'Calavera', icon: getTombstoneIconUrl('skull') },
               ]}
               selected={cosmetics.tombstoneStyle}
               profile={trainerProfile}
@@ -871,7 +872,7 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
 }: {
   label: string;
   slot: K;
-  options: readonly { id: CosmeticPreferences[K]; label: string }[];
+  options: readonly { id: CosmeticPreferences[K]; label: string; icon?: string }[];
   selected: CosmeticPreferences[K];
   profile: TrainerProfile;
   onPick: (id: CosmeticPreferences[K]) => void;
@@ -891,7 +892,7 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
               disabled={!unlocked}
               onClick={() => onPick(opt.id)}
               title={unlocked ? undefined : `Se desbloquea en el Nivel ${levels[String(opt.id)]} de Entrenador`}
-              className={`px-3 py-1 rounded-xl text-xs font-black ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black ${
                 isSel
                   ? 'bg-amber-400 text-slate-950 cursor-pointer'
                   : unlocked
@@ -899,6 +900,14 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
                     : 'bg-slate-900 text-slate-500 border border-slate-700 cursor-not-allowed'
               }`}
             >
+              {opt.icon && (
+                <img
+                  src={opt.icon}
+                  alt=""
+                  aria-hidden="true"
+                  className={`w-5 h-5 object-contain shrink-0 ${unlocked ? '' : 'opacity-40 grayscale'}`}
+                />
+              )}
               {opt.label}
               {!unlocked && <span className="ml-1 text-amber-300/80">🔒 Nv {levels[String(opt.id)]}</span>}
             </button>

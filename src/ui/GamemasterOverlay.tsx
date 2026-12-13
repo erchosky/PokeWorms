@@ -1,10 +1,11 @@
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useRef, useState } from 'react';
 import { narratorEngine, NarratorLineEvent } from '../audio/NarratorEngine';
-import { GAMEMASTER_NAME, GAMEMASTER_SKIN, pickGamemasterLine } from '../data/gamemasterLines';
+import { GAMEMASTER_NAME, pickGamemasterLine } from '../data/gamemasterLines';
+import type { GloomwormMood } from '../renderer/AssetLoader';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
-import { WormPreviewCanvas } from './WormPreviewCanvas';
+import { GloomwormPortrait, moodForNarratorCue } from './GloomwormPortrait';
 
 /** Reading time per line: a base plus a bit per character, clamped so long lines stay readable. */
 function lineDurationMs(text: string): number {
@@ -14,6 +15,7 @@ function lineDurationMs(text: string): number {
 interface ShownLine {
   id: number;
   text: string;
+  mood: GloomwormMood;
   fading: boolean;
   duration: number;
   /** Scripted story line: generic commentary waits until it has been read. */
@@ -48,7 +50,8 @@ export const GamemasterOverlay = memo(function GamemasterOverlay({ resultsCaptio
       seq += 1;
       const duration = lineDurationMs(text) + (ev.text ? 900 : 0);
       if (ev.text) storyUntil.current = Date.now() + duration;
-      setLine({ id: seq, text, fading: false, duration, story: Boolean(ev.text) });
+      const mood = moodForNarratorCue(ev.cue, ev.text);
+      setLine({ id: seq, text, mood, fading: false, duration, story: Boolean(ev.text) });
     });
   }, [language]);
 
@@ -87,10 +90,10 @@ export const GamemasterOverlay = memo(function GamemasterOverlay({ resultsCaptio
           style={{ background: 'radial-gradient(circle at 50% 35%, rgba(190,18,60,0.35) 0%, rgba(10,12,9,0.95) 70%)' }}
         >
           <span className="block short:hidden">
-            <WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={56} />
+            <GloomwormPortrait mood={line.mood} size={56} />
           </span>
           <span className="hidden short:block">
-            <WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={40} />
+            <GloomwormPortrait mood={line.mood} size={40} />
           </span>
         </div>
         <div className="min-w-0">
