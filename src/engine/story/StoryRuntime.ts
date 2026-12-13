@@ -46,10 +46,13 @@ export interface StoryProp {
   hitFlash: number;
   /** Worm held by a cage. */
   captiveWormId?: string;
-  /** Candle lit / bell rung / lever pulled / flag touched. */
+  /** Candle lit / bell rung / lever pulled / flag touched / bomb about to blow. */
   lit: boolean;
   order?: number;
   label?: string;
+  pair?: string;
+  /** Bombs: rounds left before blowing up on their own. */
+  timer?: number;
 }
 
 /** A spot that blows up at the end of the round (shown one round ahead), or the boss's next island. */
@@ -69,7 +72,15 @@ const PROP_DEFAULTS: Record<StoryPropKind, { hp: number; radius: number }> = {
   bell: { hp: 1, radius: 18 },
   lever: { hp: 1, radius: 16 },
   bellows: { hp: 30, radius: 24 },
+  portal: { hp: 1, radius: 24 },
+  bomb: { hp: 1, radius: 16 },
+  zone: { hp: 1, radius: 95 },
 };
+
+/** Props that never react to blasts. */
+const INERT = new Set<StoryPropKind>(['flag', 'portal', 'zone']);
+const BOMB_RADIUS = 85;
+const BOMB_DAMAGE = 42;
 
 /** Props that explosions destroy (the others react instead). */
 const BREAKABLE = new Set<StoryPropKind>(['cage', 'effigy', 'sprout', 'bellows']);
@@ -177,6 +188,16 @@ export class StoryRuntime {
   private aiWormsCache: WormEntity[] | null = null;
   private readonly rosterWormIds = new Set<string>();
   private readonly revealUntil = new Map<string, number>();
+  /** Toxic gas line (world y; worms under it get hurt at the end of the round). */
+  gasLevel = Infinity;
+  private gasTarget = Infinity;
+  private gas: { perRound: number; maxLevel: number; damage: number } | null = null;
+  private gasHurt = false;
+  private readonly portalCooldown = new Map<string, number>();
+  private readonly vipIds = new Set<string>();
+  private zoneHeld = 0;
+  private bombKos = 0;
+  private bombsDue: StoryProp[] = [];
 
   constructor(
     private readonly engine: GameEngine,
@@ -235,6 +256,13 @@ export class StoryRuntime {
           this.captiveIds.push(id);
         } else {
           this.guestIds.add(id);
+          if (captive.vip) {
+            this.vipIds.add(id);
+            const hp = Math.max(1, Math.round(worm.maxHp * (captive.hpMul ?? 1)));
+            worm.maxHp = hp;
+            worm.hp = hp;
+            worm.displayHp = hp;
+          }
         }
       });
       if (this.level.playerAmmo) this.setAmmo(playerTeam, this.level.playerAmmo);
@@ -279,6 +307,8 @@ export class StoryRuntime {
         lit: false,
         order: def.order,
         label: def.label,
+        pair: def.pair,
+        timer: def.timer,
       });
     }
     for (const [wormId, cageId] of this.caged) {
@@ -291,7 +321,9 @@ export class StoryRuntime {
       this.goldCrateId = this.placeCrate(this.level.goldCrate.x, 'rare_weapon', this.level.goldCrate.weaponId, true).id;
     }
     for (const c of this.level.crates ?? []) {
-      this.storyCrateIds.add(this.placeCrate(c.x, c.kind, c.weaponId, false).id);
+      const crate = this.placeCrate(c.x, c.kind, c.weaponId, false);
+      // Trap crates look like the real ones but never count for a collect objective
+      if (c.kind !== 'trap') this.storyCrateIds.add(crate.id);
     }
 
     if (this.level.weather) {
@@ -363,6 +395,15 @@ export class StoryRuntime {
 
   isBoss(wormId: string): boolean {
     return wormId === this.bossWormId;
+  }
+
+  isVip(wormId: string): boolean {
+    return this.vipIds.has(wormId);
+  }
+
+  /** Rounds the zone has been held so far (for the zone ring). */
+  get zoneRounds(): number {
+    return this.zoneHeld;
   }
 
   visualScale(wormId: string): number {
@@ -471,6 +512,17 @@ export class StoryRuntime {
       this.runAction({ kind: 'banner', text: '¡GLOOMWORM SE ABURRE: EL AGUA SUBE!', color: DANGER }, true);
       this.say('Me aburro más que en una junta de vecinos un domingo. ¡A tomar por culo, abro el grifo y a nadar todos!');
     }
+    if (this.gas && round > 1) this.raiseGas();
+    for (const bomb of this.props) {
+      if (bomb.kind !== 'bomb' || !bomb.alive || bomb.hidden || bomb.timer === undefined || bomb.lit) continue;
+      bomb.timer -= 1;
+      if (bomb.timer <= 0) {
+        bomb.lit = true;
+        this.bombsDue.push(bomb);
+        this.engine.bannerText = '¡UNA BOMBA ESTALLA AL FINAL DE LA RONDA!';
+        this.engine.bannerColor = DANGER;
+      }
+    }
     this.healBossFromSprouts();
     if (this.hopSpots.length > 0 && round > 1) this.hopBoss();
     if (this.bossSwap && round > 1) this.swapBoss();
@@ -491,11 +543,88 @@ export class StoryRuntime {
     this.roundEndActions = [];
     for (const a of end) this.runAction(a, true);
     if (this.marks.some((m) => m.style !== 'hop')) this.detonateMarks();
+    const due = this.bombsDue;
+    this.bombsDue = [];
+    for (const bomb of due) this.explodeBomb(bomb);
+    this.hurtWithGas();
+    this.scoreZone();
+  }
+
+  private raiseGas(): void {
+    if (!this.gas) return;
+    this.gasTarget = Math.max(this.gas.maxLevel, this.gasTarget - this.gas.perRound);
+  }
+
+  private hurtWithGas(): void {
+    if (!this.gas) return;
+    const engine = this.engine;
+    for (const w of engine.worms) {
+      if (!w.alive || w.hp <= 0 || this.isBenched(w.id) || w.y < this.gasLevel - 6) continue;
+      w.hp = Math.max(0, w.hp - this.gas.damage);
+      w.hurtTimer = 0.4;
+      if (this.isPlayerWorm(w)) this.gasHurt = true;
+      engine.emitFloatingText(w.x, w.y - 34, `-${this.gas.damage} Gas`, '#C084FC', 1);
+    }
+  }
+
+  private scoreZone(): void {
+    const zone = this.props.find((p) => p.kind === 'zone' && p.alive);
+    if (!zone) return;
+    const inside = (w: WormEntity) => w.alive && w.hp > 0 && !this.isBenched(w.id) && Math.hypot(w.x - zone.x, w.y - (zone.y - 20)) <= zone.radius;
+    const mine = this.engine.worms.some((w) => this.isPlayerWorm(w) && inside(w));
+    const theirs = this.engine.worms.some((w) => !this.isPlayerWorm(w) && inside(w));
+    if (mine && !theirs) {
+      this.zoneHeld += 1;
+      this.engine.emitFloatingText(zone.x, zone.y - 70, `¡Zona tuya! ${this.zoneHeld}`, '#4ADE80', 1.3);
+    } else if (theirs && !mine && this.zoneHeld > 0) {
+      this.zoneHeld -= 1;
+      this.engine.emitFloatingText(zone.x, zone.y - 70, '¡Te la quitan!', DANGER, 1.3);
+    } else if (mine && theirs) {
+      this.engine.emitFloatingText(zone.x, zone.y - 70, 'Zona disputada', '#FACC15', 1.1);
+    }
+    zone.lit = mine && !theirs;
+    this.hudVersion++;
+  }
+
+  private explodeBomb(bomb: StoryProp): void {
+    if (!bomb.alive) return;
+    bomb.alive = false;
+    const engine = this.engine;
+    const before = engine.worms.filter((w) => !this.isPlayerWorm(w) && w.alive && w.hp > 0).map((w) => w.id);
+    engine.emitEvent({ type: 'story_prop_break', x: bomb.x, y: bomb.y - 14, text: 'bomb' });
+    this.blast(bomb.x, bomb.y - 10, BOMB_RADIUS, BOMB_DAMAGE);
+    engine.camera.triggerShake(11, 0.5);
+    this.bombKos += before.filter((id) => {
+      const w = engine.wormById.get(id);
+      return !w || !w.alive || w.hp <= 0;
+    }).length;
+    this.hudVersion++;
+  }
+
+  private updatePortals(): void {
+    const engine = this.engine;
+    for (const portal of this.props) {
+      if (portal.kind !== 'portal' || !portal.alive || !portal.pair) continue;
+      const exit = this.props.find((p) => p.id === portal.pair);
+      if (!exit) continue;
+      for (const w of engine.worms) {
+        if (!w.alive || w.hp <= 0 || this.isBenched(w.id)) continue;
+        if ((this.portalCooldown.get(w.id) ?? 0) > engine.elapsedTime) continue;
+        if (Math.abs(w.x - portal.x) > 22 || Math.abs(w.y - (portal.y - 18)) > 30) continue;
+        this.portalCooldown.set(w.id, engine.elapsedTime + 2);
+        // Land beside the exit (toward the middle of the map) so you never bounce straight back
+        const side = exit.x < WORLD_WIDTH / 2 ? 1 : -1;
+        this.relocateWorm(w, exit.x + side * 40, exit.y - 40);
+        engine.emitFloatingText(w.x, w.y - 40, '¡Portal!', '#22D3EE', 1);
+      }
+    }
   }
 
   /** Every fixed step, after worms moved. */
   update(dt: number): void {
     const engine = this.engine;
+    if (this.gasLevel > this.gasTarget) this.gasLevel = Math.max(this.gasTarget, this.gasLevel - WATER_SPEED * dt);
+    if (this.props.some((p) => p.kind === 'portal')) this.updatePortals();
     if (engine.waterLevel > this.targetWater) {
       engine.waterLevel = Math.max(this.targetWater, engine.waterLevel - WATER_SPEED * dt);
     } else if (engine.waterLevel < this.targetWater) {
@@ -635,13 +764,19 @@ export class StoryRuntime {
     // Nearest first, so one blast rings at most the closest bell
     const order = [...this.props].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
     for (const prop of order) {
-      if (!prop.alive || prop.hidden || prop.kind === 'flag') continue;
+      if (!prop.alive || prop.hidden) continue;
       const centerY = prop.y - prop.radius;
       const reach = radius + prop.radius;
       const d = Math.hypot(prop.x - cx, centerY - cy);
       if (d > reach) continue;
+      if (INERT.has(prop.kind)) continue;
       prop.hitFlash = 0.25;
       this.hudVersion++;
+      if (prop.kind === 'bomb') {
+        // Chain reaction: a hit bomb blows up at once (it may set off its neighbours)
+        this.explodeBomb(prop);
+        continue;
+      }
       if (prop.kind === 'candle') {
         if (attackType === 'fire' && !prop.lit) this.lightCandle(prop);
         else if (!prop.lit) this.engine.emitFloatingText(prop.x, centerY - 30, 'Solo el Fuego la enciende', '#FDBA74', 0.85);
@@ -913,6 +1048,14 @@ export class StoryRuntime {
       case 'water_rise':
         this.waterRise = { perRound: action.perRound, maxLevel: action.maxLevel };
         this.raiseWater();
+        break;
+      case 'gas_rise':
+        this.gas = { perRound: action.perRound, maxLevel: action.maxLevel, damage: action.damage };
+        if (!Number.isFinite(this.gasTarget)) {
+          this.gasTarget = action.startLevel ?? INITIAL_WATER_LEVEL - 10;
+          this.gasLevel = Math.min(this.gasLevel, INITIAL_WATER_LEVEL + 40);
+        }
+        this.raiseGas();
         break;
       case 'tide':
         this.tide = { amplitude: action.amplitude, high: Boolean(action.startHigh) };
@@ -1393,6 +1536,13 @@ export class StoryRuntime {
         return this.cratesCollected >= o.count;
       case 'survive':
         return this.lastRoundSeen > o.rounds;
+      case 'hold_zone':
+        return this.zoneHeld >= o.rounds;
+      case 'escort':
+        return [...this.vipIds].some((id) => {
+          const w = this.engine.wormById.get(id);
+          return Boolean(w && w.alive && w.hp > 0 && this.reachedWorms.has(id));
+        });
     }
   }
 
@@ -1404,6 +1554,12 @@ export class StoryRuntime {
     if (this.freePlayerWorms().length === 0) {
       this.outcome = 'defeat';
       this.defeatReason = 'Tu equipo ha caído';
+    } else if ([...this.vipIds].some((id) => {
+      const w = this.engine.wormById.get(id);
+      return !w || !w.alive || w.hp <= 0;
+    })) {
+      this.outcome = 'defeat';
+      this.defeatReason = 'Tu protegido ha caído';
     } else if (this.level.defeatIfCaptivesLost && this.captiveIds.length > 0 && this.captivesAlive() === 0) {
       this.outcome = 'defeat';
       this.defeatReason = 'Los prisioneros se han ahogado';
@@ -1468,6 +1624,12 @@ export class StoryRuntime {
         return this.recovered >= star.count;
       case 'combo':
         return this.engine.combosTriggered > 0;
+      case 'bomb_kos':
+        return this.bombKos >= star.count;
+      case 'vip_hp':
+        return [...this.vipIds].every((id) => (this.engine.wormById.get(id)?.hp ?? 0) >= star.hp);
+      case 'no_gas_damage':
+        return !this.gasHurt;
     }
   }
 
@@ -1542,6 +1704,10 @@ export class StoryRuntime {
         return { label: 'Recoge cajas', done, progress: `${this.cratesCollected}/${o.count}` };
       case 'survive':
         return { label: `Aguanta ${o.rounds} rondas`, done, progress: `${Math.min(this.lastRoundSeen, o.rounds)}/${o.rounds}` };
+      case 'hold_zone':
+        return { label: 'Controla la zona al final de la ronda', done, progress: `${this.zoneHeld}/${o.rounds}` };
+      case 'escort':
+        return { label: 'Lleva a tu protegido a la salida', done };
     }
   }
 
@@ -1577,6 +1743,14 @@ export class StoryRuntime {
     if (sprouts > 0) alerts.push(`Brotes activos: ${sprouts} (curan al jefe)`);
     if (this.stolenCrates.size > 0) alerts.push(`Armas robadas escondidas: ${this.stolenCrates.size}`);
     if (this.dormant.size > 0) alerts.push('Se esperan refuerzos');
+    if (this.gas) alerts.push(`Gas tóxico: -${this.gas.damage} al final de la ronda a quien esté debajo`);
+    const ticking = this.props.filter((p) => p.kind === 'bomb' && p.alive && p.timer !== undefined);
+    if (ticking.length > 0) {
+      const soonest = Math.min(...ticking.map((p) => (p.lit ? 0 : p.timer ?? 99)));
+      alerts.push(soonest <= 0 ? '¡Una bomba estalla al final de la ronda!' : `Bombas: la primera estalla en ${soonest} ronda${soonest === 1 ? '' : 's'}`);
+    }
+    if (this.props.some((p) => p.kind === 'portal')) alerts.push('Los portales llevan a su pareja del mismo color');
+    if (this.vipIds.size > 0) alerts.push('Si cae tu protegido, pierdes');
     if (this.darkness > 0) alerts.push('Oscuridad: solo ves cerca de los tuyos');
     if (this.caged.size > 0 && (this.waterRise || this.tide)) {
       const lowest = Math.max(...[...this.caged.keys()].map((id) => this.engine.wormById.get(id)?.y ?? 0));

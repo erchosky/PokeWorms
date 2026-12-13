@@ -618,6 +618,166 @@ function drawTrueGlow(ctx: CanvasRenderingContext2D, x: number, y: number, t: nu
   ctx.fill();
 }
 
+const PORTAL_COLORS = ['#22D3EE', '#E879F9', '#FACC15', '#4ADE80'];
+
+function drawPortal(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, color: string): void {
+  ctx.save();
+  ctx.translate(p.x, p.y - 26);
+  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+  glow.addColorStop(0, `${color}cc`);
+  glow.addColorStop(1, `${color}00`);
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 30, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = OUTLINE;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 18, 26, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const a = t * 3 + (i * Math.PI * 2) / 3;
+    ctx.strokeStyle = `${color}aa`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12 - i * 3, 18 - i * 4, 0, a, a + Math.PI * 1.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBomb(ctx: CanvasRenderingContext2D, p: StoryProp, t: number): void {
+  const urgent = p.lit || (p.timer ?? 99) <= 1;
+  const pulse = urgent ? 1 + Math.sin(t * 14) * 0.08 : 1;
+  ctx.save();
+  ctx.translate(p.x, p.y - 14);
+  ctx.scale(pulse, pulse);
+  // Reach of the blast
+  ctx.setLineDash([6, 6]);
+  ctx.lineDashOffset = -t * 20;
+  ctx.strokeStyle = urgent ? 'rgba(244, 63, 94, 0.8)' : 'rgba(253, 230, 138, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 85, 28, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#1C1917';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.arc(-5, -5, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#A8A29E';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(6, -11);
+  ctx.quadraticCurveTo(12, -22, 18, -20);
+  ctx.stroke();
+  const spark = 3 + Math.sin(t * 20) * 1.5;
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.arc(18, -20, spark, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Rounds left
+  const label = p.lit ? '¡YA!' : p.timer !== undefined ? String(Math.max(0, p.timer)) : '';
+  if (label) {
+    ctx.save();
+    ctx.font = '900 14px Nunito, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = OUTLINE;
+    ctx.fillStyle = urgent ? '#FB7185' : '#FDE68A';
+    ctx.strokeText(label, p.x, p.y - 40);
+    ctx.fillText(label, p.x, p.y - 40);
+    ctx.restore();
+  }
+}
+
+function drawZone(ctx: CanvasRenderingContext2D, p: StoryProp, t: number, held: number, need: number): void {
+  const color = p.lit ? '#4ADE80' : '#FACC15';
+  ctx.save();
+  ctx.translate(p.x, p.y - 4);
+  const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, p.radius);
+  glow.addColorStop(0, `${color}00`);
+  glow.addColorStop(0.85, `${color}33`);
+  glow.addColorStop(1, `${color}00`);
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, p.radius, p.radius * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.setLineDash([12, 8]);
+  ctx.lineDashOffset = -t * 25;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, p.radius, p.radius * 0.32, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  marker(ctx, p.x, p.y - 80, t, color, `ZONA ${held}/${need}`);
+}
+
+/** Toxic gas: a purple haze from its line down to the bottom of the view. */
+function drawGas(ctx: CanvasRenderingContext2D, level: number, t: number, viewMinX: number, viewMaxX: number, bottom: number): void {
+  if (level >= bottom) return;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, level - 30, 0, level + 140);
+  g.addColorStop(0, 'rgba(192, 132, 252, 0)');
+  g.addColorStop(0.25, 'rgba(168, 85, 247, 0.38)');
+  g.addColorStop(1, 'rgba(88, 28, 135, 0.55)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(viewMinX, bottom);
+  for (let x = viewMinX; x <= viewMaxX + 40; x += 40) {
+    ctx.lineTo(x, level + Math.sin(x * 0.012 + t * 1.6) * 7);
+  }
+  ctx.lineTo(viewMaxX + 40, bottom);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(233, 213, 255, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 14]);
+  ctx.lineDashOffset = -t * 30;
+  ctx.beginPath();
+  for (let x = viewMinX; x <= viewMaxX + 40; x += 40) {
+    const y = level + Math.sin(x * 0.012 + t * 1.6) * 7;
+    if (x === viewMinX) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Golden halo over the worm you escort. */
+function drawVipHalo(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): void {
+  ctx.save();
+  ctx.translate(x, y - 58 + Math.sin(t * 3) * 2);
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 13, 4.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.font = '900 10px Nunito, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = OUTLINE;
+  ctx.fillStyle = '#FDE68A';
+  ctx.strokeText('PROTEGIDO', 0, -9);
+  ctx.fillText('PROTEGIDO', 0, -9);
+  ctx.restore();
+}
+
 export function drawStoryLayer(
   ctx: CanvasRenderingContext2D,
   engine: GameEngine,
@@ -625,9 +785,25 @@ export function drawStoryLayer(
   alpha: number,
   viewMinX: number,
   viewMaxX: number,
+  viewMaxY = Infinity,
 ): void {
   const story = engine.story;
   if (!story) return;
+  if (Number.isFinite(story.gasLevel)) drawGas(ctx, story.gasLevel, t, viewMinX, viewMaxX, Math.min(viewMaxY, 1100));
+  for (const w of engine.worms) {
+    if (!w.alive || !story.isVip(w.id)) continue;
+    drawVipHalo(ctx, w.prevX + (w.x - w.prevX) * alpha, w.prevY + (w.y - w.prevY) * alpha, t);
+  }
+  const zoneGoal = story.level.objectives.find((o) => o.kind === 'hold_zone');
+  const zoneNeed = zoneGoal && zoneGoal.kind === 'hold_zone' ? zoneGoal.rounds : 0;
+  const portalColor = new Map<string, string>();
+  let portalPairs = 0;
+  for (const p of story.props) {
+    if (p.kind !== 'portal' || portalColor.has(p.id)) continue;
+    const color = PORTAL_COLORS[portalPairs++ % PORTAL_COLORS.length];
+    portalColor.set(p.id, color);
+    if (p.pair) portalColor.set(p.pair, color);
+  }
   let bossX: number | null = null;
   let bossY: number | null = null;
   for (const w of engine.worms) {
@@ -671,6 +847,15 @@ export function drawStoryLayer(
         break;
       case 'bellows':
         drawBellows(ctx, p, t);
+        break;
+      case 'portal':
+        drawPortal(ctx, p, t, portalColor.get(p.id) ?? PORTAL_COLORS[0]);
+        break;
+      case 'bomb':
+        drawBomb(ctx, p, t);
+        break;
+      case 'zone':
+        drawZone(ctx, p, t, story.zoneRounds, zoneNeed);
         break;
     }
   }

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowRight, Lightbulb, Map, RotateCcw } from 'lucide-react';
 import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
-import { getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
+import { FINAL_CHAPTER, getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
 import { levelStarLabels } from '../../data/story/storyText';
 import type { StoryLevelId } from '../../data/story/storyTypes';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
@@ -96,8 +96,9 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
 
         {view.chapterFinished && (
           <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
-            ¡Capítulo {level.chapter} ventilado! {level.boss?.name ?? 'El guardián'} ha mandado a Gloomworm a freír espárragos y se une a tu banda
-            {getStoryChapter(level.chapter + 1)?.playable ? ` para ${getStoryChapter(level.chapter + 1)?.biomeLabel}` : ' (la Cueva Celeste llegará pronto)'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.
+            {level.chapter >= FINAL_CHAPTER
+              ? '¡Has roto el tablero! El Coleccionista ha caído y todas las salas son libres. Fin de la historia… de momento. Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
+              : `¡Capítulo ${level.chapter} ventilado! ${level.boss?.name ?? 'El guardián'} se une a tu banda para ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.`}
           </p>
         )}
 

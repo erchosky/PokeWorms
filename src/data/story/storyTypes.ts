@@ -33,9 +33,22 @@ export interface StoryTerrainDef {
 
 /**
  * cage: holds an ally · effigy / bellows: destroy them · sprout: heals the boss · flag: reach it ·
- * candle: light it with Fire · bell: ring it in order · lever: hit it to trigger a twist.
+ * candle: light it with Fire · bell: ring it in order · lever: hit it to trigger a twist ·
+ * portal: carries any worm to its pair · bomb: blows up when hit or when its timer runs out ·
+ * zone: hold it with your worms at the end of the round.
  */
-export type StoryPropKind = 'cage' | 'effigy' | 'sprout' | 'flag' | 'candle' | 'bell' | 'lever' | 'bellows';
+export type StoryPropKind =
+  | 'cage'
+  | 'effigy'
+  | 'sprout'
+  | 'flag'
+  | 'candle'
+  | 'bell'
+  | 'lever'
+  | 'bellows'
+  | 'portal'
+  | 'bomb'
+  | 'zone';
 
 export interface StoryPropDef {
   id: string;
@@ -50,6 +63,10 @@ export interface StoryPropDef {
   order?: number;
   /** Flags: small label shown above it ("Faro", "Mural 2"...). */
   label?: string;
+  /** Portals: id of the portal it leads to. */
+  pair?: string;
+  /** Bombs: rounds before it blows up on its own. */
+  timer?: number;
 }
 
 export interface StoryMemberDef {
@@ -69,6 +86,8 @@ export interface StoryMemberDef {
 export interface StoryCaptiveDef extends StoryMemberDef {
   /** Prop id of the cage that holds this ally (omit for a free guest that fights with you). */
   cageId?: string;
+  /** Escort target: losing it loses the level. */
+  vip?: boolean;
   /** Joins the chapter roster when freed and alive at the end of a won level. */
   joinsRoster: boolean;
 }
@@ -96,6 +115,10 @@ export type StoryObjectiveDef =
   | { kind: 'ring_bells' }
   | { kind: 'collect_crates'; count: number }
   | { kind: 'survive'; rounds: number }
+  /** Hold the zone (only your worms inside) at the end of this many rounds. */
+  | { kind: 'hold_zone'; rounds: number }
+  /** The escorted worm reaches a flag. */
+  | { kind: 'escort' }
   | { kind: 'destroy_kind'; prop: StoryPropKind; label: string };
 
 export type StoryStarDef =
@@ -118,7 +141,10 @@ export type StoryStarDef =
   | { kind: 'no_friendly_fire' }
   | { kind: 'pull_levers'; count: number }
   | { kind: 'recover_weapons'; count: number }
-  | { kind: 'combo' };
+  | { kind: 'combo' }
+  | { kind: 'bomb_kos'; count: number }
+  | { kind: 'vip_hp'; hp: number }
+  | { kind: 'no_gas_damage' };
 
 export type StoryTwistTrigger =
   | { round: number }
@@ -140,6 +166,8 @@ export type StoryTwistAction =
   /** Wind follows this list round after round; the HUD announces the next one (and lies once). */
   | { kind: 'wind_cycle'; values: readonly number[]; lieAtRound?: number }
   | { kind: 'water_rise'; perRound: number; maxLevel: number }
+  /** Toxic gas that rises every round and hurts whoever is under it at the end of the round. */
+  | { kind: 'gas_rise'; perRound: number; maxLevel: number; damage: number; startLevel?: number }
   /** High and low tide alternate every round. */
   | { kind: 'tide'; amplitude: number; startHigh?: boolean }
   | { kind: 'mines_near_player'; count: number }

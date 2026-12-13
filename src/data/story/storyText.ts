@@ -29,6 +29,12 @@ export function objectiveLabel(o: StoryObjectiveDef, level: StoryLevelDef): stri
       return `Aguanta ${o.rounds} rondas`;
     case 'destroy_kind':
       return o.label;
+    case 'hold_zone':
+      return `Controla la zona al final de ${o.rounds} rondas`;
+    case 'escort': {
+      const vip = (level.captives ?? []).find((c) => c.vip);
+      return `Lleva a ${vip?.name ?? 'tu protegido'} hasta la salida`;
+    }
   }
 }
 
@@ -74,6 +80,12 @@ export function starLabel(s: StoryStarDef): string {
       return `Recupera ${s.count} armas robadas`;
     case 'combo':
       return 'Provoca un combo elemental';
+    case 'bomb_kos':
+      return s.count === 1 ? 'Acaba con un rival usando una bomba' : `Acaba con ${s.count} rivales usando bombas`;
+    case 'vip_hp':
+      return `Que tu protegido llegue con ${s.hp} PV o más`;
+    case 'no_gas_damage':
+      return 'Que el gas no toque a nadie de tu equipo';
   }
 }
 

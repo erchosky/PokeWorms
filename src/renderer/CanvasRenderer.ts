@@ -640,7 +640,7 @@ export class CanvasRenderer {
     }
 
     // 7b. Story props over the worms (cage bars cover their prisoner), boss leaf armour
-    if (engine.story) drawStoryLayer(ctx, engine, t, alpha, viewMinX, viewMaxX);
+    if (engine.story) drawStoryLayer(ctx, engine, t, alpha, viewMinX, viewMaxX, viewMaxY);
 
     // 8. Projectiles (interpolated WITHOUT mutating proj.x/proj.y, frustum culled using interpolated coords!)
     for (let i = 0; i < engine.projectiles.length; i++) {
