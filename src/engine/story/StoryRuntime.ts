@@ -30,6 +30,7 @@ import {
   WormEntity,
 } from '../types';
 import * as combatSys from '../game/combat';
+import { TERRAIN_ROCK } from '../terrain/terrainMaskShared';
 import * as wormSys from '../game/wormSystem';
 
 export interface StoryProp {
@@ -1665,9 +1666,20 @@ export class StoryRuntime {
       if (surface > this.engine.waterLevel - 90) continue;
       const y = surface + FOSSIL_DEPTH;
       if (!terrain.isSolid(x, y) || !terrain.isSolid(x, y + 24) || !terrain.isSolid(x - 12, y) || !terrain.isSolid(x + 12, y)) continue;
+      // Bedrock never breaks: the fossil and the ground above it must be diggable
+      if (this.rockBetween(x, surface, y)) continue;
       this.fossil = { id: def.id, sprite: def.sprite, title: def.title, x, y, found: false };
       return;
     }
+  }
+
+  private rockBetween(x: number, fromY: number, toY: number): boolean {
+    const t = this.engine.terrain;
+    for (let y = Math.max(0, Math.round(fromY)); y <= Math.round(toY) + 6; y += 2) {
+      const row = y * t.width;
+      if (t.data[row + x] === TERRAIN_ROCK || t.data[row + x - 8] === TERRAIN_ROCK || t.data[row + x + 8] === TERRAIN_ROCK) return true;
+    }
+    return false;
   }
 
   private checkFossil(): void {

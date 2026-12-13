@@ -16,6 +16,7 @@ export const CLOUD_KEYS = {
   practice: 'pokeworms_practice_best_v1',
   tutorial: 'pokeworms_tutorial_done_v1',
   schemes: 'pokeworms_custom_schemes_v1',
+  fossils: 'pokeworms_story_fossils_v1',
 } as const;
 
 type CloudKey = (typeof CLOUD_KEYS)[keyof typeof CLOUD_KEYS];
@@ -115,6 +116,8 @@ function mergeKey(key: CloudKey, local: unknown, remote: unknown): unknown {
       return local === '1' || remote === '1' ? '1' : local;
     case CLOUD_KEYS.schemes:
       return mergeById(local, remote);
+    case CLOUD_KEYS.fossils:
+      return Array.isArray(local) && Array.isArray(remote) ? [...new Set([...local, ...remote])] : local;
     case CLOUD_KEYS.profile:
       return mergeEnvelope(local, remote, (a, b) => mergeProgressObject(a, b, PROFILE_LOCAL_FIELDS));
     case CLOUD_KEYS.story:

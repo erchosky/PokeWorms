@@ -2,7 +2,12 @@ import { getSkinById } from '../data/pokemonSkins';
 import { saveTrainerProfile, TrainerProfile } from '../data/progression';
 import type { StoryProgress } from '../data/story/storyProgress';
 import { STORY_GUARDIANS } from '../data/storyGuardians';
+import { addFoundFossils, loadFoundFossils } from '../data/story/storyFossilSave';
+import { STORY_FOSSILS } from '../data/story/storyFossils';
+import { setStoryContextProvider } from '../data/story/storyCampaign';
+import { storyConsequences, storyMemoryLine } from '../data/story/storyMemory';
 import { useGameStore } from './useGameStore';
+import { useOnlineStore } from './useOnlineStore';
 
 /**
  * Mirrors the guardians beaten in the story into the trainer profile, where they unlock their
@@ -38,18 +43,54 @@ export function startStoryGuardianSync(): void {
     // The story result panel already announces new Poké-Worms: only old saves and cloud merges toast
     if (!announce || useGameStore.getState().storyResult) return;
     const names = added.map((id) => getSkinById(id as Parameters<typeof getSkinById>[0]).name);
-    void import('./useOnlineStore').then(({ useOnlineStore }) => {
-      useOnlineStore
-        .getState()
-        .pushToast(
-          'success',
-          `🔓 ${names.join(', ')} ${names.length === 1 ? 'desbloqueado' : 'desbloqueados'} en todo el juego (Partida Rápida, Personalizada y Pokédex).`,
-        );
-    });
+    useOnlineStore
+      .getState()
+      .pushToast(
+        'success',
+        `🔓 ${names.join(', ')} ${names.length === 1 ? 'desbloqueado' : 'desbloqueados'} en todo el juego (Partida Rápida, Personalizada y Pokédex).`,
+      );
   };
 
   apply(false);
   useGameStore.subscribe((s, prev) => {
     if (s.storyProgress !== prev.storyProgress) apply(true);
+    // Fossils dug up in a story level (won or lost) go to Gloomworm's archive
+    const found = s.lastSummary !== prev.lastSummary ? s.lastSummary?.story?.fossilsFound : undefined;
+    if (found?.length) {
+      const fresh = addFoundFossils(found);
+      if (fresh.length > 0) {
+        fossilsVersion++;
+        fossilListeners.forEach((l) => l());
+        const titles = fresh.map((id) => STORY_FOSSILS.find((f) => f.id === id)?.title ?? id);
+        useOnlineStore
+          .getState()
+          .pushToast('success', `🦴 Nueva página del Archivo de Gloomworm: «${titles.join('», «')}». Léela en Mi perfil.`);
+      }
+    }
   });
+
+  // Gloomworm's memory and earlier forks reach every story level through its config
+  setStoryContextProvider((levelId, roster) => {
+    const { storyProgress, trainerProfile } = useGameStore.getState();
+    const memoryLine = storyMemoryLine(levelId, roster, {
+      progress: storyProgress,
+      profile: trainerProfile,
+      fossilsFound: loadFoundFossils(),
+    });
+    const consequences = storyConsequences(levelId, storyProgress);
+    return { ...(memoryLine ? { memoryLine } : {}), ...(consequences.length ? { consequences } : {}) };
+  });
+}
+
+let fossilsVersion = 0;
+const fossilListeners = new Set<() => void>();
+
+/** For useSyncExternalStore: bumps when a new fossil is saved. */
+export function subscribeFossils(listener: () => void): () => void {
+  fossilListeners.add(listener);
+  return () => fossilListeners.delete(listener);
+}
+
+export function getFossilsVersion(): number {
+  return fossilsVersion;
 }

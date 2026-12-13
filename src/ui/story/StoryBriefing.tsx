@@ -12,6 +12,9 @@ import {
 } from '../../data/story/storyCampaign';
 import { chapterNodeStates, getChapterRun } from '../../data/story/storyProgress';
 import { levelStarLabels, objectiveLabel, rewardLabel } from '../../data/story/storyText';
+import { fossilForLevel } from '../../data/story/storyFossils';
+import { loadFoundFossils } from '../../data/story/storyFossilSave';
+import { storyConsequences, storyMemoryLine } from '../../data/story/storyMemory';
 import type { StoryBetId, StoryLevelId } from '../../data/story/storyTypes';
 import { useGameStore } from '../../store/useGameStore';
 import { autoFullscreenOnTouch } from '../fullscreen';
@@ -36,6 +39,14 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
   const starLabels = levelStarLabels(level);
   const reward = rewardLabel(level);
   const tokens = betTokens(picked);
+  const profile = useGameStore((s) => s.trainerProfile);
+  const memory = useMemo(
+    () => storyMemoryLine(levelId, roster, { progress, profile, fossilsFound: loadFoundFossils() }),
+    [levelId, roster, progress, profile],
+  );
+  const consequences = useMemo(() => storyConsequences(levelId, progress), [levelId, progress]);
+  const fossil = fossilForLevel(levelId);
+  const fossilFound = Boolean(fossil && loadFoundFossils().includes(fossil.id));
 
   const toggleBet = (id: StoryBetId) =>
     setPicked((cur) => (cur.includes(id) ? cur.filter((b) => b !== id) : [...cur, id]));
@@ -63,8 +74,31 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
             {level.intro.map((line) => (
               <p key={line} className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{line}»</p>
             ))}
+            {memory && (
+              <p className="text-sm short:text-xs font-bold italic leading-snug text-amber-200">
+                <span className="not-italic text-[0.625rem] font-black uppercase tracking-wider text-amber-400 mr-1">Se acuerda de ti</span>«{memory}»
+              </p>
+            )}
           </div>
         </div>
+
+        {(consequences.length > 0 || fossil) && (
+          <section className="p-2.5 short:p-1.5 rounded-xl bg-slate-800/70 border border-amber-500/40 space-y-1">
+            {consequences.map((c) => (
+              <p key={c.from + c.text} className="text-xs font-bold text-amber-100 leading-snug">
+                <span className="font-black text-amber-300">Por tu desvío {c.from}:</span> {c.text}
+              </p>
+            ))}
+            {fossil && (
+              <p className="text-xs font-bold text-slate-200 leading-snug">
+                <span className="font-black text-yellow-200">🦴 Archivo de Gloomworm:</span>{' '}
+                {fossilFound
+                  ? `ya desenterraste «${fossil.title}» aquí.`
+                  : 'hay algo suyo enterrado en este nivel. Busca un destello en la roca y vuélala.'}
+              </p>
+            )}
+          </section>
+        )}
 
         <div className="grid sm:grid-cols-2 gap-3 short:gap-2">
           <section className="p-3 short:p-2 rounded-xl bg-slate-800/70 border border-slate-700">
