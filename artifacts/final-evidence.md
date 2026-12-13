@@ -180,3 +180,91 @@ Petición del 12 de diciembre por la tarde: el juego daba sensación de lag en A
 - `terrain-relief` (Three.js para Alto/Ultra, ya diferido) sigue en 527 kB y mantiene el aviso de Vite.
 - Sin tocar: recompensas de temporada online, esperas en 4v4, el tick aislado de 10–14 ms del servidor y la división de los ficheros grandes.
 - Sin Safari ni móvil físico.
+
+## Rendimiento y calidad a la vez
+
+Petición del 13 de diciembre por la noche: mejorar a la vez el rendimiento y la calidad visual. Skills leídas: threejs-game-director, threejs-debug-profiler y threejs-aaa-graphics-builder (solo los SKILL.md, sin sus referencias).
+
+**Método.** Chrome sin interfaz sobre un Apple M5 con Metal (ANGLE), sin renderizado por software y con vsync a 60 Hz. Se compararon dos builds de producción sin minificar, la de HEAD y la modificada. Ambas usan `Math.random` sembrado, así que la partida rápida, la cámara y la escena coinciden. Se probó a 2560 × 1305 con DPR 1 y 2, y en móvil horizontal a 740 × 360 con DPR 3, táctil y CPU ×4. Por escenario se midieron 6 s de rAF, el perfil de CPU del hilo principal y una traza de Chrome para el tiempo ocupado de `CrGpuMain`. Las causas se aislaron quitando capas una a una en el build de desarrollo. El perfilador ralentiza lo suficiente para activar el escalado adaptativo, así que los FPS de Ultra se midieron sin él.
+
+**Causas encontradas.**
+
+1. Ultra a 2K: el cielo cacheado (3200 × 1680) se ampliaba un 4–15 % con suavizado `high` en cada fotograma. Quitar solo ese dibujo devolvía los 60 FPS. La orilla de Ultra añadía dos mezclas más a pantalla completa (10,9 Mpx por fotograma).
+2. Medio y Bajo en móvil: la deformación de personajes en CPU (`sample`) ocupaba el 60 % del tiempo de JS del fotograma. Deformaba 144 × 144 px para un cuerpo que se ve a unos 58 px (Medio) o 31 px (Bajo).
+3. Calidad: el contorno de un píxel del terreno, ampliado ×1,4 (2K) o ×2,8 (Retina), mostraba escalones en las pendientes. Medio dibujaba los personajes sin la luz del bioma ni la hora del día.
+
+**Cambios** (`src/renderer`):
+
+- `CanvasRenderer.ts`: el cielo se dibuja con `medium`. Medio pide la pasada de personajes (`usesCharacterLight`).
+- `canvas/ultraScene.ts`: las dos sombras de la orilla se precomponen en la textura a ¼ de resolución.
+- `terrainFinish.ts` y `gl/terrainRelief.ts`: el lienzo del relieve se crea en el primer horneado y Medio lo libera (`dropRelief`). Bajo libera el contexto como antes.
+- `characterRig.ts`: niveles de 128, 64 y 32 px (`halveSprite`, filtro 2 × 2 premultiplicado) para la ruta en CPU. Se elige el menor que muestrea el cuerpo al menos 1,8 veces, con histéresis del 6 %.
+- `TerrainVisuals.ts`: `antialiasSilhouette` en reconstrucciones completas y en cada cráter.
+
+| Escenario (producción, misma semilla) | Antes | Ahora |
+| --- | --- | --- |
+| Ultra 2K, DPR 1 (3200 × 1631) | 53,3–54,2 FPS · p95 33,3 ms · GPU 997 ms/s (saturada) | **60,2 FPS · p95 16,7 ms · GPU 193–204 ms/s** |
+| Ultra y Alto, DPR 2 (4034 × 2056) | 60 FPS | 60 FPS (GPU dentro del ruido: 150–260 ms/s en ambos) |
+| Medio, móvil 1110 × 540, CPU ×4 | `paintCharacter` 41–47 ms/s · hilo principal 135–161 ms/s | **16–20 ms/s · 133–145 ms/s**, ahora con luz |
+| Bajo, móvil 592 × 288, CPU ×4 | `paintCharacter` 16–18,5 ms/s · hilo principal 101–116 ms/s | **4,7–6,6 ms/s · 88–92 ms/s** |
+
+**Paridad visual.**
+
+- Cielo: en un fotograma congelado la diferencia media entre `high` y `medium` es de 0,5/255 (máximo 29). La energía de gradiente sube de 830 k a 851 k, así que la imagen no se ablanda.
+- Orilla: frente a las dos mezclas originales, diferencia media de 1,7/255 por el desplazamiento de 1 px.
+- Niveles del rig: a 30–33 px, diferencia media ≤ 1,25/255 con la ruta original (deformar a 128 y reducir). A 35 px o más el resultado es idéntico byte a byte. Ver [lod-33px-original-arriba.png](perf-quality-dec13/lod-33px-original-arriba.png).
+- Contorno: [antes](perf-quality-dec13/borde-antes.png) y [después](perf-quality-dec13/borde-despues.png) a DPR 2, ampliados. El borde exterior pierde los escalones. Coste: unos 6 ms por mapa completo (40 ms la primera vez, bajo la intro) y menos de 1 ms por cráter.
+- Luz en Medio: [antes](perf-quality-dec13/medio-luz-antes.png) y [después](perf-quality-dec13/medio-luz-despues.png). Captura completa en [movil-medio.png](perf-quality-dec13/movil-medio.png).
+
+**Verificación.** Pasaron `npm test` (672 pruebas en 61 archivos; nuevas: `terrainSilhouette.test.ts`, niveles del rig, Medio en `terrainFinish` y `usesCharacterLight`), `npm run lint`, `npm run build` y `npm run typecheck:server`. Se cambió de calidad en plena partida (Alto → Medio → Bajo → Alto → Medio → Ultra → Medio): Medio conserva la pasada de personajes sin lienzo de relieve, Bajo libera el contexto y Alto y Ultra lo recrean. No hubo errores de consola.
+
+**Límites y pendientes.**
+
+- Todo se midió en un M5. La GPU de un móvil real, Safari y un dispositivo físico están sin probar. En Medio el coste de deformar sale de la CPU, pero aparece una copia de GL a 2D por cada pose (unos 8 ms/s con CPU ×4).
+- El escalón interior entre el contorno oscuro y la nieve o la hierba sigue visible. El antialias solo suaviza el borde exterior.
+- A 60 Hz con vsync no se ve el margen sobrante de Alto. Su coste de GPU no cambió de forma medible.
+
+## Cambio de calidad y equilibrio por dispositivo
+
+Skills: threejs-game-director y threejs-debug-profiler (ya leídas en la pasada anterior).
+
+**Método.** Builds de producción de HEAD (base) y de la versión modificada, con la misma semilla, en Chrome sin interfaz sobre un M5. Un script recorre la interfaz real: Pausa → Vídeo → preset → Reanudar, en el orden Bajo → Medio → Alto → Ultra → Bajo → Ultra → Alto → Medio → Bajo. En cada paso se registran las pausas de rAF, las tareas largas, la resolución del lienzo, la memoria JS y los contextos WebGL creados y liberados. Escenarios: 2560 × 1305 y móvil horizontal 740 × 360 con DPR 3, táctil y CPU ×4. Las causas se aislaron con trazas de Chrome y perfiles de CPU del paso afectado.
+
+**Causas encontradas.**
+
+1. Entrar o salir de Ultra (o activar el relieve) horneaba los 15 mosaicos del mapa en un solo fotograma: 52 ms en escritorio y 84 ms en móvil.
+2. Al salir de Ultra se tiraban todos los mapas de normales y se recalculaban a la vez. Un sprite HD de 384 px cuesta 28 ms con CPU ×4, uno de 128 px 2 ms. El sprite HD también se releía desde la GPU.
+3. La primera explosión de la partida costaba 88–97 ms en móvil. 22 ms de ese tiempo eran la decodificación síncrona de las 8 hojas de explosión: el precalentamiento solo corría mientras había partículas, así que coincidía con el primer disparo. Esto no lo causaba el cambio de calidad: se reproduce igual sin cambiar de preset.
+4. Escalado adaptativo: unos 30 FPS estables se tomaban por tope de batería y nunca se bajaba la resolución. Por debajo de 40 FPS se bajaba aunque no se ganara nada (CPU ocupada) y la imagen quedaba borrosa. Los 40–48 FPS se ignoraban.
+5. Bajo dibujaba a 0,8× también en móviles de alta densidad: en un Xiaomi 12 cada píxel del juego se ampliaba ×3,4.
+
+**Transiciones, pausa máxima tras reanudar (móvil con CPU ×4).**
+
+| Transición | Antes | Ahora |
+| --- | --- | --- |
+| Alto → Ultra | 33–51 ms | 17 ms |
+| Ultra → Alto | 80–90 ms | 17 ms* |
+| Bajo → Ultra | 33 ms | 17 ms |
+| Resto | 17 ms | 17 ms |
+| Primera explosión de la partida | 88–97 ms | 57 ms |
+
+\* En la secuencia larga, el paso Ultra → Alto coincide con la primera explosión de la partida (62 ms). En una partida de control sin cambios de calidad ese mismo momento da 57 ms. Lo que queda es la simulación (`triggerExplosion`, `extractDetachedChunks`), que comparte el servidor y no se tocó.
+
+En escritorio 2K, las ocho transiciones quedan entre 17 y 33 ms (antes, Bajo → Ultra llegaba a 52 ms). En todos los casos se recuperan 60 FPS estables. Al bajar a Bajo el contexto WebGL se libera, la memoria JS vuelve a 50–58 MB y no hay errores de consola. La primera vez que se pasa de Bajo a Medio hay una pausa de 50 ms con el menú abierto: es la creación del contexto WebGL.
+
+**Escalado adaptativo.**
+
+- CPU ×25 en Ultra móvil: la versión base nunca bajaba. La nueva prueba 1665 px durante 3 s, no gana nada y vuelve a 2220 px. No reintenta en 90 s.
+- GPU saturada con carga sintética en Alto 2K: las dos versiones bajan a 1920 px y se quedan a 61 FPS. La nueva lo hace tras comprobar la mejora.
+- Pruebas nuevas (`adaptiveResolution.test.ts`): GPU lenta a 30 FPS estables, tope de 30 Hz o CPU ocupada, tartamudeo de 45 FPS, suelo, asentamiento, recuperación y cambio de tamaño durante una prueba.
+
+**Bajo en móvil.** Pasa de 592 × 288 a 740 × 360 ([antes](perf-quality-dec13/bajo-movil-antes.png) y [después](perf-quality-dec13/bajo-movil-despues.png)): ojos, contornos y arma más nítidos. Con CPU ×4 el hilo principal queda en 94–96 ms/s (base: 114–150) a 60 FPS.
+
+**Verificación.** Pasaron `npm test` (679 pruebas en 62 archivos), `npm run lint`, `npm run build` y `npm run typecheck:server`. El worker sale como `normalsWorker-*.js`, de mismo origen, permitido por `worker-src 'self'`.
+
+**Límites y pendientes.**
+
+- Sin iPhone, Xiaomi ni tablet reales: la CPU ×4 aproxima un móvil, pero no su GPU. Safari (módulos en workers y `createImageBitmap` desde la versión 15) está sin probar.
+- La primera explosión mantiene unos 36 ms de simulación con CPU ×4 (unos 10 ms en un móvil rápido).
+- La primera subida de Bajo a Medio hace una pausa de 50 ms con el menú abierto.
+- `detectDefaultQuality` no se cambió. En iOS, `hardwareConcurrency` puede proponer un preset más bajo del que aguanta el dispositivo. El jugador puede cambiarlo.

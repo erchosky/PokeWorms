@@ -2,7 +2,8 @@ import type { BiomeId } from '../data/biomes';
 import type { TimeOfDay } from '../engine/types';
 import type { TerrainRelief } from './gl/terrainRelief';
 
-// Keep Three and the extra backing store out of low/medium quality and the menu.
+// Keep Three out of Low and the menu, and the relief's full-map backing store out of Medium:
+// Medium only uses the character pass.
 export class TerrainFinish {
   private context?: WebGL2RenderingContext;
   private pass?: TerrainRelief;
@@ -10,9 +11,15 @@ export class TerrainFinish {
   private failed = false;
   private generation = 0;
 
-  source(raw: HTMLCanvasElement, enabled: boolean, light: TimeOfDay, biome: BiomeId, ultra = false): HTMLCanvasElement {
+  source(raw: HTMLCanvasElement, enabled: boolean, light: TimeOfDay, biome: BiomeId, ultra = false,
+    characters = enabled): HTMLCanvasElement {
     if (!enabled) {
-      this.release();
+      if (characters) {
+        this.prepare(raw);
+        this.pass?.dropRelief();
+      } else {
+        this.release();
+      }
       return raw;
     }
     if (!this.pass || this.pending) {
@@ -20,14 +27,14 @@ export class TerrainFinish {
       return raw;
     }
     try {
-      return this.pass.bake(light, biome, ultra);
+      return this.pass.bake(light, biome, ultra) ?? raw;
     } catch {
       this.disable();
       return raw;
     }
   }
 
-  clearCharacterMaps() { this.pass?.clearCharacterMaps(); }
+  clearCharacterMaps(only?: Iterable<HTMLCanvasElement>) { this.pass?.clearCharacterMaps(only); }
 
   characterPass() {
     if (this.pending || this.failed) return;

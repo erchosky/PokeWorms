@@ -151,25 +151,100 @@ interface Puppet {
   usedShader?: boolean;
   lidColor?: string;
 }
-const puppets = new WeakMap<HTMLCanvasElement, Puppet | null>();
+// Each sprite keeps one rig per resolution level (128, 64 and 32 px for the usual bake).
+// The CPU path deforms the smallest level that still oversamples the body on screen 1.8x,
+// close to the margin the 128 px bake had on a phone at Medium (2.2x). Below that the
+// bilinear deformation shows (a 1:1 level read visibly softer). Low draws a body at about
+// 31 device pixels, so its rigs resample a quarter of the pixels. `current` is the level
+// drawn last (flashes reuse it).
+interface RigSet {
+  levels: (Puppet | null | undefined)[];
+  current?: Puppet;
+}
+const puppets = new WeakMap<HTMLCanvasElement, RigSet | null>();
 
-function prepare(canvas: HTMLCanvasElement): Puppet | null {
-  const size = canvas.width;
-  if (size % CELLS || size !== canvas.height) return null;
+// Never deform below 32 px (two pixels per lattice cell).
+const MIN_LEVEL = 32;
+const OVERSAMPLE = 1.8;
+// Switch down with 6 % to spare and back up only above it, so a slow camera zoom never
+// flickers between two levels.
+const SHRINK_AT = .94;
+const GROW_AT = 1.06;
+
+function makePuppet(source: Uint8ClampedArray, size: number): Puppet | null {
   const out = document.createElement('canvas');
   out.width = out.height = size + 2 * (size / CELLS);
   const ctx = out.getContext('2d');
+  if (!ctx) return null;
+  return { ctx, size, source, frame: ctx.createImageData(out.width, out.height), points: new Float32Array(ROW * ROW * 2) };
+}
+
+/** Halve a straight-alpha RGBA square with a 2 x 2 box filter in premultiplied space (no dark fringes). */
+export function halveSprite(src: Uint8ClampedArray, size: number): Uint8ClampedArray {
+  const half = size >> 1;
+  const out = new Uint8ClampedArray(half * half * 4);
+  const row = size * 4;
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const i = (y * 2 * size + x * 2) * 4;
+      const a0 = src[i + 3], a1 = src[i + 7], a2 = src[i + row + 3], a3 = src[i + row + 7];
+      const alpha = a0 + a1 + a2 + a3;
+      const o = (y * half + x) * 4;
+      if (!alpha) continue;
+      out[o] = (src[i] * a0 + src[i + 4] * a1 + src[i + row] * a2 + src[i + row + 4] * a3) / alpha;
+      out[o + 1] = (src[i + 1] * a0 + src[i + 5] * a1 + src[i + row + 1] * a2 + src[i + row + 5] * a3) / alpha;
+      out[o + 2] = (src[i + 2] * a0 + src[i + 6] * a1 + src[i + row + 2] * a2 + src[i + row + 6] * a3) / alpha;
+      out[o + 3] = alpha / 4;
+    }
+  }
+  return out;
+}
+
+// Pixels already read on the CPU by whoever baked a sprite (HD sprites). Reading them again
+// from a GPU-backed canvas stalls the frame that first shows the sprite.
+const knownPixels = new WeakMap<HTMLCanvasElement, Uint8ClampedArray>();
+export function shareSpritePixels(canvas: HTMLCanvasElement, pixels: Uint8ClampedArray) {
+  knownPixels.set(canvas, pixels);
+}
+export function sharedSpritePixels(canvas: HTMLCanvasElement) {
+  return knownPixels.get(canvas);
+}
+
+function prepare(canvas: HTMLCanvasElement): RigSet | null {
+  const size = canvas.width;
+  if (size % CELLS || size !== canvas.height) return null;
   const src = canvas.getContext('2d');
-  if (!ctx || !src) return null;
+  if (!src) return null;
   try {
-    return {
-      ctx, size, source: src.getImageData(0, 0, size, size).data,
-      frame: ctx.createImageData(out.width, out.height),
-      points: new Float32Array(ROW * ROW * 2),
-    };
+    const full = makePuppet(knownPixels.get(canvas) ?? src.getImageData(0, 0, size, size).data, size);
+    return full ? { levels: [full], current: full } : null;
   } catch {
     return null;
   }
+}
+
+/** The rig level for a body drawn `pixels` device pixels wide (level 0 is the full bake). */
+function levelFor(set: RigSet, pixels: number): Puppet {
+  const full = set.levels[0]!;
+  let index = 0;
+  let side = full.size;
+  const currentSide = set.current?.size ?? side;
+  while (side / 2 >= MIN_LEVEL && (side / 2) % CELLS === 0) {
+    const next = side / 2;
+    // Hysteresis: shrinking needs room to spare, staying small needs only a little.
+    if (pixels * OVERSAMPLE > next * (next < currentSide ? SHRINK_AT : GROW_AT)) break;
+    index++;
+    side = next;
+  }
+  for (let i = 1; i <= index; i++) {
+    if (set.levels[i] === undefined) {
+      const parent = set.levels[i - 1];
+      set.levels[i] = parent ? makePuppet(halveSprite(parent.source, parent.size), parent.size / 2) : null;
+    }
+  }
+  let rig = set.levels[index];
+  while (!rig && index > 0) rig = set.levels[--index];
+  return rig ?? full;
 }
 
 // Interpolate source coordinates across a cell with two additions per pixel.
@@ -269,7 +344,7 @@ export function paintFlash(
   g: CanvasRenderingContext2D, sprite: HTMLCanvasElement | HTMLImageElement,
   x: number, y: number, size: number, alpha: number,
 ) {
-  const rig = sprite instanceof HTMLCanvasElement ? puppets.get(sprite) : null;
+  const rig = sprite instanceof HTMLCanvasElement ? puppets.get(sprite)?.current : null;
   const source = rig?.ctx.canvas ?? sprite;
   flashMask ??= document.createElement('canvas').getContext('2d');
   if (!flashMask) return;
@@ -365,15 +440,22 @@ export function paintCharacter(
     g.drawImage(sprite, x, y, size, size);
     return;
   }
-  let rig = puppets.get(sprite);
-  if (rig === undefined) {
-    rig = prepare(sprite);
-    puppets.set(sprite, rig);
+  let set = puppets.get(sprite);
+  if (set === undefined) {
+    set = prepare(sprite);
+    puppets.set(sprite, set);
   }
-  if (!rig) {
+  if (!set) {
     g.drawImage(sprite, x, y, size, size);
     return;
   }
+  let rig = set.levels[0]!;
+  if (!light || !shader) {
+    // Size of the body in device pixels under the current transform.
+    const m = g.getTransform();
+    rig = levelFor(set, size * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)));
+  }
+  set.current = rig;
   const last = rig.lastPose;
   const prev = rig.lastLight;
   const samePose = last && last.tick === pose.tick && last.key === pose.key
@@ -382,14 +464,22 @@ export function paintCharacter(
     pose = last;
   } else {
     articulate(rig.points, skin.id, pose);
-    // High and Ultra light and deform on the GPU without reading pixels back.
-    if (!light || !shader?.draw(sprite, rig.source, light, rig.points, CELLS, rig.ctx)) {
-      sample(rig, rig.source);
-      if (light) tintFallback(rig.ctx, light);
+    // Medium and up light and deform on the GPU without reading pixels back.
+    const drawn = light && shader ? shader.draw(sprite, rig.source, light, rig.points, CELLS, rig.ctx) : false;
+    if (drawn === 'later' && last) {
+      // The sprite's maps are still baking off the main thread: keep the previous picture
+      // for a frame or two instead of stalling this one (usedShader forces the retry).
+      pose = last;
+      rig.usedShader = false;
+    } else {
+      if (drawn !== true) {
+        sample(rig, rig.source);
+        if (light) tintFallback(rig.ctx, light);
+      }
+      rig.usedShader = drawn !== 'later' && Boolean(shader);
+      rig.lastPose = pose;
+      rig.lastLight = light;
     }
-    rig.usedShader = Boolean(shader);
-    rig.lastPose = pose;
-    rig.lastLight = light;
   }
   const pad = size / CELLS;
   g.drawImage(rig.ctx.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);

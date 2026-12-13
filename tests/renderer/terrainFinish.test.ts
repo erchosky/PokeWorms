@@ -3,6 +3,7 @@ import { TerrainFinish } from '../../src/renderer/terrainFinish';
 
 const gpu = vi.hoisted(() => ({
   create: vi.fn(), prepare: vi.fn(), bake: vi.fn(), invalidate: vi.fn(), dispose: vi.fn(),
+  dropRelief: vi.fn(), characterPass: vi.fn(),
 }));
 
 vi.mock('../../src/renderer/gl/terrainRelief', () => ({
@@ -12,6 +13,8 @@ vi.mock('../../src/renderer/gl/terrainRelief', () => ({
     bake = gpu.bake;
     dispose = gpu.dispose;
     invalidate = gpu.invalidate;
+    dropRelief = gpu.dropRelief;
+    characterPass = gpu.characterPass;
   },
 }));
 
@@ -75,6 +78,30 @@ describe('optional terrain lighting', () => {
     expect(render(false)).toBe(raw);
     finish.release();
     expect(gpu.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps only the character pass on Medium and frees the relief canvas', async () => {
+    const pass = {};
+    gpu.characterPass.mockReturnValue(pass);
+    const medium = () => finish.source(raw, false, 'day', 'kanto_meadow', false, true);
+    expect(render()).toBe(raw);
+    await vi.dynamicImportSettled();
+    expect(render()).toBe(lit);
+    expect(medium()).toBe(raw);
+    expect(gpu.dropRelief).toHaveBeenCalledTimes(1);
+    expect(gpu.dispose).not.toHaveBeenCalled();
+    expect(finish.characterPass()).toBe(pass);
+    // Low releases the context as before
+    expect(render(false)).toBe(raw);
+    expect(gpu.dispose).toHaveBeenCalledTimes(1);
+    expect(finish.characterPass()).toBeUndefined();
+  });
+
+  it('prepares the character pass on Medium without the relief', async () => {
+    expect(finish.source(raw, false, 'day', 'kanto_meadow', false, true)).toBe(raw);
+    await vi.dynamicImportSettled();
+    expect(gpu.create).toHaveBeenCalledTimes(1);
+    expect(gpu.bake).not.toHaveBeenCalled();
   });
 
   it('falls back immediately after context loss without attempting a new context every frame', async () => {

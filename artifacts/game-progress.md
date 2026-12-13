@@ -104,3 +104,31 @@ Resultados en [final-evidence.md](final-evidence.md#historia-solapamientos-recom
 - La prueba de escritorio y móvil con dos clientes locales encontró el chat debajo del narrador. Las zonas están separadas. La repetición, Foto y el podio tienen recorridos propios. La grabación ahora usa su propia animación y libera pistas incluso al salir. En móvil la botonera de resultados queda accesible y la tarjeta del nivel empieza por las estrellas.
 - Segunda pasada. Dar personalidad a cada sala de Historia con arte del objetivo real, unificar las vistas del terreno y el reparto de luz en distintos biomas, jerarquizar el combate y mejorar las superficies menos cuidadas. Mantener el tono original y la visibilidad de los controles. El presupuesto se vigila en el medidor de la cuenta.
 - Cierre. Cambios integrados en main local. Se resolvieron los fondos de producción, la carga ociosa de menús y la distinción de emotes manuales frente al diálogo automático. Resultados y límites en [final-evidence.md](final-evidence.md).
+
+## Rendimiento y calidad a la vez · 13 de diciembre, noche
+
+Petición: «prueba de fuego», mejorar rendimiento y calidad visual a la vez. Alcance: presentación (`src/renderer`). La simulación, la red y la interfaz no cambian. Skills leídas: threejs-game-director, threejs-debug-profiler y threejs-aaa-graphics-builder (solo sus SKILL.md). develop-web-game no se usó: se midió con un arnés propio de playwright-core sobre Chrome.
+
+Decisiones:
+
+- El cielo cacheado se dibuja con suavizado `medium`. Con `high` (bicúbico) saturaba la GPU en Ultra a 2K (3200 × 1631) y lo dejaba en unos 53 FPS. El panorama original mide 1254 px y la caché ya lo amplía ×2,5, así que el bicúbico no añadía detalle.
+- La orilla de Ultra apila sus dos sombras en la textura a ¼ de resolución una vez por cambio de terreno. Antes eran dos mezclas a pantalla completa en cada fotograma. Los desplazamientos pasan a 8,16 y 4,8 px de mundo (antes 7,15 y 3,6) porque Chrome redondea los dibujos fraccionarios sin escala.
+- Medio ilumina y deforma los personajes en la GPU, como Alto. Usa solo el búfer WebGL de 512 px y libera el lienzo de relieve del mapa completo (`dropRelief`). Bajo sigue en CPU y sin luz.
+- La deformación en CPU usa niveles de 128, 64 y 32 px. Elige el menor que muestree el cuerpo en pantalla al menos 1,8 veces, con histéresis. Con un nivel 1:1 la imagen salía visiblemente más blanda, y se descartó.
+- El contorno del terreno recibe antialias en las esquinas de cada escalón. Los bordes rectos y la máscara de colisión no cambian.
+
+Resultados en [final-evidence.md](final-evidence.md#rendimiento-y-calidad-a-la-vez).
+
+## Cambio de calidad y equilibrio por dispositivo · 14 de diciembre
+
+Petición: que cambiar de calidad en plena partida funcione en ambas direcciones sin tirones ni bloqueos, y que cada preset se adapte a su gama de dispositivos: Bajo en un Xiaomi 12, Ultra en un iPhone 15 Pro Max o una tablet potente, y PC. Alcance: `src/renderer` y el bucle de `src/ui/match/MatchView.tsx`. La simulación no cambia.
+
+Decisiones:
+
+- Los repintados completos del relieve (primera vez, entrar o salir de Ultra, cambio de luz) se hornean en un segundo lienzo a unos 4 ms por fotograma, y el lienzo anterior sigue en pantalla mientras tanto. Los cráteres de ese intervalo se aplican a los dos. La invalidación completa del terreno (texturas o vuelta a la pestaña) sigue siendo síncrona para que la forma nunca vaya por detrás de la física.
+- Los mapas de normales de los personajes se calculan en un worker (`gl/normalsWorker.ts`). Mientras tanto se mantiene la última pose, o el sprite normal si el HD aún no está listo. Al salir de Ultra solo se liberan los mapas de los sprites HD. Estos comparten sus píxeles con el rig, sin releer el lienzo de la GPU.
+- Las hojas de explosión se decodifican con `createImageBitmap` y se precalientan en fotogramas tranquilos. Antes las 8 se decodificaban en el hilo principal durante la primera explosión.
+- Escalado adaptativo (`adaptiveResolution.ts`): cada bajada de resolución es una prueba de 3 s y solo se conserva si da al menos un 12 % más de FPS (o llega a 57). El umbral pasa de 40 a 48 FPS. Un tope de 30 Hz o una CPU ocupada recuperan la nitidez, y una GPU lenta a 30 FPS estables ya no queda atascada.
+- Bajo dibuja a 1× en pantallas densas (antes 0,8×) y sigue a 0,8× en pantallas 1×.
+
+Resultados en [final-evidence.md](final-evidence.md#cambio-de-calidad-y-equilibrio-por-dispositivo).

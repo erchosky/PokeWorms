@@ -731,7 +731,12 @@ export class ParticleSystem {
     minY: number = -100,
     maxY: number = WORLD_HEIGHT + 100,
   ): void {
-    if (this.activeCount === 0 && this.blastCount === 0) return;
+    if (this.activeCount === 0 && this.blastCount === 0) {
+      // Quiet frames are the time to warm the explosion sheets (this used to run only while
+      // particles were alive, so every sheet uploaded during the first shot of the match).
+      this.prewarmNextSheet(ctx);
+      return;
+    }
     ctx.save();
 
     const starSprite = assetLoader.getFx('star_bounce') ?? getStarSprite();
@@ -858,15 +863,13 @@ export class ParticleSystem {
       ctx.globalAlpha = Math.min(1, (1 - progress) * 5);
       ctx.drawImage(sheetImg, (frame % 4) * 256, Math.floor(frame / 4) * 256, 256, 256, b.x - half, b.y - half, size, size);
     }
-    this.prewarmNextSheet(ctx);
-
     ctx.restore();
   }
 
   /**
    * The first draw of a 1024×512 sheet uploads it to the GPU (a visible hitch on the first blast
    * of each element). Once loaded, each sheet is touched with one invisible pixel on the match
-   * canvas, one sheet per frame, long before any shot needs it.
+   * canvas, one sheet per quiet frame (no particles alive), long before any shot needs it.
    */
   private prewarmNextSheet(ctx: CanvasRenderingContext2D): void {
     if (this.warmedSheets.size >= EXPLOSION_SHEET_IDS.length) return;

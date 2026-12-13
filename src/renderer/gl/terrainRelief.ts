@@ -6,7 +6,11 @@ import {
 } from 'three';
 import type { TimeOfDay } from '../../engine/types';
 
-import { HALO, ReliefRegions, TILE } from './reliefRegions';
+import { HALO, ReliefRegions, TILE, type Patch } from './reliefRegions';
+
+// Lighting one 512 px tile costs about 3.5 ms on an M5 and several times that on a phone.
+// Spread complete repaints at about this many milliseconds per frame (at least one tile).
+const REBUILD_BUDGET_MS = 4;
 
 // Work on display-referred colours from the painted canvas. Keep alpha exact so
 // light can never close a tunnel or change the silhouette used for aiming.
@@ -92,7 +96,11 @@ function makePatch(size: number) {
 }
 
 export class TerrainRelief {
-  private readonly output: CanvasRenderingContext2D;
+  // Allocated on the first bake: Medium uses only the character pass.
+  private output?: CanvasRenderingContext2D;
+  // A complete repaint in progress, and the tiles it still needs.
+  private next?: CanvasRenderingContext2D;
+  private readonly queue: Patch[] = [];
   private readonly large = makePatch(TILE);
   private readonly small = makePatch(TILE / 2);
   private readonly scene = new Scene();
@@ -116,7 +124,7 @@ export class TerrainRelief {
   private broken = false;
   private characters?: CharacterShader;
 
-  clearCharacterMaps() { this.characters?.clearMaps(); }
+  clearCharacterMaps(only?: Iterable<HTMLCanvasElement>) { this.characters?.clearMaps(only); }
 
   characterPass() {
     if (this.broken || this.renderer.getContext().isContextLost()) return;
@@ -124,7 +132,6 @@ export class TerrainRelief {
   }
 
   constructor(private readonly raw: HTMLCanvasElement, context: WebGL2RenderingContext) {
-    this.output = surface(raw.width, raw.height);
     this.dirty = new ReliefRegions(raw.width, raw.height);
     const quad = new Mesh(this.geometry, this.material);
     quad.frustumCulled = false;
@@ -147,9 +154,18 @@ export class TerrainRelief {
     this.dirty.invalidate(x, y, width, height);
   }
 
-  bake(light: TimeOfDay, biome: BiomeId, ultra = false) {
+  /**
+   * Returns the lit terrain, or null while the first complete bake is still in progress
+   * (the caller then draws the unlit canvas). A complete repaint (first use, Ultra on or off,
+   * another light or biome) used to light all 15 tiles of the map in one frame: 50 ms on an M5
+   * and over 80 ms with a phone's CPU. It now fills a second canvas within `budgetMs` per frame
+   * and swaps it in when done, so the previous picture stays on screen meanwhile. Craters
+   * that land during the repaint are lit at once into both canvases.
+   */
+  bake(light: TimeOfDay, biome: BiomeId, ultra = false, budgetMs = REBUILD_BUDGET_MS): HTMLCanvasElement | null {
     const gl = this.renderer;
     if (gl.getContext().isContextLost()) throw new Error('Lost terrain context');
+    if (!this.output && !this.next) this.light = undefined;
     if (light !== this.light || biome !== this.biome || this.material.uniforms.ultra.value !== ultra) {
       this.material.uniforms.ultra.value = ultra;
       this.biome = biome;
@@ -159,26 +175,61 @@ export class TerrainRelief {
       this.light = light;
       this.material.uniforms.sunlight.value = light === 'night' ? [.42,.73,1]
         : light === 'dawn' ? [1,.52,.28] : [1,.88,.56];
-      this.invalidate(0, 0);
+      this.next ??= surface(this.raw.width, this.raw.height);
+      this.queue.length = 0;
+      for (let y = 0; y < this.raw.height; y += TILE) {
+        for (let x = 0; x < this.raw.width; x += TILE) {
+          this.queue.push({ x, y, right: Math.min(x + TILE, this.raw.width), bottom: Math.min(y + TILE, this.raw.height) });
+        }
+      }
     }
-    for (const { x, y, right, bottom } of this.dirty.patches) {
-      const w = right - x, h = bottom - y;
-      const { side, ctx, texture } = Math.max(w, h) <= TILE / 2 ? this.small : this.large;
-      // Anchor the rectangle at the lower left in GL, with a sampling halo on every side.
-      // CanvasTexture flips Y, so the corresponding canvas rows end at side - HALO.
-      ctx.clearRect(0, 0, side, side);
-      ctx.drawImage(this.raw, HALO - x, side - HALO - bottom);
-      texture.needsUpdate = true;
-      this.material.uniforms.paint.value = texture;
-      this.material.uniforms.tileBottom.value = bottom;
-      gl.setScissor(0, 0, w, h);
-      gl.render(this.scene, this.camera);
-      if (this.broken || gl.getContext().isContextLost()) throw new Error('Terrain shader unavailable');
-      this.output.clearRect(x, y, w, h);
-      this.output.drawImage(gl.domElement, 0, TILE - h, w, h, x, y, w, h);
-    }
+    for (const patch of this.dirty.patches) this.paintPatch(patch, this.output, this.next);
     this.dirty.clear();
-    return this.output.canvas;
+    if (this.next) {
+      const started = performance.now();
+      do {
+        const tile = this.queue.shift();
+        if (!tile) break;
+        this.paintPatch(tile, this.next);
+      } while (performance.now() - started < budgetMs);
+      if (!this.queue.length) {
+        if (this.output) this.output.canvas.width = this.output.canvas.height = 0;
+        this.output = this.next;
+        this.next = undefined;
+      }
+    }
+    return this.output?.canvas ?? null;
+  }
+
+  /** Light one patch of the raw paint and copy it into each target canvas. */
+  private paintPatch({ x, y, right, bottom }: Patch, ...targets: (CanvasRenderingContext2D | undefined)[]) {
+    const gl = this.renderer;
+    const w = right - x, h = bottom - y;
+    const { side, ctx, texture } = Math.max(w, h) <= TILE / 2 ? this.small : this.large;
+    // Anchor the rectangle at the lower left in GL, with a sampling halo on every side.
+    // CanvasTexture flips Y, so the corresponding canvas rows end at side - HALO.
+    ctx.clearRect(0, 0, side, side);
+    ctx.drawImage(this.raw, HALO - x, side - HALO - bottom);
+    texture.needsUpdate = true;
+    this.material.uniforms.paint.value = texture;
+    this.material.uniforms.tileBottom.value = bottom;
+    gl.setScissor(0, 0, w, h);
+    gl.render(this.scene, this.camera);
+    if (this.broken || gl.getContext().isContextLost()) throw new Error('Terrain shader unavailable');
+    for (const target of targets) {
+      if (!target) continue;
+      target.clearRect(x, y, w, h);
+      target.drawImage(gl.domElement, 0, TILE - h, w, h, x, y, w, h);
+    }
+  }
+
+  /** Free the relief's full-map canvases; the next bake repaints everything. */
+  dropRelief() {
+    for (const target of [this.output, this.next]) {
+      if (target) target.canvas.width = target.canvas.height = 0;
+    }
+    this.output = this.next = undefined;
+    this.queue.length = 0;
   }
 
   dispose() {
@@ -188,6 +239,7 @@ export class TerrainRelief {
     this.geometry.dispose();
     this.material.dispose();
     this.renderer.dispose();
-    this.output.canvas.width = this.large.ctx.canvas.width = this.small.ctx.canvas.width = 0;
+    this.dropRelief();
+    this.large.ctx.canvas.width = this.small.ctx.canvas.width = 0;
   }
 }

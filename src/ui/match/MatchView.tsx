@@ -16,6 +16,7 @@ import { CanvasRenderer } from '../../renderer/CanvasRenderer';
 import { assetLoader } from '../../renderer/AssetLoader';
 import { spriteLoader } from '../../renderer/SpriteLoader';
 import { adaptiveDprFloor, qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
+import { AdaptiveResolution } from '../../renderer/adaptiveResolution';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
@@ -365,10 +366,11 @@ export function MatchView() {
       targetDprFor(useGameStore.getState().particleQuality, window.devicePixelRatio || 1);
     let appliedQuality = useGameStore.getState().particleQuality;
     let targetHighDpr = qualityTargetDpr();
-    // The FPS back-off is stored as a backing-store pixel budget, not as a DPR: fill cost follows
-    // the pixel count, so after a slow fullscreen at 2K/4K the smaller window gets its full
-    // resolution back at once instead of staying blurry until the back-off timer expires.
-    let adaptivePixelBudget = Number.POSITIVE_INFINITY;
+    // FPS back-off as a backing-store pixel budget; a lower resolution is only kept if it buys frames.
+    const adaptive = new AdaptiveResolution();
+    // Loading textures, the VS intro and resizes cost a few uneven frames. They say
+    // nothing about the device, so resolution only adapts once play has settled.
+    adaptive.settle(performance.now(), 2500);
     let dpr = targetHighDpr;
     let canvasRect = initial.rect;
     const computeMinimapVisible = (w: number, h: number) => w >= 640 && h > 520;
@@ -390,7 +392,7 @@ export function MatchView() {
       if (qual !== appliedQuality) {
         // Preset changed in Settings: start again from the new preset's resolution
         appliedQuality = qual;
-        adaptivePixelBudget = Number.POSITIVE_INFINITY;
+        adaptive.reset(performance.now());
       }
       const area = logicalW * logicalH;
       // Hard cap on backing-store pixels (4K max; iOS Safari kills canvases above ~16.7M px)
@@ -398,7 +400,7 @@ export function MatchView() {
       // FPS back-off, never below the Low floor
       const adaptiveDpr = Math.max(
         adaptiveDprFloor(qual, targetHighDpr, window.devicePixelRatio || 1),
-        Math.sqrt(adaptivePixelBudget / area),
+        Math.sqrt(adaptive.budget / area),
       );
       dpr = Math.max(0.5, Math.min(targetHighDpr, pixelBudgetDpr, adaptiveDpr));
       const nextW = Math.round(logicalW * dpr);
@@ -425,9 +427,8 @@ export function MatchView() {
         resize();
         // Entering/leaving fullscreen or dragging the window costs a few uneven frames:
         // they must not be read as a slow GPU (that used to blur the game after fullscreen).
-        lowFpsStreak = highFpsStreak = 0;
-        fpsFrames = fpsRawAccum = fpsRawSq = 0;
-        dprSettleUntil = Math.max(dprSettleUntil, performance.now() + 1500);
+        fpsFrames = fpsRawAccum = 0;
+        if (adaptive.settle(performance.now(), 1500)) resize();
       });
     };
     window.addEventListener('resize', scheduleResize);
@@ -443,10 +444,8 @@ export function MatchView() {
       if (st.particleQuality === prev.particleQuality) return;
       renderer.particles.setQuality(st.particleQuality);
       engine.camera.ultraCinematics = st.particleQuality === 'ultra';
-      lowFpsStreak = highFpsStreak = dprDownscaleCount = dprUpscaleAllowedAt = 0;
-      fpsFrames = fpsRawAccum = fpsRawSq = 0;
-      dprSettleUntil = performance.now() + 2500;
-      adaptivePixelBudget = Number.POSITIVE_INFINITY;
+      fpsFrames = fpsRawAccum = 0;
+      adaptive.reset(performance.now());
       scheduleResize();
     });
 
@@ -503,14 +502,6 @@ export function MatchView() {
     let lastTime = performance.now();
     let fpsFrames = 0;
     let fpsRawAccum = 0;
-    let fpsRawSq = 0;
-    let lowFpsStreak = 0;
-    let highFpsStreak = 0;
-    let dprDownscaleCount = 0;
-    let dprUpscaleAllowedAt = 0;
-    // Loading textures, the VS intro and resizes cost a few uneven frames. They say
-    // nothing about the device, so resolution only adapts once play has settled.
-    let dprSettleUntil = performance.now() + 2500;
     const gamepadPoller = new GamepadPoller();
     let gamepadWasInModal = false;
     let gamepadWasActive = false;
@@ -763,57 +754,20 @@ export function MatchView() {
           // Accurate raw-dt FPS meter + bidirectional dynamic DPR scaling!
           fpsFrames++;
           fpsRawAccum += rawDt;
-          fpsRawSq += rawDt * rawDt;
           if (fpsRawAccum >= 0.5) {
             const fps = Math.round(fpsFrames / fpsRawAccum);
-            // Battery saver, low-power modes and 30 Hz screens deliver metronome-like
-            // frames: that is a refresh cap, not a GPU struggling. Lowering the
-            // resolution there only blurs the picture without adding a single frame.
-            const meanDt = fpsRawAccum / fpsFrames;
-            const jitterMs = Math.sqrt(Math.max(0, fpsRawSq / fpsFrames - meanDt * meanDt)) * 1000;
-            const refreshCapped = fps >= 28 && jitterMs < 0.8;
             if (fpsRef.current) {
               fpsRef.current.textContent = `${fps} FPS`;
             }
-            if (introVisible.current) dprSettleUntil = now + 2000;
-            const settling = now < dprSettleUntil;
-            // Adaptive DPR backoff (x0.75 steps) only if FPS stays under 40, never below the Low floor
+            if (introVisible.current) adaptive.settle(now, 2000);
+            // Never below the preset's floor; a lower resolution stays only if it buys frames
+            // (a 30 Hz battery cap or a busy CPU get their sharp picture back after a short trial).
             const dprFloor = adaptiveDprFloor(appliedQuality, targetHighDpr, window.devicePixelRatio || 1);
-            if (settling) {
-              lowFpsStreak = 0;
-              highFpsStreak = 0;
-            } else if (fps < 40 && !refreshCapped && dpr > dprFloor + 0.01) {
-              lowFpsStreak++;
-              highFpsStreak = 0;
-              if (lowFpsStreak >= 4) {
-                // x0.75 resolution per axis = 56% of the pixels currently drawn
-                adaptivePixelBudget = Math.round(canvas.width * canvas.height * 0.5625);
-                dprDownscaleCount++;
-                const backoffMs = Math.min(180_000, 30_000 * Math.pow(2, Math.min(3, dprDownscaleCount - 1)));
-                dprUpscaleAllowedAt = performance.now() + backoffMs;
-                lowFpsStreak = 0;
-                pendingDprChange = true;
-              }
-            } else if (
-              (fps >= 58 || refreshCapped) &&
-              Number.isFinite(adaptivePixelBudget) &&
-              dprDownscaleCount < 3 &&
-              performance.now() >= dprUpscaleAllowedAt
-            ) {
-              highFpsStreak++;
-              lowFpsStreak = 0;
-              if (highFpsStreak >= 12) {
-                adaptivePixelBudget = Number.POSITIVE_INFINITY;
-                highFpsStreak = 0;
-                pendingDprChange = true;
-              }
-            } else {
-              lowFpsStreak = 0;
-              highFpsStreak = 0;
+            if (adaptive.update({ fps, pixels: canvas.width * canvas.height, atFloor: dpr <= dprFloor + 0.01, now })) {
+              pendingDprChange = true;
             }
             fpsFrames = 0;
             fpsRawAccum = 0;
-            fpsRawSq = 0;
           }
         }
 
