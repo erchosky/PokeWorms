@@ -395,6 +395,9 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       }
     }
 
+    // Story: the end of a round blows up marked spots, collapses floors, the forge…
+    engine.story?.onTurnEnd();
+
     // Kick off sequential dramatic 1-by-1 KOs for any 0 HP worms!
     engine.enforceTutorialHpFloor();
     startNextPendingKO(engine);
@@ -674,7 +677,7 @@ export function rotateToNextAliveTeamAndWorm(engine: GameEngine): void {
     const idx = (engine.activeTeamIndex + i) % engine.teams.length;
     const team = engine.teams[idx];
     const aliveIds = team.wormIds.filter((id) =>
-      engine.worms.some((w) => w.id === id && w.alive && w.hp > 0 && !engine.story?.isCaged(id)),
+      engine.worms.some((w) => w.id === id && w.alive && w.hp > 0 && !engine.story?.isBenched(id)),
     );
     if (aliveIds.length > 0) {
       engine.activeTeamIndex = idx;
@@ -691,7 +694,7 @@ export function selectNextWormForActiveTeam(engine: GameEngine): void {
   for (let i = 0; i < count; i++) {
     const idx = (team.nextWormIndex + i) % count;
     const wormId = team.wormIds[idx];
-    const w = engine.worms.find((x) => x.id === wormId && x.alive && x.hp > 0 && !engine.story?.isCaged(x.id));
+    const w = engine.worms.find((x) => x.id === wormId && x.alive && x.hp > 0 && !engine.story?.isBenched(x.id));
     if (w) {
       engine.activeWormId = w.id;
       engine.activeWormCache = w;

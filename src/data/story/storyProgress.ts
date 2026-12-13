@@ -1,6 +1,7 @@
 import { loadWithMigration, saveVersioned } from '../../store/storageMigration';
-import { POKEMON_SKINS, PokemonSkinId } from '../pokemonSkins';
+import { getSkinById, POKEMON_SKINS, PokemonSkinId } from '../pokemonSkins';
 import {
+  chapterBossSkin,
   chapterLevelIds,
   getStoryChapter,
   getStoryLevel,
@@ -114,11 +115,28 @@ export function getChapterRun(progress: StoryProgress, chapterId: StoryChapterId
   const existing = progress.runs[String(chapterId)];
   if (existing && existing.roster.length > 0) return existing;
   const chapter = getStoryChapter(chapterId);
-  return {
-    roster: (chapter?.startingRoster ?? []).map((m) => ({ ...m })),
-    completed: [],
-    finished: false,
-  };
+  const roster = (chapter?.startingRoster ?? []).map((m) => ({ ...m }));
+  // Guardians beaten in earlier chapters join the team, latest first if the team is full
+  const guardians: PokemonSkinId[] = [];
+  for (let c = chapterId - 1; c >= 1; c--) {
+    const skin = chapterBossSkin(c);
+    if (skin && progress.recruits.includes(skin) && !roster.some((m) => m.skinId === skin)) guardians.push(skin);
+  }
+  for (const skin of guardians) {
+    if (roster.length >= (chapter?.rosterCap ?? 5)) break;
+    roster.push({ skinId: skin, name: getSkinById(skin).name, hpFrac: 1, wounded: false });
+  }
+  return { roster, completed: [], finished: false };
+}
+
+/** Chapter 1 is always open; every other chapter opens once the previous guardian is beaten. */
+export function isChapterUnlocked(progress: StoryProgress, chapterId: StoryChapterId): boolean {
+  if (chapterId <= 1) return true;
+  const prev = getStoryChapter(chapterId - 1);
+  if (!prev) return false;
+  if (progress.runs[String(prev.id)]?.finished) return true;
+  const last = prev.steps[prev.steps.length - 1];
+  return Boolean(last && 'level' in last && progress.bestStars[last.level]?.[0]);
 }
 
 export type StoryNodeState = 'done' | 'available' | 'locked' | 'skipped';
@@ -195,6 +213,11 @@ export function applyStoryResult(
   // A roster worm left out by the "one less" bet keeps its previous state
   for (const m of run.roster) {
     if (!roster.some((r) => r.skinId === m.skinId)) roster.push({ ...m });
+  }
+  if (typeof level.reward === 'object') {
+    // Held item reward: the first worm without one carries it from now on
+    const carrier = roster.find((m) => !m.heldItem || m.heldItem === 'none') ?? roster[0];
+    if (carrier) carrier.heldItem = level.reward.item;
   }
   if (level.reward === 'heal_team') {
     for (const m of roster) {

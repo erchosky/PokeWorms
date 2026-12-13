@@ -65,7 +65,13 @@ export function MainMenu() {
   const openLocalMultiplayerSetup = useGameStore((s) => s.openLocalMultiplayerSetup);
   const openStory = useGameStore((s) => s.openStory);
   const storyProgress = useGameStore((s) => s.storyProgress);
-  const storyStars = chapterStarTotal(storyProgress, 1);
+  const storyStars = [1, 2, 3, 4, 5].reduce(
+    (acc, id) => {
+      const t = chapterStarTotal(storyProgress, id);
+      return { got: acc.got + t.got, max: acc.max + t.max };
+    },
+    { got: 0, max: 0 },
+  );
   const [view, setView] = useState<'home' | 'multiplayer'>('home');
 
   // Always on: navigation is scoped to the front-most dialog, so menu modals work with a pad too.
@@ -268,7 +274,7 @@ export function MainMenu() {
                     title={language === 'en' ? 'Story' : 'Historia'}
                     subtitle={
                       storyStars.got > 0
-                        ? `${language === 'en' ? 'Chapter 1' : 'Capítulo 1'} · ${storyStars.got}/${storyStars.max} ★`
+                        ? `${language === 'en' ? 'Chapters 1-5' : 'Capítulos 1-5'} · ${storyStars.got}/${storyStars.max} ★`
                         : language === 'en' ? "Gloomworm's game" : 'El juego de Gloomworm'
                     }
                     portrait="gloomworm"

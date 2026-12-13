@@ -11,6 +11,7 @@ import {
   chapterNodeStates,
   chapterStarTotal,
   getChapterRun,
+  isChapterUnlocked,
   StoryChapterRun,
   StoryNodeState,
 } from '../../data/story/storyProgress';
@@ -66,17 +67,73 @@ function edgePath(a: MapNode, b: MapNode): string {
   return `M ${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}`;
 }
 
-function gloomLine(chapter: StoryChapterDef, run: StoryChapterRun, states: Record<string, StoryNodeState>): string {
-  if (!chapter.playable) return 'Esa sala aún la estoy decorando. Con trampas, claro. Vuelve más tarde.';
-  if (run.finished) return 'Has ganado esta sala. Las Islas Espuma te esperan… en cuanto termine de inundarlas.';
+const LOCKED_CHAPTER_EXCUSES: Record<number, string> = {
+  2: 'Islas Espuma aún está en obras: el albañil me pidió factura con IVA y le tiré al mar. Vuelve pronto.',
+  3: 'Volcán Canela está precintado por los bomberos. Un par de sobres en B y abrimos la semana que viene.',
+  4: 'En Torre Lavanda se ha ido la luz y los fantasmas me exigen convenio colectivo. Qué pesaos son los muertos.',
+  5: 'Las Ruinas Viridian no tienen ni cédula de habitabilidad. Dame dos días y tres rollos de cinta americana.',
+};
+
+/** Gloomworm's map lines for the chapters after the first (start, fork, boss, finished, midway). */
+const CHAPTER_LINES: Record<number, { start: string; branch: string; boss: string; finished: string; mid: string }> = {
+  2: {
+    start: 'Mis islas. Aquí la marea va y viene. Mira siempre el aviso de marea antes de cruzar.',
+    branch: 'Témpanos con viento loco o pesca tranquila. Uno da un Globo, el otro te cura. Elige.',
+    boss: 'La Serpiente de la Marea salta de isla en isla. Apunta adonde va, no adonde está.',
+    finished: 'Te llevas a mi Serpiente. El volcán te espera. Tráete agua.',
+    mid: 'El viento sopla fuerte en estas islas. Y miente. Como yo.',
+  },
+  3: {
+    start: 'Mi volcán. Las grietas avisan una ronda antes. Las grietas no mienten. Yo sí.',
+    branch: 'Pelea sin Fuego por una Vidasfera, o termas calentitas. Tú sabrás cuánto te quieres.',
+    boss: 'El Herrero lleva armadura de magma. Guarda la Hidrobomba para él.',
+    finished: 'El Herrero se va contigo. A la Torre Lavanda no llega la luz. Ni la esperanza.',
+    mid: 'Tres fuelles, una forja y una cuenta atrás. Rómpelos pronto.',
+  },
+  4: {
+    start: 'Mi torre está a oscuras. Solo ves lo que alumbras. Y ellos te ven a ti.',
+    branch: 'Cazar fantasmas a ciegas o tocar campanas en una capilla. ¿Miedo o música?',
+    boss: 'El Doble te espera. Solo el auténtico brilla. Las sombras explotan.',
+    finished: 'Hasta el Doble se pasa a tu bando. Mis ruinas son lo último que me queda.',
+    mid: 'En la sala de espejos lucharás contra ti. Por fin un rival a tu altura.',
+  },
+  5: {
+    start: 'Mis ruinas. Palancas, abismos y un ladrón muy guapo. Yo.',
+    branch: 'Un derrumbe con prisa o un archivo con mis secretos. ¿Botín o verdad?',
+    boss: 'El Coloso cava bajo tus pies. Sigue los temblores. Y después… hablaremos tú y yo.',
+    finished: 'No me queda nadie. Ven a la Cueva Celeste. Te espero. Solo. (El capítulo 6 está en construcción.)',
+    mid: 'Todos mis secuaces de todas las salas. Contra ti. Por oleadas.',
+  },
+};
+
+function gloomLine(chapter: StoryChapterDef, run: StoryChapterRun, states: Record<string, StoryNodeState>, unlocked: boolean): string {
+  if (chapter.playable && !unlocked) {
+    return `Esta sala sigue cerrada. Vence al guardián del capítulo ${chapter.id - 1} y te abro la puerta. Con una trampa, claro.`;
+  }
+  const lines = CHAPTER_LINES[chapter.id];
+  if (chapter.playable && lines) {
+    if (run.finished) return lines.finished;
+    const nextId = chapterLevelIds(chapter).find((id) => states[id] === 'available');
+    if (!nextId || run.completed.length === 0) return lines.start;
+    const nextLevel = getStoryLevel(nextId);
+    if (nextLevel.branch) return lines.branch;
+    if (nextLevel.reward === 'recruit_boss') return lines.boss;
+    return lines.mid;
+  }
+  if (!chapter.playable) {
+    return LOCKED_CHAPTER_EXCUSES[chapter.id] ?? 'Esa sala aún la estoy montando con cinta americana y trampas en B. Vuelve luego.';
+  }
+  if (run.finished) return 'Me habéis reventado la Pradera Kanto y encima os lleváis a Torterworm. Las Islas Espuma os esperan… en cuanto arregle las goteras.';
   const ids = chapterLevelIds(chapter);
   const next = ids.find((id) => states[id] === 'available');
-  if (!next) return 'Bienvenido a mi tablero.';
+  if (!next) return 'Bienvenido a mi chiringuito clandestino, gusanito.';
+  if (next === '1-1') return 'Bienvenido a mi tablero ilegal, gusanito. Sacúdete la resaca de garrafón y empieza por abrir las jaulas.';
+  if (next === '1-2') return 'Dos jaulas abiertas y ya te crees el rey del mambo. A ver si tienes huevos de bajar a por la caja dorada.';
   const level = getStoryLevel(next);
-  if (run.completed.length === 0) return 'Bienvenido a mi tablero, gusanito. Empieza por despertar.';
-  if (level.branch) return 'Dos caminos: uno duele, el otro cura. Elige… si sabes.';
-  if (level.reward === 'recruit_boss') return 'El Guardián te espera. Tráete fuego. Y suerte con el viento.';
-  return `Vas por ${run.completed.length} de ${chapter.steps.length}. No te emociones.`;
+  if (level.branch) return 'Dos caminos, chaval: o te mojas salvando a la rata con abogados, o te vas de balneario del IMSERSO a curarte.';
+  if (next === '1-4') return 'Ya pasaste el ecuador y sigues respirando. Pasa a la siguiente sala, te juro por Hacienda que no hay trampa.';
+  if (level.reward === 'recruit_boss') return 'El Guardián te espera con el césped recién cortao. Tráete Fuego, rezos y un par de ibuprofenos.';
+  return `Llevas ${run.completed.length} de ${chapter.steps.length} salas. No te flipes, que esto acaba de empezar.`;
 }
 
 export function StoryScreen() {
@@ -94,6 +151,7 @@ export function StoryScreen() {
   const states = useMemo(() => chapterNodeStates(chapter.steps, run), [chapter, run]);
   const layout = useMemo(() => layoutChapter(chapter), [chapter]);
   const stars = chapterStarTotal(progress, chapter.id);
+  const unlocked = chapter.playable && isChapterUnlocked(progress, chapter.id);
   const firstLevel = chapter.playable ? getStoryLevel(chapterLevelIds(chapter)[0]) : null;
   const art = getPublicAssetUrl(panoramaPath(firstLevel?.biome ?? 'kanto_meadow'));
 
@@ -101,7 +159,7 @@ export function StoryScreen() {
 
   const openNode = (id: StoryLevelId) => {
     const state = states[id];
-    if (state === 'locked' || (state === 'skipped' && !run.finished)) return;
+    if (!unlocked || state === 'locked' || (state === 'skipped' && !run.finished)) return;
     setBriefingId(id);
   };
 
@@ -136,14 +194,14 @@ export function StoryScreen() {
               type="button"
               className="story-tab"
               aria-current={c.id === chapter.id}
-              data-locked={!c.playable}
+              data-locked={!c.playable || !isChapterUnlocked(progress, c.id)}
               onClick={() => setStoryChapter(c.id)}
             >
               <span className="flex items-center gap-1 text-[0.6rem] font-black uppercase tracking-widest text-lime-300/80">
-                {!c.playable && <Lock className="w-3 h-3" aria-hidden="true" />} Capítulo {c.id}
+                {(!c.playable || !isChapterUnlocked(progress, c.id)) && <Lock className="w-3 h-3" aria-hidden="true" />} Capítulo {c.id}
               </span>
               <span className="font-black text-sm short:text-xs leading-tight">{c.title}</span>
-              <span className="text-[0.6rem] text-slate-300/80 leading-tight">{c.playable ? c.biomeLabel : `Próximamente · ${c.biomeLabel}`}</span>
+              <span className="text-[0.6rem] text-slate-300/80 leading-tight">{!c.playable ? `Próximamente · ${c.biomeLabel}` : isChapterUnlocked(progress, c.id) ? c.biomeLabel : `Vence al guardián ${c.id - 1}`}</span>
             </button>
           ))}
         </nav>
@@ -157,7 +215,7 @@ export function StoryScreen() {
                 {chapter.biomeLabel} · Regla de la sala: {chapter.subtitle}
               </span>
             </div>
-            {chapter.playable ? (
+            {unlocked ? (
               <div className="flex-1 min-h-0 flex items-center">
                 <div className="story-map">
                   <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} aria-hidden="true">
@@ -227,9 +285,11 @@ export function StoryScreen() {
               <div className="flex-1 grid place-items-center text-center p-4">
                 <div className="max-w-md space-y-2">
                   <Lock className="w-10 h-10 mx-auto text-lime-300/70" aria-hidden="true" />
-                  <p className="story-title text-xl">Sala en construcción</p>
+                  <p className="story-title text-xl">{chapter.playable ? 'Sala cerrada' : 'Sala en obras (sin licencia)'}</p>
                   <p className="text-sm text-slate-300">
-                    {chapter.biomeLabel}: «{chapter.subtitle}». El diseño completo de este capítulo ya está escrito y se construirá después del capítulo 1.
+                    {chapter.playable
+                      ? `${chapter.biomeLabel}: «${chapter.subtitle}». Se abre al vencer al guardián del capítulo ${chapter.id - 1}.`
+                      : `${chapter.biomeLabel}: «${chapter.subtitle}». Gloomworm aún está montando las trampas de este capítulo.`}
                   </p>
                 </div>
               </div>
@@ -289,7 +349,7 @@ export function StoryScreen() {
             <span className="block short:hidden"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={48} /></span>
             <span className="hidden short:block"><WormPreviewCanvas skinId={GAMEMASTER_SKIN} size={32} /></span>
           </span>
-          <p className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{gloomLine(chapter, run, states)}»</p>
+          <p className="text-sm short:text-xs font-bold italic leading-snug text-lime-50">«{gloomLine(chapter, run, states, unlocked)}»</p>
         </footer>
       </div>
 

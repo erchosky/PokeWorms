@@ -1,6 +1,10 @@
 import { getSkinById } from '../pokemonSkins';
 import type { MatchConfig, TeamConfig } from '../../engine/types';
 import { CHAPTER_1_LEVELS } from './chapter1';
+import { CHAPTER_2_LEVELS } from './chapter2';
+import { CHAPTER_3_LEVELS } from './chapter3';
+import { CHAPTER_4_LEVELS } from './chapter4';
+import { CHAPTER_5_LEVELS } from './chapter5';
 import type {
   StoryBetDef,
   StoryBetId,
@@ -18,29 +22,89 @@ export interface StoryChapterDef {
   title: string;
   subtitle: string;
   biomeLabel: string;
-  /** Built and playable. Chapters 2-5 are designed (docs/modo-historia.md) but not built yet. */
+  /** Built and playable (chapter 6, the finale, is only designed). */
   playable: boolean;
   steps: readonly StoryMapStep[];
+  /** Team at the start of a run; the guardians beaten in earlier chapters join it. */
   startingRoster: readonly StoryRosterMember[];
+  /** Largest team you take into this chapter. */
+  rosterCap: number;
 }
+
+const STARTERS: readonly StoryRosterMember[] = [
+  { skinId: 'charizorm', name: 'Charizorm', hpFrac: 1, wounded: false },
+  { skinId: 'blastworm', name: 'Blastworm', hpFrac: 1, wounded: false },
+  { skinId: 'venuworm', name: 'Venuworm', hpFrac: 1, wounded: false },
+];
 
 export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 1,
     title: 'Despertar',
-    subtitle: 'Jaulas y agua',
+    subtitle: 'Jaulas sin ITV y grifo abierto',
     biomeLabel: 'Pradera Kanto',
     playable: true,
     steps: [{ level: '1-1' }, { level: '1-2' }, { fork: ['1-3A', '1-3B'] }, { level: '1-4' }, { level: '1-5' }],
     startingRoster: [{ skinId: 'charizorm', name: 'Charizorm', hpFrac: 1, wounded: false }],
+    rosterCap: 5,
   },
-  { id: 2, title: 'La marea', subtitle: 'Mareas y vendaval', biomeLabel: 'Islas Espuma', playable: false, steps: [], startingRoster: [] },
-  { id: 3, title: 'Erupción', subtitle: 'Grietas y lava', biomeLabel: 'Volcán Canela', playable: false, steps: [], startingRoster: [] },
-  { id: 4, title: 'Oscuridad', subtitle: 'Velas y fantasmas', biomeLabel: 'Torre Lavanda', playable: false, steps: [], startingRoster: [] },
-  { id: 5, title: 'Mecanismos', subtitle: 'Palancas y derrumbes', biomeLabel: 'Ruinas Viridian', playable: false, steps: [], startingRoster: [] },
+  {
+    id: 2,
+    title: 'La marea',
+    subtitle: 'Mareas y vendaval',
+    biomeLabel: 'Islas Espuma',
+    playable: true,
+    steps: [{ level: '2-1' }, { level: '2-2' }, { fork: ['2-3A', '2-3B'] }, { level: '2-4' }, { level: '2-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 4,
+  },
+  {
+    id: 3,
+    title: 'Erupción',
+    subtitle: 'Grietas que avisan y lava que sube',
+    biomeLabel: 'Volcán Canela',
+    playable: true,
+    steps: [{ level: '3-1' }, { level: '3-2' }, { fork: ['3-3A', '3-3B'] }, { level: '3-4' }, { level: '3-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 5,
+  },
+  {
+    id: 4,
+    title: 'Oscuridad',
+    subtitle: 'Solo ves lo que alumbras',
+    biomeLabel: 'Torre Lavanda',
+    playable: true,
+    steps: [{ level: '4-1' }, { level: '4-2' }, { fork: ['4-3A', '4-3B'] }, { level: '4-4' }, { level: '4-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 5,
+  },
+  {
+    id: 5,
+    title: 'Mecanismos',
+    subtitle: 'Palancas, ladrones y derrumbes',
+    biomeLabel: 'Ruinas Viridian',
+    playable: true,
+    steps: [{ level: '5-1' }, { level: '5-2' }, { fork: ['5-3A', '5-3B'] }, { level: '5-4' }, { level: '5-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
 ];
 
-const LEVELS = new Map<StoryLevelId, StoryLevelDef>(CHAPTER_1_LEVELS.map((l) => [l.id, l]));
+const ALL_LEVELS: readonly StoryLevelDef[] = [
+  ...CHAPTER_1_LEVELS,
+  ...CHAPTER_2_LEVELS,
+  ...CHAPTER_3_LEVELS,
+  ...CHAPTER_4_LEVELS,
+  ...CHAPTER_5_LEVELS,
+];
+
+const LEVELS = new Map<StoryLevelId, StoryLevelDef>(ALL_LEVELS.map((l) => [l.id, l]));
+
+/** The guardian a chapter's boss level recruits (its skin), if any. */
+export function chapterBossSkin(chapterId: StoryChapterId) {
+  const boss = ALL_LEVELS.find((l) => l.chapter === chapterId && l.reward === 'recruit_boss');
+  return boss?.enemies?.members.find((m) => m.boss)?.skinId;
+}
 
 export function getStoryLevel(id: StoryLevelId): StoryLevelDef {
   const level = LEVELS.get(id);
@@ -62,9 +126,9 @@ export function chapterLevelIds(chapter: StoryChapterDef): StoryLevelId[] {
 }
 
 export const STORY_BETS: readonly StoryBetDef[] = [
-  { id: 'thick_shell', label: 'Coraza gruesa', description: 'Enemigos con +30 % de vida', tokens: 1 },
-  { id: 'wild_wind', label: 'Viento loco', description: 'Viento fuerte y aleatorio en cada turno', tokens: 1 },
-  { id: 'one_less', label: 'Uno menos', description: 'Empiezas con un gusano menos', tokens: 2 },
+  { id: 'thick_shell', label: 'Coraza gruesa', description: 'Enemigos dopaos (+30 % de vida, sin antidoping)', tokens: 1 },
+  { id: 'wild_wind', label: 'Viento loco', description: 'Vendaval borrachuzo y aleatorio en cada turno', tokens: 1 },
+  { id: 'one_less', label: 'Uno menos', description: 'Un gusano se pilla la baja: sales con uno menos', tokens: 2 },
 ];
 
 /** Experience granted per Gloomworm token when a level with bets is won. */
@@ -126,11 +190,16 @@ export function buildStoryMatchConfig(
       name: level.enemies.name,
       color: level.enemies.color,
       controller: level.enemies.controller,
-      members: level.enemies.members.map((m) => ({
-        name: m.name ?? getSkinById(m.skinId).name,
-        skinId: m.skinId,
-        heldItem: m.heldItem ?? 'none',
-      })),
+      // Mirror room: every enemy takes the skin of one of your worms
+      members: level.enemies.members.map((m, i) => {
+        const mirrored = level.enemies?.mirror && squad.length > 0 ? squad[i % squad.length] : undefined;
+        const skinId = mirrored?.skinId ?? m.skinId;
+        return {
+          name: mirrored ? `Reflejo de ${mirrored.name}` : m.name ?? getSkinById(skinId).name,
+          skinId,
+          heldItem: mirrored?.heldItem ?? m.heldItem ?? 'none',
+        };
+      }),
     });
   }
 

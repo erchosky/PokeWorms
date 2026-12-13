@@ -91,7 +91,7 @@ export function computeTurnQueue(engine: GameEngine): {
     for (let i = 0; i < count; i++) {
       const idx = (cursors[teamIdx] + i) % count;
       const w = engine.wormById.get(t.wormIds[idx]);
-      if (w && w.alive && w.hp > 0 && !engine.story?.isCaged(w.id)) {
+      if (w && w.alive && w.hp > 0 && !engine.story?.isBenched(w.id)) {
         picked = w;
         cursors[teamIdx] = (idx + 1) % count;
         break;

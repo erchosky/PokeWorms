@@ -10,6 +10,7 @@ import {
   applyStoryResult,
   chapterNodeStates,
   getChapterRun,
+  isChapterUnlocked,
   loadStoryProgress,
   resetChapterRun,
   saveStoryProgress,
@@ -59,8 +60,8 @@ export function createStoryActions(
     startStoryLevel: (levelId: StoryLevelId, bets: StoryBetId[], relaxed: boolean) => {
       const level = getStoryLevel(levelId);
       const chapter = getStoryChapter(level.chapter);
-      if (!chapter?.playable) return;
       const progress = get().storyProgress;
+      if (!chapter?.playable || !isChapterUnlocked(progress, level.chapter)) return;
       const run = getChapterRun(progress, level.chapter);
       const state = chapterNodeStates(chapter.steps, run)[levelId];
       // Skipped branches open for replays once the chapter is finished

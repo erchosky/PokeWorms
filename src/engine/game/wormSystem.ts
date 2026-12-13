@@ -252,7 +252,7 @@ export function updateWorms(engine: GameEngine, dt: number): void {
     }
 
     // Story: a caged prisoner hangs in its cage (StoryRuntime pins it there)
-    if (engine.story?.isCaged(worm.id)) continue;
+    if (engine.story?.isBenched(worm.id)) continue;
     const isActive = worm.id === activeWorm?.id;
     const ropeControls =
       isActive && worm.rope.active

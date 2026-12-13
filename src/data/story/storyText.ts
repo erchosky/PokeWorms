@@ -11,7 +11,24 @@ export function objectiveLabel(o: StoryObjectiveDef, level: StoryLevelDef): stri
     case 'destroy_effigies':
       return `Rompe las ${(level.props ?? []).filter((p) => p.kind === 'effigy').length} efigies`;
     case 'defeat_boss':
-      return `Derrota al ${level.boss?.name ?? 'Guardián'}`;
+      return `Derrota a ${level.boss?.name ?? 'el Guardián'}`;
+    case 'reach_flag': {
+      const flag = (level.props ?? []).find((p) => p.kind === 'flag');
+      const where = flag?.label ? `«${flag.label}»` : 'la meta';
+      return o.count === 'all' ? `Lleva a todo tu equipo a ${where}` : o.count === 1 ? `Llega a ${where}` : `Lleva a ${o.count} gusanos a ${where}`;
+    }
+    case 'visit_flags':
+      return `Visita los ${(level.props ?? []).filter((p) => p.kind === 'flag').length} puntos marcados`;
+    case 'light_candles':
+      return `Enciende las ${(level.props ?? []).filter((p) => p.kind === 'candle').length} velas con Fuego`;
+    case 'ring_bells':
+      return `Toca las ${(level.props ?? []).filter((p) => p.kind === 'bell').length} campanas en orden`;
+    case 'collect_crates':
+      return `Recoge ${o.count} cajas antes de que se las lleve el agua`;
+    case 'survive':
+      return `Aguanta ${o.rounds} rondas`;
+    case 'destroy_kind':
+      return o.label;
   }
 }
 
@@ -37,6 +54,26 @@ export function starLabel(s: StoryStarDef): string {
       return 'No pierdas a nadie';
     case 'boss_heal_under':
       return `Que el jefe se cure menos de ${s.hp} PV`;
+    case 'all_reach':
+      return 'Que llegue todo el equipo';
+    case 'collect_all':
+      return 'Recoge todas las cajas';
+    case 'eruption_kos':
+      return s.count === 1 ? 'Acaba con un rival usando una erupción' : `Acaba con ${s.count} rivales usando erupciones`;
+    case 'props_before_round':
+      return `Destruye todos los ${s.prop === 'bellows' ? 'fuelles' : 'objetivos'} antes de la ronda ${s.round + 1}`;
+    case 'candles_by_round':
+      return `Enciende todas las velas en ${s.round} rondas o menos`;
+    case 'no_wrong_bell':
+      return 'No desafines ninguna campana';
+    case 'no_friendly_fire':
+      return 'No hieras a un aliado';
+    case 'pull_levers':
+      return `Tiende ${s.count} puentes`;
+    case 'recover_weapons':
+      return `Recupera ${s.count} armas robadas`;
+    case 'combo':
+      return 'Provoca un combo elemental';
   }
 }
 
@@ -45,8 +82,9 @@ export function levelStarLabels(level: StoryLevelDef): [string, string, string] 
 }
 
 export function rewardLabel(level: StoryLevelDef): string | null {
-  if (level.reward === 'heal_team') return 'El manantial cura a todo el equipo';
-  if (level.reward === 'recruit_boss') return 'El Guardián se une a tu equipo';
+  if (typeof level.reward === 'object') return level.reward.label;
+  if (level.reward === 'heal_team') return 'Tu equipo se cura por completo';
+  if (level.reward === 'recruit_boss') return `${level.boss?.name ?? 'El Guardián'} se une a tu equipo`;
   if (level.captives?.some((c) => c.joinsRoster)) return 'Los rescatados se unen a tu equipo';
   return null;
 }

@@ -11,7 +11,7 @@ import { createInitialAmmo, WEAPONS, WeaponId } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import { findStoryLevel } from '../../data/story/storyCampaign';
 import { generateStoryTerrain } from '../story/storyTerrain';
-import { groundSurfaceY, StoryRuntime } from '../story/StoryRuntime';
+import { StoryRuntime } from '../story/StoryRuntime';
 import { SuddenDeathManager } from '../SuddenDeathManager';
 import { SAVE_APP_VERSION, SAVE_SCHEMA_VERSION, SavedLocalMatch, SavedWormExtras } from '../MatchPersistence';
 import { PRNG } from '../PRNG';
@@ -58,10 +58,7 @@ export function initMatch(engine: GameEngine): void {
   const teamSizes = engine.config.teams.map((t) => t.members.length);
   const totalWorms = teamSizes.reduce((s, n) => s + n, 0);
   const spawnPoints = storyLevel && engine.config.story
-    ? StoryRuntime.spawnXs(storyLevel, engine.config.story, teamSizes).map((x) => ({
-        x,
-        y: groundSurfaceY(engine.terrain, x) - WORM_HALF_H - 1,
-      }))
+    ? StoryRuntime.spawnPoints(storyLevel, engine.config.story, teamSizes, engine.terrain)
     : isTutorial
     ? engine.getTutorialSpawnPoints(teamSizes)
     : TerrainGenerator.findSpawnPoints(
@@ -364,9 +361,9 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
           engine.emitFloatingText(worm.x, worm.y - 42, `-${recoil} Vidasfera`, '#F43F5E', 0.92);
         }
       }
-      engine.story?.onWeaponFired(team.id);
+      engine.story?.onWeaponFired(team.id, worm.id);
     },
-    onMeleeStrike: (x, y, radius, damage) => engine.story?.onBlast(x, y, radius, damage),
+    onMeleeStrike: (x, y, radius, damage) => engine.story?.onBlast(x, y, radius, damage, 'fighting'),
     recordTerrainDestroyed: (tid, px) =>
       engine.stats.recordTerrainDestroyed(tid, px),
     applyHitToWorm: (h, atk, tid) => combatSys.applyHitToWorm(engine, h, atk, tid),
