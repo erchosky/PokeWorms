@@ -61,9 +61,11 @@ const TRAIL_COLORS: Partial<Record<WeaponId, string>> = {
 
 export class CanvasRenderer {
   readonly terrainVisuals: TerrainVisuals;
+  /** Fires when async WebGL shaders or HD sprites finish loading so a paused frame can repaint. */
+  onAsyncVisualReady?: () => void;
   private pendingTerrain?: GameEngine;
   private ultraScene?: UltraScene;
-  private readonly hd = new HdSprites();
+  private readonly hd: HdSprites;
   // An HD sprite is drawn once its GPU maps are baked; without the GPU pass it is drawn at once.
   private readonly hdUsable = (sprite: HTMLCanvasElement) => {
     const shader = this.wormDrawOpts.shader;
@@ -186,6 +188,8 @@ export class CanvasRenderer {
 
   constructor() {
     this.terrainVisuals = new TerrainVisuals(WORLD_WIDTH, WORLD_HEIGHT);
+    this.terrainVisuals.finish.onReady = () => this.onAsyncVisualReady?.();
+    this.hd = new HdSprites(() => this.onAsyncVisualReady?.());
     this.particles = new ParticleSystem();
   }
 
@@ -264,9 +268,10 @@ export class CanvasRenderer {
     // Only the HD sprites go away: the regular sprites' maps stay valid on High and Medium,
     // and rebuilding all of them at once stalled the first frame after leaving Ultra.
     this.terrainVisuals.finish.clearCharacterMaps(this.hd.sprites());
-    this.wormDrawOpts.shader = undefined;
     this.hd.clear();
+    this.wormDrawOpts.shader = undefined;
     this.wormDrawOpts.hdSprite = undefined;
+    this.ultraScene?.dispose();
     this.ultraScene = undefined;
     this.waves = undefined;
   }
@@ -289,7 +294,9 @@ export class CanvasRenderer {
       this.ultraScene ??= new UltraScene();
       this.waves ??= new WaterWaves();
       this.waves.advance(dt);
-      this.hd.beginFrame();
+      // On paused local quality-switch repaints, upgrade visible worms in one frame;
+      // during live play (including online pause), keep staggering to 1/frame to avoid hitches.
+      this.hd.beginFrame(engine.paused && dt === 0 ? 6 : 1);
     } else if (this.ultraScene) {
       this.releaseUltra();
     }

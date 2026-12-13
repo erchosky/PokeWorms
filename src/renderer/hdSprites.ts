@@ -7,9 +7,16 @@ import { finishSprite } from './spriteFinish';
 export class HdSprites {
   private originals = new Map<PokemonSkinId, HTMLImageElement>();
   private ready = new Map<string, HTMLCanvasElement>();
-  private baked = false;
+  private loading = new Set<PokemonSkinId>();
+  private bakeBudget = 1;
+  private bakedCount = 0;
 
-  beginFrame() { this.baked = false; }
+  constructor(private readonly onImageReady?: () => void) {}
+
+  beginFrame(limit = 1) {
+    this.bakeBudget = Math.max(1, limit);
+    this.bakedCount = 0;
+  }
 
   /**
    * The HD sprite for a body seen up close (384 px) or near (192 px). `usable` says whether a
@@ -33,9 +40,20 @@ export class HdSprites {
       original = spriteLoader.getOriginal(id);
       if (!original) return;
       this.originals.set(id, original);
+      if (!original.complete && this.onImageReady && !this.loading.has(id)) {
+        this.loading.add(id);
+        original.addEventListener(
+          'load',
+          () => {
+            this.loading.delete(id);
+            this.onImageReady?.();
+          },
+          { once: true },
+        );
+      }
     }
-    if (this.baked || !original.complete || !original.naturalWidth) return;
-    this.baked = true;
+    if (this.bakedCount >= this.bakeBudget || !original.complete || !original.naturalWidth) return;
+    this.bakedCount++;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -64,8 +82,14 @@ export class HdSprites {
   /** Baked sprites, so their GPU maps can be dropped with them. */
   sprites() { return [...this.ready.values()]; }
 
-  clear() {
+  clear(onDispose?: (canvas: HTMLCanvasElement) => void) {
+    for (const sprite of this.ready.values()) {
+      onDispose?.(sprite);
+      sprite.width = 0;
+      sprite.height = 0;
+    }
     this.originals.clear();
     this.ready.clear();
+    this.loading.clear();
   }
 }

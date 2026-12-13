@@ -3,7 +3,7 @@ import { TerrainFinish } from '../../src/renderer/terrainFinish';
 
 const gpu = vi.hoisted(() => ({
   create: vi.fn(), prepare: vi.fn(), bake: vi.fn(), invalidate: vi.fn(), dispose: vi.fn(),
-  dropRelief: vi.fn(), characterPass: vi.fn(),
+  dropRelief: vi.fn(), characterPass: vi.fn(), deleteCharacterMap: vi.fn(),
 }));
 
 vi.mock('../../src/renderer/gl/terrainRelief', () => ({
@@ -15,6 +15,8 @@ vi.mock('../../src/renderer/gl/terrainRelief', () => ({
     invalidate = gpu.invalidate;
     dropRelief = gpu.dropRelief;
     characterPass = gpu.characterPass;
+    deleteCharacterMap = gpu.deleteCharacterMap;
+    baking = false;
   },
 }));
 
@@ -114,5 +116,33 @@ describe('optional terrain lighting', () => {
     await vi.dynamicImportSettled();
     expect(gpu.dispose).toHaveBeenCalledTimes(1);
     expect(gpu.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('cycles low -> medium -> high -> ultra -> low -> ultra -> high -> medium -> low cleanly and notifies onReady', async () => {
+    const onReady = vi.fn();
+    finish.onReady = onReady;
+    const sequence = ['low', 'medium', 'high', 'ultra', 'low', 'ultra', 'high', 'medium', 'low'] as const;
+    const results: HTMLCanvasElement[] = [];
+
+    for (const q of sequence) {
+      const relief = q === 'high' || q === 'ultra';
+      const characters = q !== 'low';
+      const ultra = q === 'ultra';
+      let out = finish.source(raw, relief, 'day', 'kanto_meadow', ultra, characters);
+      if (characters && out === raw) {
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+        out = finish.source(raw, relief, 'day', 'kanto_meadow', ultra, characters);
+      }
+      results.push(out);
+    }
+
+    // low, medium -> raw; high, ultra -> lit; low -> raw; ultra, high -> lit; medium, low -> raw
+    expect(results).toEqual([raw, raw, lit, lit, raw, lit, lit, raw, raw]);
+    // Created twice (low->medium and low->ultra), notified ready twice, disposed twice (ultra->low and medium->low)
+    expect(gpu.create).toHaveBeenCalledTimes(2);
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(gpu.dispose).toHaveBeenCalledTimes(2);
+    expect(loseContext).toHaveBeenCalledTimes(2);
   });
 });

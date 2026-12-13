@@ -84,6 +84,10 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       image.onload = () => {
         if (!gpu) prepareFallbackArt();
         hero.ready = true;
+        // Paint one crisp frame immediately (even while Settings is open) so cycling Ultra never leaves the canvas blank.
+        if (heroes.every(({ hero: h }) => h.ready) && !reduce.matches) {
+          paintAt(lastTimeSec || performance.now() / 1000);
+        }
         schedule();
       };
       image.onerror = () => {
@@ -105,13 +109,9 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
 
     let frame = 0;
     let previous = -100;
-    const draw = (now: number) => {
-      frame = requestAnimationFrame(draw);
-      const stepMs = ultra ? (gpu ? 16 : 32) : 32;
-      if (now - previous < stepMs) return;
-      previous = now;
-      pitch += (target - pitch) * 0.14;
-      const time = now / 1000;
+    let lastTimeSec = 0;
+    const paintAt = (time: number) => {
+      lastTimeSec = time;
       g.clearRect(0, 0, VIRTUAL_EXTENT, VIRTUAL_EXTENT);
 
       const canvasScale = extent / VIRTUAL_EXTENT;
@@ -151,6 +151,15 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
     };
 
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      const stepMs = ultra ? (gpu ? 16 : 32) : 32;
+      if (now - previous < stepMs) return;
+      previous = now;
+      pitch += (target - pitch) * 0.14;
+      paintAt(now / 1000);
+    };
+
     // Keep the last painted frame behind a dialog. No layout reads per frame
     // and no ticker at all while offscreen, loading or using reduced motion.
     let blocked = true;
@@ -179,6 +188,9 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       if (Math.abs(next - extent) >= 64) {
         applyExtent(next);
         previous = -100;
+        if (heroes.every(({ hero }) => hero.ready) && !reduce.matches) {
+          paintAt(lastTimeSec || performance.now() / 1000);
+        }
       }
     };
     const resizeObserver =
@@ -199,6 +211,8 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       heroes.forEach(({ hero }) => {
         hero.image.onload = null;
         hero.image.onerror = null;
+        hero.art.width = 0;
+        hero.art.height = 0;
       });
       gpu?.dispose();
     };

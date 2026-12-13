@@ -89,8 +89,8 @@ export class UltraScene {
       }
     }
     ctx.save();
-    // This is a soft quarter-resolution alpha mask. Bicubic enlargement of
-    // both layers can cost more than drawing the detailed landscape itself.
+    // This is a soft quarter-resolution alpha mask. Bicubic enlargement costs
+    // far more than bilinear with no extra detail.
     ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(g.canvas, x / 4, y / 4, w / 4, h / 4, x, y, w, h);
     const id = engine.config.biome;
@@ -125,5 +125,20 @@ export class UltraScene {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  dispose() {
+    if (this.shadow) {
+      this.shadow.canvas.width = 0;
+      this.shadow.canvas.height = 0;
+      this.shadow = undefined;
+    }
+    if (this.silhouette) {
+      this.silhouette.canvas.width = 0;
+      this.silhouette.canvas.height = 0;
+      this.silhouette = undefined;
+    }
+    this.anchors.length = 0;
+    this.version = -1;
   }
 }
