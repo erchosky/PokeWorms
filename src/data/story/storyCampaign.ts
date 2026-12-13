@@ -15,6 +15,11 @@ import { CHAPTER_12_LEVELS } from './chapter12';
 import { CHAPTER_13_LEVELS } from './chapter13';
 import { CHAPTER_14_LEVELS } from './chapter14';
 import { CHAPTER_15_LEVELS } from './chapter15';
+import { CHAPTER_16_LEVELS } from './chapter16';
+import { CHAPTER_17_LEVELS } from './chapter17';
+import { CHAPTER_18_LEVELS } from './chapter18';
+import { CHAPTER_19_LEVELS } from './chapter19';
+import { CHAPTER_20_LEVELS } from './chapter20';
 import type {
   StoryBetDef,
   StoryBetId,
@@ -61,7 +66,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 2,
     title: 'La marea',
-    subtitle: 'Mareas y vendaval',
+    subtitle: 'Mareas sin socorrista y viento trol',
     biomeLabel: 'Islas Espuma',
     playable: true,
     steps: [{ level: '2-1' }, { level: '2-2' }, { fork: ['2-3A', '2-3B'] }, { level: '2-4' }, { level: '2-5' }],
@@ -71,7 +76,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 3,
     title: 'Erupción',
-    subtitle: 'Grietas que avisan y lava que sube',
+    subtitle: 'Grietas con aviso y caldera sin ITV',
     biomeLabel: 'Volcán Canela',
     playable: true,
     steps: [{ level: '3-1' }, { level: '3-2' }, { fork: ['3-3A', '3-3B'] }, { level: '3-4' }, { level: '3-5' }],
@@ -81,7 +86,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 4,
     title: 'Oscuridad',
-    subtitle: 'Solo ves lo que alumbras',
+    subtitle: 'Luz cortada por impago y okupas',
     biomeLabel: 'Torre Lavanda',
     playable: true,
     steps: [{ level: '4-1' }, { level: '4-2' }, { fork: ['4-3A', '4-3B'] }, { level: '4-4' }, { level: '4-5' }],
@@ -91,7 +96,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 5,
     title: 'Mecanismos',
-    subtitle: 'Palancas, ladrones y derrumbes',
+    subtitle: 'Palancas trucadas, robos y derrumbes',
     biomeLabel: 'Ruinas Viridian',
     playable: true,
     steps: [{ level: '5-1' }, { level: '5-2' }, { fork: ['5-3A', '5-3B'] }, { level: '5-4' }, { level: '5-5' }],
@@ -101,7 +106,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 6,
     title: 'Fin del juego',
-    subtitle: 'Cristales, bombas y Gloomworm en persona',
+    subtitle: 'Portales, petardos y Gloomworm al trapo',
     biomeLabel: 'Cueva Celeste',
     playable: true,
     steps: [{ level: '6-1' }, { level: '6-2' }, { fork: ['6-3A', '6-3B'] }, { level: '6-4' }, { level: '6-5' }],
@@ -111,7 +116,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 7,
     title: 'La huida',
-    subtitle: 'Gas tóxico que sube',
+    subtitle: 'Tufo tóxico y embargo de Hacienda',
     biomeLabel: 'Pradera Marchita',
     playable: true,
     steps: [{ level: '7-1' }, { level: '7-2' }, { fork: ['7-3A', '7-3B'] }, { level: '7-4' }, { level: '7-5' }],
@@ -121,7 +126,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 8,
     title: 'El archipiélago',
-    subtitle: 'Portales entre islas a la deriva',
+    subtitle: 'Portales, fardos e islas a la deriva',
     biomeLabel: 'Islas a la Deriva',
     playable: true,
     steps: [{ level: '8-1' }, { level: '8-2' }, { fork: ['8-3A', '8-3B'] }, { level: '8-4' }, { level: '8-5' }],
@@ -131,7 +136,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 9,
     title: 'Fuego y hielo',
-    subtitle: 'Bombas, grietas y puentes de hielo',
+    subtitle: 'Volcán helado, grietas y Correos Exprés',
     biomeLabel: 'Volcán Helado',
     playable: true,
     steps: [{ level: '9-1' }, { level: '9-2' }, { fork: ['9-3A', '9-3B'] }, { level: '9-4' }, { level: '9-5' }],
@@ -141,7 +146,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 10,
     title: 'El Coleccionista',
-    subtitle: 'Todas las reglas a la vez',
+    subtitle: 'Vitrinas PSA 10 y todas las trampas',
     biomeLabel: 'Cumbre del Tablero',
     playable: true,
     steps: [{ level: '10-1' }, { level: '10-2' }, { fork: ['10-3A', '10-3B'] }, { level: '10-4' }, { level: '10-5' }],
@@ -151,7 +156,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 11,
     title: 'Sin peso',
-    subtitle: 'Gusanos casi ingrávidos',
+    subtitle: 'Gravedad de chiste y vuelos a Cuenca',
     biomeLabel: 'Fragmento Ingrávido',
     playable: true,
     steps: [{ level: '11-1' }, { level: '11-2' }, { fork: ['11-3A', '11-3B'] }, { level: '11-4' }, { level: '11-5' }],
@@ -161,7 +166,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 12,
     title: 'Error de lectura',
-    subtitle: 'Glitch y ruleta de armas',
+    subtitle: 'Lagazos del SEPE y tragaperras de armas',
     biomeLabel: 'Fragmento Glitch',
     playable: true,
     steps: [{ level: '12-1' }, { level: '12-2' }, { fork: ['12-3A', '12-3B'] }, { level: '12-4' }, { level: '12-5' }],
@@ -171,7 +176,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 13,
     title: 'Asedio',
-    subtitle: 'Torretas y manantiales',
+    subtitle: 'Torretas-radar de la DGT y spa público',
     biomeLabel: 'Fragmento Fortaleza',
     playable: true,
     steps: [{ level: '13-1' }, { level: '13-2' }, { fork: ['13-3A', '13-3B'] }, { level: '13-4' }, { level: '13-5' }],
@@ -181,7 +186,7 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 14,
     title: 'Desmoronamiento',
-    subtitle: 'Los bordes caen cada ronda',
+    subtitle: 'Edificio sin ITE cayéndose por los lados',
     biomeLabel: 'Fragmento que se Deshace',
     playable: true,
     steps: [{ level: '14-1' }, { level: '14-2' }, { fork: ['14-3A', '14-3B'] }, { level: '14-4' }, { level: '14-5' }],
@@ -191,17 +196,67 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
   {
     id: 15,
     title: 'Planos',
-    subtitle: 'Todas las reglas nuevas a la vez',
+    subtitle: 'Sobrecoste de obra y cierre definitivo',
     biomeLabel: 'Taller de la Arquitecta',
     playable: true,
     steps: [{ level: '15-1' }, { level: '15-2' }, { fork: ['15-3A', '15-3B'] }, { level: '15-4' }, { level: '15-5' }],
     startingRoster: STARTERS,
     rosterCap: 6,
   },
+  {
+    id: 16,
+    title: 'Audiciones',
+    subtitle: 'Telebasura en directo y aplausómetro',
+    biomeLabel: 'Plató de Audiciones',
+    playable: true,
+    steps: [{ level: '16-1' }, { level: '16-2' }, { fork: ['16-3A', '16-3B'] }, { level: '16-4' }, { level: '16-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 17,
+    title: 'La Gran Carrera',
+    subtitle: 'Grand Prix sin antidoping ni freno',
+    biomeLabel: 'Circuito del Plató',
+    playable: true,
+    steps: [{ level: '17-1' }, { level: '17-2' }, { fork: ['17-3A', '17-3B'] }, { level: '17-4' }, { level: '17-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 18,
+    title: 'Uno contra uno',
+    subtitle: 'Duelos de madrugada y equipo contado',
+    biomeLabel: 'Plató de Duelos',
+    playable: true,
+    steps: [{ level: '18-1' }, { level: '18-2' }, { fork: ['18-3A', '18-3B'] }, { level: '18-4' }, { level: '18-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 19,
+    title: 'En directo',
+    subtitle: 'Focos nerviosos, sponsors turbios y humo',
+    biomeLabel: 'Plató de Prime Time',
+    playable: true,
+    steps: [{ level: '19-1' }, { level: '19-2' }, { fork: ['19-3A', '19-3B'] }, { level: '19-4' }, { level: '19-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
+  {
+    id: 20,
+    title: 'La Gran Final',
+    subtitle: 'Camerino VIP, guionazos y cierre de gala',
+    biomeLabel: 'Gran Final del Plató',
+    playable: true,
+    steps: [{ level: '20-1' }, { level: '20-2' }, { fork: ['20-3A', '20-3B'] }, { level: '20-4' }, { level: '20-5' }],
+    startingRoster: STARTERS,
+    rosterCap: 6,
+  },
 ];
 
 /** Last chapter of the story: beating its boss breaks the board. */
-export const FINAL_CHAPTER = 15;
+export const FINAL_CHAPTER = 20;
 
 const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_1_LEVELS,
@@ -219,6 +274,11 @@ const ALL_LEVELS: readonly StoryLevelDef[] = [
   ...CHAPTER_13_LEVELS,
   ...CHAPTER_14_LEVELS,
   ...CHAPTER_15_LEVELS,
+  ...CHAPTER_16_LEVELS,
+  ...CHAPTER_17_LEVELS,
+  ...CHAPTER_18_LEVELS,
+  ...CHAPTER_19_LEVELS,
+  ...CHAPTER_20_LEVELS,
 ];
 
 const LEVELS = new Map<StoryLevelId, StoryLevelDef>(ALL_LEVELS.map((l) => [l.id, l]));
@@ -261,7 +321,7 @@ export const WOUNDED_HP_FRAC = 0.35;
 
 export function availableBets(level: StoryLevelDef, roster: readonly StoryRosterMember[]): StoryBetDef[] {
   return STORY_BETS.filter((b) => {
-    if (b.id === 'one_less') return roster.length >= 2;
+    if (b.id === 'one_less') return roster.length >= 2 && !level.squadLimit;
     if (b.id === 'thick_shell') return Boolean(level.enemies);
     // Puzzle levels lock the wind on purpose: no "wild wind" bet there
     if (b.id === 'wild_wind') return level.initialWind === undefined;
@@ -290,7 +350,8 @@ export function buildStoryMatchConfig(
   const level = getStoryLevel(levelId);
   const allowed = new Set(availableBets(level, roster).map((b) => b.id));
   const activeBets = bets.filter((b) => allowed.has(b));
-  const squad = activeBets.includes('one_less') ? roster.slice(0, -1) : [...roster];
+  // Duels: only the first worms of the roster take part
+  const squad = (activeBets.includes('one_less') ? roster.slice(0, -1) : [...roster]).slice(0, level.squadLimit ?? roster.length);
 
   const playerTeam: TeamConfig = {
     id: STORY_PLAYER_TEAM_ID,

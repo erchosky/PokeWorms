@@ -62,3 +62,20 @@ Decisiones:
 - Ajustes tras simular CPU contra CPU: los enemigos de cada nivel tienen un arsenal temático limitado, hay crestas que frenan empujones en el lado del jugador, el jefe es pesado y Gloomworm lo saca del agua con penalización (salvo que su zona esté inundada), y desde la ronda 14 el agua sube para que ningún nivel se atasque.
 
 Verificación: 24 pruebas nuevas (`tests/storyMode.test.ts`) y la suite completa en verde. Lint, comprobación del servidor y compilación limpios. 1-1 jugado de principio a fin en el navegador a 1280×720 con carga y disparo por teclado. Pendiente: vista horizontal de móvil (740×360) y jugar 1-2 a 1-5 en el navegador.
+
+## Modo historia · auditoría de los capítulos 1 a 20 · 13 de diciembre, tarde
+
+Petición: auditar y depurar los capítulos. Skills leídas: threejs-game-director (develop-web-game no se usó). Nueva prueba `tests/storyAudit.test.ts`: datos y referencias de los 100 niveles, colocación sobre terreno seco y regresiones de cada fallo. Simulación CPU contra CPU de los 100 niveles con tres semillas, con el jugador abriendo la partida.
+
+Fallos corregidos:
+
+- La estrella «recoge todas las cajas» contaba las cajas trampa: era imposible en 6-3B, 8-2 y 19-3B.
+- Un enemigo empujado o caminando sobre una caja del objetivo se la quedaba y el nivel se perdía al momento con «la marea se ha llevado las cajas» (8-2 en la ronda 1). Las cajas del objetivo y las armas robadas solo las recogen tus gusanos, y la IA enemiga ya no va a por ellas.
+- En los puzles sin reloj, llegar a la bandera a pie no terminaba el nivel: el turno solo se cerraba disparando. Eso hacía imposibles las estrellas de 0 disparos (9-3B, 10-3B, 17-3B) y podía bloquear la partida sin armas que cerraran el turno. Ahora el nivel se resuelve en cuanto se cumplen los objetivos durante el turno.
+- Rescate del jefe: la comprobación de terreno seco tenía el signo al revés y lo dejaba en el fondo del mar. En 11-5 un disparo que destruía su plataforma lo «rescataba» cinco veces seguidas hasta matarlo. Ahora vuelve a su casa (respetando `fromY`), a sus saltos o al suelo seco más cercano. Los saltos, reubicaciones y marcas respetan las plataformas flotantes, y los intercambios conservan el piso de cada gusano.
+- El HUD mostraba un número congelado en vez de ∞ en los puzles sin reloj.
+- El texto de la estrella de 0 o 1 disparos («Usa 0 disparos o menos»).
+
+Sin cambios de diseño: el protegido de 9-3A aparece pegado al resto del equipo (20 px) y una explosión lo alcanza junto a ellos. Queda como decisión de diseño.
+
+No verificado: los 18 puzles 3B no los puede jugar la CPU (no dispara sin enemigos). Están cubiertos por los datos, la munición y las pruebas de bandera de 3-3B y 9-3B, pero no se han resuelto de principio a fin.

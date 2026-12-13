@@ -19,7 +19,13 @@ const DEFEAT_TAUNTS = [
   'Si esto lo ve el Profesor Oak te cambia por un Magikarp cojo y aún sale ganando.',
 ];
 
-/** Result of a story level: stars, Gloomworm's line, rewards and an instant retry. */
+const ALLY_DEFEAT_TAUNTS = [
+  '¡Joder, tronco, que ahora voy en tu equipo y me haces pasar esta vergüenza! Dale a reintentar.',
+  '¡OH DIOS MÍO, NOS HAN REVENTADO EL EQUIPO! Venga, levántate que no hemos cobrado el finiquito.',
+  'Menudo cuadro acabamos de montar. Si esto lo ve mi ex-jefe se mea de risa, vamos otra vez.',
+  'Ni con mi asesoría sindical de élite pasas esto a la primera. Venga, respira y vuelve a tirar.',
+  'Nos han dado la del pulpo, colega. Píllate un ibuprofeno y dale a reintentar antes de que enfríe.',
+];
 export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId) => void }) {
   const view = useGameStore((s) => s.storyResult);
   const streak = useGameStore((s) => (view ? s.storyProgress.defeatStreak[view.result.levelId] ?? 0 : 0));
@@ -39,7 +45,8 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
   const joined = view.asRunStep
     ? result.playerWorms.filter((w) => w.joinsRoster && w.freed && w.alive)
     : [];
-  const gloom = won ? level.outro : DEFEAT_TAUNTS[(streak - 1 + DEFEAT_TAUNTS.length) % DEFEAT_TAUNTS.length];
+  const taunts = level.chapter >= 7 ? ALLY_DEFEAT_TAUNTS : DEFEAT_TAUNTS;
+  const gloom = won ? level.outro : taunts[(streak - 1 + taunts.length) % taunts.length];
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-3 bg-black/70 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="story-result-title">
@@ -97,8 +104,8 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
         {view.chapterFinished && (
           <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
             {level.chapter >= FINAL_CHAPTER
-              ? '¡Fin de la historia! Sin dueño y sin arquitecta, el tablero no se volverá a montar jamás. Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
-              : `¡Capítulo ${level.chapter} ventilado! ${level.boss?.name ?? 'El guardián'} se une a tu banda para ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.`}
+              ? '¡FIN DE TEMPORADA! Programa cancelado, tablero demolido y todos los jefes en tu banda. ¡Por fin vacaciones pagadas en Benidorm! Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
+              : `¡Capítulo ${level.chapter} ventilado! ${level.boss?.name ?? 'El guardián'} se pasa a tu banda para ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.`}
           </p>
         )}
 

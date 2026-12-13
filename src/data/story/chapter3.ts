@@ -15,8 +15,8 @@ export const LEVEL_3_1: StoryLevelDef = {
   id: '3-1',
   chapter: 3,
   code: '3-1',
-  title: 'Grietas',
-  tagline: 'Las grietas brillan una ronda antes de estallar. Atrae a los rivales hacia ellas.',
+  title: 'Grietas sin garantía',
+  tagline: 'Suelo radiante ilegal a 48 grados: las grietas brillan una ronda antes de reventarte las suelas.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'day',
   weather: 'sun',
@@ -35,55 +35,58 @@ export const LEVEL_3_1: StoryLevelDef = {
   },
   playerSpawns: [300, 400, 500, 240, 560],
   enemies: {
-    name: 'Brasas',
+    name: 'Banda del Brasero',
     color: '#EA580C',
     controller: 'ai_lv2',
     ammo: FIRE_GANG,
     members: [
-      { skinId: 'corvikworm', name: 'Corvikworm', x: 1700 },
-      { skinId: 'typhworm', name: 'Typhworm', x: 1880 },
-      { skinId: 'arcaworm', name: 'Arcaworm', x: 2040 },
+      { skinId: 'corvikworm', name: 'Corvik el Taxista', x: 1700 },
+      { skinId: 'typhworm', name: 'Typh el Pirómano', x: 1880 },
+      { skinId: 'arcaworm', name: 'Arca el Jubilao', x: 2040 },
     ],
   },
   objectives: [{ kind: 'eliminate' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Bienvenido a mi volcán. El suelo está calentito. Ya verás por qué.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Bienvenidos al Volcán Canela. Hace más calor que en Sevilla en agosto a las tres, y la caldera no pasa Industria.' }] },
     {
       trigger: { round: 2 },
       actions: [
         { kind: 'eruptions', count: 3, radius: 55, damage: 28, style: 'lava', nearPlayer: false },
         { kind: 'banner', text: '¡GRIETAS! ESTALLAN AL FINAL DE LA RONDA', color: LAVA },
-        { kind: 'say', text: 'Esas grietas brillantes estallan al final de cada ronda. Empuja a mis chicos encima. O pisa una tú.' },
+        { kind: 'say', text: 'Esas grietas brillantes revientan al acabar la ronda. Empuja a mis chavales encima… o quédate tú haciendo el churro.' },
       ],
     },
     {
       trigger: { round: 4 },
       actions: [
         { kind: 'eruptions', count: 2, radius: 60, damage: 30, style: 'lava', nearPlayer: true },
-        { kind: 'say', text: 'Vaya, una grieta justo bajo tus pies. Qué casualidad más casual.' },
+        { kind: 'say', text: '¡Qué mala pata, justo te sale una grieta debajo de las chanclas! A ver si corres o hueles a panceta.' },
       ],
     },
     {
       trigger: { round: 6 },
       actions: [
         { kind: 'eruptions', count: 4, radius: 55, damage: 28, style: 'lava', nearPlayer: false },
-        { kind: 'say', text: 'Más grietas. El volcán está de buen humor. Yo no.' },
+        { kind: 'say', text: 'Más grietas por la patilla. El volcán está cachondo perdío y yo ya empiezo a estar hasta los cojones de vosotros.' },
       ],
     },
   ],
   stars: [{ kind: 'eruption_kos', count: 1 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['El volcán avisa: las grietas brillan una ronda antes de reventar.', 'Úsalas. O que te usen ellas.'],
-  hint: 'Las grietas marcadas estallan al final de la ronda (después del turno rival). Muévete fuera y empuja a los enemigos hacia ellas.',
-  outro: 'Has bailado sobre mis grietas. Te odio un poquito más.',
+  intro: [
+    'Se acabó el buen rollo playero. Esto es Volcán Canela: calefacción geotérmica ilegal, sobrecoste térmico y cero extintores.',
+    'Las grietas brillan una ronda antes de explotar. Manda a mis brasas encima o acaba más churruscao que una paella de guiri.',
+  ],
+  hint: 'Las grietas estallan al final de la ronda (justo tras el turno rival). Saca a tus gusanos de la marca y empuja a los enemigos hacia ella.',
+  outro: 'Encima bailáis sobre las grietas como si estuvierais en una verbena. Me estáis hinchando las narices de verdad.',
 };
 
 export const LEVEL_3_2: StoryLevelDef = {
   id: '3-2',
   chapter: 3,
   code: '3-2',
-  title: 'Ladera arriba',
-  tagline: 'La lava sube rápido. Llega a la cumbre con al menos dos gusanos.',
+  title: 'Ladera a todo gas',
+  tagline: 'La lava sube más rápido que el precio del aceite. Mete al menos dos gusanos en la cumbre.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 320202,
@@ -105,13 +108,13 @@ export const LEVEL_3_2: StoryLevelDef = {
   },
   playerSpawns: [250, 330, 410, 180, 480],
   enemies: {
-    name: 'Guardianes del Cráter',
+    name: 'Porteros del Cráter',
     color: '#C2410C',
     controller: 'ai_lv2',
     ammo: { flamethrower: Infinity, seed_bomb: Infinity, iron_tail: Infinity, hydro_pump: 2 },
     members: [
-      { skinId: 'chandelworm', name: 'Chandelworm', x: 1100 },
-      { skinId: 'arcaworm', name: 'Arcaworm', x: 1620 },
+      { skinId: 'chandelworm', name: 'Chandel de Ikea', x: 1100 },
+      { skinId: 'arcaworm', name: 'Arca el Dinamita', x: 1620 },
     ],
   },
   props: [{ id: 'cumbre', kind: 'flag', x: 1950, label: 'Cumbre' }],
@@ -122,7 +125,7 @@ export const LEVEL_3_2: StoryLevelDef = {
       actions: [
         { kind: 'water_rise', perRound: 34, maxLevel: 300 },
         { kind: 'banner', text: '¡LA LAVA SUBE!', color: LAVA },
-        { kind: 'say', text: 'Sube la lava. Tú también, si quieres vivir. La cumbre está arriba del todo.' },
+        { kind: 'say', text: '¡Corre, que sube la lava y no hay ascensor! Llega a la cumbre antes de quedar como un torrezno de Soria.' },
       ],
     },
     {
@@ -130,23 +133,26 @@ export const LEVEL_3_2: StoryLevelDef = {
       actions: [
         { kind: 'collapse', points: [{ x: 1300, y: 590, r: 48 }, { x: 1365, y: 560, r: 48 }], damage: 14 },
         { kind: 'banner', text: '¡EL CAMINO SE DERRUMBARÁ AL FINAL DE LA RONDA!', color: DANGER },
-        { kind: 'say', text: 'El camino fácil se derrumba al final de la ronda. Las repisas de arriba siguen ahí. De nada.' },
+        { kind: 'say', text: 'Esa cuesta la asfaltó mi cuñao con presupuesto inflado: se derrumba al final de la ronda. Tira por las repisas de arriba.' },
       ],
     },
   ],
   stars: [{ kind: 'all_reach' }, { kind: 'win_by_round', round: 7 }],
   reward: 'none',
-  intro: ['Una carrera. Tú contra la lava. Y mis guardianes en medio.', 'Basta con que dos lleguen a la cumbre. Los demás… que corran.'],
-  hint: 'No te pares a pelear: avanza con cada gusano en su turno. Cuando caiga el camino, usa las repisas de arriba con el Látigo Cepa o una Viga.',
-  outro: 'Cumbre conquistada. La lava se queda con las ganas. Y yo también.',
+  intro: [
+    'Carrera cuesta arriba contra la lava. Más agobio que correr al último Cercanías de Renfe sabiendo que no pasa otro hasta las seis.',
+    'Con que dos lleguen a la cumbre os doy el pase. Los demás que se queden de recuerdo en la ceniza.',
+  ],
+  hint: 'Pasa de pelearte en la cuesta y sube con cada gusano en su turno. Cuando caiga el camino en la ronda 3, cruza por las repisas de arriba con Látigo Cepa o Vigas.',
+  outro: 'Dos arriba y sin chamuscarse el culo. Vale, ya paso de jugar legal: en la siguiente os confisco hasta el mechero.',
 };
 
 export const LEVEL_3_3A: StoryLevelDef = {
   id: '3-3A',
   chapter: 3,
   code: '3-3A',
-  title: 'Sin fuego',
-  tagline: 'Gloomworm te confisca el Fuego. Los rivales son todos de Fuego.',
+  title: 'Confiscación de Fuego',
+  tagline: 'Gloomworm te requisa el Fuego por decreto y arma a sus pirómanos hasta los dientes. Juego sucio sin disimulo.',
   branch: 'hard',
   biome: 'cinnabar_volcano',
   timeOfDay: 'day',
@@ -167,41 +173,44 @@ export const LEVEL_3_3A: StoryLevelDef = {
   playerSpawns: [320, 410, 500, 240, 580],
   playerBanned: ['flamethrower', 'sunny_day'],
   enemies: {
-    name: 'Hermandad Ígnea',
+    name: 'Cofradía de la Brasa',
     color: '#DC2626',
     controller: 'ai_lv3',
     ammo: { flamethrower: Infinity, iron_tail: Infinity, rolling_voltorb: 1, sunny_day: 1 },
     members: [
-      { skinId: 'arcaworm', name: 'Arcaworm', x: 1700 },
-      { skinId: 'typhworm', name: 'Typhworm', x: 1880 },
-      { skinId: 'chandelworm', name: 'Chandelworm', x: 2060 },
+      { skinId: 'arcaworm', name: 'Arca el Chispas', x: 1700 },
+      { skinId: 'typhworm', name: 'Typh el Mordor', x: 1880 },
+      { skinId: 'chandelworm', name: 'Chandel el Mueble', x: 2060 },
     ],
   },
   objectives: [{ kind: 'eliminate' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Te he confiscado el Fuego. Aquí solo quema lo mío. El Agua, en cambio… úsala bien.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Nuevo impuesto al sol y tasa térmica de mis cojones: Fuego confiscado pa vosotros. Mis chicos sí queman, que pa eso mando yo.' }] },
     {
       trigger: { round: 3 },
       actions: [
         { kind: 'give_enemy', weapon: 'super_pokeball', count: 1 },
         { kind: 'banner', text: '¡GLOOMWORM LES DA UNA SÚPER POKÉBALL!', color: DANGER },
-        { kind: 'say', text: 'Te devuelvo un arma… a ellos. Una Súper Pokéball. Sepárate de tus amigos.' },
+        { kind: 'say', text: '¿Qué pasa, no te mola el arbitraje? Pues toma, les regalo una Súper Pokéball a ellos. ¡Hala, a llorar al VAR!' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 9 }],
-  reward: { item: 'life_orb', label: 'Vidasfera para tu equipo (+daño, cuesta vida)' },
-  intro: ['Sala sin Fuego. Para ti, claro. Ellos lo tienen todo.', 'Agua, Roca y paciencia. Lo demás te lo he guardado yo.'],
-  hint: 'La Hidrobomba y las armas de Agua son súper eficaces contra todos. No os agrupéis a partir de la ronda 3: la Súper Pokéball tiene mucho radio.',
-  outro: 'Sin fuego y aun así. Te regalo una Vidasfera. Que te queme por dentro.',
+  reward: { item: 'life_orb', label: 'Vidasfera de estraperlo (+daño, cuesta vida)' },
+  intro: [
+    'Se acabó fingir imparcialidad: os he confiscado el Fuego en la entrada porque me sale de las narices. Ellos sí tienen barra libre.',
+    'Apañaos con Agua, Roca y paciencia. Si no os gusta mi reglamento, poned una hoja de reclamaciones en la lava.',
+  ],
+  hint: 'La Hidrobomba y cualquier ataque de Agua funden a toda la banda rival. A partir de la ronda 3 sepárate: su Súper Pokéball revienta un área enorme.',
+  outro: '¿Incluso haciendo trampas a cara descubierta me ganáis? Toma esta Vidasfera, ojalá te dé ardores de estómago.',
 };
 
 export const LEVEL_3_3B: StoryLevelDef = {
   id: '3-3B',
   chapter: 3,
   code: '3-3B',
-  title: 'Fuente termal',
-  tagline: 'Unas termas bajo tierra. Llega cavando, sin enemigos y con pocas herramientas.',
+  title: 'Termas clandestinas',
+  tagline: 'Un spa pirata bajo la roca sin permiso de Sanidad. Cava hasta dentro sin enemigos y con herramientas justitas.',
   branch: 'easy',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
@@ -230,21 +239,24 @@ export const LEVEL_3_3B: StoryLevelDef = {
   props: [{ id: 'termas', kind: 'flag', x: 1600, fromY: 770, label: 'Termas' }],
   objectives: [{ kind: 'reach_flag', count: 1 }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Las termas curan… si llegas. Están bajo tierra. Cava, gusano, cava.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Unas termas ilegales bajo la lava que curan hasta las agujetas. Si quieres bañarte gratis, pilla la pala y cava, obrero.' }] },
   ],
   stars: [{ kind: 'max_shots', shots: 2 }, { kind: 'win_by_round', round: 3 }],
   reward: 'heal_team',
-  intro: ['Un rincón tranquilo de mi volcán. Unas termas escondidas bajo la roca.', 'Tienes dos excavaciones, dos vigas y dos látigos. Y cinco rondas.'],
-  hint: 'Camina hasta encima de la cueva (a la derecha de la roca dura) y usa Excavar hacia abajo: caes justo en las termas.',
-  outro: 'Las termas curan a tu equipo. Disfruta del vapor. Es lo último bueno que verás.',
+  intro: [
+    'Mi spa subterráneo secreto, montado sin licencia sanitaria ni depuradora. Tranquilo, aquí abajo no te dispara ni el Tato.',
+    'Tienes dos excavaciones, dos vigas, dos látigos y cinco rondas. Saca al peón de obras de la M-30 que llevas dentro.',
+  ],
+  hint: 'Camina hasta colocarte justo encima de la cueva (a la derecha de la roca dura) y usa Excavar hacia abajo: caes de cabeza en las termas.',
+  outro: 'Hala, ya vais limpitos y con olor a azufre. Disfrutad del spa, que en la forja os espera una caldera a punto de reventar.',
 };
 
 export const LEVEL_3_4: StoryLevelDef = {
   id: '3-4',
   chapter: 3,
   code: '3-4',
-  title: 'La forja',
-  tagline: 'Tres fuelles alimentan la forja. Si siguen en pie en la ronda 5, todo estalla.',
+  title: 'La forja sin ITV',
+  tagline: 'Tres fuelles alimentan una caldera ilegal. Si siguen en pie en la ronda 5, vuela todo el taller por los aires.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 340505,
@@ -261,14 +273,14 @@ export const LEVEL_3_4: StoryLevelDef = {
   },
   playerSpawns: [320, 410, 500, 240, 580],
   enemies: {
-    name: 'Herreros',
+    name: 'Herreros en Negro',
     color: '#B45309',
     controller: 'ai_lv3',
     ammo: FIRE_GANG,
     members: [
-      { skinId: 'arcaworm', name: 'Herrero Arcaworm', x: 1600 },
-      { skinId: 'corvikworm', name: 'Herrero Corvikworm', x: 1850 },
-      { skinId: 'typhworm', name: 'Herrero Typhworm', x: 2100 },
+      { skinId: 'arcaworm', name: 'Arca el Martillo', x: 1600 },
+      { skinId: 'corvikworm', name: 'Corvik el Chapa', x: 1850 },
+      { skinId: 'typhworm', name: 'Typh el Soplete', x: 2100 },
     ],
   },
   props: [
@@ -278,13 +290,13 @@ export const LEVEL_3_4: StoryLevelDef = {
   ],
   objectives: [{ kind: 'eliminate' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Tres fuelles alimentan mi forja. Si siguen en pie en la ronda 5, todo estalla. Todo. Incluidos los míos.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Tres fuelles sin pasar la inspección de Industria. Como sigan vivos en la ronda 5, revienta la caldera y volamos todos.' }] },
     {
       trigger: { round: 4 },
       onlyIfAlive: 'bellows',
       actions: [
         { kind: 'banner', text: '¡LA FORJA ESTALLARÁ AL FINAL DE LA RONDA 5!', color: DANGER },
-        { kind: 'say', text: 'Tic, tac. La forja se calienta.' },
+        { kind: 'say', text: 'Tic, tac… huele a butano y cero prevención de riesgos laborales. En una ronda esto parece una mascletà.' },
       ],
     },
     {
@@ -293,7 +305,7 @@ export const LEVEL_3_4: StoryLevelDef = {
       actions: [
         { kind: 'damage_all', amount: 30, text: 'Forja' },
         { kind: 'banner', text: '¡LA FORJA ESTALLA AL FINAL DE ESTA RONDA!', color: DANGER },
-        { kind: 'say', text: 'Te avisé. La forja revienta al final de la ronda. Para todos.' },
+        { kind: 'say', text: '¡A TOMAR VIENTO LA CALDERA! Al acabar la ronda nos comemos todos un pepinazo. Me da igual, los míos van sin seguro.' },
       ],
     },
     {
@@ -301,15 +313,18 @@ export const LEVEL_3_4: StoryLevelDef = {
       onlyIfAlive: 'bellows',
       actions: [
         { kind: 'damage_all', amount: 30, text: 'Forja' },
-        { kind: 'say', text: 'Otra vez. Me encanta ese sonido.' },
+        { kind: 'say', text: '¡Otro petardazo! Qué maravilla de horno industrial de segunda mano.' },
       ],
     },
   ],
   stars: [{ kind: 'props_before_round', prop: 'bellows', round: 4 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['Bienvenido a mi forja. Hace calor, hay martillos y una bomba de relojería.', 'Revienta los fuelles o reza para que tus gusanos aguanten el estallido.'],
-  hint: 'Los fuelles aguantan un par de golpes. Rómpelos antes de la ronda 5: el estallido quita 30 de vida a todos, también a ti.',
-  outro: 'Sin fuelles no hay forja. Sin forja no hay espadas. Sin espadas… me aburro.',
+  intro: [
+    'Mi taller metalúrgico clandestino: cero cascos, cero inspección de trabajo y una caldera a punto de mandar el volcán a Marte.',
+    'Peta los tres fuelles antes de la ronda 5 o reza para que tus gusanos aguanten la explosión general.',
+  ],
+  hint: 'Cada fuelle aguanta un par de golpes. Rómpelos antes de la ronda 5: el estallido quita 30 de vida a todo bicho viviente, incluidos los tuyos.',
+  outro: 'Me habéis reventado el taller entero. A ver qué le contáis ahora al bestia que lleva el cinturón de campeón aquí al lado.',
 };
 
 export const LEVEL_3_5: StoryLevelDef = {
@@ -317,7 +332,7 @@ export const LEVEL_3_5: StoryLevelDef = {
   chapter: 3,
   code: '3-5',
   title: 'El Herrero de Magma',
-  tagline: 'Armadura de magma que solo agrieta el Agua. Después, lluvia de erupciones.',
+  tagline: 'Pressing Catch sin árbitro, cinturón lanzallamas ilegal y armadura de magma que solo agrieta el Agua.',
   biome: 'cinnabar_volcano',
   timeOfDay: 'night',
   seed: 350606,
@@ -334,14 +349,14 @@ export const LEVEL_3_5: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540],
   enemies: {
-    name: 'Herrero de Magma',
+    name: 'El Herrero de Magma',
     color: '#9A3412',
     controller: 'ai_lv3',
     ammo: { flamethrower: Infinity, iron_tail: Infinity, rolling_voltorb: 2, sunny_day: 2 },
     members: [
-      { skinId: 'incineworm', name: 'Herrero', x: 1900, hpMul: 2.4, boss: true },
-      { skinId: 'chandelworm', name: 'Aprendiz', x: 1700, hpMul: 0.6 },
-      { skinId: 'arcaworm', name: 'Aprendiz', x: 2080, hpMul: 0.6 },
+      { skinId: 'incineworm', name: 'Incineworm', x: 1900, hpMul: 2.4, boss: true },
+      { skinId: 'chandelworm', name: 'Chandel Becario', x: 1700, hpMul: 0.6 },
+      { skinId: 'arcaworm', name: 'Arca Becario', x: 2080, hpMul: 0.6 },
     ],
   },
   boss: {
@@ -354,12 +369,12 @@ export const LEVEL_3_5: StoryLevelDef = {
   },
   objectives: [{ kind: 'defeat_boss' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Mi herrero lleva armadura de magma. Solo el Agua la agrieta. ¿Te queda Hidrobomba?' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: '¡En la esquina roja, con silla plegable ardiendo y cinturón lanzallamas ilegal: el Herrero! Solo el Agua raja su armadura.' }] },
     {
       trigger: { armorBroken: true },
       actions: [
         { kind: 'banner', text: '¡ARMADURA ROTA!', color: '#7DD3FC' },
-        { kind: 'say', text: '¡Mi armadura! ¡Era de edición limitada!' },
+        { kind: 'say', text: '¡Cagontó, le habéis roto la armadura de coleccionista! ¡Ahora va a repartir sillazos a pecho descubierto!' },
       ],
     },
     {
@@ -367,7 +382,7 @@ export const LEVEL_3_5: StoryLevelDef = {
       actions: [
         { kind: 'eruptions', count: 3, radius: 60, damage: 26, style: 'lava', nearPlayer: true },
         { kind: 'banner', text: '¡LLUVIA DE ERUPCIONES!', color: LAVA },
-        { kind: 'say', text: 'El volcán está de mi parte. Grietas bajo tus pies, cada ronda.' },
+        { kind: 'say', text: '¡Sin árbitro y sin reglas, como el Pressing Catch de los 90! Grietas de lava bajo tus pies en cada ronda.' },
       ],
     },
     {
@@ -376,15 +391,18 @@ export const LEVEL_3_5: StoryLevelDef = {
         { kind: 'water_rise', perRound: 30, maxLevel: 520 },
         { kind: 'collapse', points: [{ x: 330, y: 590, r: 60 }, { x: 2060, y: 570, r: 60 }], damage: 10 },
         { kind: 'banner', text: '¡EL SUELO SE FUNDE!', color: DANGER },
-        { kind: 'say', text: 'Que suba la lava y se fundan los bordes. Al centro, todos juntitos.' },
+        { kind: 'say', text: '¡Al ring del centro, cobardes! Fundo los bordes, subo la lava y que salga vivo el más animal.' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 12 }],
   reward: 'recruit_boss',
-  intro: ['El Herrero forja mis jaulas. Y no le gustan las visitas.', 'Su armadura de magma solo cede al Agua. Guarda la Hidrobomba para él.'],
-  hint: 'Mientras tenga armadura, solo el Agua cuenta (la barra azul). Después, aléjate de las grietas marcadas y remátalo antes de que la lava llegue al centro.',
-  outro: 'El Herrero tira el martillo y se une a ti. ¿Qué os dan, galletas? Nos vemos en la torre.',
+  intro: [
+    'El Herrero forja mis jaulas a martillazos y en sus ratos libres destroza el competitivo con un sillazo en llamas.',
+    'Su coraza de magma se ríe de todo menos del Agua. Guarda la Hidrobomba si no quieres acabar haciendo el ridículo en la lona.',
+  ],
+  hint: 'Mientras tenga la barra azul de armadura, solo el Agua le hace mella. Cuando salte, esquiva las grietas marcadas y remátalo antes de que la lava cierre el ring.',
+  outro: '¿¡También se pasa a tu bando el del cinturón!? ¡Pero si le prometí salir en la tele! Venga, nos vemos a oscuras en Torre Lavanda.',
 };
 
 export const CHAPTER_3_LEVELS: readonly StoryLevelDef[] = [LEVEL_3_1, LEVEL_3_2, LEVEL_3_3A, LEVEL_3_3B, LEVEL_3_4, LEVEL_3_5];

@@ -14,8 +14,8 @@ export const LEVEL_6_1: StoryLevelDef = {
   id: '6-1',
   chapter: 6,
   code: '6-1',
-  title: 'Ecos',
-  tagline: 'Marea y viento anunciado a la vez. Dos botiquines… y dos cajas trampa iguales.',
+  title: 'Ecos del chiringuito',
+  tagline: 'Marea y viento trucado a la vez en la guarida de Gloomworm. Cuatro cajas en la arena: dos curan y dos te vuelan los piños.',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
   seed: 610101,
@@ -30,14 +30,14 @@ export const LEVEL_6_1: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 220, 540, 600],
   enemies: {
-    name: 'Leales de Gloomworm',
+    name: 'Pelotas de Gloomworm',
     color: '#0E7490',
     controller: 'ai_lv3',
     ammo: LOYALS,
     members: [
-      { skinId: 'alakaworm', name: 'Leal Alakaworm', x: 1700 },
-      { skinId: 'metaworm', name: 'Leal Metaworm', x: 1880 },
-      { skinId: 'zapworm', name: 'Leal Zapworm', x: 2060 },
+      { skinId: 'alakaworm', name: 'Alaka el Pelota', x: 1700 },
+      { skinId: 'metaworm', name: 'Meta el Enchufao', x: 1880 },
+      { skinId: 'zapworm', name: 'Zap el Cobrador', x: 2060 },
     ],
   },
   crates: [
@@ -53,24 +53,27 @@ export const LEVEL_6_1: StoryLevelDef = {
       actions: [
         { kind: 'tide', amplitude: 60 },
         { kind: 'wind_cycle', values: [60, -80, 40, -60], lieAtRound: 5 },
-        { kind: 'say', text: 'Mi cueva. Aquí resuenan todas las reglas que has sufrido. A la vez. Y dos de esas cajas muerden.' },
+        { kind: 'say', text: 'Bienvenidos a mi cueva de cristal: grandes éxitos de todos mis timos juntos. Ah, y dos de esas cajas llevan sorpresa.' },
       ],
     },
-    { trigger: { round: 4 }, actions: [{ kind: 'say', text: 'Llevas cinco capítulos fastidiándome. Esta vez juego en casa.' }] },
+    { trigger: { round: 4 }, actions: [{ kind: 'say', text: 'Lleváis cinco capítulos arruinándome el negocio. Aquí juego en casa y el árbitro me debe pasta.' }] },
   ],
   stars: [{ kind: 'drown_enemies', count: 1 }, { kind: 'no_losses' }],
   reward: 'none',
-  intro: ['Bienvenido a mi casa. Cristal, eco y marea.', 'Hay cuatro cajas en el banco de arena. Dos curan. Dos explotan. Son idénticas. Suerte.'],
-  hint: 'Cruza al banco de arena con marea baja (mira el aviso). Las cajas trampa están junto a la repisa del centro: coge las de los extremos.',
-  outro: 'Has vencido a mis leales. Mi trono te espera. Y yo, también.',
+  intro: [
+    'Cueva Celeste, mi sede central clandestina: eco de cristal, marea y viento mentiroso en pack ahorro.',
+    'En el banco de arena hay cuatro cajas idénticas. Dos son botiquines de verdad y dos son bombas con lazo. ¡A jugar!',
+  ],
+  hint: 'Cruza al banco de arena con marea baja mirando el aviso. Las cajas trampa son las dos pegadas a la repisa central: quédate con las de los extremos.',
+  outro: 'Os habéis ventilado a mis pelotas de oficina. Muy bien, pasad a los portales, a ver si os perdéis pa siempre.',
 };
 
 export const LEVEL_6_2: StoryLevelDef = {
   id: '6-2',
   chapter: 6,
   code: '6-2',
-  title: 'Cristales',
-  tagline: 'Portales de cristal unen la cueva. Lleva a dos gusanos a la salida alta.',
+  title: 'Portales de estraperlo',
+  tagline: 'Portales de cristal sin manual de instrucciones. Mete a dos gusanos en la salida alta antes de que rompa el centro.',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
   seed: 620202,
@@ -84,14 +87,14 @@ export const LEVEL_6_2: StoryLevelDef = {
   },
   playerSpawns: [300, 380, 460, 230, 540, 600],
   enemies: {
-    name: 'Centinelas de Cristal',
+    name: 'Porteros de Cristal',
     color: '#0891B2',
     controller: 'ai_lv3',
     ammo: LOYALS,
     members: [
-      { skinId: 'gardeworm', name: 'Centinela', x: 1080 },
-      { skinId: 'metaworm', name: 'Centinela', x: 1760 },
-      { skinId: 'alakaworm', name: 'Centinela', x: 2080 },
+      { skinId: 'gardeworm', name: 'Garde la Estirada', x: 1080 },
+      { skinId: 'metaworm', name: 'Meta el Tanque', x: 1760 },
+      { skinId: 'alakaworm', name: 'Alaka el Listillo', x: 2080 },
     ],
   },
   props: [
@@ -103,29 +106,32 @@ export const LEVEL_6_2: StoryLevelDef = {
   ],
   objectives: [{ kind: 'reach_flag', count: 2 }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Mis portales llevan de un cristal a su gemelo. Mis centinelas también los usan. Que no se te olvide.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Portales de cristal comprados sin garantía ni manual. Mis porteros también los cruzan, así que no te duermas mirando las paredes.' }] },
     {
       trigger: { flagsReached: 1 },
       actions: [
         { kind: 'collapse', points: [{ x: 1140, y: 712, r: 50 }], damage: 12 },
         { kind: 'banner', text: '¡EL ISLOTE CENTRAL SE AGRIETA!', color: DANGER },
-        { kind: 'say', text: 'Uno ya ha llegado. Rompo el islote del centro al final de la ronda. Date prisa con el segundo.' },
+        { kind: 'say', text: '¡Uno ya se coló! Pues te parto el islote del medio al final de la ronda, a ver cómo coño pasa el segundo.' },
       ],
     },
   ],
   stars: [{ kind: 'all_reach' }, { kind: 'win_by_round', round: 7 }],
   reward: 'none',
-  intro: ['Una cueva de cristal. Ningún camino a pie lleva a la salida.', 'Dos portales, dos parejas. Descubre cuál te lleva arriba.'],
-  hint: 'El portal de la izquierda te deja en el islote central; desde allí, el otro portal te sube junto a la salida.',
-  outro: 'Has encontrado la salida de mis cristales. Lástima que lleve a mi trono.',
+  intro: [
+    'Laberinto de cristal sin paso de peatones: a pata no llegas a la salida ni saltando con pértiga.',
+    'Hay dos parejas de portales. Averigua cuál te sube a lo alto y mete ahí a dos de los tuyos.',
+  ],
+  hint: 'El portal de tu izquierda te planta en el islote central; desde ahí, el otro portal te teletransporta directo junto a la salida alta.',
+  outro: 'Has cruzado mis portales sin perder ningún órgano por el camino. Qué pena, que la salida da directa a mi polvorín.',
 };
 
 export const LEVEL_6_3A: StoryLevelDef = {
   id: '6-3A',
   chapter: 6,
   code: '6-3A',
-  title: 'Bombas de relojería',
-  tagline: 'Bombas con cuenta atrás por toda la galería. Hazlas estallar donde te convenga.',
+  title: 'Fallas en la cueva',
+  tagline: 'Pirotecnia ilegal con cuenta atrás por toda la galería. Detónalas en su cara antes de que te estallen en el zapato.',
   branch: 'hard',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
@@ -143,14 +149,14 @@ export const LEVEL_6_3A: StoryLevelDef = {
   },
   playerSpawns: [300, 390, 480, 220, 560, 620],
   enemies: {
-    name: 'Artificieros',
+    name: 'Pirotécnicos sin Permiso',
     color: '#155E75',
     controller: 'ai_lv3',
     ammo: LOYALS,
     members: [
-      { skinId: 'zapworm', name: 'Artificiero', x: 1600 },
-      { skinId: 'amphaworm', name: 'Artificiero', x: 1820 },
-      { skinId: 'blaziworm', name: 'Artificiero', x: 2040 },
+      { skinId: 'zapworm', name: 'Zap el Petardo', x: 1600 },
+      { skinId: 'amphaworm', name: 'Ampha el Chispas', x: 1820 },
+      { skinId: 'blaziworm', name: 'Blazi el Cohete', x: 2040 },
     ],
   },
   props: [
@@ -161,21 +167,24 @@ export const LEVEL_6_3A: StoryLevelDef = {
   ],
   objectives: [{ kind: 'eliminate' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Cuatro bombas con su cuenta atrás. Si las golpeas, estallan al momento. Si no, cuando quieran ellas.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Cuatro bombas con temporizador chino: si las rozas, petan en el acto; si no, cuando les llegue el cero. ¡Que empiecen las Fallas!' }] },
   ],
   stars: [{ kind: 'bomb_kos', count: 1 }, { kind: 'no_losses' }],
   reward: { item: 'rocky_helmet', label: 'Casco Dentado para tu equipo' },
-  intro: ['Mi galería de fuegos artificiales. Cada bomba lleva su número.', 'Úsalas contra los míos… antes de que estallen a tu lado.'],
-  hint: 'Las bombas estallan al recibir cualquier golpe: dispara a la que esté junto a un artificiero. La de la izquierda cae cerca de ti en la ronda 3.',
-  outro: 'Has sobrevivido a mis fuegos artificiales. Toma un Casco Dentado. Pincha, como tú.',
+  intro: [
+    'Mi almacén de pirotecnia clandestina sin permiso municipal. Cada bomba lleva su cuenta atrás bien visible.',
+    'Aprovecha y hazlas saltar pegadas a mis artificieros antes de que te explote la tuya al lado de la oreja.',
+  ],
+  hint: 'Cualquier impacto detona una bomba al instante: dispara a las que están cerca de los rivales y aléjate de tu bomba izquierda antes de la ronda 3.',
+  outro: 'Ni una ceja chamuscada entre tanta pólvora. Toma un Casco Dentado: pincha casi tanto como vuestra existencia.',
 };
 
 export const LEVEL_6_3B: StoryLevelDef = {
   id: '6-3B',
   chapter: 6,
   code: '6-3B',
-  title: 'Lago subterráneo',
-  tagline: 'Islotes en un lago, portales y cajas. Una de ellas es trampa.',
+  title: 'Lago del garito',
+  tagline: 'Islotes, portales y tres cajas en mi piscina cubierta ilegal. Una lleva explosivo y el agua sube despacito.',
   branch: 'easy',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
@@ -211,23 +220,26 @@ export const LEVEL_6_3B: StoryLevelDef = {
       trigger: { round: 1 },
       actions: [
         { kind: 'water_rise', perRound: 14, maxLevel: 860 },
-        { kind: 'say', text: 'Un lago tranquilo, portales y cajas. Una es mía, de las que muerden. El agua sube despacito.' },
+        { kind: 'say', text: 'Mi piscina clandestina con portales y tres cajas. Una tiene regalito explosivo y el agua sube despacito. Tú eliges.' },
       ],
     },
   ],
   stars: [{ kind: 'collect_all' }, { kind: 'win_by_round', round: 4 }],
   reward: 'heal_team',
-  intro: ['El lago de mi cueva. Tranquilo, salvo por mí.', 'Coge dos cajas buenas. Los portales unen los islotes.'],
-  hint: 'La caja del islote central es la trampa. Usa los portales y el Látigo Cepa para llegar a los islotes de los extremos.',
-  outro: 'Te has bañado en mi lago. Tu equipo descansa. El mío, no tanto.',
+  intro: [
+    'El lago privado de mi cueva. Un remanso de paz y silencio… salvo por la caja bomba que te he escondido en medio.',
+    'Usa los portales y pilla las dos cajas buenas antes de que el nivel del agua te arruine el chapuzón.',
+  ],
+  hint: 'Pasa de la caja del islote central, que es la trampa. Combina los portales y el Látigo Cepa para recoger las dos cajas de los extremos.',
+  outro: 'Baño relajante y curita pal equipo. Disfrutad el respiro, porque arriba está mi silla… y no pienso cederla.',
 };
 
 export const LEVEL_6_4: StoryLevelDef = {
   id: '6-4',
   chapter: 6,
   code: '6-4',
-  title: 'El trono vacío',
-  tagline: 'Ocupa el trono de Gloomworm al final de tres rondas. Sus leales llegan por oleadas.',
+  title: 'El trono cutre',
+  tagline: 'Okupa mi silla gaming clandestina al cierre de tres rondas mientras mis últimos seguratas intentan echarte a palos.',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
   seed: 640505,
@@ -244,34 +256,37 @@ export const LEVEL_6_4: StoryLevelDef = {
   },
   playerSpawns: [300, 390, 480, 220, 560, 620],
   enemies: {
-    name: 'Guardia del Trono',
+    name: 'Seguratas del Trono',
     color: '#0E7490',
     controller: 'ai_lv3',
     ammo: LOYALS,
     members: [
-      { skinId: 'gardeworm', name: 'Guardia', x: 1700 },
-      { skinId: 'metaworm', name: 'Guardia', x: 1900 },
-      { skinId: 'alakaworm', name: 'Refuerzo', x: 2100, dormant: 'oleada' },
-      { skinId: 'sylveworm', name: 'Refuerzo', x: 1880, dormant: 'oleada' },
+      { skinId: 'gardeworm', name: 'Garde la Portera', x: 1700 },
+      { skinId: 'metaworm', name: 'Meta el Gorila', x: 1900 },
+      { skinId: 'alakaworm', name: 'Alaka de Guardia', x: 2100, dormant: 'oleada' },
+      { skinId: 'sylveworm', name: 'Sylve la Psicópata', x: 1880, dormant: 'oleada' },
     ],
   },
   props: [{ id: 'trono', kind: 'zone', x: 1200 }],
   objectives: [{ kind: 'hold_zone', rounds: 3 }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Mi trono está vacío. Siéntate, si te atreves. Tres rondas y es tuyo.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Ahí tienes mi trono: una silla gaming sin reposabrazos sobre cristal puro. Aguanta tres rondas ahí dentro si tienes huevos.' }] },
     {
       trigger: { round: 3 },
       actions: [
         { kind: 'wake', group: 'oleada' },
-        { kind: 'say', text: '¿Te gusta mi trono? A mis leales no les gusta verte en él.' },
+        { kind: 'say', text: '¡Quieto parao, que me manchas el cojín! ¡Seguratas de refuerzo, sacad a estos gorrones del reservado!' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 8 }],
   reward: 'none',
-  intro: ['El trono. Controla el círculo al final de la ronda.', 'Si solo hay gusanos tuyos dentro, sumas. Si solo hay de los míos, restas.'],
-  hint: 'Mete a dos gusanos resistentes en el círculo y usa a los demás para echar a los guardias. La oleada llega en la ronda 3 por la derecha.',
-  outro: 'Te has sentado en mi trono. Está calentito, ¿eh? Ahora levántate y pelea.',
+  intro: [
+    'Mi salón del trono clandestino. Controla el círculo al final de tres rondas para echarme de mi propia silla.',
+    'Si solo hay gusanos tuyos dentro, sumas; si se quedan solos mis porteros, restas. Nada de hacerse el sueco en la puerta.',
+  ],
+  hint: 'Planta dos gusanos duros en el círculo y usa al resto para barrer a los guardias. En la ronda 3 entran refuerzos por la derecha.',
+  outro: 'Vale, te has sentado en mi silla y hasta me has quitado la manta. Levanta el culo, que ahora bajas a pegarte conmigo en persona.',
 };
 
 export const LEVEL_6_5: StoryLevelDef = {
@@ -279,7 +294,7 @@ export const LEVEL_6_5: StoryLevelDef = {
   chapter: 6,
   code: '6-5',
   title: 'Gloomworm',
-  tagline: 'El Maestro del Juego en persona. Coraza de mugre, apagón y gas.',
+  tagline: 'El anfitrión chapucero en persona: coraza de mugre de Ruta 5, apagón, gas tóxico y una verdad que te va a dejar loco.',
   biome: 'cerulean_caverns',
   timeOfDay: 'night',
   seed: 650606,
@@ -306,9 +321,9 @@ export const LEVEL_6_5: StoryLevelDef = {
     ammo: { flamethrower: Infinity, seed_bomb: Infinity, sludge_bomb: 4, iron_tail: Infinity, shadow_ball: 2 },
     members: [
       { skinId: 'gloomworm', name: 'Gloomworm', x: 1900, hpMul: 2.4, boss: true },
-      { skinId: 'alakaworm', name: 'Leal', x: 1700, hpMul: 0.6 },
-      { skinId: 'metaworm', name: 'Leal', x: 1240, hpMul: 0.6, dormant: 'leales' },
-      { skinId: 'zapworm', name: 'Leal', x: 2100, hpMul: 0.6, dormant: 'leales' },
+      { skinId: 'alakaworm', name: 'Alaka el Fiel', x: 1700, hpMul: 0.6 },
+      { skinId: 'metaworm', name: 'Meta el Fiel', x: 1240, hpMul: 0.6, dormant: 'leales' },
+      { skinId: 'zapworm', name: 'Zap el Fiel', x: 2100, hpMul: 0.6, dormant: 'leales' },
     ],
   },
   props: [
@@ -325,12 +340,12 @@ export const LEVEL_6_5: StoryLevelDef = {
   },
   objectives: [{ kind: 'defeat_boss' }],
   twists: [
-    { trigger: { round: 1 }, actions: [{ kind: 'say', text: 'Por fin, tú y yo. Mi coraza de mugre solo la quema el Fuego. Y tengo trucos de todas mis salas.' }] },
+    { trigger: { round: 1 }, actions: [{ kind: 'say', text: '¡Por fin cara a cara! Llevo coraza de mugre curada en Ruta 5: solo el Fuego la derrite. ¡A ver si puedes con el jefe!' }] },
     {
       trigger: { armorBroken: true },
       actions: [
         { kind: 'banner', text: '¡CORAZA QUEMADA!', color: '#FB923C' },
-        { kind: 'say', text: '¡Mi coraza! Llevaba tres años sin lavarla. Era mi tesoro.' },
+        { kind: 'say', text: '¡Hijos de puta, me habéis quemado la costra! ¡Llevaba tres años sin ducharme pa sacarla adelante!' },
       ],
     },
     {
@@ -340,7 +355,7 @@ export const LEVEL_6_5: StoryLevelDef = {
         { kind: 'boss_hop', spots: [1060, 1780, 1240, 1960] },
         { kind: 'wake', group: 'leales' },
         { kind: 'banner', text: '¡APAGÓN EN LA CUEVA!', color: DANGER },
-        { kind: 'say', text: 'Apago las luces y salto de cristal en cristal. ¿Me ves? Yo a ti sí.' },
+        { kind: 'say', text: '¡Bajo los plomos, llamo a los míos y salto de cristal en cristal! A ver si me pillas a oscuras, chuloplaya.' },
       ],
     },
     {
@@ -349,15 +364,18 @@ export const LEVEL_6_5: StoryLevelDef = {
         { kind: 'gas_rise', perRound: 40, maxLevel: 520, damage: 10 },
         { kind: 'activate_props', ids: ['bomba_a', 'bomba_b'] },
         { kind: 'banner', text: '¡GAS Y BOMBAS!', color: DANGER },
-        { kind: 'say', text: '¡Todo o nada! Gas tóxico y mis dos últimas bombas. Si caigo, caemos todos.' },
+        { kind: 'say', text: '¡A la mierda todo, final de temporada! Ambientador natural de Ruta 5 a tope y mis dos últimas bombas. ¡O gano o volamos juntos!' },
       ],
     },
   ],
   stars: [{ kind: 'no_losses' }, { kind: 'win_by_round', round: 12 }],
   reward: 'recruit_boss',
-  intro: ['Has llegado hasta mí. Nadie había llegado nunca.', 'Si me vences, el tablero se rompe. Eso dice el mural. ¿Verdad?'],
-  hint: 'Quema su coraza con el Lanzallamas (barra azul). En la fase 2 salta entre cristales: mira la marca. En la fase 3 sube a las repisas de roca para librarte del gas.',
-  outro: '…El tablero no se rompe. No era el dueño. NUNCA lo fui. El dueño es EL COLECCIONISTA. Llévame contigo: conozco la salida.',
+  intro: [
+    'Se acabaron los becarios y las excusas: aquí estoy yo, con mi bandana mugrienta, mi tufo de Ruta 5 y todos los trucos de la casa.',
+    'El mural decía que si me ganas se rompe el tablero y os vais libres. Pues venga, demuestra si tienes huevos… ¿o es que hay truco?',
+  ],
+  hint: 'Quema su coraza con Lanzallamas (barra azul). En fase 2 salta entre cristales marcados; en fase 3 súbete a las repisas de roca para esquivar el gas tóxico.',
+  outro: '…¡Hostia, que el tablero NO se rompe! Vale, lo confieso: yo no soy el dueño, solo era un falso autónomo explotado por EL COLECCIONISTA. Seis años sin vacaciones ni Seguridad Social… ¡fíchame en tu bando y vamos a reclamarle el finiquito a bazookazos!',
 };
 
 export const CHAPTER_6_LEVELS: readonly StoryLevelDef[] = [LEVEL_6_1, LEVEL_6_2, LEVEL_6_3A, LEVEL_6_3B, LEVEL_6_4, LEVEL_6_5];

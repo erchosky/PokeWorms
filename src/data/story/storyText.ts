@@ -35,6 +35,8 @@ export function objectiveLabel(o: StoryObjectiveDef, level: StoryLevelDef): stri
       const vip = (level.captives ?? []).find((c) => c.vip);
       return `Lleva a ${vip?.name ?? 'tu protegido'} hasta la salida`;
     }
+    case 'hype':
+      return `Llena el aplausómetro hasta ${o.amount} (daño, golpes súper eficaces, KO y combos)`;
   }
 }
 
@@ -51,7 +53,7 @@ export function starLabel(s: StoryStarDef): string {
     case 'rescue_all':
       return 'Rescata a todos los prisioneros';
     case 'max_shots':
-      return `Usa ${s.shots} disparos o menos`;
+      return s.shots === 0 ? 'Sin disparar ni una vez' : s.shots === 1 ? 'Usa un solo disparo' : `Usa ${s.shots} disparos o menos`;
     case 'multi_break':
       return 'Rompe dos efigies con un solo disparo';
     case 'drown_enemies':
@@ -86,6 +88,8 @@ export function starLabel(s: StoryStarDef): string {
       return `Que tu protegido llegue con ${s.hp} PV o más`;
     case 'no_gas_damage':
       return 'Que el gas no toque a nadie de tu equipo';
+    case 'hype':
+      return `Termina con el aplausómetro en ${s.amount} o más`;
   }
 }
 

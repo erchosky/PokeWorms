@@ -202,6 +202,7 @@ export function updateCrates(engine: GameEngine, dt: number): void {
     for (const worm of engine.worms) {
       if (!worm.alive || worm.hp <= 0) continue;
       if (engine.story?.isBenched(worm.id)) continue;
+      if (engine.story && !engine.story.canPickCrate(crate, worm)) continue;
       if (Math.hypot(worm.x - crate.x, worm.y - crate.y) < 26) {
         crate.alive = false;
         const team = engine.teams.find((t) => t.id === worm.teamId);
