@@ -80,7 +80,73 @@ export function drawAmbientDarkness(
     ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
     ctx.fillRect(0, 0, vw, vh);
   }
+  const chapter = engine.story?.level.chapter;
+  if (chapter && chapter >= 7) {
+    drawStoryActAtmosphere(ctx, chapter, engine.elapsedTime, vw, vh);
+  }
   return darkness;
+}
+
+/**
+ * Distinct screen-space atmosphere per Story Act (II–IV) so reused biomes feel visibly different
+ * across the 20-chapter campaign, working identically with or without WebGL.
+ */
+function drawStoryActAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  chapter: number,
+  t: number,
+  vw: number,
+  vh: number,
+): void {
+  ctx.save();
+  if (chapter <= 10) {
+    // Act II · El Coleccionista: withered amber-olive haze & dark violet edge vignette
+    const grad = ctx.createRadialGradient(vw * 0.5, vh * 0.45, Math.min(vw, vh) * 0.28, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.72);
+    grad.addColorStop(0, 'rgba(180, 140, 30, 0.06)');
+    grad.addColorStop(1, 'rgba(42, 16, 54, 0.22)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, vw, vh);
+  } else if (chapter <= 15) {
+    // Act III · La Arquitecta: blueprint cyan-indigo atmosphere & subtle schematic horizon shimmer
+    const grad = ctx.createLinearGradient(0, 0, 0, vh);
+    grad.addColorStop(0, 'rgba(14, 116, 144, 0.14)');
+    grad.addColorStop(0.55, 'rgba(30, 27, 75, 0.04)');
+    grad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.lineWidth = 1;
+    const step = 48;
+    const shift = (t * 8) % step;
+    ctx.beginPath();
+    for (let y = shift; y < vh * 0.35; y += step) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(vw, y);
+    }
+    ctx.stroke();
+  } else {
+    // Act IV · El Gran Plató: live prime-time sweeping studio spotlights & magenta/gold rim
+    const sweepA = vw * (0.28 + Math.sin(t * 0.55) * 0.18);
+    const sweepB = vw * (0.72 + Math.cos(t * 0.47) * 0.18);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [originX, targetX, color] of [
+      [vw * 0.12, sweepA, 'rgba(244, 114, 182, 0.085)'],
+      [vw * 0.88, sweepB, 'rgba(250, 204, 21, 0.075)'],
+    ] as const) {
+      const beam = ctx.createLinearGradient(originX, 0, targetX, vh * 0.78);
+      beam.addColorStop(0, color);
+      beam.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(originX - 18, 0);
+      ctx.lineTo(originX + 18, 0);
+      ctx.lineTo(targetX + vw * 0.14, vh * 0.82);
+      ctx.lineTo(targetX - vw * 0.14, vh * 0.82);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 /** Additive lights in world space (call inside the camera transform). Also ages the flash list. */

@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState, useSyncExternalStore } from 'react';
+import { ReactNode, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -34,8 +34,15 @@ import {
   getUnlockedOfflineSkins,
 } from '../data/progression';
 import { bestPracticeStars, hasCompletedTutorial } from '../data/tutorial';
-import { chapterStarTotal } from '../data/story/storyProgress';
-import { STORY_CHAPTERS } from '../data/story/storyCampaign';
+import { hasSeasonMedal, storyContinuePoint, storyOverview } from '../data/story/storyProgress';
+import {
+  chapterBossSkin,
+  findStoryLevel,
+  getStoryChapter,
+  loadStoryLevels,
+  storyActForChapter,
+  storyLevelsLoaded,
+} from '../data/story/storyCampaign';
 import { loadLocalMatch } from '../engine/MatchPersistence';
 import { soundEngine } from '../audio/SoundEngine';
 import { tr } from '../i18n';
@@ -43,6 +50,11 @@ import { useGameStore } from '../store/useGameStore';
 import { PokeWormsLogo } from './AssetIcons';
 import { autoFullscreenOnTouch } from './fullscreen';
 import { FullscreenTip } from './FullscreenTip';
+import { JoinByCodeOption } from './JoinByCodeOption';
+import { AccountMenuChip } from './profile/AccountMenuChip';
+import { lazyWithPreload } from './lazyWithPreload';
+
+const ProfileModal = lazyWithPreload(() => import('./profile/ProfileModal'));
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 import { SummitLight } from './SummitLight';
 import { MenuCharacters } from './MenuCharacters';
@@ -66,14 +78,33 @@ export function MainMenu() {
   const openLocalMultiplayerSetup = useGameStore((s) => s.openLocalMultiplayerSetup);
   const openStory = useGameStore((s) => s.openStory);
   const storyProgress = useGameStore((s) => s.storyProgress);
-  const storyStars = STORY_CHAPTERS.map((c) => c.id).reduce(
-    (acc, id) => {
-      const t = chapterStarTotal(storyProgress, id);
-      return { got: acc.got + t.got, max: acc.max + t.max };
-    },
-    { got: 0, max: 0 },
-  );
+  const storyTotals = useMemo(() => storyOverview(storyProgress), [storyProgress]);
+  const storyStars = { got: storyTotals.stars, max: storyTotals.maxStars };
+  const storyNext = useMemo(() => storyContinuePoint(storyProgress), [storyProgress]);
+  // The level titles live in the story chunk: fetch it while the menu idles (also speeds up opening it)
+  const [storyReady, setStoryReady] = useState(storyLevelsLoaded);
+  useEffect(() => {
+    if (storyReady || !storyNext?.started) return undefined;
+    let alive = true;
+    const idle = (cb: () => void) =>
+      typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(cb) : window.setTimeout(cb, 600);
+    idle(() => {
+      void loadStoryLevels().then(() => alive && setStoryReady(true), () => undefined);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [storyReady, storyNext?.started]);
+  const storyNextLevel = storyReady && storyNext?.levelId ? findStoryLevel(storyNext.levelId) : undefined;
+  const storyNextChapter = storyNext ? getStoryChapter(storyNext.chapterId) : undefined;
+  const storyNextAct = storyNext ? storyActForChapter(storyNext.chapterId) : undefined;
+  const storyNextBossSkin = storyNext ? chapterBossSkin(storyNext.chapterId) : undefined;
+  const storyNextBossName = storyNextBossSkin
+    ? POKEMON_SKINS.find((sk) => sk.id === storyNextBossSkin)?.name ?? storyNextBossSkin
+    : null;
+  const storySeasonMedal = useMemo(() => hasSeasonMedal(storyProgress), [storyProgress]);
   const [view, setView] = useState<'home' | 'multiplayer'>('home');
+  const [profileOpen, setProfileOpen] = useState(false);
 
   // Always on: navigation is scoped to the front-most dialog, so menu modals work with a pad too.
   // Back (B / Esc) leaves the multiplayer sub-menu.
@@ -208,6 +239,19 @@ export function MainMenu() {
               </span>
             </button>
 
+            <AccountMenuChip
+              language={language}
+              onOpen={click(() => {
+                void ProfileModal.preload();
+                setProfileOpen(true);
+              })}
+            />
+            {profileOpen && (
+              <Suspense fallback={null}>
+                <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+              </Suspense>
+            )}
+
             {isShort && missionsPass}
           </div>
 
@@ -223,6 +267,34 @@ export function MainMenu() {
                   >
                     <RotateCw className="w-3.5 h-3.5" aria-hidden="true" /> {tr('menu.resumeMatch', language)} ·{' '}
                     {tr('hud.round', language)} {savedMatch.roundCount}
+                  </button>
+                )}
+
+                {/* Story shortcut: only once the player has started it (never pushed on anyone) */}
+                {storyNext?.started && storyNext.levelId && (
+                  <button
+                    type="button"
+                    onClick={click(() => openStory({ chapterId: storyNext.chapterId, levelId: storyNext.levelId }))}
+                    className={`lobby-continue w-full flex items-center gap-2 py-1.5 px-3 rounded-xl bg-gradient-to-b from-lime-300 to-lime-600 text-slate-950 text-left ${TACTILE} ${EDGE}`}
+                    title={language === 'en' ? 'Continue the story' : 'Continuar la historia'}
+                  >
+                    <Skull className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block text-[0.8125rem] font-black truncate">
+                        {language === 'en' ? 'Continue' : 'Continuar'}:{' '}
+                        {storyNextLevel ? `${storyNextLevel.code} · ${storyNextLevel.title}` : `${language === 'en' ? 'Chapter' : 'Capítulo'} ${storyNext.chapterId} · ${storyNextChapter?.title ?? ''}`}
+                      </span>
+                      <span className="block text-[0.625rem] font-extrabold text-lime-950/80 truncate">
+                        {storyNextBossName
+                          ? `${language === 'en' ? 'Next recruit' : 'Siguiente recompensa'}: ${storyNextBossName}`
+                          : `${storyTotals.percent} % · ${storyTotals.stars}/${storyTotals.maxStars} ★`}
+                        {' · '}
+                        {storyTotals.stars}/{storyTotals.maxStars} ★
+                      </span>
+                    </span>
+                    <span className="story-continue-meter shrink-0" aria-hidden="true">
+                      <span style={{ width: `${storyTotals.percent}%` }} />
+                    </span>
                   </button>
                 )}
 
@@ -274,11 +346,13 @@ export function MainMenu() {
                     icon={<Skull className="w-4 h-4" aria-hidden="true" />}
                     title={language === 'en' ? 'Story' : 'Historia'}
                     subtitle={
-                      storyStars.got > 0
-                        ? `${language === 'en' ? `Chapters 1-${STORY_CHAPTERS.length}` : `Capítulos 1-${STORY_CHAPTERS.length}`} · ${storyStars.got}/${storyStars.max} ★`
-                        : language === 'en' ? "Gloomworm's game" : 'El juego de Gloomworm'
+                      storySeasonMedal
+                        ? `🏅 ${language === 'en' ? 'Season 1' : 'Temporada 1'} · ${storyStars.got}/${storyStars.max} ★`
+                        : storyNext?.started && storyNextAct
+                          ? `${language === 'en' ? 'Act' : 'Acto'} ${storyNextAct.roman} · Cap. ${storyNext.chapterId}${storyNextBossName ? ` · ${storyNextBossName}` : ''}`
+                          : language === 'en' ? "Gloomworm's game · Act I" : 'El juego de Gloomworm · Acto I'
                     }
-                    portrait="gloomworm"
+                    portrait={storyNext?.started && storyNextBossSkin ? storyNextBossSkin : 'gloomworm'}
                     onClick={click(openStory)}
                   />
                 </div>
@@ -353,6 +427,7 @@ export function MainMenu() {
                   className="from-sky-300 to-indigo-500"
                   onClick={click(() => setScreen('online'))}
                 />
+                <JoinByCodeOption language={language} />
               </>
             )}
           </div>

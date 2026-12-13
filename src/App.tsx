@@ -1,5 +1,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
+import { startCloudSync } from './net/cloudSync';
+import { startStoryGuardianSync } from './store/storyGuardianSync';
 import { getBattleTrackForBiome, musicSequencer } from './audio/MusicSequencer';
 import { soundEngine } from './audio/SoundEngine';
 import { useGameStore } from './store/useGameStore';
@@ -47,6 +49,12 @@ export default function App() {
   const setSettingsOpen = useGameStore((s) => s.setSettingsOpen);
 
   // Switch mastered soundtrack tracks smoothly by screen, biome, Victory & Pokédex!
+  // Story guardians unlock their Poké-Worm everywhere; signed-in trainers keep their saves in the cloud
+  useEffect(() => {
+    startStoryGuardianSync();
+    startCloudSync();
+  }, []);
+
   useEffect(() => {
     if (typeChartOpen && screen !== 'playing') {
       musicSequencer.setTrack('pokedex_theme');

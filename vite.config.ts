@@ -58,6 +58,10 @@ export default defineConfig({
           // The main menu's demo battle needs the engine at first paint, so these load eagerly anyway:
           // split them so they download in parallel and stay cached when only the UI changes.
           // engine <-> data import each other at runtime, so they share one chunk (no circular chunks)
+          // The twenty story chapters and their runtime are fetched when the story opens (loadStoryLevels)
+          if (/\/src\/data\/story\/(chapter\d+|storyLevels)\.ts$/.test(id) || id.includes('/src/engine/story/')) {
+            return 'story-levels';
+          }
           if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
           if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
           if (id.includes('/src/renderer/')) return 'game-renderer';

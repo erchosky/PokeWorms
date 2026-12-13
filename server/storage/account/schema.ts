@@ -105,6 +105,25 @@ export function initSchema(store: AccountStore): void {
       );
       CREATE INDEX IF NOT EXISTS idx_bans_lookup ON bans(target_type, target_value);
 
+      CREATE TABLE IF NOT EXISTS account_progress (
+        user_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS season_results (
+        user_id TEXT NOT NULL,
+        season_id TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        elo INTEGER NOT NULL,
+        tier_id TEXT NOT NULL,
+        recorded_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, season_id, mode),
+        FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+
       CREATE TABLE IF NOT EXISTS server_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -277,6 +296,8 @@ export function resetForTesting(store: AccountStore): void {
       DELETE FROM bans;
       DELETE FROM reports;
       DELETE FROM player_activity;
+      DELETE FROM account_progress;
+      DELETE FROM season_results;
       DELETE FROM accounts;
     `);
   store.leaderboardVersion++;

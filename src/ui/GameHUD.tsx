@@ -33,6 +33,7 @@ import { getWeatherById } from '../data/weather';
 import { HudSnapshot, InputState, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { tr } from '../i18n';
 import { PHOTO_FILTERS } from './photoFilters';
+import { StoryBossBar, StoryObjectivesTracker } from './story/StoryMatchHud';
 import { useGameStore } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
@@ -316,6 +317,8 @@ export const GameHUD = memo(function GameHUD({
   onResetInputs,
 }: GameHUDProps) {
   const setArsenalOpen = useGameStore((s) => s.setArsenalOpen);
+  const arsenalOpen = useGameStore((s) => s.arsenalOpen);
+  const narratorEnabled = useGameStore((s) => s.narratorEnabled);
   const setTypeChartOpen = useGameStore((s) => s.setTypeChartOpen);
   const setPauseOpen = useGameStore((s) => s.setPauseOpen);
   const showFps = useGameStore((s) => s.showFps);
@@ -510,7 +513,10 @@ export const GameHUD = memo(function GameHUD({
     textScale === 'xlarge' ? 'text-[116%]' : textScale === 'large' ? 'text-[108%]' : '';
 
   return (
-    <div className={`battle-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}>
+    <div
+      className={`battle-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between gap-1 safe-hud ${hudScaleClass}`}
+      data-arsenal-open={arsenalOpen || undefined}
+    >
       {tensionLevel > 0 && (
         <div
           aria-hidden="true"
@@ -587,8 +593,9 @@ export const GameHUD = memo(function GameHUD({
         </div>
 
         {/* Center: Auto-clearing Event Ticker + Grouped Minimal Chips (Round+Weather, Active Worm+Stamina) */}
-        <div className="flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
-          {!practice && hud.tickerText && (
+        <div className="hud-top-center flex-1 max-w-xl flex flex-col items-center gap-1 min-w-0">
+          {/* Gloomworm's story lines already get his own box (GamemasterOverlay): no echo in the ticker */}
+          {!practice && hud.tickerText && !(narratorEnabled && hud.tickerText.startsWith('Gloomworm: «')) && (
             <div className="battle-news w-full flex items-center justify-center gap-2 px-3 py-1.5 short:py-1 rounded-xl bg-slate-950/94 comic-border-sm overflow-hidden">
               <Megaphone className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <p className="text-xs sm:text-sm font-black text-amber-100 truncate tracking-wide">
@@ -713,10 +720,12 @@ export const GameHUD = memo(function GameHUD({
               ))}
             </div>
           )}
+          <StoryBossBar />
         </div>
 
-        {/* Right: Optional FPS badge */}
-        <div className="shrink-0 flex items-center gap-1.5">
+        {/* Right: story objectives and the optional FPS badge */}
+        <div className="hud-top-right shrink-0 flex flex-col items-end gap-1.5">
+          <StoryObjectivesTracker />
           {showFps && (
             <span
               ref={fpsRef}
@@ -809,7 +818,7 @@ export const GameHUD = memo(function GameHUD({
             </div>
 
             {/* Actions: girder rotation (only with Rock Girder) + single Jump button + big FIRE */}
-            <div className="flex items-end gap-1.5 sm:gap-2 short:gap-1.5">
+            <div className="hud-touch-actions flex items-end gap-1.5 sm:gap-2 short:gap-1.5">
               {hud.selectedWeapon === 'rock_girder' && onRotateGirder && (
                 <div className="flex flex-col gap-1.5 short:gap-1">
                   <button
@@ -946,7 +955,7 @@ export const GameHUD = memo(function GameHUD({
           </div>
 
           {/* Bottom-Right: Active Weapon + Classic Animated Wind Bar + Compact Minimap */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
+          <div className="hud-bottom-right pointer-events-auto flex flex-col items-end gap-1.5 max-sm:w-full max-sm:flex-row max-sm:items-stretch short:flex-row short:items-end min-w-0">
             {/* Compact Weapon Pill + Right-Click Arsenal Button */}
             <div className="equipment flex items-center gap-2 bg-slate-950/94 px-2.5 py-1.5 rounded-xl comic-border max-sm:flex-1 min-w-0"
               style={{ borderLeftColor: weaponType.color }}>

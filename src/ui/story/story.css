@@ -78,6 +78,104 @@
 .story-btn-ghost { background: #1c2a17; color: #ecfccb; }
 .story-btn-danger { background: linear-gradient(175deg, #fda4af, #e11d48 55%, #9f1239); color: #fff; }
 
+.story-screen[data-act='2'] {
+  --lime: #fbbf24;
+  --lime-deep: #92400e;
+  background:
+    radial-gradient(120% 90% at 18% 0%, #f59e0b2e, transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, #a855f72e, transparent 60%),
+    linear-gradient(180deg, #130f07eb 0%, #100c08ba 40%, #090609f5 100%),
+    var(--story-art) center / cover no-repeat,
+    #080605;
+}
+.story-screen[data-act='3'] {
+  --lime: #22d3ee;
+  --lime-deep: #155e75;
+  background:
+    radial-gradient(120% 90% at 18% 0%, #22d3ee2a, transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, #6366f130, transparent 60%),
+    linear-gradient(180deg, #06101aeb 0%, #070e1cba 40%, #050814f5 100%),
+    var(--story-art) center / cover no-repeat,
+    #04070f;
+}
+.story-screen[data-act='4'] {
+  --lime: #f472b6;
+  --lime-deep: #9d174d;
+  background:
+    radial-gradient(120% 90% at 18% 0%, #ec489930, transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, #facc152a, transparent 60%),
+    linear-gradient(180deg, #160714eb 0%, #120814ba 40%, #09040cf5 100%),
+    var(--story-art) center / cover no-repeat,
+    #0a040a;
+}
+
+.story-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+.story-act-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: .35rem .65rem;
+  border-radius: .85rem;
+  background: #0b110dd9;
+  border: 1.5px solid #ffffff1f;
+  color: #f1f5f9;
+  cursor: pointer;
+  text-align: left;
+  transition: transform .15s, border-color .15s, background .15s;
+}
+.story-act-pill:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--pill-accent, var(--lime)); }
+.story-act-pill[aria-current='true'] {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--pill-accent, var(--lime)) 26%, #0b110d), #0a0f0ce8);
+  border-color: var(--pill-accent, var(--lime));
+  box-shadow: 0 0 0 2px #000, 0 0 18px color-mix(in srgb, var(--pill-accent, var(--lime)) 35%, transparent);
+}
+.story-act-pill[data-locked='true'] { opacity: .48; cursor: not-allowed; }
+.story-act-pill:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.story-medal-chip { border-color: #facc15aa; background: linear-gradient(160deg, #713f12cc, #1c1917ee); color: #fef08a; }
+.story-rush-chip { border-color: #fb718599; background: linear-gradient(160deg, #881337cc, #1c0a12ee); color: #ffe4e6; }
+
+.story-boss-card {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .5rem .6rem;
+  border-radius: .95rem;
+  background: linear-gradient(160deg, #161d17ee, #0a0d0bf2);
+  border: 1.5px solid color-mix(in srgb, var(--card-accent, #a3e635) 55%, #ffffff22);
+  box-shadow: 0 3px 0 #000;
+  transition: transform .15s, border-color .15s;
+}
+.story-boss-card:hover { transform: translateY(-2px); border-color: var(--card-accent, #a3e635); }
+
+.story-twist-card {
+  padding: .85rem 1rem;
+  border-radius: 1rem;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--twist-accent, #f43f5e) 22%, #090b0a), #070908f5);
+  border: 2px solid color-mix(in srgb, var(--twist-accent, #f43f5e) 75%, #fff);
+  box-shadow: 0 0 0 2px #000, 0 0 28px color-mix(in srgb, var(--twist-accent, #f43f5e) 35%, transparent);
+  animation: story-fade-in .55s ease-out .5s both;
+}
+
+.story-postcredits-trigger {
+  background: linear-gradient(160deg, #4c0519dd, #12050aee);
+  border: 2px dashed #fb7185aa;
+  box-shadow: 0 0 22px #e11d4833;
+  transition: filter .15s, transform .15s;
+}
+.story-postcredits-trigger:hover { filter: brightness(1.15); transform: translateY(-1px); }
+
+.story-postcredits {
+  padding: .95rem 1.1rem;
+  border-radius: 1rem;
+  background:
+    radial-gradient(100% 80% at 100% 0%, #e11d482e, transparent 60%),
+    linear-gradient(165deg, #1a070ef5, #090508fa);
+  border: 2px solid #f43f5ebb;
+  box-shadow: 0 0 0 2px #000, 0 0 32px #e11d4844;
+  animation: story-fade-in .6s ease-out both;
+}
+
 .story-tabs { display: flex; gap: .45rem; overflow-x: auto; scrollbar-width: none; }
 .story-tab {
   flex: 1 0 auto;
@@ -207,6 +305,7 @@
   background: #00000066;
   border: 2px solid #ffffff1a;
 }
+.story-result-star[data-on='false'] { color: #ffffff2e; }
 .story-result-star[data-on='true'] {
   color: #facc15;
   background: radial-gradient(circle, #713f1299, #00000066 70%);
@@ -219,15 +318,164 @@
   .story-body { grid-template-columns: minmax(0, 1fr) 13.5rem; gap: .55rem; }
 }
 @media (max-height: 520px) {
-  .story-shell { gap: .4rem; padding-block: max(.4rem, env(safe-area-inset-top)) max(.4rem, env(safe-area-inset-bottom)); }
+  .story-shell { gap: .32rem; padding-block: max(.35rem, env(safe-area-inset-top)) max(.35rem, env(safe-area-inset-bottom)); }
+  .story-acts { gap: .3rem; }
+  .story-act-pill { padding: .18rem .45rem; }
   .story-tab { min-width: 6.5rem; padding: .2rem .5rem; }
   .story-member { grid-template-columns: 1.9rem 1fr; padding: .2rem .35rem; gap: .35rem; }
   .story-member img { width: 1.9rem; height: 1.9rem; }
   .story-result-star { width: 3rem; font-size: 1.7rem; }
 }
 @media (max-width: 639px) and (orientation: portrait) {
+  .story-acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .story-body { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow-y: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .story-node[data-state='available'] .story-medal, .story-result-star[data-on='true'] { animation: none; }
+}
+
+/* ===== Rewards: a Poké-Worm unlocked by the XP ===== */
+.story-unlock {
+  display: grid;
+  gap: .4rem;
+  padding: .6rem .7rem;
+  border-radius: 1rem;
+  background: linear-gradient(160deg, #0c4a6e66, #0b120ae6);
+  border: 2px solid #38bdf899;
+  box-shadow: 0 0 22px #38bdf833;
+}
+.story-unlock-card {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .25rem .8rem .25rem .25rem;
+  border-radius: .9rem;
+  background: #0b1220;
+  border: 1.5px solid #7dd3fc;
+  animation: story-unlock-pop .6s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.story-unlock-card img { width: 2.6rem; height: 2.6rem; object-fit: contain; transform: scaleX(-1); filter: drop-shadow(0 0 6px #7dd3fc99); }
+@keyframes story-unlock-pop { from { transform: scale(.4) translateY(8px); opacity: 0; } }
+
+/* ===== Chapter finale: the guardian joins, then the teaser ===== */
+.story-join { display: grid; justify-items: center; gap: .4rem; }
+.story-join-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(8rem, 26vh, 12rem);
+  aspect-ratio: 1;
+}
+.story-join-rays {
+  position: absolute;
+  inset: -20%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, #facc1555 0deg 10deg, transparent 10deg 24deg);
+  mask-image: radial-gradient(circle, #000 30%, transparent 68%);
+  animation: story-rays 14s linear infinite, story-fade-in .6s ease-out both;
+}
+.story-join-stage::after {
+  content: '';
+  position: absolute;
+  bottom: 6%;
+  width: 70%;
+  height: 14%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #facc1588, transparent 70%);
+}
+.story-join-sprite {
+  position: relative;
+  z-index: 1;
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+  transform: scaleX(-1);
+  filter: drop-shadow(0 6px 0 #0008) drop-shadow(0 0 18px #facc1599);
+  animation: story-join-in 1.1s cubic-bezier(.2, 1.5, .35, 1) .15s both, story-join-bob 2.4s ease-in-out 1.3s infinite;
+}
+.story-join-name { animation: story-fade-in .5s ease-out .8s both; }
+@keyframes story-join-in {
+  0% { transform: scaleX(-1) translateY(-160%) scale(.4); opacity: 0; }
+  60% { transform: scaleX(-1) translateY(6%) scale(1.08); opacity: 1; }
+  100% { transform: scaleX(-1); }
+}
+@keyframes story-join-bob { 50% { transform: scaleX(-1) translateY(-5%); } }
+@keyframes story-rays { to { rotate: 360deg; } }
+@keyframes story-fade-in { from { opacity: 0; transform: translateY(6px); } }
+
+.story-teaser {
+  position: relative;
+  overflow: hidden;
+  padding: .8rem 1rem;
+  border-radius: 1rem;
+  border: 2px solid #e11d4899;
+  background:
+    linear-gradient(90deg, #050805f5 30%, #050805aa 70%, #05080566),
+    var(--teaser-art) center / cover no-repeat;
+  box-shadow: 0 0 0 2px #000, 0 0 26px #e11d4840;
+  animation: story-fade-in .6s ease-out 1.1s both;
+}
+.story-teaser-kicker {
+  font-size: .65rem;
+  font-weight: 900;
+  letter-spacing: .3em;
+  text-transform: uppercase;
+  color: #fda4af;
+}
+
+/* ===== Season finale ===== */
+.story-season {
+  --lime: #a3e635;
+  --lime-deep: #4d7c0f;
+  color: #f7fee7;
+  background: radial-gradient(circle at 50% 30%, #365314cc, #020402f2 70%);
+}
+.story-season-title {
+  font-size: clamp(2.4rem, 8vw, 5rem);
+  color: #fef9c3;
+  text-shadow: 0 4px 0 #713f12, 0 0 34px #facc15aa;
+  animation: cine-title-pop .8s cubic-bezier(.2, 1.5, .3, 1) both;
+}
+@keyframes cine-title-pop { from { transform: scale(1.6); opacity: 0; filter: blur(4px); } }
+.story-parade { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; max-width: 40rem; }
+.story-parade li {
+  width: clamp(2.4rem, 7vh, 3.6rem);
+  aspect-ratio: 1;
+  animation: story-unlock-pop .6s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.story-parade img { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); filter: drop-shadow(0 3px 0 #000); }
+.story-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.story-confetti span {
+  position: absolute;
+  top: -5%;
+  width: .55rem;
+  height: .9rem;
+  border-radius: 2px;
+  animation: story-confetti linear infinite;
+}
+@keyframes story-confetti { to { transform: translateY(112vh) rotate(720deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .story-unlock-card, .story-join-rays, .story-join-sprite, .story-join-name, .story-teaser,
+  .story-season-title, .story-parade li { animation: none; }
+  .story-confetti { display: none; }
+}
+
+/* ===== Campaign overview (header): stars toward the milestone prizes ===== */
+.story-overview { display: grid; gap: .2rem; min-width: 12rem; width: min(22rem, 34vw); }
+.story-overview-bar { position: relative; height: .55rem; border-radius: 99px; background: #000a; border: 1px solid #a3e63540; }
+.story-overview-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, #a3e635, #facc15); }
+.story-overview-bar > i {
+  position: absolute;
+  top: 50%;
+  width: .7rem;
+  height: .7rem;
+  translate: -50% -50%;
+  rotate: 45deg;
+  background: #1c2a17;
+  border: 1.5px solid #facc15;
+}
+.story-overview-bar > i[data-got='true'] { background: #facc15; box-shadow: 0 0 6px #facc15; }
+@media (max-height: 520px) {
+  .story-overview { width: min(14rem, 28vw); min-width: 9rem; }
 }

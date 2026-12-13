@@ -1,0 +1,136 @@
+/* In-engine story scenes: letterbox over the live map, big title cards, Gloomworm's line. */
+[data-cinematic] .battle-hud,
+[data-cinematic] .narrator-card {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+.story-cine {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  pointer-events: none;
+  color: #f7fee7;
+}
+.story-cine-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11vh;
+  background: #030503;
+  box-shadow: 0 0 0 1px #a3e63522;
+  animation: cine-bar .45s cubic-bezier(.2,.8,.2,1) both;
+}
+.story-cine-bar-top { top: 0; transform-origin: top; }
+.story-cine-bar-bottom { bottom: 0; transform-origin: bottom; }
+@keyframes cine-bar { from { transform: scaleY(0); } }
+
+.story-cine-chapter,
+.story-cine-boss {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  width: min(92vw, 56rem);
+  text-align: center;
+  animation: cine-title .7s cubic-bezier(.2,1.4,.3,1) both;
+}
+.story-cine-boss { top: 15%; }
+@keyframes cine-title {
+  from { opacity: 0; transform: translateX(-50%) scale(1.5); filter: blur(6px); }
+}
+.story-cine-kicker {
+  font-size: clamp(.7rem, 1.6vw, 1rem);
+  font-weight: 900;
+  letter-spacing: .35em;
+  text-transform: uppercase;
+  color: #bef264;
+  text-shadow: 0 2px 0 #000;
+}
+.story-cine-title,
+.story-cine-bossname {
+  font-family: var(--display);
+  text-transform: uppercase;
+  line-height: .92;
+  letter-spacing: .02em;
+}
+.story-cine-title {
+  font-size: clamp(2.2rem, 7vw, 5.4rem);
+  color: #ecfccb;
+  text-shadow: 0 4px 0 #1a2e05, 0 0 30px #a3e63588, 0 8px 18px #000;
+}
+.story-cine-bossname {
+  font-size: clamp(2.8rem, 10vw, 7.5rem);
+  color: #fff1f2;
+  transform: skewX(-8deg);
+  text-shadow: 0 5px 0 #4c0519, 0 0 36px #e11d48cc, 0 10px 22px #000;
+  animation: cine-slam .55s .15s cubic-bezier(.3,1.6,.4,1) both;
+}
+@keyframes cine-slam {
+  from { opacity: 0; transform: skewX(-8deg) translateY(-40%) scale(1.8); }
+}
+.story-cine-sub {
+  margin-top: .4rem;
+  font-size: clamp(.75rem, 1.6vw, 1.05rem);
+  font-weight: 800;
+  color: #e2e8f0;
+  text-shadow: 0 2px 0 #000, 0 0 10px #000;
+}
+
+.story-cine-gloom {
+  position: absolute;
+  left: 50%;
+  bottom: calc(11vh + .75rem);
+  transform: translateX(-50%);
+  width: min(94vw, 44rem);
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .6rem .9rem;
+  border-radius: 1rem;
+  border: 2px solid #4d7c0f;
+  background: #0b0f0af2;
+  box-shadow: 0 0 0 2px #14161488, 0 0 22px #84cc1640;
+  font-weight: 700;
+  font-size: clamp(.78rem, 1.5vw, 1rem);
+  line-height: 1.35;
+  animation: cine-line .45s .2s ease-out both;
+}
+@keyframes cine-line { from { opacity: 0; transform: translate(-50%, 12px); } }
+.story-cine-face {
+  flex-shrink: 0;
+  border-radius: .75rem;
+  border: 1px solid #4d7c0fb3;
+  background: radial-gradient(circle at 50% 35%, #be123c59 0%, #0a0c09f2 70%);
+  overflow: hidden;
+}
+.story-cine-skip {
+  pointer-events: auto;
+  position: absolute;
+  right: max(.75rem, env(safe-area-inset-right));
+  top: calc(11vh + .6rem);
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2.5rem;
+  padding: .4rem .9rem;
+  border-radius: .8rem;
+  border: 2px solid #000;
+  background: #1c2a17;
+  color: #ecfccb;
+  font-weight: 900;
+  font-size: .8rem;
+  cursor: pointer;
+  box-shadow: inset 0 2px 0 #ffffff33, 0 3px 0 #000;
+}
+.story-cine-skip:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+@media (max-height: 520px) {
+  .story-cine-bar { height: 9vh; }
+  .story-cine-chapter, .story-cine-boss { top: 16%; }
+  .story-cine-gloom { bottom: calc(9vh + .4rem); padding: .4rem .6rem; }
+  .story-cine-skip { top: calc(9vh + .4rem); min-height: 2.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-cine-bar, .story-cine-chapter, .story-cine-boss, .story-cine-bossname, .story-cine-gloom { animation: none; }
+}

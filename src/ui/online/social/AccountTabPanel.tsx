@@ -1,3 +1,4 @@
+import { TrainerCard } from '../../profile/TrainerCard';
 import { FormEvent, useState } from 'react';
 import { History, LogOut, Loader2 } from 'lucide-react';
 import { POKEMON_SKINS } from '../../../data/pokemonSkins';
@@ -115,6 +116,11 @@ export function AccountTabPanel() {
             Ya tengo Cuenta
           </button>
         </div>
+
+        <p className="text-xs font-bold text-slate-300 leading-snug">
+          Con una cuenta, tu historia, nivel, logros y colección se guardan en el servidor y te siguen a
+          cualquier dispositivo. Lo que ya has jugado en este se sube al entrar.
+        </p>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <label className="block space-y-1">
@@ -255,145 +261,7 @@ export function AccountTabPanel() {
 
       <RecoveryCodeNotice />
 
-      {/* Security: Recovery code (forgotten-password safety net) */}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await regenerateRecoveryCode(regenPw)) setRegenPw('');
-        }}
-        className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
-      >
-        <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-          Seguridad · Código de recuperación
-        </h3>
-        <p className="text-xs text-slate-300">
-          Sirve para entrar si olvidas la contraseña. Generar uno nuevo invalida el anterior.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="password"
-            required
-            value={regenPw}
-            onChange={(e) => setRegenPw(e.target.value)}
-            placeholder="Tu contraseña actual"
-            className="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-50"
-          >
-            Generar código nuevo
-          </button>
-        </div>
-      </form>
-
-      {/* Security: Change Password */}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await changePassword(currentPw, newPw);
-          setCurrentPw('');
-          setNewPw('');
-        }}
-        className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
-      >
-        <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-          Seguridad · Cambiar Contraseña (cierra otras sesiones)
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={currentPw}
-            onChange={(e) => setCurrentPw(e.target.value)}
-            placeholder="Contraseña actual"
-            className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={newPw}
-            onChange={(e) => setNewPw(e.target.value)}
-            placeholder="Nueva contraseña (mín. 8)"
-            className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
-          />
-          <button
-            type="submit"
-            disabled={busy || currentPw.length < 8 || newPw.length < 8}
-            className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
-          >
-            Actualizar Contraseña
-          </button>
-        </div>
-      </form>
-
-      {/* Privacy / GDPR: Permanent Account Deletion */}
-      <div className="bg-rose-950/35 p-4 rounded-2xl border border-rose-500/40 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
-              Privacidad (RGPD) · Eliminar Cuenta
-            </h3>
-            <p className="text-[0.6875rem] text-slate-400">
-              Elimina permanentemente tu cuenta, sesiones, amigos, historial, reportes y datos asociados.
-            </p>
-            <p className="text-[0.6875rem] text-slate-400">
-              Con cuenta registrada, el servidor guarda un resumen de tus partidas (también offline: resultado, daño,
-              KOs, mapa y equipo) para estadísticas y equilibrado del juego. Se borra junto con tu cuenta.
-            </p>
-          </div>
-          {!confirmDelete && (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-black text-xs cursor-pointer"
-            >
-              Eliminar cuenta...
-            </button>
-          )}
-        </div>
-        {confirmDelete && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await deleteAccount(deletePw);
-              setDeletePw('');
-              setConfirmDelete(false);
-            }}
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1"
-          >
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={deletePw}
-              onChange={(e) => setDeletePw(e.target.value)}
-              placeholder="Confirma tu contraseña"
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-rose-500/60 text-xs font-bold text-white"
-            />
-            <button
-              type="submit"
-              disabled={busy || deletePw.length < 8}
-              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
-            >
-              Confirmar eliminación definitiva
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmDelete(false);
-                setDeletePw('');
-              }}
-              className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-black text-xs cursor-pointer"
-            >
-              Cancelar
-            </button>
-          </form>
-        )}
-      </div>
+      <TrainerCard />
 
       {/* ELO Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -474,6 +342,154 @@ export function AccountTabPanel() {
           </div>
         )}
       </div>
+
+      {/* Account security, folded away: the profile comes first */}
+      <details className="group bg-slate-900/70 rounded-2xl border border-slate-700">
+        <summary className="cursor-pointer select-none list-none px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-300 hover:text-white">
+          🔒 Seguridad de la cuenta <span className="normal-case tracking-normal font-bold text-slate-500">· recuperación, contraseña y borrado</span>
+        </summary>
+        <div className="space-y-4 p-3 pt-0">
+        {/* Security: Recovery code (forgotten-password safety net) */}
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await regenerateRecoveryCode(regenPw)) setRegenPw('');
+          }}
+          className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
+        >
+          <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+            Seguridad · Código de recuperación
+          </h3>
+          <p className="text-xs text-slate-300">
+            Sirve para entrar si olvidas la contraseña. Generar uno nuevo invalida el anterior.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              required
+              value={regenPw}
+              onChange={(e) => setRegenPw(e.target.value)}
+              placeholder="Tu contraseña actual"
+              className="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-50"
+            >
+              Generar código nuevo
+            </button>
+          </div>
+        </form>
+
+        {/* Security: Change Password */}
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await changePassword(currentPw, newPw);
+            setCurrentPw('');
+            setNewPw('');
+          }}
+          className="bg-slate-900/90 p-4 rounded-2xl comic-border space-y-2.5"
+        >
+          <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+            Seguridad · Cambiar Contraseña (cierra otras sesiones)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={currentPw}
+              onChange={(e) => setCurrentPw(e.target.value)}
+              placeholder="Contraseña actual"
+              className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              placeholder="Nueva contraseña (mín. 8)"
+              className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+            />
+            <button
+              type="submit"
+              disabled={busy || currentPw.length < 8 || newPw.length < 8}
+              className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
+            >
+              Actualizar Contraseña
+            </button>
+          </div>
+        </form>
+
+        {/* Privacy / GDPR: Permanent Account Deletion */}
+        <div className="bg-rose-950/35 p-4 rounded-2xl border border-rose-500/40 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-rose-300">
+                Privacidad (RGPD) · Eliminar Cuenta
+              </h3>
+              <p className="text-[0.6875rem] text-slate-400">
+                Elimina permanentemente tu cuenta, sesiones, amigos, historial, reportes y datos asociados.
+              </p>
+              <p className="text-[0.6875rem] text-slate-400">
+                Con cuenta registrada, el servidor guarda un resumen de tus partidas (también offline: resultado, daño,
+                KOs, mapa y equipo) para estadísticas y equilibrado del juego. Se borra junto con tu cuenta.
+              </p>
+            </div>
+            {!confirmDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-700/80 hover:bg-rose-600 text-white font-black text-xs cursor-pointer"
+              >
+                Eliminar cuenta...
+              </button>
+            )}
+          </div>
+          {confirmDelete && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await deleteAccount(deletePw);
+                setDeletePw('');
+                setConfirmDelete(false);
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1"
+            >
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={deletePw}
+                onChange={(e) => setDeletePw(e.target.value)}
+                placeholder="Confirma tu contraseña"
+                className="px-3 py-2 rounded-xl bg-slate-900 border border-rose-500/60 text-xs font-bold text-white"
+              />
+              <button
+                type="submit"
+                disabled={busy || deletePw.length < 8}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs comic-border-sm cursor-pointer disabled:opacity-40"
+              >
+                Confirmar eliminación definitiva
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeletePw('');
+                }}
+                className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-black text-xs cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </form>
+          )}
+        </div>
+        </div>
+      </details>
     </div>
   );
 }

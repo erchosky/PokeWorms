@@ -1,36 +1,65 @@
-import { getSkinById } from '../pokemonSkins';
+import { getSkinById, type PokemonSkinId } from '../pokemonSkins';
 import type { MatchConfig, TeamConfig } from '../../engine/types';
-import { CHAPTER_1_LEVELS } from './chapter1';
-import { CHAPTER_2_LEVELS } from './chapter2';
-import { CHAPTER_3_LEVELS } from './chapter3';
-import { CHAPTER_4_LEVELS } from './chapter4';
-import { CHAPTER_5_LEVELS } from './chapter5';
-import { CHAPTER_6_LEVELS } from './chapter6';
-import { CHAPTER_7_LEVELS } from './chapter7';
-import { CHAPTER_8_LEVELS } from './chapter8';
-import { CHAPTER_9_LEVELS } from './chapter9';
-import { CHAPTER_10_LEVELS } from './chapter10';
-import { CHAPTER_11_LEVELS } from './chapter11';
-import { CHAPTER_12_LEVELS } from './chapter12';
-import { CHAPTER_13_LEVELS } from './chapter13';
-import { CHAPTER_14_LEVELS } from './chapter14';
-import { CHAPTER_15_LEVELS } from './chapter15';
-import { CHAPTER_16_LEVELS } from './chapter16';
-import { CHAPTER_17_LEVELS } from './chapter17';
-import { CHAPTER_18_LEVELS } from './chapter18';
-import { CHAPTER_19_LEVELS } from './chapter19';
-import { CHAPTER_20_LEVELS } from './chapter20';
 import type {
   StoryBetDef,
   StoryBetId,
   StoryChapterId,
   StoryLevelDef,
   StoryLevelId,
+  StoryMatchConfig,
   StoryRosterMember,
 } from './storyTypes';
 
 /** A node of the chapter map: one level, or a fork between a hard and an easy one. */
 export type StoryMapStep = { level: StoryLevelId } | { fork: readonly [StoryLevelId, StoryLevelId] };
+
+export type StoryActId = 1 | 2 | 3 | 4;
+
+export interface StoryActDef {
+  id: StoryActId;
+  roman: string;
+  title: string;
+  subtitle: string;
+  /** First chapter of this act (beating chapter `from - 1` reveals the act). */
+  from: StoryChapterId;
+  to: StoryChapterId;
+  accent: string;
+}
+
+export const STORY_ACTS: readonly StoryActDef[] = [
+  { id: 1, roman: 'I', title: 'El Juego de Gloomworm', subtitle: 'Jaulas, trampas y resaca en Kanto', from: 1, to: 6, accent: '#a3e635' },
+  { id: 2, roman: 'II', title: 'El Coleccionista', subtitle: 'Gas tóxico, embargos y vitrinas PSA 10', from: 7, to: 10, accent: '#f59e0b' },
+  { id: 3, roman: 'III', title: 'La Arquitecta', subtitle: 'Fragmentos rotos, glitches y sobrecostes', from: 11, to: 15, accent: '#22d3ee' },
+  { id: 4, roman: 'IV', title: 'El Gran Plató', subtitle: 'Telebasura en directo y camerino VIP', from: 16, to: 20, accent: '#ec4899' },
+];
+
+export function storyActForChapter(chapterId: StoryChapterId): StoryActDef {
+  return STORY_ACTS.find((a) => chapterId >= a.from && chapterId <= a.to) ?? STORY_ACTS[0];
+}
+
+/** Static boss skin per chapter (keeps menu/UI synchronous without loading all 120 levels). */
+export const CHAPTER_BOSS_SKINS: Readonly<Record<StoryChapterId, PokemonSkinId>> = {
+  1: 'torterworm',
+  2: 'gyaraworm',
+  3: 'incineworm',
+  4: 'gengworm',
+  5: 'tyranworm',
+  6: 'gloomworm',
+  7: 'togeworm',
+  8: 'greniworm',
+  9: 'dragoworm',
+  10: 'mewtworm',
+  11: 'flygaworm',
+  12: 'mimiworm',
+  13: 'snorworm',
+  14: 'cerulworm',
+  15: 'metaworm',
+  16: 'alakaworm',
+  17: 'zapworm',
+  18: 'lucaworm',
+  19: 'jigglyworm',
+  20: 'sylveworm',
+};
 
 export interface StoryChapterDef {
   id: StoryChapterId;
@@ -258,40 +287,47 @@ export const STORY_CHAPTERS: readonly StoryChapterDef[] = [
 /** Last chapter of the story: beating its boss breaks the board. */
 export const FINAL_CHAPTER = 20;
 
-const ALL_LEVELS: readonly StoryLevelDef[] = [
-  ...CHAPTER_1_LEVELS,
-  ...CHAPTER_2_LEVELS,
-  ...CHAPTER_3_LEVELS,
-  ...CHAPTER_4_LEVELS,
-  ...CHAPTER_5_LEVELS,
-  ...CHAPTER_6_LEVELS,
-  ...CHAPTER_7_LEVELS,
-  ...CHAPTER_8_LEVELS,
-  ...CHAPTER_9_LEVELS,
-  ...CHAPTER_10_LEVELS,
-  ...CHAPTER_11_LEVELS,
-  ...CHAPTER_12_LEVELS,
-  ...CHAPTER_13_LEVELS,
-  ...CHAPTER_14_LEVELS,
-  ...CHAPTER_15_LEVELS,
-  ...CHAPTER_16_LEVELS,
-  ...CHAPTER_17_LEVELS,
-  ...CHAPTER_18_LEVELS,
-  ...CHAPTER_19_LEVELS,
-  ...CHAPTER_20_LEVELS,
-];
+/**
+ * Level data lives in its own chunk (./storyLevels: twenty hand-made chapters) so it never weighs
+ * on the first paint. Everything that plays or draws a level awaits loadStoryLevels() first: the
+ * story screen, its actions and the tests. Chapter metadata above stays available synchronously.
+ */
+const LEVELS = new Map<StoryLevelId, StoryLevelDef>();
+let loading: Promise<void> | null = null;
 
-const LEVELS = new Map<StoryLevelId, StoryLevelDef>(ALL_LEVELS.map((l) => [l.id, l]));
+/** Called by ./storyLevels when its chunk evaluates. */
+export function registerStoryLevels(levels: readonly StoryLevelDef[]): void {
+  for (const level of levels) LEVELS.set(level.id, level);
+}
+
+export function storyLevelsLoaded(): boolean {
+  return LEVELS.size > 0;
+}
+
+/** Fetches (once) and registers every story level. */
+export function loadStoryLevels(): Promise<void> {
+  if (storyLevelsLoaded()) return Promise.resolve();
+  loading ??= import('./storyLevels').then(
+    () => undefined,
+    (err: unknown) => {
+      loading = null;
+      throw err;
+    },
+  );
+  return loading;
+}
 
 /** The guardian a chapter's boss level recruits (its skin), if any. */
-export function chapterBossSkin(chapterId: StoryChapterId) {
-  const boss = ALL_LEVELS.find((l) => l.chapter === chapterId && l.reward === 'recruit_boss');
-  return boss?.enemies?.members.find((m) => m.boss)?.skinId;
+export function chapterBossSkin(chapterId: StoryChapterId): PokemonSkinId | undefined {
+  for (const l of LEVELS.values()) {
+    if (l.chapter === chapterId && l.reward === 'recruit_boss') return l.enemies?.members.find((m) => m.boss)?.skinId;
+  }
+  return CHAPTER_BOSS_SKINS[chapterId];
 }
 
 export function getStoryLevel(id: StoryLevelId): StoryLevelDef {
   const level = LEVELS.get(id);
-  if (!level) throw new Error(`Unknown story level ${id}`);
+  if (!level) throw new Error(storyLevelsLoaded() ? `Unknown story level ${id}` : `Story levels not loaded (${id})`);
   return level;
 }
 
@@ -341,6 +377,22 @@ export const STORY_ENEMY_TEAM_ID = 'story_enemy';
  * "one less" bet) followed by the level's captives. Everything the engine needs to rebuild the
  * level deterministically travels inside the config.
  */
+/**
+ * Gloomworm's memory and the consequences of earlier forks come from the saves (storyMemory.ts):
+ * the app registers that reader at start-up so this file stays free of save imports. Tests and the
+ * simulator build configs without it.
+ */
+export type StoryContextProvider = (
+  levelId: StoryLevelId,
+  roster: readonly StoryRosterMember[],
+) => Pick<StoryMatchConfig, 'memoryLine' | 'consequences'>;
+
+let storyContextProvider: StoryContextProvider | null = null;
+
+export function setStoryContextProvider(provider: StoryContextProvider | null): void {
+  storyContextProvider = provider;
+}
+
 export function buildStoryMatchConfig(
   levelId: StoryLevelId,
   roster: readonly StoryRosterMember[],
@@ -406,6 +458,7 @@ export function buildStoryMatchConfig(
       relaxed,
       rosterCount: squad.length,
       rosterHpFrac: squad.map((m) => (m.wounded ? WOUNDED_HP_FRAC : Math.max(0.05, Math.min(1, m.hpFrac)))),
+      ...(storyContextProvider?.(levelId, squad) ?? {}),
     },
   };
 }

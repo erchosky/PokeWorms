@@ -5,10 +5,12 @@ import { useGameStore } from '../../store/useGameStore';
 const SHORT_QUERY = '(max-height: 520px)';
 
 /**
- * Story HUD over the match: the objective tracker (top right, collapsible on landscape phones),
- * Gloomworm's live alerts (rising water, locked wind, shots left) and the guardian's bar.
+ * Story HUD over the match: the objective tracker (top right column of the battle HUD, collapsible
+ * on landscape phones) with Gloomworm's live alerts (rising water, locked wind, shots left), and
+ * the guardian's bar (centre column, under the turn order). Both live inside the HUD's own flex
+ * layout, so they push the other clusters aside instead of covering them.
  */
-export const StoryMatchHud = memo(function StoryMatchHud() {
+export const StoryObjectivesTracker = memo(function StoryObjectivesTracker() {
   const story = useGameStore((s) => s.hud?.story);
   const hidden = useGameStore((s) => s.pauseOpen || s.photoMode || s.arsenalOpen);
   const [collapsed, setCollapsed] = useState(() =>
@@ -27,14 +29,11 @@ export const StoryMatchHud = memo(function StoryMatchHud() {
 
   if (!story || hidden) return null;
   const allDone = story.objectives.every((o) => o.done);
-  const boss = story.boss;
-  const bossPct = boss ? Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100)) : 0;
 
   return (
-    <>
       <section
         aria-label="Objetivos de la historia"
-        className={`pointer-events-auto fixed z-30 right-[max(0.5rem,env(safe-area-inset-right))] top-[max(3.4rem,calc(env(safe-area-inset-top)+3rem))] short:top-[max(2.6rem,calc(env(safe-area-inset-top)+2.4rem))] w-[min(17rem,40vw)] short:w-[min(12.5rem,32vw)] rounded-2xl border-2 bg-[#0b0f0a]/92 text-lime-50 transition-shadow ${
+        className={`pointer-events-auto w-[min(17rem,26vw)] short:w-[min(12.5rem,26vw)] rounded-2xl border-2 bg-[#0b0f0a]/92 text-lime-50 transition-shadow ${
           pulse ? 'shadow-[0_0_0_3px_#a3e635,0_0_24px_#a3e63599]' : 'shadow-[0_3px_0_#000]'
         }`}
         style={{ borderColor: '#4d7c0f' }}
@@ -78,11 +77,19 @@ export const StoryMatchHud = memo(function StoryMatchHud() {
           </div>
         )}
       </section>
+  );
+});
 
-      {boss && (
+/** The guardian's health, armour and phase, in the HUD's centre column. */
+export const StoryBossBar = memo(function StoryBossBar() {
+  const boss = useGameStore((s) => s.hud?.story?.boss);
+  const hidden = useGameStore((s) => s.pauseOpen || s.photoMode || s.arsenalOpen);
+  if (!boss || hidden) return null;
+  const bossPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
+  return (
         <section
           aria-label={`${boss.name}: ${boss.hp} de ${boss.maxHp} PV, fase ${boss.phase}`}
-          className="pointer-events-none fixed z-20 left-1/2 -translate-x-1/2 top-[max(5.6rem,calc(env(safe-area-inset-top)+5.2rem))] short:top-auto short:bottom-[max(0.4rem,env(safe-area-inset-bottom))] w-[min(30rem,56vw)] short:w-[min(18rem,40vw)]"
+          className="pointer-events-none w-[min(30rem,100%)] short:w-[min(18rem,100%)] px-2 py-1 short:py-0.5 rounded-xl bg-slate-950/80 border border-rose-900/70"
         >
           <div className="flex items-center gap-2 mb-0.5">
             <Skull className="w-4 h-4 short:w-3 short:h-3 text-rose-400 shrink-0" aria-hidden="true" />
@@ -120,7 +127,5 @@ export const StoryMatchHud = memo(function StoryMatchHud() {
             </p>
           )}
         </section>
-      )}
-    </>
   );
 });

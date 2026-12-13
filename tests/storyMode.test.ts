@@ -1,17 +1,25 @@
+import '../src/data/story/storyLevels';
 import { describe, expect, it } from 'vitest';
 import { CHAPTER_1_LEVELS } from '../src/data/story/chapter1';
 import {
   availableBets,
   buildStoryMatchConfig,
+  CHAPTER_BOSS_SKINS,
   getStoryChapter,
+  STORY_ACTS,
+  STORY_CHAPTERS,
   STORY_ENEMY_TEAM_ID,
   STORY_PLAYER_TEAM_ID,
+  storyActForChapter,
 } from '../src/data/story/storyCampaign';
+import { MAJOR_TWISTS, SEASON_2_TEASER } from '../src/data/story/storyLines';
 import {
   applyStoryResult,
   chapterNodeStates,
   emptyStoryProgress,
   getChapterRun,
+  hasSeasonMedal,
+  isActRevealed,
   resetChapterRun,
 } from '../src/data/story/storyProgress';
 import type { StoryLevelResult, StoryRosterMember } from '../src/data/story/storyTypes';
@@ -285,6 +293,41 @@ describe('chapter progress', () => {
     expect(states['1-3A']).toBe('skipped');
     expect(states['1-4']).toBe('available');
     expect(resetChapterRun(p, 1).runs['1']).toBeUndefined();
+  });
+
+  it('keeps Acts II–IV hidden in mystery until their previous finale is beaten, and grants Season 1 medal at Cap 20', () => {
+    const p = emptyStoryProgress();
+    expect(STORY_ACTS).toHaveLength(4);
+    expect(storyActForChapter(1).id).toBe(1);
+    expect(storyActForChapter(7).id).toBe(2);
+    expect(storyActForChapter(11).id).toBe(3);
+    expect(storyActForChapter(16).id).toBe(4);
+    expect(isActRevealed(p, 1)).toBe(true);
+    expect(isActRevealed(p, 2)).toBe(false);
+    expect(isActRevealed(p, 3)).toBe(false);
+    expect(isActRevealed(p, 4)).toBe(false);
+    expect(hasSeasonMedal(p)).toBe(false);
+
+    p.bestStars['6-5'] = [true, false, false];
+    expect(isActRevealed(p, 2)).toBe(true);
+    expect(isActRevealed(p, 3)).toBe(false);
+
+    p.bestStars['10-5'] = [true, false, false];
+    expect(isActRevealed(p, 3)).toBe(true);
+    expect(isActRevealed(p, 4)).toBe(false);
+
+    p.bestStars['15-5'] = [true, false, false];
+    expect(isActRevealed(p, 4)).toBe(true);
+
+    p.bestStars['20-5'] = [true, false, false];
+    expect(hasSeasonMedal(p)).toBe(true);
+
+    expect(Object.keys(CHAPTER_BOSS_SKINS)).toHaveLength(STORY_CHAPTERS.length);
+    expect(MAJOR_TWISTS[4]).toBeDefined();
+    expect(MAJOR_TWISTS[6]).toBeDefined();
+    expect(MAJOR_TWISTS[10]).toBeDefined();
+    expect(MAJOR_TWISTS[15]).toBeDefined();
+    expect(SEASON_2_TEASER.features.length).toBeGreaterThanOrEqual(4);
   });
 });
 

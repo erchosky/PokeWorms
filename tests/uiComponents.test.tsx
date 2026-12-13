@@ -102,6 +102,9 @@ describe('UI Components (jsdom)', () => {
 
   it('removes the Game Master caption after it fades out', () => {
     vi.useFakeTimers();
+    // Gloomworm's box only shows over a match (and its results), never over the menus
+    const prevScreen = useGameStore.getState().screen;
+    useGameStore.setState({ screen: 'playing' });
     try {
       const el = mount(<GamemasterOverlay />);
       act(() => { narratorEngine.play('battle_start', { force: true }); });
@@ -113,6 +116,7 @@ describe('UI Components (jsdom)', () => {
       act(() => { vi.advanceTimersByTime(500); });
       expect(el.querySelector('[role="status"]')).toBeNull();
     } finally {
+      useGameStore.setState({ screen: prevScreen });
       vi.useRealTimers();
     }
   });

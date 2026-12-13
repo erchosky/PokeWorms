@@ -23,6 +23,9 @@ import { useGameStore } from '../../store/useGameStore';
 import { useShotReplayStore } from '../../store/useShotReplayStore';
 import { useOnlineStore } from '../../store/useOnlineStore';
 import { MatchIntroOverlay } from '../MatchIntroOverlay';
+import { StoryCinematicOverlay } from '../story/StoryCinematicOverlay';
+import { buildStoryCinematic, hasPendingStoryScene, storyCinematic } from '../story/storyCinematic';
+import '../story/storyCinematic.css';
 import { isPhonePortrait } from '../orientation';
 import { useTutorialStore } from '../../store/useTutorialStore';
 import { createTutorialDirector, TutorialDirector } from '../tutorialDirector';
@@ -31,7 +34,6 @@ import { reportOfflineMatchTelemetry } from './offlineTelemetry';
 import { attachOnlineMatchHandlers, HiddenTerrainBacklog } from './onlineMatchSync';
 import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPanels';
 import { MatchHudLayer } from './MatchHudLayer';
-import { StoryMatchHud } from '../story/StoryMatchHud';
 
 export function MatchView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -50,6 +52,7 @@ export function MatchView() {
     setShowIntro(false);
   }, []);
   const [introTimeOfDay, setIntroTimeOfDay] = useState<TimeOfDay>('day');
+  const skipStoryScene = useCallback(() => storyCinematic.skip(engineRef.current?.camera ?? null), []);
 
   const activeMatchConfig = useGameStore((s) => s.activeMatchConfig);
   const matchRunId = useGameStore((s) => s.matchRunId);
@@ -266,8 +269,11 @@ export function MatchView() {
     preloadMatchPanels();
     const isFreshLocalMatch = localMatch && !initStore.pendingResumeSave;
     const manual = import.meta.env.DEV && !isOnline && new URLSearchParams(location.search).has('step');
-    introVisible.current = isFreshLocalMatch;
-    setShowIntro(isFreshLocalMatch);
+    // Story chapter openers and guardians get their own in-engine scene instead of the VS card
+    // (story matches are never saved, so every story match is a fresh one)
+    let storyScenePending = !isOnline && !manual && hasPendingStoryScene(activeMatchConfig.story?.levelId);
+    introVisible.current = isFreshLocalMatch && !storyScenePending;
+    setShowIntro(isFreshLocalMatch && !storyScenePending);
     setIntroTimeOfDay(engine.timeOfDay);
     soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
     if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave) {
@@ -563,6 +569,23 @@ export function MatchView() {
           return;
         }
 
+        // Story scene: the camera follows its script over the live map while the match waits
+        if (storyScenePending) {
+          storyScenePending = false;
+          const plan = buildStoryCinematic(engine);
+          if (plan) storyCinematic.start(plan, engine.camera);
+        }
+        if (storyCinematic.active) {
+          engine.paused = true;
+          if (!document.hidden) {
+            if (!pausedNow) storyCinematic.step(dt, engine.camera);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderer.render(ctx, engine, 0, logicalW, logicalH);
+          }
+          rafId = requestAnimationFrame(frame);
+          return;
+        }
+
         // Poll Gamepad controller (preserves toggle-button edge state so Start/Y never flicker!)
         if (pausedNow || store.arsenalOpen) {
           gamepadWasInModal = true;
@@ -853,6 +876,7 @@ export function MatchView() {
       if (import.meta.env.DEV && !isOnline) delete debugWindow.render_game_to_text;
       if (manual) delete debugWindow.advanceTime;
       cancelAnimationFrame(rafId);
+      storyCinematic.skip(null);
       soundEngine.stopBiomeAmbient();
       musicSequencer.setUrgency(false);
       renderer.dispose();
@@ -1031,6 +1055,8 @@ export function MatchView() {
         onCloseArsenal={handleCloseArsenal}
       />
 
+      {activeMatchConfig?.story && <StoryCinematicOverlay onSkip={skipStoryScene} />}
+
       {showIntro && activeMatchConfig && (
         <MatchIntroOverlay
           config={activeMatchConfig}
@@ -1041,7 +1067,6 @@ export function MatchView() {
 
       <Suspense fallback={null}>
         {activeMatchConfig?.tutorial && <TutorialOverlay onSelectWeapon={handleSelectWeapon} />}
-        {activeMatchConfig?.story && <StoryMatchHud />}
 
         {pauseOpen && (
           <PauseModal

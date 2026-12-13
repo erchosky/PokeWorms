@@ -425,3 +425,9 @@ dialog::backdrop {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
 }
+
+/* While a modal dialog is open its action buttons sit at the bottom: toasts move to the top. */
+body:has([aria-modal='true']) .toast-stack {
+  top: max(0.75rem, env(safe-area-inset-top));
+  bottom: auto;
+}

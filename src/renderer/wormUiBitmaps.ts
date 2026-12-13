@@ -229,6 +229,8 @@ export function getOrBakeOverhead(
   botControlled: boolean,
   disconnected: boolean,
   teamShape?: string,
+  /** Online rank of the worm's owner (Silver or above): a medal in its colour on the name plate. */
+  rankColor?: string,
 ): CachedUiBitmap | null {
   if (typeof document === 'undefined') return null;
   const scale = getUiBakeScale();
@@ -241,7 +243,7 @@ export function getOrBakeOverhead(
   const badgeImg = !showOwner || !badge
     ? null
     : assetLoader.getWormFx(badge === 'wifi' ? 'badge_disconnected' : 'badge_bot');
-  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${badgeImg ? 'img' : ''}|${scale}`;
+  const key = `${shapePrefix}${name}|${showOwner}|${hpInt}|${low}|${teamColor}|${badge}|${badgeImg ? 'img' : ''}|${rankColor ?? ''}|${scale}`;
 
   const cached = overheadCache.get(key);
   if (cached) {
@@ -297,7 +299,8 @@ export function getOrBakeOverhead(
     : `${shapePrefix}${name}`;
 
   g.font = '1000 12.5px Nunito, ui-rounded, system-ui, sans-serif';
-  const width = Math.min(cw - 4, Math.ceil(g.measureText(displayName).width) + 14);
+  const medal = rankColor ? 13 : 0;
+  const width = Math.min(cw - 4, Math.ceil(g.measureText(displayName).width) + 14 + medal);
   const plate = g.createLinearGradient(0, cursorY - 8, 0, cursorY + 9);
   plate.addColorStop(0, '#273e69');
   plate.addColorStop(1, '#071330');
@@ -309,7 +312,22 @@ export function getOrBakeOverhead(
   g.fill();
   g.stroke();
   g.fillStyle = '#fff';
-  g.fillText(displayName, cx, cursorY, width - 10);
+  g.fillText(displayName, cx + medal / 2, cursorY, width - 10 - medal);
+  if (rankColor) {
+    // Rank medal: a gem in the tier colour at the left end of the plate
+    const mx = cx - width / 2 + 9;
+    g.beginPath();
+    g.moveTo(mx, cursorY - 5.5);
+    g.lineTo(mx + 5, cursorY);
+    g.lineTo(mx, cursorY + 5.5);
+    g.lineTo(mx - 5, cursorY);
+    g.closePath();
+    g.fillStyle = rankColor;
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = OUTLINE;
+    g.stroke();
+  }
 
   const hpText = `${hpInt}`;
   const boxY = cursorY + 18;

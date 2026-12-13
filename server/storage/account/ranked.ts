@@ -24,6 +24,7 @@ import {
   utcDayKey,
 } from './accountShared';
 import type { AccountStore } from '../AccountStore';
+import { recordSeasonResults } from './progress';
 
 /**
  * Checks stored season id and executes soft-reset automatically when transitioning to a new season.
@@ -48,6 +49,8 @@ export function ensureCurrentSeason(
     elo_4v4: number;
   }>;
   store.transaction(() => {
+    // The ending season's ranks become permanent badges before the soft reset pulls them down
+    recordSeasonResults(store, row.value);
     const upd = store.stmt('UPDATE accounts SET elo_1v1 = ?, elo_4v4 = ? WHERE id = ?');
     for (const a of accounts) {
       upd.run(applySeasonSoftReset(a.elo_1v1), applySeasonSoftReset(a.elo_4v4), a.id);

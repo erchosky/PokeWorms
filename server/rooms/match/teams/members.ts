@@ -3,11 +3,18 @@
  * TeamConfig wrapper the engine expects.
  */
 import { TeamConfig, TeamConfigMember } from '../../../../src/engine/types';
-import { LobbyPlayerInfo } from '../../../../src/net/protocol';
+import { LobbyPlayerInfo, RANK_TIERS } from '../../../../src/net/protocol';
 import { SkinPicker, skinIndex, skinName } from './skinPicker';
 
 /** What the builders need to know about a lobby player. */
-export type TeamBuildPlayer = Pick<LobbyPlayerInfo, 'playerId' | 'name' | 'skinId' | 'heldItem' | 'teamIndex'>;
+export type TeamBuildPlayer = Pick<LobbyPlayerInfo, 'playerId' | 'name' | 'skinId' | 'heldItem' | 'teamIndex'> &
+  Partial<Pick<LobbyPlayerInfo, 'tier' | 'isAccount'>>;
+
+/** Rank shown on the owner's worms: accounts at Silver or above (everyone starts at Bronze). */
+export function displayedRankTierId(player: TeamBuildPlayer): string | undefined {
+  if (!player.isAccount || !player.tier) return undefined;
+  return player.tier.id === RANK_TIERS[0].id ? undefined : player.tier.id;
+}
 
 export interface TeamBuildResult {
   teams: TeamConfig[];
@@ -52,6 +59,7 @@ export function buildTeamMembers(
       ownerPlayerId: owner.playerId,
       ownerName: owner.name,
       botControlled: false,
+      rankTierId: displayedRankTierId(owner),
     });
   }
   return members;

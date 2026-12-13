@@ -28,7 +28,9 @@ export const GamemasterOverlay = memo(function GamemasterOverlay() {
   const narratorEnabled = useGameStore((s) => s.narratorEnabled);
   const onResults = useGameStore((s) => s.screen === 'victory');
   const shotActive = useGameStore((s) => s.hud?.phase === 'CHARGING' || s.hud?.phase === 'ACTION_ACTIVE');
-  const hidden = useGameStore((s) => s.pauseOpen || s.photoMode);
+  // Only over a match and its results: on the menus (story map, main menu with its demo battle,
+  // setup) the box covered their own headers and cards, and the story map has its own Gloomworm
+  const hidden = useGameStore((s) => s.pauseOpen || s.photoMode || (s.screen !== 'playing' && s.screen !== 'victory'));
   // Tutorial & practice have their own guide card (and no clock or second-chance pressure)
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const [line, setLine] = useState<ShownLine | null>(null);

@@ -12,7 +12,7 @@ import { getTypeEffectiveness, TYPE_META } from '../data/typeChart';
 import { getWeaponById, type WeaponId } from '../data/weapons';
 import { getWeatherById } from '../data/weather';
 import { GameEngine } from '../engine/GameEngine';
-import { EngineEvent, FallingTerrainChunk, TimeOfDay, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
+import { EngineEvent, FallingTerrainChunk, MatchConfig, TimeOfDay, WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
 import { DirtyRect, TerrainMask } from '../engine/TerrainMask';
 import { assetLoader } from './AssetLoader';
 import { ParticleSystem } from './ParticleSystem';
@@ -22,12 +22,31 @@ import { getUiPixelScale } from './uiPixelScale';
 import { TombstoneStyle, WormDrawOptions, WormRenderer } from './WormRenderer';
 import { OUTLINE, TEAM_SHAPES, PhotoFilterId, EFF_HINTS } from './canvas/rendererShared';
 import * as skySys from './canvas/skyLayers';
+import { RANK_TIERS } from '../net/protocol';
 import * as worldDraw from './canvas/worldDrawing';
 import * as overlayDraw from './canvas/overlays';
 import * as minimapDraw from './canvas/minimap';
 import * as eventSys from './canvas/rendererEvents';
 import * as lightingSys from './canvas/lighting';
 export type { PhotoFilterId } from './canvas/rendererShared';
+
+/** Owner player id → rank colour, per match config (built once: the config never changes mid-match). */
+const rankColorCache = new WeakMap<MatchConfig, Map<string, string>>();
+
+function rankColorFor(config: MatchConfig, ownerPlayerId: string): string | undefined {
+  let map = rankColorCache.get(config);
+  if (!map) {
+    map = new Map();
+    for (const team of config.teams) {
+      for (const m of team.members) {
+        const tier = m.rankTierId ? RANK_TIERS.find((t) => t.id === m.rankTierId) : undefined;
+        if (tier && m.ownerPlayerId) map.set(m.ownerPlayerId, tier.color);
+      }
+    }
+    rankColorCache.set(config, map);
+  }
+  return map.get(ownerPlayerId);
+}
 
 const TRAIL_COLORS: Partial<Record<WeaponId, string>> = {
   flamethrower: '#FB923C',
@@ -607,6 +626,7 @@ export class CanvasRenderer {
       opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
       if (engine.config.practice && !isOwnWorm) opts.name = TYPE_META[worm.type].label;
       opts.ownerName = worm.ownerName;
+      opts.rankColor = worm.ownerPlayerId ? rankColorFor(engine.config, worm.ownerPlayerId) : undefined;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);
       opts.showOverhead =

@@ -30,6 +30,7 @@ import * as authSys from './account/auth';
 import * as moderationSys from './account/moderation';
 import * as socialSys from './account/social';
 import * as rankedSys from './account/ranked';
+import * as progressSys from './account/progress';
 export type { RankedParticipantInput, RankedMatchOptions } from './account/accountShared';
 export { getDynamicEloKFactor, applySeasonSoftReset, applyInactivityDecay } from './account/accountShared';
 
@@ -474,6 +475,18 @@ export class AccountStore {
   // ==================== ADMIN TOOLS (owner of the server) ====================
 
   /** Small key/value persistence for server-wide state (e.g. balance telemetry totals). */
+  getProgress(userId: string): progressSys.StoredProgress | null {
+    return progressSys.getProgress(this, userId);
+  }
+
+  saveProgress(userId: string, data: unknown, baseRevision: number): progressSys.SaveProgressResult {
+    return progressSys.saveProgress(this, userId, data, baseRevision);
+  }
+
+  getSeasonResults(userId: string): progressSys.SeasonResult[] {
+    return progressSys.getSeasonResults(this, userId);
+  }
+
   readMeta(key: string): string | null {
     const row = this.stmt('SELECT value FROM server_meta WHERE key = ?').get(key) as { value: string } | undefined;
     return row?.value ?? null;

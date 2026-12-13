@@ -79,3 +79,18 @@ Fallos corregidos:
 Sin cambios de diseño: el protegido de 9-3A aparece pegado al resto del equipo (20 px) y una explosión lo alcanza junto a ellos. Queda como decisión de diseño.
 
 No verificado: los 18 puzles 3B no los puede jugar la CPU (no dispara sin enemigos). Están cubiertos por los datos, la munición y las pruebas de bandera de 3-3B y 9-3B, pero no se han resuelto de principio a fin.
+
+## Historia: solapamientos, recompensas, escenas y carga diferida · 13 de diciembre, tarde
+
+Petición: corregir el fallo P0-1 (UI encima de controles en Historia/Arsenal a 1280×720 y 812×375), anunciar los gusanos que desbloquea la XP de historia, hacer que la historia cuente para logros y misiones, darle escenas, finales y un acceso «Continuar», y aligerar el chunk inicial. Skills leídas: threejs-game-director y threejs-game-ui-designer. Hubo dos editores más trabajando a la vez en el repo (la sesión «Auditoría del juego y pendientes» y otro no identificado), coordinado por mensajes.
+
+Decisiones:
+
+- El rastreador de objetivos y la barra del jefe entran en el flujo del HUD (columna derecha y columna central). Ya no son `fixed`, así que no pueden tapar el orden de turnos.
+- Con el Arsenal abierto, el HUD se recoloca a la izquierda del cajón en pantallas anchas y oculta lo que queda debajo en horizontal de móvil (`data-arsenal-open`).
+- Las recompensas de historia usan el mismo circuito que las partidas: XP → gusanos nuevos, logros de perfil (`story_*`), misiones `story_level`/`story_stars` e hitos de estrellas (15…300 ★) pagados una sola vez.
+- Las escenas son solo presentación: el motor queda en pausa mientras la cámara sigue el guion. Una por nivel y sesión: al reintentar no se repite.
+- Los 20 capítulos y `StoryRuntime` viajan en el chunk diferido `story-levels`. El motor los obtiene por `engine/game/storyHooks.ts`. Las partidas de historia no se guardan, así que no hay que reanudar ninguna sin cargar ese chunk.
+- Los `.jpg` de terreno y los `sky.webp` sin uso salen de `public/` hacia `docs/art-reference/`, porque `FALTANTES.md` los usa como referencia de estilo.
+
+Resultados en [final-evidence.md](final-evidence.md#historia-solapamientos-recompensas-escenas-y-carga-diferida).

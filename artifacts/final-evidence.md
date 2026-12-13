@@ -123,3 +123,20 @@ Petición del 12 de diciembre por la tarde: el juego daba sensación de lag en A
 - Sigue habiendo un tick aislado de 10–14 ms por ejecución del test de carga. No es la primera explosión ni el recolector (pausas ≤ 5 ms). Está sin localizar.
 - El test de carga corre en el mismo Mac que el servidor. No se midió en el servidor desplegado.
 - La huella del motor depende de las ediciones del modo historia en curso. Hoy coincide, pero habrá que revisarla cuando esa sesión cierre sus cambios.
+
+## Historia: solapamientos, recompensas, escenas y carga diferida
+
+**Verificación.** Pasaron `npm test` (55 archivos y 620 pruebas, 7 nuevas en `tests/storyRewards.test.ts`), `npm run lint`, `npm run build`, `npm run typecheck:server` y `npm run build:server`. Navegador: Chrome del panel integrado con `vite dev`.
+
+- Solapamientos. Se midieron las intersecciones de todos los paneles del HUD con un script en la página. A 1280×720, en 1-1, el objetivo de historia pisaba el orden de turnos en una zona de 123×38 px. Ahora no hay cruces en 1-1 ni con el Arsenal abierto. En 812×375 táctil tampoco quedan cruces, también con el Arsenal (antes el cajón tapaba Fuego, Saltar, el arma y el viento). En 1-5 la barra del jefe queda bajo el orden de turnos.
+- Escenas. En 1-1 se ve el plano general con «Capítulo 1 · Despertar», un barrido hasta los rivales con la línea de Gloomworm y la vuelta a Charizorm. El turno arranca después con el HUD. En 1-5 la cámara se acerca a Torterworm, con su nombre en grande y la pista de la coraza.
+- Recompensas (1-5 simulado desde la consola). El panel muestra +180 XP, nivel 2 de Entrenador, Arcaworm y Ludicoworm desbloqueados, el logro «Resaca Superada» y la misión «Capítulo a Capítulo». Al continuar, Torterworm entra con su animación y aparece el avance «Próximamente… Capítulo 2 · La marea».
+- Menú: «Continuar: 1-5 · El Guardián de la Pradera» con el porcentaje y las estrellas. Abre directamente la tarjeta del nivel.
+- Chunk inicial: `game-engine` pasa de 721,03 kB (235,25 gzip) a 454,74 kB (156,32 gzip). `story-levels` (291,69 kB) solo se descarga al abrir la historia o en reposo desde el menú si ya la empezaste. No aparece en los `modulepreload` de `index.html`.
+
+**Límites y pendientes.**
+
+- No se vio en el navegador el final de temporada (capítulo 20): el HMR dejó dos instancias del store y el script no llegó a la interfaz. La lógica (`chapterFinished` y el reclutamiento) se comprobó y la vista comparte código con el final de capítulo, que sí se vio.
+- `terrain-relief` (Three.js para Alto/Ultra, ya diferido) sigue en 527 kB y mantiene el aviso de Vite.
+- Sin tocar: recompensas de temporada online, esperas en 4v4, el tick aislado de 10–14 ms del servidor y la división de los ficheros grandes.
+- Sin Safari ni móvil físico.

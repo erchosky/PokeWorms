@@ -2,7 +2,7 @@
 
 Este archivo sustituye a leer `ASSETS_CHECKLIST.md` y `MEJORAS_CHECKLIST.md` a ojo: las casillas de esos archivos están desactualizadas (por ejemplo, los 40 gusanos, tipos, roles, fx y logo aparecen sin marcar pero **ya existen** como `.webp`).
 
-> Gemini suele devolver **PNG**. El juego carga **`.webp`**, también para el terreno (los `.jpg` de `terrain/` son solo respaldos). Para dar de alta un recurso nuevo, conviértelo a WebP y regístralo en `AssetLoader.ts`.
+> Gemini suele devolver **PNG**. El juego carga **`.webp`**, también para el terreno (los antiguos `.jpg` de terreno ya no se publican: están en `docs/art-reference/terrain/` como referencia de estilo). Para dar de alta un recurso nuevo, conviértelo a WebP y regístralo en `AssetLoader.ts`.
 
 ---
 
@@ -57,7 +57,7 @@ Carpeta: `public/sprites/terrain/` · Ahora Viridian reutiliza las texturas de K
 - `viridian_soil`, `viridian_soft`, `viridian_hard`, `viridian_rock` (512×512, **seamless**) y `viridian_crust` (1024×105, seamless en X, transparente): tierra de selva con musgo, piedra de templo tallada.
 - `cerulean_soil`, `cerulean_soft`, `cerulean_hard`, `cerulean_rock` (512×512, seamless): roca azul pizarra con vetas de cristal cian.
 
-Truco: pídele "el mismo set que el de kanto pero con esta temática" y adjúntale `kanto_soil.jpg` como referencia de estilo y tamaño.
+Truco: pídele "el mismo set que el de kanto pero con esta temática" y adjúntale `docs/art-reference/terrain/kanto_soil.jpg` como referencia de estilo y tamaño.
 
 ### Tanda 3 — Zonas elementales sobre el suelo · 11 imágenes
 Carpeta: `public/sprites/zones/` (todavía no existe). Hoy se dibujan con formas de Canvas.

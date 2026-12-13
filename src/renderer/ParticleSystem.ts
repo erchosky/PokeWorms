@@ -1,7 +1,7 @@
 import { GraphicsQuality, usesRelief } from './graphicsQuality';
 import { BiomeId, getBiomeById } from '../data/biomes';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../engine/types';
-import { assetLoader, ExplosionSheetId } from './AssetLoader';
+import { assetLoader, EXPLOSION_SHEET_IDS, ExplosionSheetId } from './AssetLoader';
 
 type ParticleKind = 'circle' | 'smoke' | 'spark' | 'ring' | 'debris' | 'splash' | 'star';
 
@@ -192,6 +192,7 @@ export class ParticleSystem {
   // Animated explosion sheets (fixed pool, oldest overwritten)
   private readonly blasts: Blast[] = [];
   private blastCount: number = 0;
+  private warmedSheets = new Set<ExplosionSheetId>();
   private blastCursor: number = 0;
 
   private ambient: AmbientParticle[] = [];
@@ -843,8 +844,30 @@ export class ParticleSystem {
       ctx.globalAlpha = Math.min(1, (1 - progress) * 5);
       ctx.drawImage(sheetImg, (frame % 4) * 256, Math.floor(frame / 4) * 256, 256, 256, b.x - half, b.y - half, size, size);
     }
+    this.prewarmNextSheet(ctx);
 
     ctx.restore();
+  }
+
+  /**
+   * The first draw of a 1024×512 sheet uploads it to the GPU (a visible hitch on the first blast
+   * of each element). Once loaded, each sheet is touched with one invisible pixel on the match
+   * canvas, one sheet per frame, long before any shot needs it.
+   */
+  private prewarmNextSheet(ctx: CanvasRenderingContext2D): void {
+    if (this.warmedSheets.size >= EXPLOSION_SHEET_IDS.length) return;
+    for (const id of EXPLOSION_SHEET_IDS) {
+      if (this.warmedSheets.has(id)) continue;
+      const img = assetLoader.peekExplosionSheet(id);
+      if (!img) continue;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 0.004;
+      ctx.drawImage(img, 0, 0, 4, 4, 0, 0, 1, 1);
+      ctx.restore();
+      this.warmedSheets.add(id);
+      return;
+    }
   }
 
   /** @param uiScale extra size so damage numbers & labels stay readable on any screen. */

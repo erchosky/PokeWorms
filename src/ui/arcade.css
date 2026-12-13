@@ -129,6 +129,17 @@ dialog.modal-box > div:first-child, .arsenal > div:first-child {
   .versus-lineup { padding-top: .2rem; }
 }
 
+/* While the arsenal drawer is docked on the right, the HUD reflows into the space left of it
+   (wide screens) or hides the clusters it would cover (short landscape phones): nothing sits
+   under the drawer, and nothing behind it can be tapped by mistake. Widths match WeaponArsenal. */
+.battle-hud[data-arsenal-open] { padding-right: calc(min(29rem, 100vw - 1rem) + 1.25rem); }
+@media (max-height: 520px) {
+  .battle-hud[data-arsenal-open] { padding-right: max(0.5rem, env(safe-area-inset-right)); }
+  .battle-hud[data-arsenal-open] :is(.hud-top-center, .hud-top-right, .hud-bottom-right, .hud-touch-actions) {
+    visibility: hidden;
+  }
+}
+
 /* In-match surfaces keep their dimensions so the field stays clear. */
 .battle-hud .comic-border[class*="bg-slate-95"],
 .battle-hud .comic-border-sm[class*="bg-slate-95"]:not(:active) {

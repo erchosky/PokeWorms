@@ -31,6 +31,32 @@
         "--strictPort"
       ],
       "port": 5180
+    },
+    {
+      "name": "pokeworms-api-qa",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=2567",
+        "ALLOWED_ORIGINS=http://localhost:5199,http://127.0.0.1:5199",
+        "POKEWORMS_DB_PATH=/private/tmp/claude-501/s/710240690117/scratchpad/qa.sqlite",
+        "npx",
+        "tsx",
+        "server/index.ts"
+      ],
+      "port": 2567,
+      "autoPort": false
+    },
+    {
+      "name": "pokeworms-web-qa",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5199",
+        "--strictPort"
+      ],
+      "port": 5199,
+      "autoPort": false
     }
   ]
 }

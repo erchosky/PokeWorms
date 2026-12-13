@@ -3,7 +3,7 @@ import { BiomeId, TopographyId } from '../../data/biomes';
 import { HeldItemId } from '../../data/heldItems';
 import { MissionDef } from '../../data/missions';
 import { PokemonSkinId } from '../../data/pokemonSkins';
-import { CosmeticPreferences, MatchProgressionReward, TrainerProfile } from '../../data/progression';
+import { AchievementDef, CosmeticPreferences, MatchProgressionReward, TrainerProfile } from '../../data/progression';
 import { WeaponId } from '../../data/weapons';
 import type { StoryProgress } from '../../data/story/storyProgress';
 import type { StoryBetId, StoryLevelId, StoryLevelResult } from '../../data/story/storyTypes';
@@ -56,6 +56,16 @@ export interface StoryResultView {
   chapterFinished: boolean;
   asRunStep: boolean;
   relaxed: boolean;
+  /** Trainer level after the level (and its achievements) paid out. */
+  newLevel: number;
+  /** Poké-Worms unlocked by the XP or the achievements this level earned. */
+  newlyUnlockedSkins: PokemonSkinId[];
+  newAchievements: AchievementDef[];
+  /** Titles, cosmetics and charms from every Trainer Level crossed. */
+  levelRewards: string[];
+  completedMissions: MissionDef[];
+  /** Campaign star milestones crossed with this level. */
+  starMilestones: { stars: number; xp: number; label: string }[];
 }
 
 export interface PersistedSettings {
@@ -100,6 +110,8 @@ export interface GameStoreState extends PersistedSettings {
   storyChapter: number;
   storySession: StorySession | null;
   storyResult: StoryResultView | null;
+  /** Level whose rules card the story map opens on arrival (the menu's "Continue" shortcut). */
+  storyBriefing: StoryLevelId | null;
 
   // Modals & modes
   arsenalOpen: boolean;
@@ -129,7 +141,9 @@ export interface GameStoreState extends PersistedSettings {
   returnToMenu: () => void;
 
   // Story mode actions
-  openStory: () => void;
+  /** Loads the story levels, then opens the map (on a chapter, and a level's rules card, if given). */
+  openStory: (focus?: { chapterId: number; levelId?: StoryLevelId | null }) => void;
+  clearStoryBriefing: () => void;
   setStoryChapter: (chapterId: number) => void;
   startStoryLevel: (levelId: StoryLevelId, bets: StoryBetId[], relaxed: boolean) => void;
   finishStoryLevel: (summary: MatchSummary) => void;

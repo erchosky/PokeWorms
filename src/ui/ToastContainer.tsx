@@ -10,7 +10,7 @@ export const ToastContainer = memo(function ToastContainer() {
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] short:bottom-auto short:top-[max(0.5rem,env(safe-area-inset-top))] short:max-w-xs"
+      className="toast-stack pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] short:bottom-auto short:top-[max(0.5rem,env(safe-area-inset-top))] short:max-w-xs"
       aria-live="polite"
       aria-relevant="additions text"
     >

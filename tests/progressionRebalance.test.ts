@@ -7,6 +7,7 @@ import {
   getEffectiveCosmetics,
   getLevelRewardLabels,
   getRewardLevels,
+  getSkinUnlockHint,
   getSkinUnlockLabel,
   getUnlockedOfflineSkins,
   isShinyActive,
@@ -19,6 +20,7 @@ import {
   TrainerProfile,
   xpRequiredForLevel,
 } from '../src/data/progression';
+import { STORY_EXCLUSIVE_SKINS } from '../src/data/storyGuardians';
 import { Camera } from '../src/engine/Camera';
 import { recolorShiny } from '../src/renderer/SpriteLoader';
 
@@ -45,8 +47,13 @@ describe('offline unlock rebalance', () => {
     vi.unstubAllGlobals();
   });
 
-  it('every Poké-Worm has exactly one way to be unlocked', () => {
-    const sources = [...STARTER_UNLOCKED_SKINS, ...LEVEL_UNLOCK_SKINS, ...Object.values(ACHIEVEMENT_SKIN_REWARDS)];
+  it('every Poké-Worm has exactly one non-story way to be unlocked (or is a story exclusive)', () => {
+    const sources = [
+      ...STARTER_UNLOCKED_SKINS,
+      ...LEVEL_UNLOCK_SKINS,
+      ...Object.values(ACHIEVEMENT_SKIN_REWARDS),
+      ...STORY_EXCLUSIVE_SKINS,
+    ];
     expect(new Set(sources).size).toBe(sources.length);
     expect(new Set(sources)).toEqual(new Set(POKEMON_SKINS.map((s) => s.id)));
   });
@@ -71,9 +78,21 @@ describe('offline unlock rebalance', () => {
   });
 
   it('an achievement unlocks its Poké-Worm', () => {
-    const p = profileAt(1, { unlockedAchievements: ['beat_champion'] });
-    expect(getUnlockedOfflineSkins(p).has('mewtworm')).toBe(true);
-    expect(getSkinUnlockLabel('mewtworm')).toContain('Logro');
+    const p = profileAt(1, { unlockedAchievements: ['wins_30'] });
+    expect(getUnlockedOfflineSkins(p).has('rayquaworm')).toBe(true);
+    expect(getSkinUnlockLabel('rayquaworm')).toContain('Logro');
+  });
+
+  it('story guardians unlock everywhere; Gloomworm and Mewtworm only through the story', () => {
+    for (const id of STORY_EXCLUSIVE_SKINS) {
+      expect(getUnlockedOfflineSkins(profileAt(50, { unlockedAchievements: ACHIEVEMENTS.map((a) => a.id) })).has(id)).toBe(false);
+      expect(getSkinUnlockLabel(id)).toContain('Historia');
+    }
+    const p = profileAt(1, { storyGuardians: ['gloomworm', 'gyaraworm', 'not_a_guardian'] });
+    const unlocked = getUnlockedOfflineSkins(p);
+    expect(unlocked.has('gloomworm')).toBe(true);
+    expect(unlocked.has('gyaraworm')).toBe(true);
+    expect(getSkinUnlockHint('gyaraworm')).toContain('capítulo 2');
   });
 
   it('old saves keep every Poké-Worm the previous rule had given them', () => {
