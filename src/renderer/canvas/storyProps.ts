@@ -917,6 +917,33 @@ function drawVipHalo(ctx: CanvasRenderingContext2D, x: number, y: number, t: num
 /** Reused every frame for the portal pair colours (no per-frame Map). */
 const portalColorScratch = new Map<string, string>();
 
+/**
+ * A buried fossil shows through the rock as a brief twinkle every few seconds: enough to notice
+ * that something is there, not a target painted on the map.
+ */
+function drawFossilGlint(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): void {
+  const phase = (t % 2.6) / 2.6;
+  if (phase > 0.28) return;
+  const k = Math.sin((phase / 0.28) * Math.PI);
+  const r = 5 + 7 * k;
+  ctx.save();
+  ctx.globalAlpha = 0.85 * k;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+  ctx.globalAlpha = 0.35 * k;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawStoryLayer(
   ctx: CanvasRenderingContext2D,
   engine: GameEngine,
@@ -928,6 +955,8 @@ export function drawStoryLayer(
 ): void {
   const story = engine.story;
   if (!story) return;
+  const fossil = story.fossil;
+  if (fossil && !fossil.found && fossil.x > viewMinX - 40 && fossil.x < viewMaxX + 40) drawFossilGlint(ctx, fossil.x, fossil.y, t);
   if (Number.isFinite(story.gasLevel)) drawGas(ctx, story.gasLevel, t, viewMinX, viewMaxX, Math.min(viewMaxY, 1100));
   for (const w of engine.worms) {
     if (!w.alive || !story.isVip(w.id)) continue;

@@ -36,6 +36,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   storyChapter: 1,
   storySession: null,
   storyResult: null,
+  storyBriefing: null,
 
   arsenalOpen: false,
   typeChartOpen: false,

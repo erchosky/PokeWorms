@@ -2,8 +2,15 @@ import { getSkinById, POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
 import { MatchConfig, MatchSummary } from '../engine/types';
 import { BIOMES } from './biomes';
 import { loadWithMigration, saveVersioned } from '../store/storageMigration';
+import {
+  STORY_EXCLUSIVE_SKINS,
+  STORY_FINAL_CHAPTER,
+  STORY_FINALE_SHINY,
+  STORY_GUARDIANS,
+  storyGuardianFor,
+} from './storyGuardians';
 
-export type AchievementCategory = 'career' | 'combat' | 'mastery' | 'chaos' | 'style' | 'explorer';
+export type AchievementCategory = 'career' | 'story' | 'combat' | 'mastery' | 'chaos' | 'style' | 'explorer';
 
 export interface AchievementDef {
   id: string;
@@ -17,6 +24,7 @@ export interface AchievementDef {
 
 export const ACHIEVEMENT_CATEGORIES: readonly { id: AchievementCategory; label: string; emoji: string }[] = [
   { id: 'career', label: 'Trayectoria', emoji: '🏅' },
+  { id: 'story', label: 'Modo Historia', emoji: '📖' },
   { id: 'combat', label: 'Combate', emoji: '⚔️' },
   { id: 'mastery', label: 'Tipos y Maestría', emoji: '🧪' },
   { id: 'chaos', label: 'Caos y Terreno', emoji: '💥' },
@@ -49,6 +57,18 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'missions_10', title: 'Cazamisiones', description: 'Reclama 10 recompensas del Pase de Misiones.', xpReward: 150, category: 'career', progress: cum((p) => p.missionsClaimed ?? 0, 10) },
   { id: 'daily_winner', title: 'Campeón del Día', description: 'Gana un Reto Diario.', xpReward: 180, category: 'career' },
   { id: 'daily_5', title: 'Constancia Diaria', description: 'Gana 5 Retos Diarios.', xpReward: 300, category: 'career', progress: cum((p) => p.dailyWins ?? 0, 5) },
+
+  // ---- Modo Historia ----
+  { id: 'story_ch1', title: 'Resaca Superada', description: 'Termina el capítulo 1 del modo historia.', xpReward: 120, category: 'story', progress: cum((p) => p.storyChapters ?? 0, 1) },
+  { id: 'story_ch3', title: 'Bombero Voluntario', description: 'Termina 3 capítulos del modo historia.', xpReward: 220, category: 'story', progress: cum((p) => p.storyChapters ?? 0, 3) },
+  { id: 'story_ch6', title: 'Gloomworm al Trapo', description: 'Termina 6 capítulos del modo historia.', xpReward: 350, category: 'story', progress: cum((p) => p.storyChapters ?? 0, 6) },
+  { id: 'story_ch10', title: 'Vitrinas Rotas', description: 'Termina 10 capítulos del modo historia.', xpReward: 500, category: 'story', progress: cum((p) => p.storyChapters ?? 0, 10) },
+  { id: 'story_finale', title: 'Programa Cancelado', description: 'Termina los 20 capítulos del modo historia.', xpReward: 1000, category: 'story', progress: cum((p) => p.storyChapters ?? 0, 20) },
+  { id: 'story_stars_30', title: 'Estrellita Novata', description: 'Consigue 30 estrellas en el modo historia.', xpReward: 150, category: 'story', progress: cum((p) => p.storyStars ?? 0, 30) },
+  { id: 'story_stars_100', title: 'Constelación', description: 'Consigue 100 estrellas en el modo historia.', xpReward: 350, category: 'story', progress: cum((p) => p.storyStars ?? 0, 100) },
+  { id: 'story_stars_200', title: 'Vía Láctea', description: 'Consigue 200 estrellas en el modo historia.', xpReward: 600, category: 'story', progress: cum((p) => p.storyStars ?? 0, 200) },
+  { id: 'story_mastered_1', title: 'Capítulo Dominado', description: 'Saca todas las estrellas de un capítulo, desvíos incluidos.', xpReward: 250, category: 'story', progress: cum((p) => p.storyMastered ?? 0, 1) },
+  { id: 'story_mastered_5', title: 'Perfeccionista del Plató', description: 'Domina 5 capítulos con todas sus estrellas.', xpReward: 600, category: 'story', progress: cum((p) => p.storyMastered ?? 0, 5) },
 
   // ---- Combate ----
   { id: 'first_blood', title: 'Primera Sangre', description: 'Consigue tu primer KO.', xpReward: 60, category: 'combat' },
@@ -129,7 +149,6 @@ export const STARTER_UNLOCKED_SKINS: readonly PokemonSkinId[] = [
 export const LEVEL_UNLOCK_SKINS: readonly PokemonSkinId[] = [
   'arcaworm',
   'ludicoworm',
-  'gloomworm',
   'corvikworm',
   'flygaworm',
   'sceptiworm',
@@ -160,7 +179,6 @@ export const ACHIEVEMENT_SKIN_REWARDS: Readonly<Record<string, PokemonSkinId>> =
   beat_elite: 'lucaworm',
   big_battle: 'zapworm',
   wins_30: 'rayquaworm',
-  beat_champion: 'mewtworm',
 };
 
 const SKIN_TO_ACHIEVEMENT: ReadonlyMap<PokemonSkinId, string> = new Map(
@@ -227,6 +245,8 @@ export function shinyRequiredTier(profile: TrainerProfile): MasteryTier {
 
 /** Shiny (variocolor) palette unlocked for this Poké-Worm? Purely cosmetic, never affects gameplay. */
 export function isShinyUnlocked(profile: TrainerProfile, skinId: PokemonSkinId): boolean {
+  // The finale's prize: only finishing the whole campaign gives this shiny
+  if (skinId === STORY_FINALE_SHINY) return (profile.storyChapters ?? 0) >= STORY_FINAL_CHAPTER;
   const tier = getMasteryTier(profile.creatureMastery?.[skinId]).tier;
   return MASTERY_RANK[tier] >= MASTERY_RANK[shinyRequiredTier(profile)];
 }
@@ -354,6 +374,15 @@ export function getLevelRewardLabels(level: number): string[] {
 }
 
 /** Every Trainer Level that grants something, in order (for the rewards track UI). */
+/** Titles, cosmetics and charms earned by crossing from one Trainer Level to another (Poké-Worms excluded). */
+export function levelRewardsBetween(prevLevel: number, newLevel: number): string[] {
+  const out: string[] = [];
+  for (let lv = prevLevel + 1; lv <= newLevel; lv++) {
+    out.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('Poké-Worms:')));
+  }
+  return out;
+}
+
 export function getRewardLevels(maxLevel: number = 50): number[] {
   const out: number[] = [];
   for (let lv = 2; lv <= maxLevel; lv++) {
@@ -418,6 +447,12 @@ export interface TrainerProfile {
   legacyUnlockedSkins?: string[];
   /** Shinies the player switched off (they start on as soon as they are earned). */
   shinyDisabled?: string[];
+  /** Story guardians beaten (mirrored from the story save): each one is unlocked everywhere. */
+  storyGuardians?: string[];
+  /** Story mode totals mirrored from its own save, so achievements can read them. */
+  storyStars?: number;
+  storyChapters?: number;
+  storyMastered?: number;
 }
 
 export const DEFAULT_COSMETICS: CosmeticPreferences = {
@@ -552,6 +587,9 @@ export function getUnlockedOfflineSkins(profile?: TrainerProfile): Set<PokemonSk
   for (const [achId, skinId] of Object.entries(ACHIEVEMENT_SKIN_REWARDS)) {
     if (done.has(achId)) out.add(skinId);
   }
+  for (const id of p.storyGuardians ?? []) {
+    if (STORY_GUARDIANS.some((g) => g.skinId === id)) out.add(id as PokemonSkinId);
+  }
   const valid = new Set<string>(UNLOCK_ORDER);
   for (const id of p.legacyUnlockedSkins ?? []) {
     if (valid.has(id)) out.add(id as PokemonSkinId);
@@ -584,14 +622,20 @@ export function getSkinUnlockAchievement(skinId: PokemonSkinId): AchievementDef 
 
 /** Short lock badge text: "Nv 4" or "🏆 Logro". */
 export function getSkinUnlockLabel(skinId: PokemonSkinId): string {
+  if (STORY_EXCLUSIVE_SKINS.includes(skinId)) return '📖 Historia';
   return getSkinUnlockAchievement(skinId) ? '🏆 Logro' : `Nv ${getSkinUnlockLevel(skinId)}`;
 }
 
 /** Full sentence explaining how to unlock a Poké-Worm offline. */
 export function getSkinUnlockHint(skinId: PokemonSkinId): string {
+  const guardian = storyGuardianFor(skinId);
+  const story = guardian ? `derrota a ${guardian.title} en el capítulo ${guardian.chapter} del modo historia` : '';
+  if (STORY_EXCLUSIVE_SKINS.includes(skinId)) return `Solo en la historia: ${story}`;
   const ach = getSkinUnlockAchievement(skinId);
-  if (ach) return `Se desbloquea con el logro «${ach.title}»: ${ach.description}`;
-  return `Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skinId)} de Entrenador`;
+  const base = ach
+    ? `Se desbloquea con el logro «${ach.title}»: ${ach.description}`
+    : `Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skinId)} de Entrenador`;
+  return story ? `${base}, o ${story}` : base;
 }
 
 /** The next batch of level-track unlocks for this profile (null once that track is complete). */
@@ -704,6 +748,16 @@ function profileConditions(p: TrainerProfile): Record<string, boolean> {
     biomes_3: (p.biomesPlayed ?? []).length >= 3,
     biomes_all: (p.biomesPlayed ?? []).length >= BIOMES.length,
     weapons_15: (p.weaponsUsed ?? []).length >= 15,
+    story_ch1: (p.storyChapters ?? 0) >= 1,
+    story_ch3: (p.storyChapters ?? 0) >= 3,
+    story_ch6: (p.storyChapters ?? 0) >= 6,
+    story_ch10: (p.storyChapters ?? 0) >= 10,
+    story_finale: (p.storyChapters ?? 0) >= 20,
+    story_stars_30: (p.storyStars ?? 0) >= 30,
+    story_stars_100: (p.storyStars ?? 0) >= 100,
+    story_stars_200: (p.storyStars ?? 0) >= 200,
+    story_mastered_1: (p.storyMastered ?? 0) >= 1,
+    story_mastered_5: (p.storyMastered ?? 0) >= 5,
   };
 }
 
@@ -901,10 +955,7 @@ export function applyMatchProgression(params: {
   }
 
   const finalProfile = after.profile;
-  const levelRewards: string[] = [];
-  for (let lv = prevLevel + 1; lv <= finalProfile.level; lv++) {
-    levelRewards.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('Poké-Worms:')));
-  }
+  const levelRewards = levelRewardsBetween(prevLevel, finalProfile.level);
   const newShinies = POKEMON_SKINS.filter((s) => !shiniesBefore.has(s.id) && isShinyUnlocked(finalProfile, s.id)).map(
     (s) => s.id,
   );

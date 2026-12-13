@@ -1,3 +1,4 @@
+import '../src/data/story/storyLevels';
 import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../src/data/weapons';
 import {

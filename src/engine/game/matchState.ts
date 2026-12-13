@@ -10,8 +10,7 @@ import { getSchemeById } from '../../data/schemes';
 import { createInitialAmmo, WEAPONS, WeaponId } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import { findStoryLevel } from '../../data/story/storyCampaign';
-import { generateStoryTerrain } from '../story/storyTerrain';
-import { StoryRuntime } from '../story/StoryRuntime';
+import { storyEngine } from './storyHooks';
 import { SuddenDeathManager } from '../SuddenDeathManager';
 import { SAVE_APP_VERSION, SAVE_SCHEMA_VERSION, SavedLocalMatch, SavedWormExtras } from '../MatchPersistence';
 import { PRNG } from '../PRNG';
@@ -42,7 +41,7 @@ export function initMatch(engine: GameEngine): void {
   const storyLevel = engine.config.story ? findStoryLevel(engine.config.story.levelId) : undefined;
   engine.story = null;
   if (storyLevel) {
-    generateStoryTerrain(engine.terrain, storyLevel.terrain);
+    storyEngine().generateTerrain(engine.terrain, storyLevel.terrain);
   } else if (isTutorial) {
     TerrainGenerator.generateTutorial(engine.terrain);
   } else {
@@ -58,7 +57,7 @@ export function initMatch(engine: GameEngine): void {
   const teamSizes = engine.config.teams.map((t) => t.members.length);
   const totalWorms = teamSizes.reduce((s, n) => s + n, 0);
   const spawnPoints = storyLevel && engine.config.story
-    ? StoryRuntime.spawnPoints(storyLevel, engine.config.story, teamSizes, engine.terrain)
+    ? storyEngine().Runtime.spawnPoints(storyLevel, engine.config.story, teamSizes, engine.terrain)
     : isTutorial
     ? engine.getTutorialSpawnPoints(teamSizes)
     : TerrainGenerator.findSpawnPoints(
@@ -248,7 +247,7 @@ export function initMatch(engine: GameEngine): void {
   }
 
   if (storyLevel && engine.config.story) {
-    engine.story = new StoryRuntime(engine, storyLevel, engine.config.story);
+    engine.story = new (storyEngine().Runtime)(engine, storyLevel, engine.config.story);
     engine.story.setup();
   }
 

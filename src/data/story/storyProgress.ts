@@ -3,8 +3,12 @@ import { getSkinById, POKEMON_SKINS, PokemonSkinId } from '../pokemonSkins';
 import {
   chapterBossSkin,
   chapterLevelIds,
+  FINAL_CHAPTER,
   getStoryChapter,
   getStoryLevel,
+  STORY_ACTS,
+  STORY_CHAPTERS,
+  type StoryActId,
   StoryMapStep,
   WOUNDED_HP_FRAC,
 } from './storyCampaign';
@@ -34,6 +38,8 @@ export interface StoryProgress {
   defeatStreak: Record<StoryLevelId, number>;
   /** Bosses beaten: they join the roster of the next chapter. */
   recruits: PokemonSkinId[];
+  /** Star milestones (STORY_STAR_MILESTONES[].stars) already paid out. */
+  milestones: number[];
 }
 
 const STORAGE_KEY = 'pokeworms_story_v1';
@@ -41,7 +47,7 @@ const SCHEMA_VERSION = 1;
 const SKIN_IDS = new Set<string>(POKEMON_SKINS.map((s) => s.id));
 
 export function emptyStoryProgress(): StoryProgress {
-  return { bestStars: {}, runs: {}, tokens: 0, defeatStreak: {}, recruits: [] };
+  return { bestStars: {}, runs: {}, tokens: 0, defeatStreak: {}, recruits: [], milestones: [] };
 }
 
 function sanitizeRoster(raw: unknown): StoryRosterMember[] {
@@ -91,6 +97,9 @@ function sanitize(raw: unknown): StoryProgress {
       if (typeof n === 'number' && Number.isFinite(n)) base.defeatStreak[id] = Math.max(0, Math.floor(n));
     }
   }
+  base.milestones = Array.isArray(r.milestones)
+    ? r.milestones.filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
+    : [];
   base.recruits = Array.isArray(r.recruits)
     ? r.recruits.filter((x): x is PokemonSkinId => typeof x === 'string' && SKIN_IDS.has(x))
     : [];
@@ -129,14 +138,103 @@ export function getChapterRun(progress: StoryProgress, chapterId: StoryChapterId
   return { roster, completed: [], finished: false };
 }
 
+/** A chapter counts as beaten once its guardian falls (in the current run or any earlier one). */
+export function isChapterBeaten(progress: StoryProgress, chapterId: StoryChapterId): boolean {
+  const chapter = getStoryChapter(chapterId);
+  if (!chapter) return false;
+  if (progress.runs[String(chapter.id)]?.finished) return true;
+  const last = chapter.steps[chapter.steps.length - 1];
+  return Boolean(last && 'level' in last && progress.bestStars[last.level]?.[0]);
+}
+
 /** Chapter 1 is always open; every other chapter opens once the previous guardian is beaten. */
 export function isChapterUnlocked(progress: StoryProgress, chapterId: StoryChapterId): boolean {
   if (chapterId <= 1) return true;
-  const prev = getStoryChapter(chapterId - 1);
-  if (!prev) return false;
-  if (progress.runs[String(prev.id)]?.finished) return true;
-  const last = prev.steps[prev.steps.length - 1];
-  return Boolean(last && 'level' in last && progress.bestStars[last.level]?.[0]);
+  return isChapterBeaten(progress, chapterId - 1);
+}
+
+/** Act I is always revealed; Acts II–IV stay hidden in mystery until their opening chapter unlocks. */
+export function isActRevealed(progress: StoryProgress, actId: StoryActId): boolean {
+  const act = STORY_ACTS.find((a) => a.id === actId);
+  if (!act || act.from <= 1) return true;
+  return isChapterUnlocked(progress, act.from);
+}
+
+/** Permanent Season 1 medal: earned once the final boss (Chapter 20) falls. */
+export function hasSeasonMedal(progress: StoryProgress): boolean {
+  return isChapterBeaten(progress, FINAL_CHAPTER);
+}
+
+export interface StoryOverview {
+  stars: number;
+  maxStars: number;
+  /** Chapters whose guardian has been beaten. */
+  chaptersBeaten: number;
+  /** Chapters with every star, both fork branches included. */
+  chaptersMastered: number;
+  /** Share of the whole campaign done, 0–100 (stars weigh as much as beating the chapters). */
+  percent: number;
+}
+
+/** Campaign-wide totals for the menu, the story map and the trainer profile. */
+export function storyOverview(progress: StoryProgress): StoryOverview {
+  let stars = 0;
+  let maxStars = 0;
+  let chaptersBeaten = 0;
+  let chaptersMastered = 0;
+  const playable = STORY_CHAPTERS.filter((c) => c.playable);
+  for (const chapter of playable) {
+    const t = chapterStarTotal(progress, chapter.id);
+    stars += t.got;
+    maxStars += t.max;
+    if (isChapterBeaten(progress, chapter.id)) chaptersBeaten += 1;
+    if (t.max > 0 && t.got >= t.max) chaptersMastered += 1;
+  }
+  const starShare = maxStars > 0 ? stars / maxStars : 0;
+  const chapterShare = playable.length > 0 ? chaptersBeaten / playable.length : 0;
+  const percent = Math.floor(((starShare + chapterShare) / 2) * 100);
+  return { stars, maxStars, chaptersBeaten, chaptersMastered, percent };
+}
+
+/** Star milestones of the whole campaign: each one pays trainer XP once, claimed from the map. */
+export const STORY_STAR_MILESTONES: readonly { stars: number; xp: number; label: string }[] = [
+  { stars: 15, xp: 200, label: 'Gorra de figurante' },
+  { stars: 45, xp: 350, label: 'Pase de backstage' },
+  { stars: 90, xp: 500, label: 'Camerino propio' },
+  { stars: 150, xp: 700, label: 'Contrato de temporada' },
+  { stars: 220, xp: 900, label: 'Estrella del plató' },
+  { stars: 300, xp: 1500, label: 'Leyenda de Gloomworm' },
+];
+
+/** Milestones the progress has reached but not been paid yet (marks them paid in the returned copy). */
+export function collectStarMilestones(
+  progress: StoryProgress,
+): { progress: StoryProgress; reached: (typeof STORY_STAR_MILESTONES)[number][] } {
+  const { stars } = storyOverview(progress);
+  const paid = new Set(progress.milestones ?? []);
+  const reached = STORY_STAR_MILESTONES.filter((m) => stars >= m.stars && !paid.has(m.stars));
+  if (reached.length === 0) return { progress, reached };
+  return { progress: { ...progress, milestones: [...paid, ...reached.map((m) => m.stars)] }, reached };
+}
+
+/** Where the player would pick the story up: the chapter run in progress, else the next open chapter. */
+export function storyContinuePoint(
+  progress: StoryProgress,
+): { chapterId: StoryChapterId; levelId: StoryLevelId | null; started: boolean } | null {
+  const playable = STORY_CHAPTERS.filter((c) => c.playable);
+  // Latest unlocked chapter that still has a node to play in its current run
+  for (let i = playable.length - 1; i >= 0; i--) {
+    const chapter = playable[i];
+    if (!isChapterUnlocked(progress, chapter.id)) continue;
+    const run = progress.runs[String(chapter.id)];
+    if (run?.finished) continue;
+    // Only the completed nodes matter here (no roster, so no level data needed: the menu calls this)
+    const states = chapterNodeStates(chapter.steps, run ?? { roster: [], completed: [], finished: false });
+    const next = chapterLevelIds(chapter).find((id) => states[id] === 'available') ?? null;
+    return { chapterId: chapter.id, levelId: next, started: Boolean(run && run.completed.length > 0) || i > 0 };
+  }
+  const last = playable[playable.length - 1];
+  return last ? { chapterId: last.id, levelId: null, started: true } : null;
 }
 
 export type StoryNodeState = 'done' | 'available' | 'locked' | 'skipped';
@@ -182,6 +280,7 @@ export function applyStoryResult(
     runs: { ...progress.runs },
     defeatStreak: { ...progress.defeatStreak },
     recruits: [...progress.recruits],
+    milestones: [...(progress.milestones ?? [])],
   };
 
   if (result.outcome === 'defeat') {

@@ -329,6 +329,26 @@ export interface StoryMatchConfig {
   rosterCount: number;
   /** Starting HP fraction per roster member (wounded worms start low). */
   rosterHpFrac: number[];
+  /** What Gloomworm remembers of you (said when the level starts; see storyMemory.ts). */
+  memoryLine?: string;
+  /** Effects of forks chosen in earlier chapters (see storyMemory.ts). */
+  consequences?: StoryConsequence[];
+}
+
+/** A fork chosen in an earlier chapter coming back in this level. */
+export interface StoryConsequence {
+  /** Fork that caused it ("1-3A"). */
+  from: StoryLevelId;
+  /** Shown on the rules card and said by Gloomworm when the level starts. */
+  text: string;
+  /** Enemies start with this share of their HP (0.85 = 15 % less). */
+  enemyHpMul?: number;
+  /** Extra HP share for every roster worm at the start (capped at full). */
+  playerHeal?: number;
+  /** Extra shots for your team. */
+  bonusAmmo?: Partial<Record<WeaponId, number>>;
+  /** A first-aid crate next to your first worm. */
+  medkit?: boolean;
 }
 
 export interface StoryRosterMember {
@@ -371,6 +391,8 @@ export interface StoryLevelResult {
   stars: [boolean, boolean, boolean];
   rounds: number;
   shots: number;
+  /** Fossils dug out during the level (ids from storyFossils.ts), win or lose. */
+  fossilsFound?: string[];
   /** Every player-team worm at the end, in config order. */
   playerWorms: { skinId: PokemonSkinId; name: string; hpFrac: number; alive: boolean; fromRoster: boolean; joinsRoster: boolean; freed: boolean }[];
 }

@@ -12,6 +12,7 @@ import { mountAuthRoutes } from './api/authRoutes';
 import { mountSocialRoutes } from './api/socialRoutes';
 import { mountAdminModerationRoutes, mountAdminInsightRoutes } from './api/adminRoutes';
 import { mountTelemetryRoutes } from './api/telemetryRoutes';
+import { mountProgressBodyParser, mountProgressRoutes } from './api/progressRoutes';
 export type { ClientErrorLog } from './api/apiHelpers';
 
 export function mountApiRoutes(app: Application, servesFrontend = false): void {
@@ -84,13 +85,14 @@ export function mountApiRoutes(app: Application, servesFrontend = false): void {
         }
         callback(new Error('Origen CORS no permitido.'));
       },
-      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Protocol-Version', 'X-Admin-Key'],
       exposedHeaders: ['X-Server-Protocol-Version', 'ETag'],
     })),
   );
 
-  // Cap JSON body size to 10 KB
+  // Cap JSON body size to 10 KB (the cloud save gets its own, larger limit first)
+  mountProgressBodyParser(app);
   app.use(express.json({ limit: '10kb' }));
 
   // Global IP ban enforcement on ALL /api/* routes (including already-authenticated tokens — M2!)
@@ -133,6 +135,7 @@ export function mountApiRoutes(app: Application, servesFrontend = false): void {
   mountSocialRoutes(app);
   mountAdminModerationRoutes(app);
   mountTelemetryRoutes(app, recentClientErrors);
+  mountProgressRoutes(app);
   mountAdminInsightRoutes(app, recentClientErrors);
 
   // Safe error handler: NEVER leak stack traces in HTTP 500 or CORS rejections!

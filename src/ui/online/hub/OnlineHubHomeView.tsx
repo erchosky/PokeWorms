@@ -247,7 +247,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
             onRetry={() => void setServerUrl(serverInput)}
           />
         )}
-        {(showServerConfig || !serverOnline) && (
+        {(showServerConfig || (!serverOnline && import.meta.env.DEV)) && (
           <div className="bg-slate-900/90 p-3 rounded-2xl border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="font-bold text-slate-200">
               {serverOnline ? (
@@ -255,7 +255,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                   Conectado · {health?.onlinePlayers ?? 0} jugando ·{' '}
                   {(health?.queue1v1 ?? 0) + (health?.queue4v4 ?? 0)} en cola
                 </>
-              ) : (
+              ) : import.meta.env.DEV ? (
                 <span className="text-amber-200">
                   Para jugar en local o LAN, arranca el servidor con{' '}
                   <code className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">
@@ -263,6 +263,8 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                   </code>
                   .
                 </span>
+              ) : (
+                <span className="text-amber-200">Servidor sin respuesta. Puedes probar otra dirección.</span>
               )}
             </div>
             <form
@@ -276,7 +278,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                 type="text"
                 value={serverInput}
                 onChange={(e) => setServerInput(e.target.value)}
-                placeholder="http://localhost:2567"
+                placeholder={import.meta.env.DEV ? 'http://localhost:2567' : 'https://servidor.ejemplo.com'}
                 aria-label="URL del servidor online"
                 className="flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-mono"
               />

@@ -1,13 +1,15 @@
-import { useEffect, useRef } from 'react';
-import { ArrowRight, Lightbulb, Map, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Gift, Lightbulb, Map, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import { GAMEMASTER_SKIN } from '../../data/gamemasterLines';
 import { getSkinById } from '../../data/pokemonSkins';
+import { getTrainerTitle } from '../../data/progression';
 import { FINAL_CHAPTER, getStoryChapter, getStoryLevel } from '../../data/story/storyCampaign';
 import { levelStarLabels } from '../../data/story/storyText';
 import type { StoryLevelId } from '../../data/story/storyTypes';
 import { getPublicAssetUrl } from '../../renderer/AssetLoader';
 import { useGameStore } from '../../store/useGameStore';
 import { WormPreviewCanvas } from '../WormPreviewCanvas';
+import { ChapterFinale, SeasonFinale } from './StoryFinale';
 
 const DEFEAT_TAUNTS = [
   'Ay, madre mía qué hostión. Eso no te lo cubre ni la Seguridad Social ni la enfermera Joy.',
@@ -26,18 +28,44 @@ const ALLY_DEFEAT_TAUNTS = [
   'Ni con mi asesoría sindical de élite pasas esto a la primera. Venga, respira y vuelve a tirar.',
   'Nos han dado la del pulpo, colega. Píllate un ibuprofeno y dale a reintentar antes de que enfríe.',
 ];
-export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId) => void }) {
+export function StoryResultPanel({
+  onShowHint,
+  onOpenBossRush,
+}: {
+  onShowHint: (id: StoryLevelId) => void;
+  onOpenBossRush?: () => void;
+}) {
   const view = useGameStore((s) => s.storyResult);
   const streak = useGameStore((s) => (view ? s.storyProgress.defeatStreak[view.result.levelId] ?? 0 : 0));
   const retryStoryLevel = useGameStore((s) => s.retryStoryLevel);
   const closeStoryResult = useGameStore((s) => s.closeStoryResult);
   const primaryRef = useRef<HTMLButtonElement | null>(null);
+  // A finished chapter gets its own scene after the level card: the guardian joins, then a teaser
+  const [finaleFor, setFinaleFor] = useState<typeof view>(null);
 
   useEffect(() => {
     primaryRef.current?.focus();
   }, [view]);
 
   if (!view) return null;
+  if (finaleFor === view && view.chapterFinished) {
+    const lvl = getStoryLevel(view.result.levelId);
+    return lvl.chapter >= FINAL_CHAPTER ? (
+      <SeasonFinale
+        onClose={closeStoryResult}
+        onOpenBossRush={
+          onOpenBossRush
+            ? () => {
+                closeStoryResult();
+                onOpenBossRush();
+              }
+            : undefined
+        }
+      />
+    ) : (
+      <ChapterFinale chapterId={lvl.chapter} guardians={view.newRecruits} onClose={closeStoryResult} />
+    );
+  }
   const { result } = view;
   const level = getStoryLevel(result.levelId);
   const won = result.outcome === 'victory';
@@ -84,15 +112,62 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
             <li className="story-chip">+{view.xpGained} XP</li>
             {view.tokensWon > 0 && <li className="story-chip text-lime-300">+{view.tokensWon} fichas</li>}
             {view.firstClear && <li className="story-chip text-amber-300">¡Primera vez!</li>}
-            {view.leveledUp && <li className="story-chip text-amber-300">¡Subes de nivel!</li>}
+            {view.leveledUp && (
+              <li className="story-chip text-amber-300">
+                ¡Nivel {view.newLevel} de Entrenador! · {getTrainerTitle(view.newLevel)}
+              </li>
+            )}
+            {view.levelRewards.map((r) => (
+              <li key={r} className="story-chip text-violet-200"><Gift className="w-3.5 h-3.5" aria-hidden="true" /> {r}</li>
+            ))}
+            {view.starMilestones.map((m) => (
+              <li key={m.stars} className="story-chip text-amber-200">★ {m.stars} estrellas: {m.label} (+{m.xp} XP)</li>
+            ))}
             {view.asRunStep && level.reward === 'heal_team' && <li className="story-chip text-emerald-300">Equipo curado</li>}
             {!view.asRunStep && <li className="story-chip text-sky-300">Repetición: solo cuentan las estrellas</li>}
           </ul>
         )}
 
-        {(joined.length > 0 || view.newRecruits.length > 0) && (
+        {view.newlyUnlockedSkins.length > 0 && (
+          <div className="story-unlock" role="status">
+            <p className="flex items-center gap-1.5 text-[0.65rem] font-black uppercase tracking-[0.2em] text-sky-300">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> ¡Nuevo Poké-Worm desbloqueado!
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {view.newlyUnlockedSkins.map((id, i) => (
+                <span key={id} className="story-unlock-card" style={{ animationDelay: `${0.2 + i * 0.15}s` }}>
+                  <img alt="" src={getPublicAssetUrl(`sprites/worms/${id}.webp`)} />
+                  <span className="text-sm font-black">{getSkinById(id).name}</span>
+                </span>
+              ))}
+            </div>
+            <p className="text-[0.65rem] font-bold text-slate-300">Ya puedes llevarlo en partidas rápidas, personalizadas y retos.</p>
+          </div>
+        )}
+
+        {(view.newAchievements.length > 0 || view.completedMissions.length > 0) && (
+          <ul className="grid gap-1 text-xs font-bold">
+            {view.newAchievements.map((a) => (
+              <li key={a.id} className="flex items-center gap-2 px-2 py-1 rounded-lg bg-amber-400/10 border border-amber-300/40 text-amber-100">
+                <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                <span className="font-black">{a.title}</span>
+                <span className="text-amber-200/70 truncate">{a.description}</span>
+                <span className="ml-auto shrink-0 text-amber-300">+{a.xpReward} XP</span>
+              </li>
+            ))}
+            {view.completedMissions.map((m) => (
+              <li key={m.id} className="flex items-center gap-2 px-2 py-1 rounded-lg bg-emerald-400/10 border border-emerald-300/40 text-emerald-100">
+                <Gift className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span className="font-black">Misión: {m.title}</span>
+                <span className="ml-auto shrink-0 text-emerald-300">Reclámala en el menú ({m.rewardLabel})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {joined.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {[...joined.map((w) => w.skinId), ...view.newRecruits].map((id) => (
+            {joined.map((w) => w.skinId).map((id) => (
               <span key={id} className="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-xl bg-lime-400/15 border border-lime-400/50">
                 <img alt="" src={getPublicAssetUrl(`sprites/worms/${id}.webp`)} className="w-9 h-9 object-contain -scale-x-100" />
                 <span className="text-sm font-black">{getSkinById(id).name} se une a tu equipo</span>
@@ -104,8 +179,8 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
         {view.chapterFinished && (
           <p className="p-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-sm font-bold text-amber-100">
             {level.chapter >= FINAL_CHAPTER
-              ? '¡FIN DE TEMPORADA! Programa cancelado, tablero demolido y todos los jefes en tu banda. ¡Por fin vacaciones pagadas en Benidorm! Puedes repetir cualquier nivel —también los desvíos que te saltaste— para sacar todas las estrellas.'
-              : `¡Capítulo ${level.chapter} ventilado! ${level.boss?.name ?? 'El guardián'} se pasa a tu banda para ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}. Puedes repetir cualquier nivel —también el desvío que te saltaste— para sacar todas las estrellas.`}
+              ? '¡Último guardián vencido! Dale a continuar…'
+              : `¡Capítulo ${level.chapter} ventilado! Rumbo a ${getStoryChapter(level.chapter + 1)?.biomeLabel ?? 'lo que viene'}.`}
           </p>
         )}
 
@@ -115,7 +190,12 @@ export function StoryResultPanel({ onShowHint }: { onShowHint: (id: StoryLevelId
               <button type="button" className="story-btn story-btn-ghost" onClick={retryStoryLevel}>
                 <RotateCcw className="w-4 h-4" aria-hidden="true" /> Repetir
               </button>
-              <button ref={primaryRef} type="button" className="story-btn story-btn-primary px-6" onClick={closeStoryResult}>
+              <button
+                ref={primaryRef}
+                type="button"
+                className="story-btn story-btn-primary px-6"
+                onClick={() => (view.chapterFinished ? setFinaleFor(view) : closeStoryResult())}
+              >
                 Continuar <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </>

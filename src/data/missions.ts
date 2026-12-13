@@ -20,7 +20,9 @@ export interface MissionDef {
     | 'drown_enemy'
     | 'evolve_worm'
     | 'win_daily'
-    | 'deal_damage';
+    | 'deal_damage'
+    | 'story_level'
+    | 'story_stars';
   elementFilter?: ElementType;
 }
 
@@ -148,6 +150,26 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       kind: 'drown_enemy',
     },
     {
+      id: `daily_story_${dateKey}`,
+      title: 'Capítulo a Capítulo',
+      description: 'Supera 1 nivel del modo historia (vale repetir)',
+      cadence: 'daily',
+      target: 1,
+      xpReward: 120,
+      rewardLabel: '+120 XP',
+      kind: 'story_level',
+    },
+    {
+      id: `weekly_story_stars_${getWeekKey(date)}`,
+      title: 'Cazaestrellas',
+      description: 'Consigue 9 estrellas en niveles de historia esta semana',
+      cadence: 'weekly',
+      target: 9,
+      xpReward: 350,
+      rewardLabel: '+350 XP',
+      kind: 'story_stars',
+    },
+    {
       id: `weekly_damage_${getWeekKey(date)}`,
       title: 'Lluvia de Golpes',
       description: 'Inflige 1.000 de daño en total esta semana',
@@ -262,12 +284,7 @@ export function recordMissionMatchResult(params: {
   topography?: TopographyId;
   seed?: number;
 }): { newlyCompleted: MissionDef[]; dailyScore?: number } {
-  const missions = buildDailyMissions();
-  const progress = loadMissionProgress();
-  const newlyCompleted: MissionDef[] = [];
-
-  for (const m of missions) {
-    const prev = progress[m.id] ?? { missionId: m.id, current: 0, completed: false };
+  const newlyCompleted = advanceMissions((m) => {
     let delta = 0;
     if (m.kind === 'win_with_type' && params.won && m.elementFilter) {
       if (params.playerTypes.includes(m.elementFilter)) delta = 1;
@@ -282,21 +299,8 @@ export function recordMissionMatchResult(params: {
     } else if (m.kind === 'win_daily' && params.won && params.isDailyChallenge) {
       delta = 1;
     }
-    if (delta > 0) {
-      const nextVal = Math.min(m.target, prev.current + delta);
-      const nowComplete = nextVal >= m.target;
-      if (nowComplete && !prev.completed) {
-        newlyCompleted.push(m);
-      }
-      progress[m.id] = {
-        missionId: m.id,
-        current: nextVal,
-        completed: nowComplete,
-        claimed: prev.claimed,
-      };
-    }
-  }
-  saveMissionProgress(progress);
+    return delta;
+  });
 
   let dailyScore: number | undefined;
   if (params.isDailyChallenge && params.dailyDateKey) {
@@ -335,6 +339,33 @@ export function recordMissionMatchResult(params: {
   }
 
   return { newlyCompleted, dailyScore };
+}
+
+/** Adds each active mission's delta to its saved progress; returns the missions it completed. */
+function advanceMissions(deltaFor: (m: MissionDef) => number): MissionDef[] {
+  const progress = loadMissionProgress();
+  const newlyCompleted: MissionDef[] = [];
+  for (const m of buildDailyMissions()) {
+    const delta = deltaFor(m);
+    if (delta <= 0) continue;
+    const prev = progress[m.id] ?? { missionId: m.id, current: 0, completed: false };
+    const nextVal = Math.min(m.target, prev.current + delta);
+    const nowComplete = nextVal >= m.target;
+    if (nowComplete && !prev.completed) newlyCompleted.push(m);
+    progress[m.id] = { missionId: m.id, current: nextVal, completed: nowComplete, claimed: prev.claimed };
+  }
+  saveMissionProgress(progress);
+  return newlyCompleted;
+}
+
+/** A won story level (replays count too) and the stars it earned this time. */
+export function recordStoryMissionProgress(params: { won: boolean; stars: number }): MissionDef[] {
+  if (!params.won) return [];
+  return advanceMissions((m) => {
+    if (m.kind === 'story_level') return 1;
+    if (m.kind === 'story_stars') return Math.max(0, Math.floor(params.stars));
+    return 0;
+  });
 }
 
 export function getTodayDailyRecord(): DailyChallengeRecord | null {

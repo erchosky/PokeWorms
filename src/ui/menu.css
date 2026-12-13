@@ -223,3 +223,16 @@
   .summit-stage i { display: none; }
   .lobby-mode img { transition: none; }
 }
+
+/* Story "Continue" shortcut: the campaign meter at its right edge. */
+.lobby-continue { min-height: 2.5rem; }
+.story-continue-meter {
+  position: relative;
+  width: 3.2rem;
+  height: .45rem;
+  border-radius: 99px;
+  background: #1a2e05aa;
+  border: 1px solid #1a2e05;
+  overflow: hidden;
+}
+.story-continue-meter > span { position: absolute; inset: 0 auto 0 0; background: #fef9c3; border-radius: inherit; }

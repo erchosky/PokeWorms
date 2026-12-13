@@ -1,5 +1,6 @@
 import { getSkinById } from '../../data/pokemonSkins';
 import { STORY_PLAYER_TEAM_ID } from '../../data/story/storyCampaign';
+import { fossilForLevel } from '../../data/story/storyFossils';
 import type {
   EruptionStyle,
   StoryHud,
@@ -54,6 +55,19 @@ export interface StoryProp {
   /** Bombs: rounds left before blowing up on their own. */
   timer?: number;
 }
+
+/** The level's buried fossil: found once the rock at its spot has been blasted away. */
+export interface StoryFossilState {
+  id: string;
+  sprite: number;
+  title: string;
+  x: number;
+  y: number;
+  found: boolean;
+}
+
+/** How deep under the surface fossils are buried (px): one or two blasts to dig out. */
+const FOSSIL_DEPTH = 46;
 
 /** A spot that blows up at the end of the round (shown one round ahead), or the boss's next island. */
 export interface StoryMark {
@@ -298,6 +312,9 @@ export class StoryRuntime {
   private bombsDue: StoryProp[] = [];
   /** Weightless rooms: fraction of gravity worms feel (undefined = normal). */
   wormGravity: number | undefined = undefined;
+  /** Buried fossil of this level (a page of Gloomworm's archive), if it has one. */
+  fossil: StoryFossilState | null = null;
+  private readonly fossilsFound: string[] = [];
   private erosion: { left: number; right: number; perRound: number } | null = null;
   private glitchEvery = 0;
   private rouletteCount = 0;
@@ -407,6 +424,7 @@ export class StoryRuntime {
       }
     });
     if (this.level.boss?.armor) this.armorHp = this.level.boss.armor.hp;
+    this.applyConsequences();
 
     for (const def of this.level.props ?? []) {
       const base = PROP_DEFAULTS[def.kind];
@@ -438,6 +456,7 @@ export class StoryRuntime {
     if (this.level.goldCrate) {
       this.goldCrateId = this.placeCrate(this.level.goldCrate.x, 'rare_weapon', this.level.goldCrate.weaponId, true).id;
     }
+    this.placeFossil();
     for (const c of this.level.crates ?? []) {
       const crate = this.placeCrate(c.x, c.kind, c.weaponId, false);
       // Trap crates look like the real ones but never count for a collect objective
@@ -652,6 +671,7 @@ export class StoryRuntime {
   }
 
   private startRound(round: number): void {
+    if (round === 1) this.sayRemembered();
     // Rising water and tides move first so a twist that starts them this round adds one step
     if (this.waterRise && round > 1) this.raiseWater();
     if (this.tide && round > 1) {
@@ -916,6 +936,7 @@ export class StoryRuntime {
       this.settleProp(prop, dt);
       if (prop.kind === 'flag') this.checkFlag(prop);
     }
+    if (this.fossil && !this.fossil.found) this.checkFossil();
     this.pinCaptives();
     for (const id of this.dormant.keys()) {
       const w = engine.wormById.get(id);
@@ -1585,6 +1606,81 @@ export class StoryRuntime {
     this.hudVersion++;
   }
 
+  // ==================== MEMORY, CONSEQUENCES AND FOSSILS ====================
+
+  /** Earlier forks coming back: tougher or softer foes, a head start, a gift. */
+  private applyConsequences(): void {
+    const list = this.cfg.consequences ?? [];
+    if (list.length === 0) return;
+    const engine = this.engine;
+    const enemyMul = list.reduce((m, c) => m * (c.enemyHpMul ?? 1), 1);
+    if (enemyMul !== 1) {
+      for (const id of this.enemyTeam()?.wormIds ?? []) {
+        const w = engine.wormById.get(id);
+        if (!w) continue;
+        const hp = Math.max(10, Math.round(w.maxHp * enemyMul));
+        w.maxHp = hp;
+        w.hp = hp;
+        w.displayHp = hp;
+      }
+    }
+    const team = this.playerTeam();
+    const heal = list.reduce((h, c) => h + (c.playerHeal ?? 0), 0);
+    for (const id of this.rosterWormIds) {
+      const w = engine.wormById.get(id);
+      if (!w || heal <= 0) continue;
+      w.hp = Math.min(w.maxHp, w.hp + Math.round(w.maxHp * heal));
+      w.displayHp = w.hp;
+    }
+    for (const c of list) {
+      for (const [k, v] of Object.entries(c.bonusAmmo ?? {})) {
+        if (team && v) team.ammo[k as WeaponId] = (team.ammo[k as WeaponId] ?? 0) + v;
+      }
+      if (c.medkit && team) {
+        const first = engine.wormById.get(team.wormIds[0]);
+        if (first) this.placeCrate(Math.max(40, Math.min(WORLD_WIDTH - 40, first.x + 60)), 'medkit', undefined, false);
+      }
+    }
+  }
+
+  private sayRemembered(): void {
+    if (this.cfg.memoryLine) this.say(this.cfg.memoryLine);
+    for (const c of this.cfg.consequences ?? []) this.say(c.text);
+    if (this.fossil) this.say('Por cierto: aquí enterré algo mío. Como lo desentierres, te enteras.');
+  }
+
+  /**
+   * Buries the level's fossil under solid ground near the middle of the map, searching outwards
+   * for a column that is high and thick enough (deterministic: terrain only).
+   */
+  private placeFossil(): void {
+    const def = fossilForLevel(this.level.id);
+    if (!def) return;
+    const terrain = this.engine.terrain;
+    const mid = Math.round(WORLD_WIDTH / 2);
+    for (let i = 0; i <= 44; i++) {
+      const x = mid + (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 40;
+      if (x < 120 || x > WORLD_WIDTH - 120) continue;
+      const surface = groundSurfaceY(terrain, x);
+      if (surface > this.engine.waterLevel - 90) continue;
+      const y = surface + FOSSIL_DEPTH;
+      if (!terrain.isSolid(x, y) || !terrain.isSolid(x, y + 24) || !terrain.isSolid(x - 12, y) || !terrain.isSolid(x + 12, y)) continue;
+      this.fossil = { id: def.id, sprite: def.sprite, title: def.title, x, y, found: false };
+      return;
+    }
+  }
+
+  private checkFossil(): void {
+    const f = this.fossil!;
+    if (this.engine.terrain.isSolid(f.x, f.y)) return;
+    f.found = true;
+    this.fossilsFound.push(f.id);
+    this.engine.emitFloatingText(f.x, f.y - 18, `¡Fósil! «${f.title}»`, '#FDE68A', 1.25);
+    this.engine.emitEvent({ type: 'crate_pickup', x: f.x, y: f.y });
+    this.say('¡EH! ¡Eso es mío! Deja mis cosas en paz, cotilla… Bueno, léelo si quieres. Pero no se lo cuentes a nadie.');
+    this.hudVersion++;
+  }
+
   private say(text: string): void {
     this.engine.emitEvent({ type: 'story_line', text });
     this.engine.pushLog(`Gloomworm: «${text}»`);
@@ -2099,6 +2195,7 @@ export class StoryRuntime {
       stars: [won, this.starMet(this.level.stars[0], won), !this.cfg.relaxed && this.starMet(this.level.stars[1], won)],
       rounds: this.round,
       shots: this.shots,
+      fossilsFound: [...this.fossilsFound],
       // Defectors fight with you for this level only
       playerWorms: (team?.wormIds ?? []).slice(0, ownCount).map((id, idx) => {
         const w = this.engine.wormById.get(id)!;

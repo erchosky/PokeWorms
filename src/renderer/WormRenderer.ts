@@ -47,6 +47,8 @@ export interface WormDrawOptions {
   teamColor?: string;
   name?: string;
   ownerName?: string;
+  /** Colour of the owner's online rank (Silver or above), drawn as a medal on the name plate. */
+  rankColor?: string;
   botControlled?: boolean;
   disconnected?: boolean;
   showOverhead?: boolean;
@@ -243,6 +245,7 @@ export class WormRenderer {
         Boolean(opts.botControlled),
         Boolean(opts.disconnected),
         opts.teamShape,
+        opts.rankColor,
       );
       if (tag) {
         ctx.drawImage(tag.canvas, -tag.w * 0.5, -tag.h - 17, tag.w, tag.h);

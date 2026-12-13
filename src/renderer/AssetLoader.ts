@@ -155,6 +155,17 @@ const AVAILABLE_WORM_FX = new Set<WormFxSpriteId>([
   'badge_disconnected',
 ]);
 
+/** Runs work when the browser is idle (a short timeout where requestIdleCallback is missing). */
+function idle(fn: () => void): void {
+  if (typeof window === 'undefined') {
+    fn();
+  } else if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => fn(), { timeout: 1500 });
+  } else {
+    window.setTimeout(fn, 250);
+  }
+}
+
 /** Terrain slots a biome draws from its own files instead of the shared prefix pack. */
 const BIOME_SLOT_OVERRIDES: Partial<Record<BiomeId, Partial<Record<keyof BiomeTexturePack, string>>>> = {};
 
@@ -265,8 +276,8 @@ class AssetLoaderImpl {
     const img = new Image();
     img.decoding = 'async';
     img.onload = async () => {
-      // Avoid paying the WebP decode on the first terrain readback or panorama draw.
-      if ((key.startsWith('sky:') || key.startsWith('terrain:')) && img.decode) {
+      // Avoid paying the WebP decode on the first terrain readback, panorama or explosion draw.
+      if ((key.startsWith('sky:') || key.startsWith('terrain:') || key.startsWith('explosion:')) && img.decode) {
         try { await img.decode(); } catch { /* Already loaded, use the browser's regular draw path. */ }
       }
       this.loading.delete(key);
@@ -338,6 +349,12 @@ class AssetLoaderImpl {
 
   getExplosionSheet(id: ExplosionSheetId): HTMLImageElement | null {
     return this.requestImage(`explosion:${id}`, `sprites/fx/explosions/${id}.webp`);
+  }
+
+  /** The sheet if it already finished loading (never starts a download). */
+  peekExplosionSheet(id: ExplosionSheetId): HTMLImageElement | null {
+    const img = this.images.get(`explosion:${id}`);
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 
   getUiSprite(id: UiSpriteId): HTMLImageElement | null {
@@ -440,7 +457,8 @@ class AssetLoaderImpl {
   }
 
   getBiomeTextures(biomeId: BiomeId): BiomeTexturePack {
-    // Share decoded texture packs by canonical prefix (viridian_ruins shares kanto, cerulean_caverns shares seafoam!)
+    // Decoded packs are cached per file set: every biome has its own prefix today, but biomes that
+    // ever point at the same files (BIOME_PREFIX / BIOME_SLOT_OVERRIDES) decode them only once.
     const prefix = BIOME_PREFIX[biomeId] ?? 'kanto';
     const packKey = texturePackKey(biomeId);
     const overrides = BIOME_SLOT_OVERRIDES[biomeId] ?? {};
@@ -518,7 +536,17 @@ class AssetLoaderImpl {
         'held_item',
       ];
       for (const c of crates) this.getCrate(c);
-      for (const sheet of EXPLOSION_SHEET_IDS) this.getExplosionSheet(sheet);
+      // Fire is the default blast (fire, normal, dragon, mines): it comes first, the other
+      // seven (~1.2 MB) trickle in while the browser is idle instead of all at once.
+      this.getExplosionSheet('fire');
+      const rest = EXPLOSION_SHEET_IDS.filter((id) => id !== 'fire');
+      const loadNextSheet = () => {
+        const next = rest.shift();
+        if (!next) return;
+        this.getExplosionSheet(next);
+        idle(loadNextSheet);
+      };
+      idle(loadNextSheet);
 
       const items: ActiveHeldItemId[] = [
         'focus_sash',

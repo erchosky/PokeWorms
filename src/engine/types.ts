@@ -254,6 +254,11 @@ export interface TeamConfigMember {
   ownerName?: string;
   botControlled?: boolean;
   disconnected?: boolean;
+  /**
+   * Presentation only (the simulation never reads it): online rank tier of the owner's account,
+   * set by the server for Silver and above so the name plate can show it.
+   */
+  rankTierId?: string;
 }
 
 export interface TeamConfig {

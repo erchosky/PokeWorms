@@ -313,7 +313,8 @@ describe('PokéWorms Expansion Features (42 Pokémon, Items, Stamina, Evolution,
       c2.config.teams[0].members.map((m) => m.skinId),
     );
     const missions = buildDailyMissions(d);
-    expect(missions.length).toBe(4);
+    expect(missions.length).toBe(6);
+    expect(missions.filter((m) => m.kind.startsWith("story_"))).toHaveLength(2);
   });
 
   it('enforces audit security & perf fixes (IPv6 /64, no guest ELO farming, server-only firePower, compact snapshots, 6-char codes, capsule carveBeam)', async () => {

@@ -1,19 +1,33 @@
-import { grantTrainerXp } from '../../data/progression';
+import { recordStoryMissionProgress } from '../../data/missions';
+import { PokemonSkinId } from '../../data/pokemonSkins';
+import {
+  AchievementDef,
+  evaluateProfileAchievements,
+  getUnlockedOfflineSkins,
+  grantTrainerXp,
+  levelRewardsBetween,
+  saveTrainerProfile,
+  TrainerProfile,
+} from '../../data/progression';
 import {
   betTokens,
   buildStoryMatchConfig,
   getStoryChapter,
   getStoryLevel,
+  loadStoryLevels,
   TOKEN_XP,
 } from '../../data/story/storyCampaign';
 import {
   applyStoryResult,
   chapterNodeStates,
+  collectStarMilestones,
   getChapterRun,
   isChapterUnlocked,
   loadStoryProgress,
   resetChapterRun,
   saveStoryProgress,
+  StoryProgress,
+  storyOverview,
 } from '../../data/story/storyProgress';
 import type { StoryBetId, StoryLevelId } from '../../data/story/storyTypes';
 import { musicSequencer } from '../../audio/MusicSequencer';
@@ -44,6 +58,7 @@ export function createStoryActions(
 ): Pick<
   GameStoreState,
   | 'openStory'
+  | 'clearStoryBriefing'
   | 'setStoryChapter'
   | 'startStoryLevel'
   | 'finishStoryLevel'
@@ -51,9 +66,43 @@ export function createStoryActions(
   | 'closeStoryResult'
   | 'resetStoryChapter'
 > {
+  const enterStory = (focus?: { chapterId: number; levelId?: StoryLevelId | null }) => {
+    const storyProgress = loadStoryProgress();
+    // Older saves (from before the story achievements) get them as soon as the map opens
+    const evald = evaluateProfileAchievements(withStoryTotals(get().trainerProfile, storyProgress));
+    if (evald.newlyUnlocked.length > 0) {
+      // Live toasts only render inside a match: use the app-wide toasts on the map
+      void import('../useOnlineStore').then(({ useOnlineStore }) => {
+        for (const def of evald.newlyUnlocked) {
+          useOnlineStore.getState().pushToast('success', `🏆 ${def.title}: ${def.description} (+${def.xpReward} XP)`);
+        }
+      });
+    }
+    set({
+      screen: 'story',
+      storyProgress,
+      storyResult: null,
+      trainerProfile: evald.profile,
+      storyBriefing: focus?.levelId ?? null,
+      ...(focus ? { storyChapter: focus.chapterId } : {}),
+      ...CLOSED_OVERLAYS,
+    });
+  };
+
   return {
-    openStory: () =>
-      set({ screen: 'story', storyProgress: loadStoryProgress(), storyResult: null, ...CLOSED_OVERLAYS }),
+    openStory: (focus) => {
+      void loadStoryLevels().then(
+        () => enterStory(focus),
+        () => {
+          void import('../useOnlineStore').then(({ useOnlineStore }) =>
+            useOnlineStore.getState().pushToast('error', 'No se pudo cargar el modo historia. Revisa la conexión y vuelve a intentarlo.'),
+          );
+        },
+      );
+    },
+
+    clearStoryBriefing: () => set({ storyBriefing: null }),
+
 
     setStoryChapter: (storyChapter) => set({ storyChapter }),
 
@@ -75,6 +124,7 @@ export function createStoryActions(
       set((s) => ({
         activeMatchConfig: config,
         storySession: { levelId, bets: [...bets], relaxed, asRunStep },
+        storyBriefing: null,
         storyResult: null,
         pendingResumeSave: null,
         matchRunId: s.matchRunId + 1,
@@ -100,21 +150,40 @@ export function createStoryActions(
       const before = get().storyProgress;
       const tokensWon = won ? betTokens(session.bets) : 0;
       const firstClear = won && !before.bestStars[level.id]?.[0];
-      const next = applyStoryResult(before, result, tokensWon, session.asRunStep);
+      const applied = applyStoryResult(before, result, tokensWon, session.asRunStep);
+      const milestones = won ? collectStarMilestones(applied) : { progress: applied, reached: [] };
+      const next = milestones.progress;
       saveStoryProgress(next);
 
       let xpGained = 0;
-      let leveledUp = false;
       let trainerProfile = get().trainerProfile;
+      const prevLevel = trainerProfile.level;
+      const skinsBefore = getUnlockedOfflineSkins(trainerProfile);
+      const unlocked = new Set<PokemonSkinId>();
+      let newAchievements: AchievementDef[] = [];
+      let completedMissions: ReturnType<typeof recordStoryMissionProgress> = [];
       if (won) {
         const stars = result.stars.filter(Boolean).length;
-        xpGained = LEVEL_XP + stars * STAR_XP + tokensWon * TOKEN_XP + (firstClear ? FIRST_CLEAR_XP : 0);
+        xpGained =
+          LEVEL_XP +
+          stars * STAR_XP +
+          tokensWon * TOKEN_XP +
+          (firstClear ? FIRST_CLEAR_XP : 0) +
+          milestones.reached.reduce((sum, m) => sum + m.xp, 0);
         const granted = grantTrainerXp(xpGained, trainerProfile);
-        trainerProfile = granted.profile;
-        leveledUp = granted.leveledUp;
+        granted.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
+        // Story totals feed the story achievements; their XP can unlock more Poké-Worms too
+        const evald = evaluateProfileAchievements(withStoryTotals(granted.profile, next));
+        evald.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
+        trainerProfile = evald.profile;
+        newAchievements = evald.newlyUnlocked;
+        completedMissions = recordStoryMissionProgress({ won, stars });
       }
+      const leveledUp = trainerProfile.level > prevLevel;
+      const newlyUnlockedSkins = [...unlocked];
       soundEngine.playMatchOutcome(won ? 'victory' : 'defeat');
       if (leveledUp) window.setTimeout(() => soundEngine.playLevelUp(), 1600);
+      else if (newlyUnlockedSkins.length > 0) window.setTimeout(() => soundEngine.playCreatureUnlock(), 1600);
 
       const newRecruits = next.recruits.filter((id) => !before.recruits.includes(id));
       const chapterFinished = Boolean(next.runs[String(level.chapter)]?.finished && !before.runs[String(level.chapter)]?.finished);
@@ -131,6 +200,12 @@ export function createStoryActions(
           chapterFinished,
           asRunStep: session.asRunStep,
           relaxed: session.relaxed,
+          newLevel: trainerProfile.level,
+          newlyUnlockedSkins,
+          newAchievements,
+          levelRewards: levelRewardsBetween(prevLevel, trainerProfile.level),
+          completedMissions,
+          starMilestones: milestones.reached.map((m) => ({ ...m })),
         },
         screen: 'story',
         activeMatchConfig: null,
@@ -138,6 +213,16 @@ export function createStoryActions(
         lastSummary: summary,
         ...CLOSED_OVERLAYS,
       });
+      // Store subscribers (the story guardian sync) may unlock more Poké-Worms as the progress
+      // lands: the result panel announces those too, so nothing is unlocked in silence
+      const late = [...getUnlockedOfflineSkins(get().trainerProfile)].filter(
+        (id) => !skinsBefore.has(id) && !newlyUnlockedSkins.includes(id),
+      );
+      if (late.length > 0) {
+        set((s) =>
+          s.storyResult ? { storyResult: { ...s.storyResult, newlyUnlockedSkins: [...s.storyResult.newlyUnlockedSkins, ...late] } } : {},
+        );
+      }
     },
 
     retryStoryLevel: () => {
@@ -154,4 +239,19 @@ export function createStoryActions(
       set({ storyProgress: next, storyResult: null });
     },
   };
+}
+
+/** The trainer profile with the story totals copied in (saved), so achievements can read them. */
+function withStoryTotals(profile: TrainerProfile, progress: StoryProgress): TrainerProfile {
+  const o = storyOverview(progress);
+  if (
+    profile.storyStars === o.stars &&
+    profile.storyChapters === o.chaptersBeaten &&
+    profile.storyMastered === o.chaptersMastered
+  ) {
+    return profile;
+  }
+  const next = { ...profile, storyStars: o.stars, storyChapters: o.chaptersBeaten, storyMastered: o.chaptersMastered };
+  saveTrainerProfile(next);
+  return next;
 }
