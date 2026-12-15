@@ -421,7 +421,14 @@ export function MatchView() {
         renderer.syncTerrain(engine);
       }
 
-      attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef, onEvent: (ev) => feedback?.onEvent(ev) });
+      attachOnlineMatchHandlers({
+        engine,
+        renderer,
+        onlineClient,
+        pingsRef,
+        onEvent: (ev) => feedback?.onEvent(ev),
+        onTerrainResync: () => gpu?.syncTerrain(engine, useGameStore.getState().particleQuality),
+      });
     } else {
       renderer.syncTerrain(engine, isFreshLocalMatch);
       setHud(engine.getHudSnapshot());

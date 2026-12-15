@@ -58,6 +58,18 @@ const DMG_SCALE = 4;
 const DMG_W = Math.ceil(WORLD_WIDTH / DMG_SCALE);
 const DMG_H = Math.ceil(WORLD_HEIGHT / DMG_SCALE);
 
+/** World pixels per texel of the coarse occlusion map used by the god-ray post pass. */
+const OCC_SCALE = 8;
+const OCC_W = Math.ceil(WORLD_WIDTH / OCC_SCALE);
+const OCC_H = Math.ceil(WORLD_HEIGHT / OCC_SCALE);
+
+/** Staging texture side for a dirty rect: next power of two, at least 64 texels. */
+function stagingSize(n: number): number {
+  let size = 64;
+  while (size < n) size *= 2;
+  return Math.min(size, Math.max(WORLD_WIDTH, WORLD_HEIGHT));
+}
+
 interface HotCrater {
   x: number;
   y: number;
@@ -108,6 +120,14 @@ export class TerrainGpuLayer {
   readonly mesh: Mesh;
   readonly maskTexture: DataTexture;
   readonly damageTexture: DataTexture;
+  /**
+   * Solid coverage per 8x8 block, filtered linearly. The god rays march across the screen six
+   * times per pixel: on the full 2.6 MB mask every step missed the cache; this 41 kB map stays in
+   * it and its bilinear edge gives the shafts a soft penumbra.
+   */
+  readonly occlusionTexture: DataTexture;
+  private readonly occlusionBytes: Uint8Array;
+  private occlusionDirty = true;
 
   private readonly maskBytes: Uint8Array;
   private readonly damageBytes: Uint8Array; // RGBA: R=scorch, G=heat, B=cracks, A=originalSilhouette
@@ -116,6 +136,8 @@ export class TerrainGpuLayer {
   private damageDirty = true;
   private scratchUploadBytes = new Uint8Array(0);
   private scratchUploadTex: DataTexture | null = null;
+  private readonly copySrcBox = new Box2();
+  private readonly copyDstPos = new Vector2();
   private readonly hotCraters: HotCrater[] = [];
 
   private currentBiome: BiomeId = 'kanto_meadow';
@@ -160,6 +182,15 @@ export class TerrainGpuLayer {
     this.maskTexture.wrapT = ClampToEdgeWrapping;
     this.maskTexture.flipY = false;
     this.maskTexture.needsUpdate = true;
+
+    this.occlusionBytes = new Uint8Array(OCC_W * OCC_H);
+    this.occlusionTexture = new DataTexture(this.occlusionBytes, OCC_W, OCC_H, RedFormat, UnsignedByteType);
+    this.occlusionTexture.minFilter = LinearFilter;
+    this.occlusionTexture.magFilter = LinearFilter;
+    this.occlusionTexture.wrapS = ClampToEdgeWrapping;
+    this.occlusionTexture.wrapT = ClampToEdgeWrapping;
+    this.occlusionTexture.flipY = false;
+    this.occlusionTexture.needsUpdate = true;
 
     this.damageBytes = new Uint8Array(DMG_W * DMG_H * 4);
     this.damageTexture = new DataTexture(this.damageBytes, DMG_W, DMG_H, RGBAFormat, UnsignedByteType);
@@ -464,6 +495,7 @@ export class TerrainGpuLayer {
     }
     this.maskFullUploadNeeded = true;
     this.pendingRects.length = 0;
+    this.rebuildOcclusion(src, 0, 0, OCC_W - 1, OCC_H - 1);
 
     // Bake initial intact silhouette into damageBytes.A for excavated 2.5D backwall, clear scorch/heat/cracks
     this.damageBytes.fill(0);
@@ -502,6 +534,11 @@ export class TerrainGpuLayer {
     if (!this.maskFullUploadNeeded) {
       this.pendingRects.push({ minX: x0, minY: y0, maxX: x1, maxY: y1 });
     }
+    this.rebuildOcclusion(
+      src,
+      Math.floor(x0 / OCC_SCALE), Math.floor(y0 / OCC_SCALE),
+      Math.floor(x1 / OCC_SCALE), Math.floor(y1 / OCC_SCALE),
+    );
 
     if (applyScorch) {
       const cx = (x0 + x1) * 0.5;
@@ -509,6 +546,28 @@ export class TerrainGpuLayer {
       const r = Math.max(16, Math.hypot(x1 - x0, y1 - y0) * 0.42);
       this.stampBlastDamage(cx, cy, r);
     }
+  }
+
+  /** Recomputes the solid coverage of the occlusion blocks in [ox0..ox1] x [oy0..oy1]. */
+  private rebuildOcclusion(src: Uint8Array, ox0: number, oy0: number, ox1: number, oy1: number): void {
+    const occ = this.occlusionBytes;
+    for (let oy = oy0; oy <= oy1; oy++) {
+      const wy0 = oy * OCC_SCALE;
+      const wy1 = Math.min(WORLD_HEIGHT, wy0 + OCC_SCALE);
+      for (let ox = ox0; ox <= ox1; ox++) {
+        const wx0 = ox * OCC_SCALE;
+        const wx1 = Math.min(WORLD_WIDTH, wx0 + OCC_SCALE);
+        let solid = 0;
+        for (let wy = wy0; wy < wy1; wy++) {
+          const row = wy * WORLD_WIDTH;
+          for (let wx = wx0; wx < wx1; wx++) {
+            if (src[row + wx] !== TERRAIN_AIR) solid++;
+          }
+        }
+        occ[oy * OCC_W + ox] = Math.round((solid * 255) / ((wy1 - wy0) * (wx1 - wx0)));
+      }
+    }
+    this.occlusionDirty = true;
   }
 
   private stampBlastDamage(cx: number, cy: number, radius: number): void {
@@ -623,6 +682,11 @@ export class TerrainGpuLayer {
       this.damageDirty = true;
     }
 
+    if (this.occlusionDirty) {
+      this.occlusionTexture.needsUpdate = true;
+      this.occlusionDirty = false;
+    }
+
     if (this.damageDirty) {
       this.damageTexture.needsUpdate = true;
       this.damageDirty = false;
@@ -642,32 +706,34 @@ export class TerrainGpuLayer {
           const r = this.pendingRects[i];
           const rw = r.maxX - r.minX + 1;
           const rh = r.maxY - r.minY + 1;
-          const needLen = rw * rh;
-          if (this.scratchUploadBytes.length < needLen) {
-            this.scratchUploadBytes = new Uint8Array(needLen);
+          // The staging texture grows in power-of-two steps and is reused: a crater of a new
+          // size used to create (and drop) a GPU texture on every hit.
+          const bw = stagingSize(rw);
+          const bh = stagingSize(rh);
+          let staging = this.scratchUploadTex;
+          if (!staging || staging.image.width < bw || staging.image.height < bh) {
+            const sw = Math.max(bw, staging?.image.width ?? 0);
+            const sh = Math.max(bh, staging?.image.height ?? 0);
+            staging?.dispose();
+            this.scratchUploadBytes = new Uint8Array(sw * sh);
+            staging = new DataTexture(this.scratchUploadBytes, sw, sh, RedFormat, UnsignedByteType);
+            staging.minFilter = NearestFilter;
+            staging.magFilter = NearestFilter;
+            staging.flipY = false;
+            this.scratchUploadTex = staging;
           }
-          const sub = this.scratchUploadBytes.subarray(0, needLen);
+          const stride = staging.image.width;
+          const bytes = this.scratchUploadBytes;
           for (let row = 0; row < rh; row++) {
             const srcOff = (r.minY + row) * WORLD_WIDTH + r.minX;
-            sub.set(this.maskBytes.subarray(srcOff, srcOff + rw), row * rw);
+            bytes.set(this.maskBytes.subarray(srcOff, srcOff + rw), row * stride);
           }
           try {
-            if (!this.scratchUploadTex || this.scratchUploadTex.image.width !== rw || this.scratchUploadTex.image.height !== rh) {
-              this.scratchUploadTex?.dispose();
-              this.scratchUploadTex = new DataTexture(sub, rw, rh, RedFormat, UnsignedByteType);
-              this.scratchUploadTex.minFilter = NearestFilter;
-              this.scratchUploadTex.magFilter = NearestFilter;
-              this.scratchUploadTex.flipY = false;
-            } else {
-              this.scratchUploadTex.image.data = sub;
-            }
-            this.scratchUploadTex.needsUpdate = true;
-            renderer.copyTextureToTexture(
-              this.scratchUploadTex,
-              this.maskTexture,
-              new Box2(new Vector2(0, 0), new Vector2(rw, rh)),
-              new Vector2(r.minX, r.minY),
-            );
+            staging.needsUpdate = true;
+            this.copySrcBox.min.set(0, 0);
+            this.copySrcBox.max.set(rw, rh);
+            this.copyDstPos.set(r.minX, r.minY);
+            renderer.copyTextureToTexture(staging, this.maskTexture, this.copySrcBox, this.copyDstPos);
           } catch {
             // Safe fallback if a driver rejects partial R8 copy
             this.maskTexture.needsUpdate = true;
@@ -684,6 +750,7 @@ export class TerrainGpuLayer {
     (this.mesh.material as MeshBasicNodeMaterial).dispose();
     this.maskTexture.dispose();
     this.damageTexture.dispose();
+    this.occlusionTexture.dispose();
     this.scratchUploadTex?.dispose();
     this.soilTex.dispose();
     this.rockTex.dispose();

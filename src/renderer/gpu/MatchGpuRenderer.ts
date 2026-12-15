@@ -1,7 +1,6 @@
 import {
   AgXToneMapping,
   Color,
-  type Node,
   OrthographicCamera,
   RenderPipeline,
   Scene,
@@ -15,6 +14,7 @@ import {
   dot,
   float,
   Fn,
+  If,
   Loop,
   max,
   min,
@@ -130,6 +130,9 @@ export class MatchGpuRenderer {
       antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
+      // Dev-only GPU timing (?gputime): timestamp queries cost a little on every pass.
+      trackTimestamp: import.meta.env.DEV && typeof location !== 'undefined'
+        && new URLSearchParams(location.search).has('gputime'),
     });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = AgXToneMapping;
@@ -176,7 +179,7 @@ export class MatchGpuRenderer {
     this.bloomNode = bloom(sceneColorTex, 0.28, 0.25, 1.15);
     this.bloomNode.setResolutionScale(0.5);
 
-    const terrainMaskNode = texture(this.terrain.maskTexture);
+    const terrainOcclusionNode = texture(this.terrain.occlusionTexture);
     const invWorld = vec2(1.0 / WORLD_WIDTH, 1.0 / WORLD_HEIGHT);
 
     const postOutput = Fn(() => {
@@ -193,73 +196,88 @@ export class MatchGpuRenderer {
       const hazeOffset = vec2(hazeWave.mul(0.0022), float(0.0)).mul(this.uHeatHaze).mul(hazeZone);
 
       const sampleUv = clamp(sUv.add(shockOffset).add(hazeOffset), vec2(0.001), vec2(0.999));
+      const baseSample = sceneColorTex.sample(sampleUv);
+      const hdrCol = vec3(baseSample.rgb).toVar();
+
+      // The optional effects below branch on uniforms: the whole frame takes the same path, so
+      // ordinary gameplay skips their texture fetches. Explicit LOD 0 keeps the samples valid in
+      // WGSL branches (the scene target has no mipmaps, so the result is identical).
+      const lod0 = float(0);
 
       // Subtle radial chromatic punch on heavy impact frames
-      const chroma = shockBand.mul(this.uShockStrength).mul(0.0045).add(this.uImpactFlash.mul(0.005));
-      const baseSample = sceneColorTex.sample(sampleUv);
-      const rShift = sceneColorTex.sample(clamp(sampleUv.add(vec2(chroma, 0.0)), vec2(0.001), vec2(0.999))).r;
-      const bShift = sceneColorTex.sample(clamp(sampleUv.sub(vec2(chroma, 0.0)), vec2(0.001), vec2(0.999))).b;
-      let hdrCol: Node<'vec3'> = vec3(rShift, baseSample.g, bShift);
+      If(this.uShockStrength.add(this.uImpactFlash).greaterThan(0.0001), () => {
+        const chroma = shockBand.mul(this.uShockStrength).mul(0.0045).add(this.uImpactFlash.mul(0.005));
+        const rShift = sceneColorTex.sample(clamp(sampleUv.add(vec2(chroma, 0.0)), vec2(0.001), vec2(0.999))).level(lod0).r;
+        const bShift = sceneColorTex.sample(clamp(sampleUv.sub(vec2(chroma, 0.0)), vec2(0.001), vec2(0.999))).level(lod0).b;
+        hdrCol.assign(vec3(rShift, baseSample.g, bShift));
+      });
 
       // 2. Radial Depth-of-Field soften during Story Cinematics & Boss reveals
       const focusDist = sUv.sub(this.uFocusUv).length();
-      const dofBlur = smoothstep(0.16, 0.62, focusDist).mul(this.uDofStrength);
-      const blurTap1 = sceneColorTex.sample(clamp(sampleUv.add(vec2(0.0045, 0.003)), vec2(0.001), vec2(0.999))).rgb;
-      const blurTap2 = sceneColorTex.sample(clamp(sampleUv.sub(vec2(0.0045, 0.003)), vec2(0.001), vec2(0.999))).rgb;
-      const blurTap3 = sceneColorTex.sample(clamp(sampleUv.add(vec2(-0.0045, 0.003)), vec2(0.001), vec2(0.999))).rgb;
-      const blurTap4 = sceneColorTex.sample(clamp(sampleUv.add(vec2(0.0045, -0.003)), vec2(0.001), vec2(0.999))).rgb;
-      const blurred = blurTap1.add(blurTap2).add(blurTap3).add(blurTap4).mul(0.25);
-      hdrCol = mix(hdrCol, blurred, clamp(dofBlur.mul(0.75), 0.0, 0.78));
+      If(this.uDofStrength.greaterThan(0.001), () => {
+        const dofBlur = smoothstep(0.16, 0.62, focusDist).mul(this.uDofStrength);
+        const blurTap1 = sceneColorTex.sample(clamp(sampleUv.add(vec2(0.0045, 0.003)), vec2(0.001), vec2(0.999))).level(lod0).rgb;
+        const blurTap2 = sceneColorTex.sample(clamp(sampleUv.sub(vec2(0.0045, 0.003)), vec2(0.001), vec2(0.999))).level(lod0).rgb;
+        const blurTap3 = sceneColorTex.sample(clamp(sampleUv.add(vec2(-0.0045, 0.003)), vec2(0.001), vec2(0.999))).level(lod0).rgb;
+        const blurTap4 = sceneColorTex.sample(clamp(sampleUv.add(vec2(0.0045, -0.003)), vec2(0.001), vec2(0.999))).level(lod0).rgb;
+        const blurred = blurTap1.add(blurTap2).add(blurTap3).add(blurTap4).mul(0.25);
+        hdrCol.assign(mix(hdrCol, blurred, clamp(dofBlur.mul(0.75), 0.0, 0.78)));
+      });
 
       // 3. Selective HDR Bloom addition
-      hdrCol = hdrCol.add(this.bloomNode.rgb.mul(this.uBloomStrength));
+      hdrCol.addAssign(this.bloomNode.rgb.mul(this.uBloomStrength));
 
-      // 4. Terrain-Occluded Volumetric God-Rays (6-step radial march against R8 terrain mask!)
-      const rayAccum = float(0.0).toVar();
-      const rayDelta = this.uGodRayOrigin.sub(sUv);
-      Loop({ start: 1, end: 6, type: 'int', condition: '<=' }, ({ i }) => {
-        const stepF = float(i).div(6.0);
-        const pScreen = sUv.add(rayDelta.mul(stepF.mul(0.78)));
-        // Convert screen UV (0..1 top-left) to world coordinates
-        const wx = this.uCamBounds.x.add(pScreen.x.sub(0.5).mul(this.uCamSpan.x));
-        const wy = this.uCamBounds.y.add(pScreen.y.sub(0.5).mul(this.uCamSpan.y));
-        const mUv = clamp(vec2(wx, wy).mul(invWorld), vec2(0.0), vec2(1.0));
-        const solid = smoothstep(0.02, 0.06, terrainMaskNode.sample(mUv).r);
-        rayAccum.addAssign(float(1.0).sub(solid).mul(float(1.0).sub(stepF.mul(0.55))));
+      // 4. Terrain-occluded god rays: 6-step radial march over the coarse occlusion map
+      If(this.uGodRayStrength.greaterThan(0.0001), () => {
+        const rayAccum = float(0.0).toVar();
+        const rayDelta = this.uGodRayOrigin.sub(sUv);
+        Loop({ start: 1, end: 6, type: 'int', condition: '<=' }, ({ i }) => {
+          const stepF = float(i).div(6.0);
+          const pScreen = sUv.add(rayDelta.mul(stepF.mul(0.78)));
+          // Convert screen UV (0..1 top-left) to world coordinates
+          const wx = this.uCamBounds.x.add(pScreen.x.sub(0.5).mul(this.uCamSpan.x));
+          const wy = this.uCamBounds.y.add(pScreen.y.sub(0.5).mul(this.uCamSpan.y));
+          const mUv = clamp(vec2(wx, wy).mul(invWorld), vec2(0.0), vec2(1.0));
+          const solid = smoothstep(0.08, 0.55, terrainOcclusionNode.sample(mUv).level(lod0).r);
+          rayAccum.addAssign(float(1.0).sub(solid).mul(float(1.0).sub(stepF.mul(0.55))));
+        });
+        const rayFalloff = pow(max(0.0001, float(1.0).sub(clamp(rayDelta.length().mul(1.05), 0.0, 1.0))), 1.7);
+        const godRay = rayAccum.div(6.0).mul(rayFalloff).mul(this.uGodRayStrength);
+        hdrCol.addAssign(this.uGodRayColor.mul(godRay));
       });
-      const rayFalloff = pow(max(0.0001, float(1.0).sub(clamp(rayDelta.length().mul(1.05), 0.0, 1.0))), 1.7);
-      const godRay = rayAccum.div(6.0).mul(rayFalloff).mul(this.uGodRayStrength);
-      hdrCol = hdrCol.add(this.uGodRayColor.mul(godRay));
 
       // 5. Brief 1-3 frame Impact-Frame contrast pop on massive ultimates/KOs
-      hdrCol = mix(hdrCol, hdrCol.mul(1.45).add(vec3(0.12)), this.uImpactFlash);
+      hdrCol.assign(mix(hdrCol, hdrCol.mul(1.45).add(vec3(0.12)), this.uImpactFlash));
 
       // 6. Dramatic Cinematic Spotlight Vignette (boss reveals, Gloomworm, KOs)
       const spotMask = smoothstep(0.18, 0.72, focusDist).mul(this.uSpotlight);
-      hdrCol = hdrCol.mul(float(1.0).sub(spotMask.mul(0.58)));
+      hdrCol.mulAssign(float(1.0).sub(spotMask.mul(0.58)));
 
       // 7. Photo Mode Color Grading (0=none, 1=noir, 2=retro, 3=comic, 4=warm)
-      const luma = dot(hdrCol, vec3(0.299, 0.587, 0.114));
-      const isNoir = smoothstep(0.5, 0.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(1.5, 1.6, this.uPhotoFilter)));
-      const isRetro = smoothstep(1.5, 1.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(2.5, 2.6, this.uPhotoFilter)));
-      const isComic = smoothstep(2.5, 2.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(3.5, 3.6, this.uPhotoFilter)));
-      const isWarm = smoothstep(3.5, 3.6, this.uPhotoFilter);
-      const noirCol = vec3(luma.mul(1.18).sub(0.05));
-      const retroCol = vec3(luma.mul(1.12), luma.mul(0.95), luma.mul(0.68));
-      const comicCol = mix(vec3(luma), hdrCol, 1.42).mul(1.12);
-      const warmCol = hdrCol.mul(vec3(1.16, 1.02, 0.84));
-      hdrCol = mix(hdrCol, noirCol, isNoir);
-      hdrCol = mix(hdrCol, retroCol, isRetro);
-      hdrCol = mix(hdrCol, comicCol, isComic);
-      hdrCol = mix(hdrCol, warmCol, isWarm);
+      If(this.uPhotoFilter.greaterThan(0.5), () => {
+        const src = vec3(hdrCol).toVar();
+        const luma = dot(src, vec3(0.299, 0.587, 0.114));
+        const isNoir = smoothstep(0.5, 0.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(1.5, 1.6, this.uPhotoFilter)));
+        const isRetro = smoothstep(1.5, 1.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(2.5, 2.6, this.uPhotoFilter)));
+        const isComic = smoothstep(2.5, 2.6, this.uPhotoFilter).mul(float(1.0).sub(smoothstep(3.5, 3.6, this.uPhotoFilter)));
+        const isWarm = smoothstep(3.5, 3.6, this.uPhotoFilter);
+        const noirCol = vec3(luma.mul(1.18).sub(0.05));
+        const retroCol = vec3(luma.mul(1.12), luma.mul(0.95), luma.mul(0.68));
+        const comicCol = mix(vec3(luma), src, 1.42).mul(1.12);
+        const warmCol = src.mul(vec3(1.16, 1.02, 0.84));
+        hdrCol.assign(src.mul(float(1.0).sub(isNoir).sub(isRetro).sub(isComic).sub(isWarm))
+          .add(noirCol.mul(isNoir)).add(retroCol.mul(isRetro)).add(comicCol.mul(isComic)).add(warmCol.mul(isWarm)));
+      });
 
       // 8. Smooth Cinematic Letterbox Bars (story cinematics, boss reveals, ultimates)
-      const barH = this.uLetterbox.mul(0.105);
-      const inBar = max(
-        smoothstep(barH, max(0.0001, barH.sub(0.004)), sUv.y),
-        smoothstep(float(1.0).sub(barH), min(0.9999, float(1.0).sub(barH).add(0.004)), sUv.y),
-      );
-      hdrCol = mix(hdrCol, vec3(0.012, 0.014, 0.025), inBar.mul(smoothstep(0.005, 0.02, this.uLetterbox)));
+      If(this.uLetterbox.greaterThan(0.005), () => {
+        const barH = this.uLetterbox.mul(0.105);
+        const inBar = max(
+          smoothstep(barH, max(0.0001, barH.sub(0.004)), sUv.y),
+          smoothstep(float(1.0).sub(barH), min(0.9999, float(1.0).sub(barH).add(0.004)), sUv.y),
+        );
+        hdrCol.assign(mix(hdrCol, vec3(0.012, 0.014, 0.025), inBar.mul(smoothstep(0.005, 0.02, this.uLetterbox))));
+      });
 
       return vec4(max(vec3(0.0), hdrCol), 1.0);
     });
@@ -500,6 +518,18 @@ export class MatchGpuRenderer {
 
     // Render unified HDR scene + post-processing pipeline!
     this.pipeline.render();
+  }
+
+  /**
+   * GPU time of the last rendered frame in ms (scene + post), or null without `?gputime` in dev
+   * or without the timestamp-query feature.
+   */
+  async sampleGpuFrameMs(): Promise<number | null> {
+    if (this.disposed || !this.initialized) return null;
+    const backend = this.renderer.backend as { trackTimestamp?: boolean };
+    if (!backend.trackTimestamp) return null;
+    const ms = await this.renderer.resolveTimestampsAsync('render');
+    return typeof ms === 'number' ? ms : null;
   }
 
   getDiagnostics(): GpuDiagnostics {

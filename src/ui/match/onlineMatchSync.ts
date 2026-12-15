@@ -23,6 +23,8 @@ export interface OnlineMatchSyncDeps {
   pingsRef: MutableRefObject<MapPingPayload[]>;
   /** Presentation feedback (haptics, music tension, commentary). */
   onEvent?: (ev: EngineEvent) => void;
+  /** The whole map was rebuilt: renderers that keep their own copy (the Ultra compositor) resync. */
+  onTerrainResync?: () => void;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface OnlineMatchSyncDeps {
  * match (re)init and terrain resyncs, state deltas, engine events, terrain ops and map pings.
  */
 export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
-  const { engine, renderer, onlineClient, pingsRef, onEvent } = deps;
+  const { engine, renderer, onlineClient, pingsRef, onEvent, onTerrainResync } = deps;
   let lastResyncRequestAt = 0;
   let resyncInFlight = false;
 
@@ -41,6 +43,7 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
       if (payload.terrainRle && payload.terrainRle.length > 0) {
         engine.applyFullTerrainRle(payload.terrainRle, targetTv);
         renderer.syncTerrain(engine);
+        onTerrainResync?.();
       } else if (targetTv !== engine.terrainVersion) {
         const isIncremental =
           payload.fromTerrainVersion !== undefined &&
@@ -56,6 +59,7 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
         engine.terrainVersion = targetTv;
         if (!isIncremental) {
           renderer.syncTerrain(engine);
+          onTerrainResync?.();
         }
       }
       engine.applyNetworkSnapshot(payload.snapshot);

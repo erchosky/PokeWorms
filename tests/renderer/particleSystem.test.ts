@@ -73,6 +73,27 @@ describe('particle drawing', () => {
     expect(centers[3][1]).toBe(176);
   });
 
+  it('keeps a stack near the top edge on screen instead of cutting it off', () => {
+    const particles = new ParticleSystem();
+    const rows: [string, number][] = [];
+    const ctx = {
+      canvas: { width: 740, height: 360 }, save() {}, restore() {},
+      getTransform: () => ({ a: 1, d: 1, e: 0, f: 0 }),
+      fillText(text: string, _x: number, y: number) { rows.push([text, y]); },
+    } as unknown as CanvasRenderingContext2D;
+    particles.spawnFloatingText(240, 30, 'first', '#fff');
+    particles.spawnFloatingText(240, 32, 'second', '#fff');
+    particles.spawnFloatingText(240, 34, 'third', '#fff');
+    // A target above the view keeps its label hidden.
+    particles.spawnFloatingText(400, -40, 'above', '#fff');
+    particles.renderFloatingTexts(ctx);
+    const centers = rows.filter((_, i) => i % 2);
+    expect(centers.map(([label]) => label)).toEqual(['first', 'second', 'third']);
+    const ys = centers.map(([, y]) => y);
+    for (const y of ys) expect(y).toBeGreaterThan(8);
+    expect(new Set(ys).size).toBe(3);
+  });
+
   it('ignores hidden labels when stacking damage at the camera edge', () => {
     const particles = new ParticleSystem();
     const rows: number[] = [];
