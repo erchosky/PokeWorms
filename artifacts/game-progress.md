@@ -181,3 +181,29 @@ Decisiones:
 - Tutorial: nunca se ofrece con ventanas; solo brillo suave y «🎁» en su botón para quien no ha jugado.
 
 Pendiente: interruptor de vibración y estelas Ranked en PauseModal (pedido a la otra sesión, su archivo). Resultados en [final-evidence.md](final-evidence.md#retención-firma-y-feedback-de-combate).
+
+## 15 dic · Legibilidad y coste en partida
+- Punto de partida local 47fd60d en main. Arte local, Canvas 2D y pasos WebGL propios. Sin generación externa, cambios de reglas ni publicación.
+- Partida rápida y multijugador. Ubicar al activo y al rival, leer terreno y distancia en el mapa, volver al apuntado, cargar y soltar. Una mala trayectoria pierde el disparo. Acertar permite quitar vida y ganar posición. Reintento en el turno siguiente o reiniciando desde pausa. Comprobar también la visibilidad con controles táctiles.
+- Escena representativa en producción a 1280×720 y 740×360 horizontal, cámara habitual y vista completa. Medir el trabajo de dibujo con la misma calidad y distinguirlo de los intervalos entre fotogramas. Revisión paralela de controles y partículas.
+- En la cueva, la vista de conjunto repetía el dibujo animado de los seis combatientes bajo los marcadores. Las fichas reutilizan sus retratos mientras no cambien sus datos. El mapa conserva las posiciones reales de cada unidad y devuelve el zoom al salir. En combate se mantiene el dibujo articulado.
+- El medidor de carga y la guía de tiro comparten el cálculo del instante de soltar. El cálculo local incluye el último paso fijo. El cliente online muestra la predicción y acepta la corrección del servidor. Se conserva la guía especial del movimiento firma.
+- El agua fuera de cámara evita capturas y trabajo de reflejos. El relieve estático de cristales se vuelve a trazar al cambiar el terreno o el agua. Las hojas que responden al viento siguen animadas.
+- En la comprobación táctil se solapaban un indicador de distancia y la vida tras un derrumbe. Las flechas y los diálogos automáticos consultan los rectángulos de salud y daño ya calculados. Se conservan los mensajes del jugador.
+- En red faltaba la protección y quedaba congelada la pérdida de vida. Se repite el estado del escudo en los fotogramas de recuperación y se transmite el acumulado de daño al cambiar la vida. El cliente interpola la barra entre paquetes. La recuperación de una carga cancelada tiene prioridad sobre un botón mantenido.
+- Revisadas las seis huellas de partidas que cambiaron. Solo variaron los campos de red y la copia del cliente. El estado local, los eventos, el HUD, los finales y la restauración coincidieron. Las pruebas nuevas de carga y cámara usan una partida normal con dos equipos.
+
+## Terreno a doble resolución y clima barato · 15 de diciembre, noche
+
+Petición: rendimiento y calidad visual a la vez, sobre el proyecto tal como está tras los últimos cambios. Alcance: presentación (`src/renderer`). La simulación, la red y la interfaz no cambian. Se trabajó encima de la pasada de combate del mismo día, que seguía sin commit.
+
+Decisiones:
+
+- Alto y Ultra hornean el relieve a dos píxeles por píxel de mundo cuando la pantalla amplía el mapa (2K, Retina, móviles). Las texturas originales son de 512 px y el pintor las reduce a 256: el pase WebGL2 recupera ese detalle, suaviza el contorno y hace que la corteza siga la pendiente. La máscara, los cráteres, Medio, Bajo y la ruta sin WebGL siguen a 1×.
+- El repintado completo sigue repartido en ~4 ms por fotograma sobre un segundo lienzo.
+- El lienzo doble ocupa 42 MB. Se omite con 4 GB de RAM o menos y, si el navegador no puede crearlo, la partida sigue a 1×.
+- Niebla, arena y sol se dibujan con suavizado `low`, y las bandas de agua con `medium`. Eran manchas difuminadas ampliadas con bicúbico.
+- La sombra de Ultra tras las islas se suaviza al crearla. La franja lisa en lo alto de la corteza se rellena con el propio dibujo.
+- Existe un rediseño WebGPU/Three sin integrar en el worktree `gpu_rendering_architecture_upgrade`. Toca los mismos archivos del renderizado: hay que elegir uno antes de integrarlo.
+
+Resultados en [final-evidence.md](final-evidence.md#terreno-a-doble-resolución-y-clima-barato).

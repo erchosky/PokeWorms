@@ -332,3 +332,92 @@ Ejecutado el 15 de diciembre en Chrome del panel (escritorio 1600×900 y horizon
 - Navegador: menú con mutador «Blitz», racha y pase abierto; Partida Rápida con Banda Focus/Globo/Botas en ambos equipos; consejo de turno 1 y 2 (ventaja Hidrobomba ×1,75 contra Onixworm); F activa «Evolución Instantánea» (Adaptación); M muestra el mapa completo con discos de equipo y HP; en 740×360 la barra de equipo cabe tras compactar el botón de firma; Reto Diario «Blitz» (18 s, MS R6) hasta la victoria: puntuación, racha 1, misión «Campeón del Día» reclamada en la pantalla, +4 tickets y «A punto de caer».
 
 Sin verificar: vibración real en Android y en mando (solo API y guardas), ranking diario contra el servidor real en el navegador (sí probado en `AccountStore`), música de tensión a oído, desglose de daño y punch en un disparo real (cubiertos por pruebas, no capturados).
+
+## 15 dic · Combate 3 contra 3 y multijugador
+
+Trabajo local sobre 47fd60d en main. Skills consultadas para esta intervención, con threejs-game-director como guía principal, fueron threejs-gameplay-systems, threejs-debug-profiler, threejs-aaa-graphics-builder, threejs-aaa-vfx-builder, threejs-game-ui-designer y threejs-qa-release. El juego usa Canvas 2D y efectos WebGL propios.
+
+### Partida rápida en producción
+
+Se declararon las vistas en [el manifiesto](evidence.json) antes de capturarlas. Las vistas corresponden a partidas activas. Se arrancó el juego por su menú con la calidad ULTRA guardada, con la misma secuencia seudoaleatoria de partida rápida en ambas versiones. Se comprobó el resultado en juego, con el mismo escenario de cueva y los mismos seis personajes. El inspector no seleccionó un estado interno. Sus informes de [escritorio](combate-15/desktop.json) y [móvil](combate-15/mobile.json) no registraron errores de página ni consola.
+
+| Acción | Escritorio 1280 × 720 | Táctil emulado 740 × 360 |
+| --- | --- | --- |
+| Mapa anterior | [Antes](combate-15-base/desktop-mapa.jpg) | [Antes](combate-15-base/mobile-mapa.jpg) |
+| Volver a situar los seis personajes | [Mapa](combate-15/desktop-mapa.jpg) | [Mapa](combate-15/mobile-mapa.jpg) |
+| Medir potencia y ángulo | [Carga](combate-15/desktop-quickcharge.jpg) | [Carga](combate-15/mobile-quickcharge.jpg) |
+| Seguir el ataque | [Vuelo](combate-15/desktop-flight.jpg) | [Vuelo](combate-15/mobile-flight.jpg) |
+| Romper el soporte | [Contacto](combate-15/desktop-impact.jpg) | [Contacto](combate-15/mobile-impact.jpg) |
+| Comprobar la caída y la retirada | [Resultado](combate-15/desktop-quickshot.jpg) | [Resultado](combate-15/mobile-quickshot.jpg) |
+
+Se probaron M y el botón de mapa, regreso al combate, movimiento firma y carga con F y Espacio o con toques mantenidos. La plataforma caída hizo 24 de daño a Dragoworm. El equipo rival pasó de 334 a 310. Durante la retirada se comprobó el [reinicio desde pausa, desplazamiento y salto](combate-15/desktop-retry.jpg). También se comprobó la [ruta sin WebGL](combate-15/desktop-fallback.jpg) con el navegador iniciado con WebGL desactivado.
+
+En otra partida se dejó jugar a la CPU. Tras Blastworm, Onixworm tomó el turno 2 y Jigglyworm el 3. Se abrió y cerró de nuevo el mapa, se volvió a cargar y disparar, y la partida llegó a la segunda ronda con Dragoworm controlado por la CPU y niebla densa en el turno 4.
+
+### Rendimiento de la escena
+
+Chrome 158.0.8127.109, ANGLE Metal sobre Apple M5, ULTRA, ventana 1280 × 720, búfer 1600 × 900. Se alternaron la compilación inicial (puerto 5187) y la revisada (5188), en orden inicial, revisada, revisada, inicial. Cada pasada midió 150 intervalos de animación por vista tras estabilizar la cámara y contó llamadas de dibujo durante otros 30 ciclos. Cámara centrada en (704, 587), zoom aproximado 1,264, y en (1200, 550), zoom 0,517 en el mapa. Los informes del inspector no miden el coste de los pasos WebGL fuera de pantalla. Se instrumentó por separado la llamada a CanvasRenderer.render y se consultó el adaptador WebGL2.
+
+| Media del tiempo de JavaScript por llamada | Combate | Mapa |
+| --- | --- | --- |
+| [Primera serie](combate-15/rendimiento.json) | 0,98 → 0,79 ms | 1,24 → 0,80 ms |
+| [Repetición tras ajustar las flechas](combate-15/rendimiento-final.json) | 0,98 → 0,79 ms | 1,07 → 0,75 ms |
+
+En las dos series juntas, la reducción media fue de aproximadamente el 20 % en combate y el 33 % en el mapa. En la vista completa las llamadas WebGL drawArrays pasaron de 3,5 a 0 por ciclo y en combate se mantuvieron en 2,5. El intervalo p95 de requestAnimationFrame fue de 16,7 a 16,8 ms en ambas compilaciones. Son mediciones locales del trabajo de JavaScript, con variación entre pasadas. No se midió el tiempo de GPU ni una ganancia de FPS. El ajuste posterior de diálogos al mostrar daño se comprobó visualmente por separado.
+
+### Red y regresiones
+
+La segunda [prueba de carga local](combate-15/carga-local.txt) ejecutó `npm run loadtest -- --players 48 --per-room 4 --worms 3 --seconds 60 --port 2817` con datos temporales. En 12 salas, el percentil 99 del tiempo de actualización de sala fue 0,43 ms. El retraso cliente-servidor p99 fue 17,0 ms y se recibieron 28 572 paquetes sin intervalos consecutivos mayores de 100 ms. La primera ejecución también terminó sin esos cortes. La carga de las salas y los ataques varían entre ejecuciones.
+
+- Pasaron 754 pruebas en 70 archivos con `npm test`. También pasaron `npm run lint`, `npx tsc -p tsconfig.test.json`, `npm run build`, `npm run typecheck:server`, `npm run build:server`, `git diff --check` y la comprobación de las 18 evidencias declaradas. El entorno de pruebas avisó de limitaciones de localStorage y reproducción de audio bajo Node.
+- Se probaron un cambio de escudo perdido y su recuperación, daño acumulado, curación, sincronización completa, cancelación de carga con botón pulsado, desconexión del mando simulado, pérdida de foco, toques y cambio de cámara. Las seis huellas actualizadas solo difieren en los datos de red y en el cliente que los aplica.
+- Límites de la comprobación. Falta validar en un teléfono físico, en Safari, con mando físico y con clientes en redes distintas. Los resultados locales no determinan la capacidad del servidor público.
+
+### Revisión visual a distancia de juego
+
+Valoración propia de 0 a 3 basada en la secuencia de cueva y la referencia anterior. La puntuación se limita a estas vistas.
+
+| Categoría | Antes | Después | Observación |
+| --- | --- | --- | --- |
+| Dirección de arte | 2 | 2 | Se mantiene la paleta ilustrada y los retratos locales. |
+| Personaje activo | 2 | 3 | El marco dorado y el anclaje identifican al activo también en el mapa. |
+| Rivales | 1 | 2 | Retrato, tipo y vida separados. Los nombres largos aún se acortan. |
+| Interacción y respuesta | 2 | 3 | Ángulo, carga, contacto y daño por caída se distinguen en secuencia. |
+| Entorno | 2 | 2 | La estructura rompible y la línea del agua siguen visibles. |
+| Materiales | 2 | 2 | Los cristales conservan el facetado tras reutilizar sus trazados. |
+| Luz | 2 | 2 | El destello se distingue sobre la cueva. Sin cambio global de luz. |
+| Movimiento | 2 | 2 | Se sigue el vuelo, la rotura y el regreso al personaje. |
+| Interfaz | 1 | 2 | Los indicadores dejan libre el daño. Sigue habiendo poco margen en horizontal. |
+| Rendimiento | 2 | 3 | Menos tiempo de dibujo en ambas vistas con la misma calidad. |
+
+## Terreno a doble resolución y clima barato
+
+Skills leídas: threejs-game-director, threejs-debug-profiler (con `debug-playbook.md`) y threejs-aaa-graphics-builder (con `visual-scorecard.md`). No se usó develop-web-game.
+
+**Método.** Chrome sin interfaz sobre un Apple M5 con Metal. Se compararon una copia congelada del árbol de trabajo antes de empezar (47fd60d más la pasada de combate sin commit) y la versión modificada, con el mismo mapa, semilla, equipos y cámara. La partida se pausa, se dibujan 40 fotogramas seguidos y se fuerza a la GPU a terminar: la cifra es el coste completo por fotograma (CPU y GPU), sin el tope de 60 Hz. Mediana de 7 series en el servidor de desarrollo. Las transiciones se midieron en builds de producción con la interfaz real. Las pasadas anteriores medían el tiempo del proceso de GPU, que no mostraba el problema del clima.
+
+| Escena (ms por fotograma) | Antes | Ahora |
+| --- | --- | --- |
+| Ultra 2K, despejado | 2,6–2,7 | 2,8 |
+| Ultra 2K, niebla / arena / sol | 8,9 / 9,2 / 5,4 | **2,8 / 2,9 / 2,75** |
+| Alto 2K, despejado / niebla / sol | 1,6 / 5,2 / 3,2 | 1,9 / **1,9 / 1,9** |
+| Ultra DPR 2 (4034 × 2056), despejado / niebla / arena | 6,2 / 14,6 / 14,8 | **3,9 / 3,9 / 3,9** |
+| Alto móvil (2220 × 1080), despejado / niebla | 1,0 / 3,2 | 1,1 / **0,8** |
+| Medio móvil (1110 × 540), despejado / niebla | 0,7 / 1,3 | 0,6 / 0,8 |
+| Fotograma con cráter de 180 px, Ultra 2K | 4,2 | 6,3 |
+| Fotograma con cráter de 180 px, Alto móvil, CPU ×4 | 5,7 | 7,9 |
+
+**Transiciones.** En producción, Alto → Ultra → Medio → Alto → Bajo → Ultra → Alto en 2K y en móvil con CPU ×4: 17 ms de pausa máxima al reanudar en las 12, 60 FPS, sin errores de consola y con el contexto WebGL liberado en Bajo. Con el menú abierto hubo alguna pausa de 50 ms (antes, hasta 150).
+
+**Calidad, antes a la izquierda y ahora a la derecha.** [Pradera](terreno-2x-dic15/kanto-antes-despues.jpg), [volcán y torre](terreno-2x-dic15/volcan-lavanda-antes-despues.jpg), [ruinas y cuevas](terreno-2x-dic15/ruinas-cuevas-antes-despues.jpg), [musgo en móvil](terreno-2x-dic15/musgo-movil-y-lavanda-antes-despues.jpg) y [cráteres idénticos](terreno-2x-dic15/crateres-antes-despues.jpg). Vistas completas: [2K en Ultra](terreno-2x-dic15/escritorio-2k-ultra.jpg) y [móvil en Alto](terreno-2x-dic15/movil-alto.jpg).
+
+**Planes B.** Sin memoria para el lienzo de 4800 × 2200 el relieve queda a 2400 × 1100. Sin WebGL se dibuja la pintura a 1×. Ambos comprobados en el navegador, sin errores.
+
+**Verificación.** `npm test` (758 pruebas en 70 archivos, 4 nuevas), `npm run lint`, `npx tsc -p tsconfig.test.json`, `npm run typecheck:server` y `npm run build`. El bloque diferido `terrain-relief` pasa de 17,7 a 26,6 kB (10 kB con gzip).
+
+**Límites y pendientes.**
+
+- Sin móvil, tablet ni Safari reales. La CPU ×4 imita un móvil, pero su GPU no.
+- Con cielo despejado y a 2K el fotograma cuesta entre 0,1 y 0,3 ms más que antes.
+- El contorno dibujado puede separarse hasta medio píxel de mundo de la colisión. Los cortes rectos entre materiales vienen del mapa y siguen igual.
+- Los trozos de terreno que caen se dibujan a 1× hasta que aterrizan.

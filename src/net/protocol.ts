@@ -327,6 +327,9 @@ export interface CompactWormDelta {
   hiu?: boolean;
   /** Signature move bits: 1 used, 2 armed, 4 Baluarte guard. */
   sg?: number;
+  sh?: boolean;
+  /** Accumulated damage and time left, only on health changes. */
+  dmg?: [number, number];
   grg?: string;
   aim?: boolean;
   nm?: string;

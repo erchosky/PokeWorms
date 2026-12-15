@@ -64,6 +64,10 @@ export interface WormDrawOptions {
   teamShape?: '▲' | '●' | '■' | '◆';
   /** Extra size for the name/HP plate and turn arrow, so they stay readable on any screen. */
   overheadScale?: number;
+  /** Horizontal camera limits and the plate footprint for floating text, in world px. */
+  viewLeft?: number;
+  viewRight?: number;
+  reservePlate?: (left: number, top: number, right: number, bottom: number) => void;
   /** Stable id enabling the procedural animation layer (landing squash, recoil, turn, idle quirks). */
   wormId?: string;
   chargeRatio?: number;
@@ -257,9 +261,29 @@ export class WormRenderer {
     // Grow the plate + arrow upward from just above the head (the worm itself keeps its size)
     const overheadScale = opts.overheadScale ?? 1;
     const scaleOverhead = Boolean(opts.showOverhead && opts.name) && !isDying;
+    let plateX = 0;
+    const tag = scaleOverhead ? getOrBakeOverhead(
+      opts.evolved ? `⭐ ${opts.name}` : opts.name!,
+      opts.ownerName,
+      opts.hp,
+      opts.maxHp,
+      opts.teamColor ?? '#FACC15',
+      Boolean(opts.botControlled),
+      Boolean(opts.disconnected),
+      opts.teamShape,
+      opts.rankColor,
+      opts.recentDamageTaken,
+    ) : null;
     if (scaleOverhead) {
+      const half = Math.max(tag ? tag.w / 2 : 0, opts.effectivenessHint ? 42 : 0) * overheadScale;
+      const center = Math.max((opts.viewLeft ?? -Infinity) + half, Math.min((opts.viewRight ?? Infinity) - half, opts.x));
+      plateX = center - opts.x;
+      if (tag && opts.reservePlate) {
+        const rise = tag.h + (opts.isActive || opts.effectivenessHint ? 22 : 2);
+        opts.reservePlate(center - half, opts.y + plateY - rise * overheadScale, center + half, opts.y + 17 * scale);
+      }
       ctx.save();
-      ctx.translate(0, plateY);
+      ctx.translate(plateX, plateY);
       ctx.scale(overheadScale, overheadScale);
       ctx.translate(0, 16);
     }
@@ -283,19 +307,6 @@ export class WormRenderer {
 
     // Cached offscreen overhead tag (Name + Owner + HP + 🤖/📵 badge, zero per-frame text stroke!)
     if (opts.showOverhead && opts.name && !isDying) {
-      const displayName = opts.evolved ? `⭐ ${opts.name}` : opts.name;
-      const tag = getOrBakeOverhead(
-        displayName,
-        opts.ownerName,
-        opts.hp,
-        opts.maxHp,
-        opts.teamColor ?? '#FACC15',
-        Boolean(opts.botControlled),
-        Boolean(opts.disconnected),
-        opts.teamShape,
-        opts.rankColor,
-        opts.recentDamageTaken,
-      );
       if (tag) {
         ctx.drawImage(tag.canvas, -tag.w * 0.5, -tag.h - 17, tag.w, tag.h);
       }
@@ -433,7 +444,7 @@ export class WormRenderer {
           // Sits above the name plate, so it grows with it (same pivot just above the head)
           if (scaleOverhead) {
             ctx.save();
-            ctx.translate(0, plateY);
+            ctx.translate(plateX, plateY);
             ctx.scale(overheadScale, overheadScale);
             ctx.translate(0, 16);
           }

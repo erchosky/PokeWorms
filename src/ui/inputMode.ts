@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { readGamepads } from '../engine/InputManager';
 
 /**
  * Which input the player is using, with the same rule the HUD uses to show the touch controls:
@@ -16,8 +17,7 @@ export function isTouchUi(): boolean {
 }
 
 export function isGamepadConnected(): boolean {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) return false;
-  return navigator.getGamepads().some((p) => Boolean(p && p.connected));
+  return readGamepads().some(pad => pad?.connected);
 }
 
 /** Same rule the HUD uses to show the on-screen touch controls. */

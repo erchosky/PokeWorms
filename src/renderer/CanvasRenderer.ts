@@ -1,7 +1,8 @@
 import type { CharacterFlash } from './characterLight';
-import { usesCharacterLight, usesRelief } from './graphicsQuality';
+import { usesCharacterLight, usesRelief, wantsTerrainDetail } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { sharedSpritePixels } from './characterRig';
+import { drawChargeGauge } from './canvas/chargeGauge';
 import { drawAimAssistArc, drawPracticeArc } from './canvas/practiceArc';
 import { isArmed } from '../engine/game/signatures';
 import { buildBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
@@ -67,6 +68,7 @@ export class CanvasRenderer {
   /** Fires when async WebGL shaders or HD sprites finish loading so a paused frame can repaint. */
   onAsyncVisualReady?: () => void;
   private pendingTerrain?: GameEngine;
+  private terrainDetail = false;
   private ultraScene?: UltraScene;
   private readonly hd: HdSprites;
   // An HD sprite is drawn once its GPU maps are baked; without the GPU pass it is drawn at once.
@@ -440,9 +442,11 @@ export class CanvasRenderer {
     let terrain = this.terrainVisuals.canvas;
     if (sw > 0 && sh > 0) {
       const demo = engine.config.demoMode;
+      this.terrainDetail = wantsTerrainDetail(cam.viewScale * curDpr, this.terrainDetail);
       terrain = this.terrainVisuals.finish.source(terrain,
         usesRelief(this.particles.graphicsQuality) && !demo, engine.timeOfDay, biome.id, ultra,
-        usesCharacterLight(this.particles.graphicsQuality) && !demo);
+        usesCharacterLight(this.particles.graphicsQuality) && !demo,
+        this.terrainDetail ? this.terrainVisuals.detailSource : null);
       this.ultraScene?.shore(ctx, engine, terrain, this.terrainVisuals.visualVersion, sx, sy, sw, sh);
       // The terrain is enlarged about 2-3x on Retina and 4K. Chrome's 'high' quality
       // runs a bicubic filter over every screen pixel (about 20 ms of GPU per frame at
@@ -450,13 +454,20 @@ export class CanvasRenderer {
       // through mipmaps with either setting.
       const smoothing = ctx.imageSmoothingQuality;
       ctx.imageSmoothingQuality = 'medium';
-      ctx.drawImage(terrain, sx, sy, sw, sh, sx, sy, sw, sh);
+      const k = terrain.width / WORLD_WIDTH;
+      ctx.drawImage(terrain, sx * k, sy * k, sw * k, sh * k, sx, sy, sw, sh);
       ctx.imageSmoothingQuality = smoothing;
     }
 
     const visibleBottom = cam.y + (vh * .5 - cam.shakeOffsetY) / cam.zoom;
-    const showFluid = visibleBottom >= engine.waterLevel - (ultra ? 28 : 10);
-    const reflect = showFluid && viewMinY < engine.waterLevel && !biome.isLavaLike
+    // The thin strip between the calm crest and the maximum splash used to
+    // trigger a full screen copy plus dozens of reflection slices in Ultra.
+    const visibleDepth = visibleBottom - engine.waterLevel;
+    const showFluid = visibleDepth >= -(this.waves?.crestMargin ?? 10);
+    if (biome.isLavaLike && visibleDepth >= -90) {
+      worldDraw.drawLavaHeat(ctx, engine.waterLevel, viewMinX, viewMaxX);
+    }
+    const reflect = visibleDepth > 0 && viewMinY < engine.waterLevel && !biome.isLavaLike
       && biome.id !== 'lavender_tower' && usesRelief(this.particles.graphicsQuality);
     if (reflect) {
       this.reflection.capture(ctx, engine.waterLevel, viewMinX, viewMaxX,
@@ -543,8 +554,12 @@ export class CanvasRenderer {
       }
     }
 
+    // Tactical symbols replace the detailed sprites. Keep photo mode and the
+    // opening camera move fully rendered until the complete map comes into view.
+    const tactical = cam.overview && !this.cleanFrame && cam.zoom <= cam.overviewZoom * 1.05;
+
     // 5. Crates & Mines (interpolated + frustum culled!)
-    for (let i = 0; i < engine.crates.length; i++) {
+    for (let i = 0; !tactical && i < engine.crates.length; i++) {
       const crate = engine.crates[i];
       if (!crate.alive) continue;
       const cx =
@@ -599,7 +614,13 @@ export class CanvasRenderer {
     }
 
     const opts = this.wormDrawOpts;
-    const lit = usesCharacterLight(this.particles.graphicsQuality) && !engine.config.demoMode;
+    const leftEdge = cam.x - (vw * .5 + cam.shakeOffsetX) / cam.zoom;
+    const rightEdge = leftEdge + vw / cam.zoom;
+    opts.viewLeft = leftEdge + 3;
+    opts.viewRight = rightEdge - 3;
+    const showEdges = !this.cleanFrame && !engine.config.demoMode && !cam.overview;
+    opts.reservePlate = this.particles.beginTextLayout(showEdges);
+    const lit = !tactical && usesCharacterLight(this.particles.graphicsQuality) && !engine.config.demoMode;
     opts.biome = lit ? biome.id : undefined;
     opts.daylight = engine.timeOfDay;
     opts.flashes = this.lightFlashes;
@@ -607,6 +628,7 @@ export class CanvasRenderer {
     for (let i = 0; i < engine.worms.length; i++) {
       const worm = engine.worms[i];
       if (!worm.alive) continue;
+      if (tactical && worm.hp > 0 && !engine.story?.isBenched(worm.id) && !worm.isCharging) continue;
       const drawX = worm.prevX + (worm.x - worm.prevX) * alpha;
       const drawY = worm.prevY + (worm.y - worm.prevY) * alpha;
       if (drawX < viewMinX || drawX > viewMaxX || drawY < viewMinY || drawY > viewMaxY) {
@@ -694,6 +716,7 @@ export class CanvasRenderer {
       opts.disconnected = Boolean(worm.disconnected);
       opts.showOverhead =
         !this.cleanFrame && !engine.config.demoMode && !cam.overview &&
+        drawX >= leftEdge && drawX <= rightEdge &&
         (this.overheadMode === 'always' || isActive || Boolean(worm.aimedAt) || worm.hurtTimer > 0);
       opts.isActive = isActive && !engine.config.demoMode;
       opts.evolved = Boolean(worm.evolved);
@@ -733,7 +756,7 @@ export class CanvasRenderer {
           activeTeam.controller === 'human' &&
           !fogHidesGuide &&
           selectedWeaponDef &&
-          !(engine.config.practice && worm.isCharging) &&
+          !((engine.config.practice || hawkEye) && worm.isCharging) &&
           selectedWeaponDef.blastRadius >= 24 &&
           !selectedWeaponDef.requiresTargetClick &&
           (selectedWeaponDef.gravityScale ?? 1) <= 0.35
@@ -782,7 +805,7 @@ export class CanvasRenderer {
     // 10. Animated Water / Lava / Mist Fluid Layer (clipped to visible camera X!)
     if (showFluid) {
       worldDraw.drawFluid(ctx, biome, engine.waterLevel, t, viewMinX, viewMaxX,
-        reflect ? this.reflection : undefined, this.waves);
+        reflect ? this.reflection : undefined, this.waves, visibleDepth);
     }
 
     // 10b. Interactive weather splashes/snow glints on terrain surfaces
@@ -821,7 +844,7 @@ export class CanvasRenderer {
     // 11b. Screen-space crisp HiDPI Comic Speech Bubbles (1:1 Retina sharp at any zoom level!)
     const clampedAlpha = Math.min(1, alpha);
     const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
-    if (!this.cleanFrame && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
+    if (!this.cleanFrame && !tactical && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
       // On phones, reserve the space above fighters for aim, labels and real chat.
       const hideBanter = vh <= 520 || engine.config.practice;
       // Layout pass: place every visible bubble, then nudge overlapping ones apart so
@@ -842,22 +865,30 @@ export class CanvasRenderer {
       }
       resolveSpeechBubbleOverlaps(placed, vh, uiScale);
       for (const p of placed) {
+        // Preserve player messages. Hold back automatic banter while its final
+        // position would hide the impact readout or another fighter's health.
+        if (!p.b.playerEmote && this.particles.overlapsLabel(
+          cam.x + (p.x - vw * .5 - cam.shakeOffsetX) / cam.zoom,
+          cam.y + (p.y - vh * .5 - cam.shakeOffsetY) / cam.zoom,
+          p.w * .5 / cam.zoom, p.h * .5 / cam.zoom,
+        )) continue;
         WormRenderer.drawSpeechBubble(ctx, p.b, p.x, p.y, bubbleScale);
       }
     }
 
     // 11c. Off-screen worm edge arrows (team color + distance in meters!)
-    if (!this.cleanFrame && !engine.config.demoMode && !cam.overview) {
+    if (showEdges) {
       overlayDraw.drawOffscreenWormArrows(this, ctx, engine, vw, vh, cam);
-    }
-    // 11d. Tactical view: big icons for worms, mines, crates and elemental zones
-    if (cam.overview && !this.cleanFrame) {
-      drawTacticalOverlay(ctx, engine, vw, vh, this.teamColorMap, this.nemesisWormIds, t);
     }
 
     // 12. Screen-space Weather Visual Overlay (rain, hail, fog, sandstorm, gale, sun glow)
     if (engine.weather !== 'clear') {
       overlayDraw.drawWeatherOverlay(ctx, engine.weather, engine.wind, vw, vh, t);
+    }
+    // Readable over fog and rain, like the rest of the interface.
+    if (tactical) drawTacticalOverlay(ctx, engine, vw, vh, this, t);
+    if (showAim && activeWorm?.isCharging && !engine.config.demoMode && engine.canPlayerControl(engine.localPlayerId)) {
+      drawChargeGauge(ctx, engine, activeWorm, vw, vh, uiScale);
     }
     if (hasFilter) {
       // Grade the composed frame once, including additive lights and transparent layers.

@@ -249,6 +249,8 @@ function texturePackKey(biomeId: BiomeId): string {
   return `${prefix}|${parts.join(',')}`;
 }
 
+export type BiomeTextureImages = Record<keyof BiomeTexturePack, HTMLImageElement>;
+
 const TERRAIN_TILE_SIZE = 256;
 const TERRAIN_CRUST_WIDTH = 512;
 const TERRAIN_CRUST_HEIGHT = 34;
@@ -595,6 +597,17 @@ class AssetLoaderImpl {
       }
     }
     return pack;
+  }
+
+  /**
+   * The terrain pictures at their native size (four 512 px tiles and the crust strip), or null
+   * until all of them have loaded. The painted map samples them at half that size.
+   */
+  getBiomeTextureImages(biomeId: BiomeId): BiomeTextureImages | null {
+    const packKey = texturePackKey(biomeId);
+    const pick = (slot: keyof BiomeTexturePack) => this.images.get(`terrain:${packKey}:${slot}`);
+    const soil = pick('soil'), rock = pick('rock'), soft = pick('soft'), hard = pick('hard'), crust = pick('crust');
+    return soil && rock && soft && hard && crust ? { soil, rock, soft, hard, crust } : null;
   }
 
   preloadMatchAssets(biomeId: BiomeId): void {

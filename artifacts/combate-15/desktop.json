@@ -1,0 +1,51 @@
+{
+  "url": "http://localhost:5188",
+  "mode": "desktop",
+  "state": null,
+  "requestedState": null,
+  "appliedState": null,
+  "runId": "combate-15",
+  "seed": null,
+  "screenshotPath": "artifacts/combate-15/desktop.png",
+  "gpu": {
+    "renderer": null,
+    "vendor": null,
+    "softwareRendered": null
+  },
+  "result": {
+    "ok": true,
+    "reason": "nonblank",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 720
+    },
+    "drawingBuffer": {
+      "width": 1600,
+      "height": 900
+    },
+    "alphaPixels": 4096,
+    "variance": 255,
+    "colorBuckets": 318,
+    "metrics": {
+      "colorBuckets": 475,
+      "colorEntropyBits": 6.18,
+      "edgeDensity": 0.471,
+      "luminance": {
+        "mean": 70.3,
+        "p5": 20.7,
+        "p95": 143.7,
+        "contrast": 123
+      },
+      "dominantColorShare": 0.138,
+      "nonBackgroundShare": 0.862
+    },
+    "renderBudget": null,
+    "diagnostics": null
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "consoleErrorCount": 0,
+  "pageErrorCount": 0
+}

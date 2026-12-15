@@ -93,6 +93,19 @@ export function detectDefaultQuality(hints?: DeviceHints): GraphicsQuality {
   return 'high';
 }
 
+/**
+ * Whether the relief should bake the map at two pixels per world pixel. `enlarged` is how many
+ * device pixels one world pixel covers at the normal zoom: 1.4 on a 2K monitor, about 2 on Retina
+ * and phones. Between the two limits the current choice stays, so the FPS back-off never repaints
+ * the map back and forth. The 4800 x 2200 canvas takes 42 MB: devices with 4 GB or less skip it.
+ */
+export function wantsTerrainDetail(enlarged: number, current: boolean,
+  deviceMemory = typeof navigator === 'undefined' ? undefined
+    : (navigator as Navigator & { deviceMemory?: number }).deviceMemory): boolean {
+  if (deviceMemory !== undefined && deviceMemory <= 4) return false;
+  return enlarged >= 1.15 || (current && enlarged >= .95);
+}
+
 export function usesRelief(q: GraphicsQuality): boolean {
   return q === 'ultra' || q === 'high';
 }

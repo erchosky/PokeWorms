@@ -1,28 +1,58 @@
-import { memo, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronsUp, Crosshair } from 'lucide-react';
 import type { InputState } from '../../engine/types';
 import { useGameStore } from '../../store/useGameStore';
 
-/** Hold-style touch button handlers: press -> true, release/cancel/leave -> false. */
-function holdHandlers(
-  onTouchInput: (patch: Partial<InputState>) => void,
-  key: 'left' | 'right' | 'up' | 'down',
-) {
-  const release = () => onTouchInput({ [key]: false });
-  return {
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      // Keep receiving events even if the thumb slides a bit off the button
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore (old browsers)
-      }
-      onTouchInput({ [key]: true });
-    },
-    onPointerUp: release,
-    onPointerCancel: release,
-    onLostPointerCapture: release,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+type Direction = 'left' | 'right' | 'up' | 'down';
+type Pointers = Partial<Record<Direction | 'fire', number>>;
+
+/** Release once even when pointerup is followed by lostpointercapture. */
+function useHoldHandlers(onTouchInput: (patch: Partial<InputState>) => void) {
+  const pointers = useRef<Pointers>({});
+  useEffect(() => {
+    // MatchView cancels simulation input here. Forget any stale pointer IDs
+    // even if the browser never delivers their corresponding pointerup.
+    const clear = () => { pointers.current = {}; };
+    const onVisibilityChange = () => { if (document.hidden) clear(); };
+    window.addEventListener('blur', clear);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const unsubscribe = useGameStore.subscribe((state, prev) => {
+      if ((state.pauseOpen && !prev.pauseOpen) || (state.typeChartOpen && !prev.typeChartOpen) ||
+        (state.photoMode && !prev.photoMode)) clear();
+    });
+    return () => {
+      window.removeEventListener('blur', clear);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubscribe();
+    };
+  }, []);
+
+  return (key: Direction | 'fire') => {
+    const finish = (e: React.PointerEvent<HTMLButtonElement>, cancel: boolean) => {
+      if (pointers.current[key] !== e.pointerId) return;
+      delete pointers.current[key];
+      if (key !== 'fire') onTouchInput({ [key]: false });
+      else onTouchInput(cancel ? { cancelCharge: true } : { fireHeld: false, fireJustReleased: true });
+    };
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (e.button !== 0 || pointers.current[key] !== undefined) return;
+        pointers.current[key] = e.pointerId;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // On unsupported devices, pointerleave cancels the gesture.
+        }
+        onTouchInput(key === 'fire' ? { fireJustPressed: true, fireHeld: true } : { [key]: true });
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => finish(e, false),
+      onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => finish(e, true),
+      onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => finish(e, true),
+      onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) finish(e, true);
+      },
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    };
   };
 }
 
@@ -80,12 +110,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
   const toggle = useGameStore(s => s.chargeMode === 'toggle') && chargeable;
   const english = useGameStore(s => s.language === 'en');
   const label = toggle && !charging ? (english ? 'CHARGE' : 'CARGAR') : (english ? 'FIRE' : 'FUEGO');
-  const firePointer = useRef<number | null>(null);
-  const finishFire = (e: React.PointerEvent, cancel: boolean) => {
-    if (firePointer.current !== e.pointerId) return;
-    firePointer.current = null;
-    onTouchInput(cancel ? { cancelCharge: true } : { fireHeld: false, fireJustReleased: true });
-  };
+  const holdHandlers = useHoldHandlers(onTouchInput);
 
   return (
     <div
@@ -100,7 +125,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
         <button
           type="button"
           aria-label="Subir mira"
-          {...holdHandlers(onTouchInput, 'up')}
+          {...holdHandlers('up')}
           className="game-btn col-start-2 row-start-1 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex flex-col items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
         >
           <ArrowUp className="w-6 h-6" aria-hidden="true" />
@@ -108,7 +133,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
         <button
           type="button"
           aria-label="Mover izquierda"
-          {...holdHandlers(onTouchInput, 'left')}
+          {...holdHandlers('left')}
           className="game-btn col-start-1 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
         >
           <ArrowLeft className="w-6 h-6" aria-hidden="true" />
@@ -116,7 +141,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
         <button
           type="button"
           aria-label="Bajar mira"
-          {...holdHandlers(onTouchInput, 'down')}
+          {...holdHandlers('down')}
           className="game-btn col-start-2 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-sky-400 active:text-slate-950 text-sky-300 comic-border-sm"
         >
           <ArrowDown className="w-6 h-6" aria-hidden="true" />
@@ -124,7 +149,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
         <button
           type="button"
           aria-label="Mover derecha"
-          {...holdHandlers(onTouchInput, 'right')}
+          {...holdHandlers('right')}
           className="game-btn col-start-3 row-start-2 w-[3.25rem] h-[3rem] short:w-[3rem] short:h-[2.75rem] flex items-center justify-center rounded-xl bg-slate-950/92 active:bg-amber-400 active:text-slate-950 text-amber-300 comic-border-sm"
         >
           <ArrowRight className="w-6 h-6" aria-hidden="true" />
@@ -175,20 +200,7 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
           type="button"
           data-charging={charging || undefined}
           aria-label={!chargeable || toggle ? label : english ? 'Fire: hold to charge, release to fire' : 'Fuego: mantén para cargar y suelta para disparar'}
-          onPointerDown={(e) => {
-            if (firePointer.current !== null || e.button !== 0) return;
-            firePointer.current = e.pointerId;
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // ignore (old browsers)
-            }
-            onTouchInput({ fireJustPressed: true, fireHeld: true });
-          }}
-          onPointerUp={(e) => finishFire(e, false)}
-          onPointerCancel={(e) => finishFire(e, true)}
-          onLostPointerCapture={(e) => finishFire(e, true)}
-          onContextMenu={(e) => e.preventDefault()}
+          {...holdHandlers('fire')}
           className="game-btn w-[5.25rem] h-[5.25rem] short:w-[4.75rem] short:h-[4.75rem] flex flex-col items-center justify-center rounded-full bg-rose-600 active:bg-rose-400 active:scale-95 text-white font-black text-base comic-border shadow-[0_0_18px_rgba(244,63,94,0.55)] transition-transform"
         >
           <Crosshair className="w-6 h-6" aria-hidden="true" />

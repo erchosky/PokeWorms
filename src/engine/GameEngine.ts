@@ -755,6 +755,7 @@ export class GameEngine {
   }
 
   centerCameraOnActiveWorm(): void {
+    this.camera.setOverview(false);
     const worm = this.getActiveWorm();
     if (worm && worm.alive) {
       this.camera.follow(worm.x, worm.y, true);
@@ -803,6 +804,9 @@ export class GameEngine {
       // Also advance local countdown timers smoothly between server deltas!
       if (this.turnMachine.phase === 'PLAYER_CONTROL' && this.turnMachine.turnTimer > 0) {
         this.turnMachine.turnTimer = Math.max(0, this.turnMachine.turnTimer - clampedRealDt);
+      }
+      for (const worm of this.worms) {
+        if (worm.alive) wormSys.advanceHealthFeedback(worm, clampedRealDt);
       }
       netIn.predictLocalControls(this, clampedRealDt);
       this.updateCameraFocus(clampedRealDt);

@@ -1,9 +1,34 @@
 {
   "version": 1,
-  "runId": "polish-dec13-c",
+  "runId": "combate-15",
   "captures": [
-    {"mode":"desktop","state":null,"report":"artifacts/polish-dec13-c/desktop.json"},
-    {"mode":"mobile","state":null,"report":"artifacts/polish-dec13-c/mobile.json"}
+    {
+      "mode": "desktop",
+      "state": null,
+      "report": "artifacts/combate-15/desktop.json"
+    },
+    {
+      "mode": "mobile",
+      "state": null,
+      "report": "artifacts/combate-15/mobile.json"
+    }
   ],
-  "artifacts": ["artifacts/polish-dec13-c/menu.webp","artifacts/polish-dec13-c/historia.webp","artifacts/polish-dec13-c/mapas.webp","artifacts/polish-dec13-c/sala.webp","artifacts/polish-dec13-c/online.webp","artifacts/polish-dec13-c/combate.webp","artifacts/polish-dec13-c/biomas.webp"]
+  "artifacts": [
+    "artifacts/combate-15/desktop-mapa.jpg",
+    "artifacts/combate-15/mobile-mapa.jpg",
+    "artifacts/combate-15/mobile-quick.jpg",
+    "artifacts/combate-15/mobile-quickmap.jpg",
+    "artifacts/combate-15/mobile-quickcharge.jpg",
+    "artifacts/combate-15/mobile-quickshot.jpg",
+    "artifacts/combate-15/mobile-flight.jpg",
+    "artifacts/combate-15/mobile-impact.jpg",
+    "artifacts/combate-15/desktop-quick.jpg",
+    "artifacts/combate-15/desktop-quickmap.jpg",
+    "artifacts/combate-15/desktop-quickcharge.jpg",
+    "artifacts/combate-15/desktop-quickshot.jpg",
+    "artifacts/combate-15/desktop-flight.jpg",
+    "artifacts/combate-15/desktop-impact.jpg",
+    "artifacts/combate-15/desktop-fallback.jpg",
+    "artifacts/combate-15/desktop-retry.jpg"
+  ]
 }

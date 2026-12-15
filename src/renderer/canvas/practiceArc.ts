@@ -1,6 +1,7 @@
 import type { GameEngine } from '../../engine/GameEngine';
 import { Physics } from '../../engine/Physics';
-import { CHARGE_PER_SECOND, FIXED_DT, TeamState, WormEntity } from '../../engine/types';
+import { releasePower } from '../../engine/charge';
+import { FIXED_DT, TeamState, WormEntity } from '../../engine/types';
 import { WeaponExecutor } from '../../engine/WeaponExecutor';
 
 /** Full practice preview: four seconds cover normal fuses. */
@@ -13,7 +14,7 @@ export const AIM_ASSIST_ARC_TICKS = 27;
 
 /** Simulate release on the next tick against the current scene. Moving targets may change the result. */
 export function practiceArc(engine: GameEngine, worm: WormEntity, team: TeamState, maxTicks: number = PRACTICE_ARC_TICKS) {
-  const power = Math.max(0.15, Math.min(1, worm.chargeRatio + FIXED_DT * CHARGE_PER_SECOND));
+  const power = releasePower(worm.chargeRatio, engine.remoteControlled);
   const shot = WeaponExecutor.createChargedProjectile(worm, team, power, 'preview');
   const env = { wind: engine.wind, weather: engine.weather, surfaceZones: engine.surfaceZones };
   const points = [{ x: shot.x, y: shot.y }];
@@ -55,7 +56,7 @@ export function drawAimAssistArc(ctx: CanvasRenderingContext2D, engine: GameEngi
 }
 
 export function drawPracticeArc(ctx: CanvasRenderingContext2D, engine: GameEngine, worm: WormEntity, team: TeamState) {
-  const { points, impact, shot, power } = practiceArc(engine, worm, team);
+  const { points, impact, shot } = practiceArc(engine, worm, team);
   const color = shot.perfectShot ? '#fde047' : '#67e8f9';
   ctx.save();
   ctx.lineCap = 'round';
@@ -82,17 +83,5 @@ export function drawPracticeArc(ctx: CanvasRenderingContext2D, engine: GameEngin
     ctx.fill();
     ctx.stroke();
   }
-  ctx.translate(worm.x, worm.y + 35);
-  ctx.scale(1 / engine.camera.zoom, 1 / engine.camera.zoom);
-  ctx.fillStyle = '#101b39f2';
-  ctx.beginPath();
-  ctx.roundRect(-48, -11, 96, 22, 10);
-  ctx.fill();
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${Math.round(worm.aimAngle * 180 / Math.PI)}°  ·  ${Math.round(power * 100)}%`, 0, 4);
   ctx.restore();
 }

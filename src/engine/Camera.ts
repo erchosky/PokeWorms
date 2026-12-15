@@ -76,6 +76,7 @@ export class Camera {
       this.viewScale = nextScale;
       this.zoom *= ratio;
       this.targetZoom *= ratio;
+      if (this.preOverview) this.preOverview.zoom *= ratio;
     }
     this.clampPosition();
   }
@@ -108,6 +109,7 @@ export class Camera {
   }
 
   jumpToWorldPoint(wx: number, wy: number): void {
+    this.setOverview(false);
     this.manualOverride = true;
     this.targetX = wx;
     this.targetY = wy;
@@ -228,6 +230,12 @@ export class Camera {
       this.y += (this.punchY - this.y) * Math.min(0.2, pull);
       this.punch = Math.max(0, this.punch - dt * 0.26);
     }
+    // follow() can run every tick, including while a projectile is in flight.
+    // Override its target before computing the step so the map never drifts.
+    if (this.overview) {
+      this.targetX = WORLD_WIDTH * 0.5;
+      this.targetY = WORLD_HEIGHT * 0.5;
+    }
     const smooth = 1 - Math.exp(-4.2 * dt);
     let stepX = (this.targetX - this.x) * smooth;
     let stepY = (this.targetY - this.y) * smooth;
@@ -242,17 +250,14 @@ export class Camera {
     if (!this.autoZoomEnabled) this.autoZoomTarget = 1;
     this.autoZoom += (this.autoZoomTarget - this.autoZoom) * (1 - Math.exp(-3.2 * dt));
     if (Math.abs(this.autoZoomTarget - this.autoZoom) < 0.0005) this.autoZoom = this.autoZoomTarget;
-    if (this.overview) {
-      // Whole map, centred: every follow() request waits until the player leaves the view
-      this.targetX = WORLD_WIDTH * 0.5;
-      this.targetY = WORLD_HEIGHT * 0.5;
-    }
     const goalZoom = this.overview
       ? this.overviewZoom
       : Math.max(this.minZoom, Math.min(this.maxZoom * (1 + this.punch), this.targetZoom * this.autoZoom * (1 + this.punch)));
     // Punch-in snaps fast (reads as an impact), the release is the normal ease
     this.zoom += (goalZoom - this.zoom) * (1 - Math.exp((this.punch > 0 ? -22 : -8) * dt));
-    this.clampPosition();
+    // A minimap click chooses a destination for the final zoom. Clamping
+    // that target to the first, much wider frame loses the selection.
+    this.clampPosition(!this.manualOverride || this.zoom >= goalZoom - .0001);
 
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
@@ -284,26 +289,26 @@ export class Camera {
     return { x: sx, y: sy };
   }
 
-  private clampPosition(): void {
+  private clampPosition(clampTarget = true): void {
     const halfViewW = (this.viewportWidth * 0.5) / this.zoom;
     const halfViewH = (this.viewportHeight * 0.5) / this.zoom;
 
     if (halfViewW * 2 >= WORLD_WIDTH) {
       this.x = WORLD_WIDTH * 0.5;
-      this.targetX = WORLD_WIDTH * 0.5;
+      if (clampTarget) this.targetX = WORLD_WIDTH * 0.5;
     } else {
       this.x = Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, this.x));
-      this.targetX = Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, this.targetX));
+      if (clampTarget) this.targetX = Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, this.targetX));
     }
 
     const minY = Math.min(halfViewH - 80, WORLD_HEIGHT * 0.5);
     const maxY = Math.max(WORLD_HEIGHT - halfViewH + 40, WORLD_HEIGHT * 0.5);
     if (halfViewH * 2 >= WORLD_HEIGHT + 120) {
       this.y = WORLD_HEIGHT * 0.5;
-      this.targetY = WORLD_HEIGHT * 0.5;
+      if (clampTarget) this.targetY = WORLD_HEIGHT * 0.5;
     } else {
       this.y = Math.max(minY, Math.min(maxY, this.y));
-      this.targetY = Math.max(minY, Math.min(maxY, this.targetY));
+      if (clampTarget) this.targetY = Math.max(minY, Math.min(maxY, this.targetY));
     }
   }
 }

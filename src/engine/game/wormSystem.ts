@@ -236,20 +236,7 @@ export function updateWorms(engine: GameEngine, dt: number): void {
 
     if (!worm.alive) continue;
     if (worm.hurtTimer > 0) worm.hurtTimer = Math.max(0, worm.hurtTimer - dt);
-    // Smooth HP drain trail & cumulative recent damage popup timer
-    if (worm.displayHp === undefined) {
-      worm.displayHp = worm.hp;
-    } else if (worm.displayHp > worm.hp) {
-      worm.displayHp = Math.max(worm.hp, worm.displayHp - Math.max(24, (worm.displayHp - worm.hp) * 3.5) * dt);
-    } else if (worm.displayHp < worm.hp) {
-      worm.displayHp = Math.min(worm.hp, worm.displayHp + 60 * dt);
-    }
-    if (worm.recentDamageTimer && worm.recentDamageTimer > 0) {
-      worm.recentDamageTimer = Math.max(0, worm.recentDamageTimer - dt);
-      if (worm.recentDamageTimer <= 0) {
-        worm.recentDamageTaken = 0;
-      }
-    }
+    advanceHealthFeedback(worm, dt);
 
     // Story: a caged prisoner hangs in its cage (StoryRuntime pins it there)
     if (engine.story?.isBenched(worm.id)) continue;
@@ -539,4 +526,22 @@ function recordKoEvent(engine: GameEngine, killer: WormEntity, victim: WormEntit
     victimTeamId: victim.teamId,
     victimOwnerPlayerId: victim.ownerPlayerId,
   });
+}
+
+/** Advance only presentation timers, also safe on a remote client between packets. */
+export function advanceHealthFeedback(worm: WormEntity, dt: number): void {
+  // Smooth HP drain trail & cumulative recent damage popup timer
+  if (worm.displayHp === undefined) {
+    worm.displayHp = worm.hp;
+  } else if (worm.displayHp > worm.hp) {
+    worm.displayHp = Math.max(worm.hp, worm.displayHp - Math.max(24, (worm.displayHp - worm.hp) * 3.5) * dt);
+  } else if (worm.displayHp < worm.hp) {
+    worm.displayHp = Math.min(worm.hp, worm.displayHp + 60 * dt);
+  }
+  if (worm.recentDamageTimer && worm.recentDamageTimer > 0) {
+    worm.recentDamageTimer = Math.max(0, worm.recentDamageTimer - dt);
+    if (worm.recentDamageTimer <= 0) {
+      worm.recentDamageTaken = 0;
+    }
+  }
 }

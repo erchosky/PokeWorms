@@ -10,6 +10,7 @@ export function renderMinimap(
 ): void {
   const mw = ctx.canvas.width;
   const mh = ctx.canvas.height;
+  const unit = mw / 184;
   const sx = mw / WORLD_WIDTH;
   const sy = mh / WORLD_HEIGHT;
   const biome = getBiomeById(engine.config.biome);
@@ -27,11 +28,29 @@ export function renderMinimap(
       canvasRenderer.minimapH = mh;
     }
     canvasRenderer.minimapTerrainVersion = canvasRenderer.terrainVisuals.visualVersion;
-    const mctx = canvasRenderer.minimapTerrainCanvas.getContext('2d', { alpha: false });
+    const mctx = canvasRenderer.minimapTerrainCanvas.getContext('2d');
     if (mctx) {
-      mctx.fillStyle = '#0F172A';
+      // Preserve holes and bridges, but replace noisy full-size textures with a
+      // relief tint. The offset silhouette under the terrain traces its rim.
+      mctx.save();
+      mctx.imageSmoothingQuality = 'medium';
+      mctx.globalCompositeOperation = 'copy';
+      const terrain = canvasRenderer.terrainVisuals.canvas;
+      mctx.drawImage(terrain, 0, -unit, mw, mh);
+      mctx.globalCompositeOperation = 'source-in';
+      mctx.fillStyle = biome.skyBottom;
       mctx.fillRect(0, 0, mw, mh);
-      mctx.drawImage(canvasRenderer.terrainVisuals.canvas, 0, 0, mw, mh);
+      mctx.globalCompositeOperation = 'source-over';
+      mctx.drawImage(terrain, 0, 0, mw, mh);
+      mctx.globalCompositeOperation = 'source-atop';
+      mctx.globalAlpha = .32;
+      mctx.fillStyle = biome.skyBottom;
+      mctx.fillRect(0, 0, mw, mh);
+      mctx.globalCompositeOperation = 'destination-over';
+      mctx.globalAlpha = 1;
+      mctx.fillStyle = '#07152c';
+      mctx.fillRect(0, 0, mw, mh);
+      mctx.restore();
     }
   }
 
@@ -41,6 +60,9 @@ export function renderMinimap(
 
   ctx.fillStyle = biome.fluidColor;
   ctx.fillRect(0, engine.waterLevel * sy, mw, mh - engine.waterLevel * sy);
+
+  ctx.fillStyle = biome.fluidSurface;
+  ctx.fillRect(0, engine.waterLevel * sy, mw, unit);
 
   if (engine.fallingChunks.length > 0) {
     ctx.fillStyle = biome.soilBase;
@@ -55,33 +77,39 @@ export function renderMinimap(
     }
   }
 
-  for (let i = 0; i < engine.crates.length; i++) {
-    const c = engine.crates[i];
+  // Keep the frame inside the map even at the edge of the world. The
+  // markers are drawn last so the frame cannot hide a low-health rival.
+  const cam = engine.camera;
+  const halfW = cam.viewportWidth * .5 / cam.zoom;
+  const halfH = cam.viewportHeight * .5 / cam.zoom;
+  const x = Math.max(unit, (cam.x - halfW) * sx);
+  const y = Math.max(unit, (cam.y - halfH) * sy);
+  const w = Math.min(mw - unit, (cam.x + halfW) * sx) - x;
+  const h = Math.min(mh - unit, (cam.y + halfH) * sy) - y;
+  ctx.fillStyle = '#030a2066';
+  ctx.beginPath();
+  ctx.rect(0, 0, mw, mh);
+  ctx.rect(x, y, w, h);
+  ctx.fill('evenodd');
+  ctx.strokeStyle = '#d5f5ff';
+  ctx.lineWidth = unit;
+  ctx.strokeRect(x, y, w, h);
+
+  for (const c of engine.crates) {
     if (!c.alive) continue;
-    ctx.fillStyle =
-      c.kind === 'medkit' ? '#4ADE80' : c.kind === 'ammo' ? '#FACC15' : '#EF4444';
-    ctx.fillRect(c.x * sx - 2, c.y * sy - 2, 4, 4);
+    ctx.fillStyle = c.kind === 'medkit' ? '#4ADE80' : c.kind === 'mine' ? '#EF4444' : '#FACC15';
+    ctx.fillRect(c.x * sx - 2 * unit, c.y * sy - 2 * unit, 4 * unit, 4 * unit);
   }
 
-  for (let i = 0; i < engine.worms.length; i++) {
-    const w = engine.worms[i];
-    if (!w.alive) continue;
-    const isActive = w.id === engine.activeWormId;
-    ctx.fillStyle = canvasRenderer.teamColorMap.get(w.teamId) ?? '#FFFFFF';
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 1;
+  for (const worm of engine.worms) {
+    if (!worm.alive || worm.hp <= 0 || engine.story?.isBenched(worm.id)) continue;
+    const active = worm.id === engine.activeWormId;
+    ctx.fillStyle = canvasRenderer.teamColorMap.get(worm.teamId) ?? '#FFFFFF';
+    ctx.strokeStyle = active ? '#ffe255' : '#03091d';
+    ctx.lineWidth = (active ? 1.6 : 1) * unit;
     ctx.beginPath();
-    ctx.arc(w.x * sx, w.y * sy, isActive ? 4 : 2.8, 0, Math.PI * 2);
+    ctx.arc(worm.x * sx, worm.y * sy, (active ? 4 : 2.8) * unit, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
-
-  const cam = engine.camera;
-  const viewW = (cam.viewportWidth / cam.zoom) * sx;
-  const viewH = (cam.viewportHeight / cam.zoom) * sy;
-  const viewX = cam.x * sx - viewW * 0.5;
-  const viewY = cam.y * sy - viewH * 0.5;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(viewX, viewY, viewW, viewH);
 }

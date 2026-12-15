@@ -1,0 +1,8 @@
+══════ RESULTADO ══════
+Jugadores 48 · partidas 12 · 3 gusanos/jugador · 60s medidos
+Servidor  CPU media 6.6% (pico 10.2%) de 1 núcleo · RAM 210 MB
+          bucle de eventos p99 2.4 ms · máx 4.0 ms
+          tick de sala p99 0.43 ms · máx 4.7 ms
+Clientes  28572 paquetes · retraso vs servidor p50 7.7 ms · p99 17.0 ms · máx 18.6 ms
+          tirones (>100 ms entre paquetes seguidos): 0 (0.000%)
+          bucle del proceso de pruebas p99 1.7 ms (si es alto, el cuello es el generador de carga)

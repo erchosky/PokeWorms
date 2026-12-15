@@ -1,0 +1,344 @@
+[
+  {
+    "port": "5187",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      704,
+      587,
+      1.264149387707989
+    ],
+    "map": false,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.666666666666668,
+      "p50": 16.699999999999818,
+      "p95": 16.800000000000182
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 0.9443708609863622,
+      "p50": 1,
+      "p95": 1.5
+    },
+    "perFrame": {
+      "drawImage": 41.7,
+      "fill": 54.46666666666667,
+      "fillRect": 12.2,
+      "stroke": 12.2,
+      "drawArrays": 2.5,
+      "fillText": 2
+    }
+  },
+  {
+    "port": "5187",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      1200,
+      550,
+      0.5173342835751186
+    ],
+    "map": true,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.666000000000004,
+      "p50": 16.69999999999891,
+      "p95": 16.700000000000728
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 1.2582781459420722,
+      "p50": 1.300000000745058,
+      "p95": 1.6000000014901161
+    },
+    "perFrame": {
+      "drawImage": 105.7,
+      "fill": 104.2,
+      "fillRect": 9.466666666666667,
+      "drawArrays": 3.5,
+      "stroke": 27.333333333333332,
+      "fillText": 13,
+      "measureText": 7
+    }
+  },
+  {
+    "port": "5188",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      704,
+      587,
+      1.2645994364995614
+    ],
+    "map": false,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.666666666666668,
+      "p50": 16.699999999999818,
+      "p95": 16.700000000000728
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 0.8271523175748768,
+      "p50": 0.8999999985098839,
+      "p95": 1.199999999254942
+    },
+    "perFrame": {
+      "drawImage": 41.7,
+      "fill": 52.63333333333333,
+      "fillRect": 12.4,
+      "stroke": 10.2,
+      "drawArrays": 2.5,
+      "fillText": 2
+    }
+  },
+  {
+    "port": "5188",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      1200,
+      550,
+      0.5173342835751188
+    ],
+    "map": true,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.665999999999997,
+      "p50": 16.69999999999891,
+      "p95": 16.799999999999272
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 0.6966887415935662,
+      "p50": 0.6999999992549419,
+      "p95": 1
+    },
+    "perFrame": {
+      "drawImage": 88.2,
+      "fill": 90.4,
+      "fillRect": 3.4,
+      "stroke": 31.2
+    }
+  },
+  {
+    "port": "5188",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      704,
+      587,
+      1.254857083091759
+    ],
+    "map": false,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.666000000000004,
+      "p50": 16.699999999999818,
+      "p95": 16.700000000000728
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 0.744370861040638,
+      "p50": 0.6999999992549419,
+      "p95": 1.300000000745058
+    },
+    "perFrame": {
+      "drawImage": 41.7,
+      "fill": 52.5,
+      "fillRect": 12.4,
+      "stroke": 10.2,
+      "drawArrays": 2.5,
+      "fillText": 2
+    }
+  },
+  {
+    "port": "5188",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      1200,
+      550,
+      0.5173342835751052
+    ],
+    "map": true,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.665999999999997,
+      "p50": 16.69999999999891,
+      "p95": 16.799999999999272
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 0.9026490066767923,
+      "p50": 0.8999999985098839,
+      "p95": 1.300000000745058
+    },
+    "perFrame": {
+      "drawImage": 88.2,
+      "fill": 90.4,
+      "fillRect": 3.4,
+      "stroke": 31.2
+    }
+  },
+  {
+    "port": "5187",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      704,
+      587,
+      1.2646605552346029
+    ],
+    "map": false,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.665999999999997,
+      "p50": 16.699999999999818,
+      "p95": 16.800000000000182
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 1.0105960264012515,
+      "p50": 1,
+      "p95": 1.5
+    },
+    "perFrame": {
+      "drawImage": 41.7,
+      "fill": 54.43333333333333,
+      "fillRect": 12.2,
+      "stroke": 12.2,
+      "drawArrays": 2.5,
+      "fillText": 2
+    }
+  },
+  {
+    "port": "5187",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "camera": [
+      1200,
+      550,
+      0.5173342828152294
+    ],
+    "map": true,
+    "cast": [
+      "blastworm",
+      "jigglyworm",
+      "machworm",
+      "onixworm",
+      "dragoworm",
+      "venuworm"
+    ],
+    "quality": "ultra",
+    "buffer": [
+      1600,
+      900
+    ],
+    "raf": {
+      "n": 150,
+      "avg": 16.666000000000004,
+      "p50": 16.69999999999891,
+      "p95": 16.799999999999272
+    },
+    "renderMs": {
+      "n": 151,
+      "avg": 1.2178807945194228,
+      "p50": 1.199999999254942,
+      "p95": 1.6000000014901161
+    },
+    "perFrame": {
+      "drawImage": 105.7,
+      "fill": 104.2,
+      "fillRect": 9.466666666666667,
+      "drawArrays": 3.5,
+      "stroke": 27.333333333333332,
+      "fillText": 13,
+      "measureText": 7
+    }
+  }
+]

@@ -32,6 +32,9 @@ export function drawWeatherOverlay(
   t: number,
 ): void {
   ctx.save();
+  // The mist, dust and sun glow are small blurred pictures stretched over most of the screen.
+  // Bicubic smoothing tripled the cost of the whole frame in fog and sandstorms for no detail.
+  ctx.imageSmoothingQuality = 'low';
   if (weather === 'rain') {
     ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
     ctx.lineWidth = 1.4;
@@ -223,6 +226,8 @@ export function drawAimBlastPreview(
   ctx.restore();
 }
 
+const edgeRows = new Uint32Array(8);
+
 export function drawOffscreenWormArrows(
   canvasRenderer: CanvasRenderer,
   ctx: CanvasRenderingContext2D,
@@ -241,35 +246,49 @@ export function drawOffscreenWormArrows(
   const sideBottom = vh <= 520 ? Math.max(minSy, vh - 164) : maxSy;
   const rows = Math.max(1, Math.min(31, 1 + Math.floor((sideBottom - minSy) / 34)));
   const spacing = Math.max(34, (sideBottom - minSy) / 30);
-  let leftRows = 0, rightRows = 0;
+  const screenX = vw * .5 + cam.shakeOffsetX;
+  const screenY = vh * .5 + cam.shakeOffsetY;
+  const radius = 18 / cam.zoom;
+  // Four columns cover a crowded side even on short landscape screens.
+  edgeRows.fill(0);
   ctx.save();
   for (let i = 0; i < engine.worms.length; i++) {
     const w = engine.worms[i];
     if (!w.alive || w.hp <= 0) continue;
-    const sx = vw * 0.5 + (w.x - cam.x) * cam.zoom;
-    const sy = vh * 0.5 + (w.y - cam.y) * cam.zoom;
+    const sx = screenX + (w.x - cam.x) * cam.zoom;
+    const sy = screenY + (w.y - cam.y) * cam.zoom;
     // Keep the distance badge off a visible worm as the camera slides
     // past it. The top and bottom have fixed HUD bands, the sides don't.
     if (sx >= 0 && sx <= vw && sy >= 46 && sy <= vh - 56) continue;
-    const clampedX = Math.max(minSx, Math.min(maxSx, sx));
+    let clampedX = Math.max(minSx, Math.min(maxSx, sx));
     let clampedY = Math.max(minSy, Math.min(maxSy, sy));
     if (sx < 0 || sx > vw) {
-      const used = sx < 0 ? leftRows : rightRows;
+      const side = sx < 0 ? 0 : 4;
+      let slot = side;
       let best = -1;
       let nearest = Infinity;
-      for (let row = 0; row < rows; row++) {
-        if (used & (1 << row)) continue;
-        const y = sideBottom - spacing * row;
-        if (Math.abs(sy - y) < nearest) {
-          nearest = Math.abs(sy - y);
+      // Try the edge first, then move inwards around an occupied name plate.
+      // Reusing a row would paint two distances on top of each other.
+      for (let column = 0; column < 4 && best < 0; column++) {
+        const x = sx < 0 ? minSx + 36 * column : maxSx - 36 * column;
+        if (Math.abs(x - vw * .5) < vw * .2) break;
+        slot = side + column;
+        const used = edgeRows[slot];
+        const worldX = cam.x + (x - screenX) / cam.zoom;
+        for (let row = 0; row < rows; row++) {
+          if (used & (1 << row)) continue;
+          const y = sideBottom - spacing * row;
+          const distance = Math.abs(sy - y);
+          if (distance >= nearest) continue;
+          if (canvasRenderer.particles.overlapsLabel(worldX, cam.y + (y - screenY) / cam.zoom, radius)) continue;
+          nearest = distance;
           best = row;
+          clampedX = x;
           clampedY = y;
         }
       }
-      if (best >= 0) {
-        if (sx < 0) leftRows |= 1 << best;
-        else rightRows |= 1 << best;
-      }
+      if (best < 0) continue;
+      edgeRows[slot] |= 1 << best;
     }
     const angle = Math.atan2(sy - clampedY, sx - clampedX);
     const distMeters = Math.max(1, Math.round(Math.hypot(w.x - cam.x, w.y - cam.y) / 24));

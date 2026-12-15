@@ -1,3 +1,4 @@
+import { isPerfectPower } from './charge';
 import { beamReach } from './beamPath';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { getSignatureKindForSkin } from '../data/signatureMoves';
@@ -142,7 +143,7 @@ export class WeaponExecutor {
     const minSpeed = weapon.minSpeed ?? 220;
     const maxSpeed = weapon.maxSpeed ?? 860;
     // Perfect Shot window: 0.72..0.82 gives +15% damage & +6% crisp velocity
-    const isPerfectShot = safePower >= 0.72 && safePower <= 0.82;
+    const isPerfectShot = isPerfectPower(safePower);
     const speed = (minSpeed + (maxSpeed - minSpeed) * safePower) * (isPerfectShot ? 1.06 : 1);
     const muzzleX = worm.x + dirX * 18;
     const muzzleY = worm.y - 4 + dirY * 18;

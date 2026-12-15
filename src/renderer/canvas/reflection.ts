@@ -51,15 +51,15 @@ export class Reflection {
       0, 0, width, height);
   }
 
-  draw(ctx: CanvasRenderingContext2D, level: number, time: number) {
-    if (!this.strip || !this.span) return;
+  draw(ctx: CanvasRenderingContext2D, level: number, time: number, visibleDepth = Infinity) {
+    if (!this.strip || !this.span || visibleDepth <= 0) return;
     ctx.save();
     // Rippled water slices are soft and translucent: bilinear avoids 23-56 bicubic passes/frame.
     ctx.imageSmoothingQuality = 'medium';
     ctx.translate(0, level);
     const canvas = this.strip.canvas;
     if (this.ultra) {
-      for (let y = 0; y < 72; y += 4) {
+      for (let y = 0; y < 72 && y < visibleDepth; y += 4) {
         const shift = Math.sin(time * 3 + y * .21) * (3 + y * .09);
         ctx.globalAlpha = .38 * (1 - y / 72);
         ctx.drawImage(canvas, 0, 240 + y, canvas.width, 4, this.left + shift, y, this.span, 4.5);
@@ -67,7 +67,7 @@ export class Reflection {
     }
     ctx.scale(1, -1);
     // Wider, more distorted ripples farther from the shore.
-    for (let y = 0; y < 80;) {
+    for (let y = 0; y < 80 && y < visibleDepth;) {
       const h = Math.min(80 - y, (this.ultra ? 1 : 2) + (y >> 4));
       const drift = Math.sin(y * .57 + time * 2.8) + .55 * Math.cos(y * 1.65 - time * 1.7);
       ctx.globalAlpha = (this.ultra ? .72 : .52) * (1 - y / 80);

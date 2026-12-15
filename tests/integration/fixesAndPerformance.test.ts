@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { isPerfectPower, releasePower } from '../../src/engine/charge';
+import { emitHudSnapshot } from '../../src/engine/game/hud';
+import { practiceArc } from '../../src/renderer/canvas/practiceArc';
 import { GameEngine } from '../../src/engine/GameEngine';
 import { FIXED_DT, MatchConfig } from '../../src/engine/types';
 import { AccountStore } from '../../server/storage/AccountStore';
@@ -100,6 +103,40 @@ describe('Core Bug Fixes, Delta Sync & UX Mechanics', () => {
     expect(Math.abs(nextWorm.x - startX)).toBeLessThan(2);
   });
 
+  it('uses the release tick for the gold indicator and the actual shot at both edges', () => {
+    for (const ratio of [.70, .71, .80, .81]) {
+      const engine = new GameEngine(createTwoTeamConfig());
+      advanceToPlayerControl(engine);
+      engine.selectWeapon('seed_bomb');
+      engine.setInput({ fireJustPressed: true, fireHeld: true });
+      engine.tick(FIXED_DT);
+      const worm = engine.getActiveWorm()!;
+      worm.chargeRatio = ratio;
+      const preview = practiceArc(engine, worm, engine.getActiveTeam()!);
+      expect(preview.power).toBe(releasePower(ratio, false));
+      expect(releasePower(ratio, true)).toBe(ratio);
+      engine.setInput({ fireHeld: false, fireJustReleased: true });
+      engine.tick(FIXED_DT);
+      expect(engine.projectiles[0].perfectShot).toBe(isPerfectPower(preview.power));
+      expect(preview.shot.perfectShot).toBe(ratio === .71 || ratio === .80);
+    }
+  });
+
+  it('updates the controls on a camera change between simulation steps', () => {
+    const onHudUpdate = vi.fn();
+    const engine = new GameEngine(createTwoTeamConfig(), { onHudUpdate });
+    emitHudSnapshot(engine);
+    onHudUpdate.mockClear();
+    engine.camera.toggleOverview();
+    emitHudSnapshot(engine);
+    emitHudSnapshot(engine);
+    expect(onHudUpdate).toHaveBeenCalledTimes(1);
+    expect(onHudUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ overview: true }));
+    engine.centerCameraOnActiveWorm();
+    emitHudSnapshot(engine);
+    expect(onHudUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ overview: undefined }));
+  });
+
   it('cancels an active shot charge safely when cancelCharge is sent (tab blur fix)', () => {
     const engine = new GameEngine(createTwoTeamConfig());
     advanceToPlayerControl(engine);
@@ -169,6 +206,72 @@ describe('Core Bug Fixes, Delta Sync & UX Mechanics', () => {
     // Idle frame with zero state changes returns null (saves 100% bandwidth!)
     const idleDelta = serverEngine.getNetworkDeltaSnapshot(3);
     expect(idleDelta).toBeNull();
+  });
+
+  it('honours remote cancellation even with a held fire button on the owning client', () => {
+    const cfg = createTwoTeamConfig();
+    const server = new GameEngine(cfg);
+    const client = new GameEngine(cfg);
+    advanceToPlayerControl(server);
+    client.setRemoteControlled(true, server.getActiveWorm()!.ownerPlayerId!);
+    for (const full of [false, true]) {
+      server.setInput({ fireHeld: true, fireJustPressed: true });
+      for (let i = 0; i < 10; i++) server.fixedStep(FIXED_DT);
+      client.applyWireSync(server.getNetworkSnapshot(1));
+      client.setInput({ fireHeld: true });
+      expect(client.getActiveWorm()!.isCharging).toBe(true);
+      server.setInput({ cancelCharge: true });
+      client.applyWireSync(full ? server.getNetworkSnapshot(2) : server.getNetworkDeltaSnapshot(2)!);
+      client.tick(FIXED_DT);
+      expect(client.getActiveWorm()).toMatchObject({ isCharging: false, chargeRatio: 0 });
+      expect(client.turnMachine.phase).toBe('PLAYER_CONTROL');
+    }
+  });
+
+  it('heals missed shield changes and animates authoritative HP between packets', () => {
+    const cfg = createTwoTeamConfig();
+    const server = new GameEngine(cfg);
+    const client = new GameEngine(cfg);
+    client.setRemoteControlled(true, null);
+    advanceToPlayerControl(server);
+    const source = server.getActiveWorm()!;
+    source.shieldActive = true;
+    client.applyWireSync(server.getNetworkSnapshot(1));
+    const mirror = client.getActiveWorm()!;
+    expect(mirror.shieldActive).toBe(true);
+    source.shieldActive = false;
+    const lost = server.getNetworkDeltaSnapshot(2);
+    expect(lost?.w).toContainEqual(expect.objectContaining({ id: source.id, sh: false }));
+    client.applyWireSync(server.getNetworkDeltaSnapshot(3, true)!);
+    expect(mirror.shieldActive).toBe(false);
+
+    const fullHp = source.hp;
+    for (const tick of [4, 5]) {
+      source.hp -= 10;
+      source.recentDamageTaken = fullHp - source.hp;
+      source.recentDamageTimer = 1.9;
+      client.applyWireSync(server.getNetworkDeltaSnapshot(tick)!);
+      client.tick(0.05);
+      expect(mirror.hp).toBe(source.hp);
+      expect(mirror.displayHp).toBeGreaterThan(source.hp);
+      expect(mirror.displayHp).toBeLessThan(fullHp);
+      expect(mirror.recentDamageTaken).toBe(fullHp - source.hp);
+    }
+    expect(server.getNetworkDeltaSnapshot(6)).toBeNull();
+    for (let i = 0; i < 45; i++) client.tick(0.05);
+    expect(mirror.displayHp).toBe(source.hp);
+    expect(mirror.recentDamageTaken).toBe(0);
+    source.hp += 10;
+    client.applyWireSync(server.getNetworkDeltaSnapshot(7)!);
+    client.tick(0.05);
+    expect(mirror.displayHp).toBe(source.hp - 7);
+    source.displayHp = source.hp;
+    source.recentDamageTaken = source.recentDamageTimer = 0;
+    source.shieldActive = true;
+    client.applyWireSync(server.getNetworkSnapshot(8));
+    expect(client.getActiveWorm()).toMatchObject({
+      displayHp: source.hp, recentDamageTaken: 0, recentDamageTimer: 0, shieldActive: true,
+    });
   });
 
   it('records exact per-player stats instead of averaging across teammates', () => {

@@ -3,7 +3,7 @@ import { TerrainFinish } from '../../src/renderer/terrainFinish';
 
 const gpu = vi.hoisted(() => ({
   create: vi.fn(), prepare: vi.fn(), bake: vi.fn(), invalidate: vi.fn(), dispose: vi.fn(),
-  dropRelief: vi.fn(), characterPass: vi.fn(), deleteCharacterMap: vi.fn(),
+  dropRelief: vi.fn(), setDetail: vi.fn(), characterPass: vi.fn(), deleteCharacterMap: vi.fn(),
 }));
 
 vi.mock('../../src/renderer/gl/terrainRelief', () => ({
@@ -14,6 +14,7 @@ vi.mock('../../src/renderer/gl/terrainRelief', () => ({
     dispose = gpu.dispose;
     invalidate = gpu.invalidate;
     dropRelief = gpu.dropRelief;
+    setDetail = gpu.setDetail;
     characterPass = gpu.characterPass;
     deleteCharacterMap = gpu.deleteCharacterMap;
     baking = false;
@@ -97,6 +98,18 @@ describe('optional terrain lighting', () => {
     expect(render(false)).toBe(raw);
     expect(gpu.dispose).toHaveBeenCalledTimes(1);
     expect(finish.characterPass()).toBeUndefined();
+  });
+
+  it('hands the native pictures to the relief before each bake, and only then', async () => {
+    const detail = { seed: 7 } as unknown as Parameters<TerrainFinish['source']>[6];
+    const hd = () => finish.source(raw, true, 'day', 'kanto_meadow', false, true, detail);
+    expect(hd()).toBe(raw);
+    expect(gpu.setDetail).not.toHaveBeenCalled();
+    await vi.dynamicImportSettled();
+    expect(hd()).toBe(lit);
+    expect(gpu.setDetail).toHaveBeenLastCalledWith(detail);
+    expect(render()).toBe(lit);
+    expect(gpu.setDetail).toHaveBeenLastCalledWith(null);
   });
 
   it('prepares the character pass on Medium without the relief', async () => {

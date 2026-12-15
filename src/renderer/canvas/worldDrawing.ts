@@ -459,6 +459,18 @@ export function drawCrate(
   ctx.restore();
 }
 
+/** The glow extends above the tallest crest and can enter the view first. */
+export function drawLavaHeat(ctx: CanvasRenderingContext2D, waterLevel: number, startX: number, endX: number) {
+  ctx.save();
+  const heat = ctx.createLinearGradient(0, waterLevel - 90, 0, waterLevel);
+  heat.addColorStop(0, '#ff430000');
+  heat.addColorStop(1, '#ff640078');
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = heat;
+  ctx.fillRect(startX, waterLevel - 90, endX - startX, 94);
+  ctx.restore();
+}
+
 export function drawFluid(
   ctx: CanvasRenderingContext2D,
   biome: BiomeDef,
@@ -468,6 +480,7 @@ export function drawFluid(
   viewMaxX: number,
   reflection?: Reflection,
   waves?: WaterWaves,
+  visibleDepth = Infinity,
 ): void {
   const step = waves ? 7 : 28;
   const startX = Math.max(-200, Math.floor(viewMinX / 28) * 28 - 28);
@@ -487,20 +500,12 @@ export function drawFluid(
   ctx.lineTo(endX, bottom);
   ctx.closePath();
 
-  if (biome.isLavaLike) {
-    ctx.save();
-    const heat = ctx.createLinearGradient(0, waterLevel - 90, 0, waterLevel);
-    heat.addColorStop(0, '#ff430000');
-    heat.addColorStop(1, '#ff640078');
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = heat;
-    ctx.fillRect(startX, waterLevel - 90, endX - startX, 94);
-    ctx.restore();
-  }
   ctx.fillStyle = biome.fluidColor;
   ctx.fill();
 
   ctx.clip();
+  // Moving, translucent bands: bilinear with mipmaps looks the same as bicubic here.
+  ctx.imageSmoothingQuality = 'medium';
   // Per-biome seamless strip (lava, ice water, mist, acid swamp, abyss); Kanto keeps the animated water pair.
   const stripId = BIOME_FLUID_STRIP[biome.id];
   const strip = stripId ? assetLoader.getFluidStrip(stripId) : null;
@@ -534,8 +539,8 @@ export function drawFluid(
       const scrollX = (t * scrollSpeed) % tileW;
       const bobY = Math.sin(t * 2.6) * 3;
       const blend = (Math.sin(t * 3.8) + 1) * 0.5;
-      const firstTileX = Math.floor((startX - tileW) / tileW) * tileW - scrollX;
-      for (let tx = firstTileX; tx < endX + tileW; tx += tileW) {
+      const firstTileX = Math.floor((startX + scrollX - 7) / tileW) * tileW - scrollX;
+      for (let tx = firstTileX; tx < endX; tx += tileW) {
         ctx.globalAlpha = 0.82;
         ctx.drawImage(f0, tx, waterLevel - 10 + bobY, tileW + 1, tileH);
         if (f1 && blend > 0.05) {
@@ -560,7 +565,7 @@ export function drawFluid(
   depth.addColorStop(1, '#060e29');
   ctx.fillStyle = depth;
   ctx.fillRect(startX, waterLevel - 28, endX - startX, bottom - waterLevel + 28);
-  reflection?.draw(ctx, waterLevel, t);
+  reflection?.draw(ctx, waterLevel, t, visibleDepth);
   ctx.restore();
   ctx.save();
 
