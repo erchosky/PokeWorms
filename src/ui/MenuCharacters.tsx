@@ -1,6 +1,5 @@
-import { useGameStore } from '../store/useGameStore';
-import { useEffect, useRef } from 'react';
-import { getSkinById } from '../data/pokemonSkins';
+import { memo, useEffect, useRef } from 'react';
+import { getSkinById, type PokemonSkinDef } from '../data/pokemonSkins';
 import { getMenuHeroUrl } from '../renderer/AssetLoader';
 import { finishSprite } from '../renderer/spriteFinish';
 import {
@@ -13,18 +12,111 @@ import {
   RIG_ROW,
 } from '../renderer/characterRig';
 import { MenuHeroGpu } from '../renderer/menuHeroGpu';
+import { useGameStore } from '../store/useGameStore';
 
 const VIRTUAL_EXTENT = 800;
 const ULTRA_MIN_EXTENT = 1280;
 const ULTRA_MAX_EXTENT = 2400;
 const ULTRA_CPU_FALLBACK_ART = 512;
 
+type HeroId = 'charizorm' | 'pikaworm';
+
+interface CachedHero {
+  id: HeroId;
+  skin: PokemonSkinDef;
+  image: HTMLImageElement;
+  art: HTMLCanvasElement;
+  ready: boolean;
+  usedUltraArt: boolean;
+  artPrepared: boolean;
+  listeners: Set<() => void>;
+}
+
+// Persistent across MainMenu unmounts/remounts (entering Setup, Story or Online and coming back)
+// so returning to the title screen never re-creates the WebGL2 context, re-uploads 4K textures,
+// or re-runs the CPU outline/rim pass.
+const heroCache = new Map<string, CachedHero>();
+let sharedGpu: MenuHeroGpu | null = null;
+let gpuFailed = false;
+let lastKnownTimeSec = 0;
+
+function getSharedGpu(): MenuHeroGpu | null {
+  if (gpuFailed) return null;
+  if (!sharedGpu) {
+    sharedGpu = MenuHeroGpu.create();
+    if (!sharedGpu) gpuFailed = true;
+  }
+  return sharedGpu;
+}
+
+function dropSharedGpu(): void {
+  if (sharedGpu) {
+    sharedGpu.dispose();
+    sharedGpu = null;
+  }
+}
+
+function prepareFallbackArt(hero: CachedHero): void {
+  if (hero.artPrepared || !hero.ready) return;
+  const ctx = hero.art.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, hero.art.width, hero.art.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(hero.image, 0, 0, hero.art.width, hero.art.height);
+  // Standard 384px sprites need the comic outline/rim pass; 4K remasters already have studio ink & lighting.
+  if (!hero.usedUltraArt) finishSprite(ctx, true);
+  hero.artPrepared = true;
+}
+
+function getCachedHero(id: HeroId, ultra: boolean): CachedHero {
+  const key = `${id}:${ultra ? 'u' : 's'}`;
+  const existing = heroCache.get(key);
+  if (existing) return existing;
+
+  const image = new Image();
+  image.decoding = 'async';
+  const art = document.createElement('canvas');
+  art.width = art.height = ultra ? ULTRA_CPU_FALLBACK_ART : 384;
+  const hero: CachedHero = {
+    id,
+    skin: getSkinById(id),
+    image,
+    art,
+    ready: false,
+    usedUltraArt: ultra,
+    artPrepared: false,
+    listeners: new Set(),
+  };
+
+  image.onload = () => {
+    hero.ready = true;
+    for (const cb of hero.listeners) cb();
+  };
+  image.onerror = () => {
+    if (hero.usedUltraArt) {
+      hero.usedUltraArt = false;
+      art.width = art.height = 384;
+      image.src = getMenuHeroUrl(id, false);
+    }
+  };
+  image.src = getMenuHeroUrl(id, ultra);
+  heroCache.set(key, hero);
+  return hero;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', dropSharedGpu);
+}
+
 // Keep the original high-resolution artwork for the two large portraits. The battle
 // renderer uses the same joints on much smaller textures. In Ultra HD, load the 4K
 // remasters, match physical display pixels, and deform on the GPU (with 2D fallback).
-export function MenuCharacters({ paused }: { paused: boolean }) {
+export const MenuCharacters = memo(function MenuCharacters({ paused }: { paused: boolean }) {
   const ultra = useGameStore((s) => s.particleQuality === 'ultra');
   const pause = useRef<((value: boolean) => void) | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -33,7 +125,8 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
     if (!canvas || !g) return;
     delete canvas.dataset.ready;
 
-    let gpu: MenuHeroGpu | null = ultra ? MenuHeroGpu.create() : null;
+    let alive = true;
+    let gpu: MenuHeroGpu | null = null;
     const points = new Float32Array(RIG_ROW * RIG_ROW * 2);
 
     const computeExtent = () => {
@@ -46,7 +139,9 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
     let extent = computeExtent();
     const applyExtent = (next: number) => {
       extent = next;
-      canvas.width = canvas.height = extent;
+      if (canvas.width !== extent || canvas.height !== extent) {
+        canvas.width = canvas.height = extent;
+      }
       g.setTransform(extent / VIRTUAL_EXTENT, 0, 0, extent / VIRTUAL_EXTENT, 0, 0);
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
@@ -54,52 +149,7 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
     applyExtent(extent);
 
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const heroes = (['charizorm', 'pikaworm'] as const).map((id) => {
-      const image = new Image();
-      image.decoding = 'async';
-      const art = document.createElement('canvas');
-      art.width = art.height = ultra ? ULTRA_CPU_FALLBACK_ART : 384;
-      const ctx = art.getContext('2d');
-      const skin = getSkinById(id);
-      const hero = {
-        skin,
-        art,
-        image,
-        ready: false,
-        usedUltraArt: ultra,
-        artPrepared: false,
-      };
-
-      const prepareFallbackArt = () => {
-        if (hero.artPrepared || !ctx) return;
-        ctx.clearRect(0, 0, art.width, art.height);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(image, 0, 0, art.width, art.height);
-        // Standard 384px sprites need the comic outline/rim pass; 4K remasters already have studio ink & lighting.
-        if (!hero.usedUltraArt) finishSprite(ctx, true);
-        hero.artPrepared = true;
-      };
-
-      image.onload = () => {
-        if (!gpu) prepareFallbackArt();
-        hero.ready = true;
-        // Paint one crisp frame immediately (even while Settings is open) so cycling Ultra never leaves the canvas blank.
-        if (heroes.every(({ hero: h }) => h.ready) && !reduce.matches) {
-          paintAt(lastTimeSec || performance.now() / 1000);
-        }
-        schedule();
-      };
-      image.onerror = () => {
-        if (hero.usedUltraArt) {
-          hero.usedUltraArt = false;
-          art.width = art.height = 384;
-          image.src = getMenuHeroUrl(id, false);
-        }
-      };
-      image.src = getMenuHeroUrl(id, ultra);
-      return { hero, prepareFallbackArt };
-    });
+    const heroes = (['charizorm', 'pikaworm'] as const).map((id) => getCachedHero(id, ultra));
 
     let target = 0;
     let pitch = 0;
@@ -108,17 +158,25 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
     };
 
     let frame = 0;
+    let initFrame = 0;
     let previous = -100;
-    let lastTimeSec = 0;
+
+    const ensureGpu = (): MenuHeroGpu | null => {
+      if (!ultra) return null;
+      if (!gpu) gpu = getSharedGpu();
+      return gpu;
+    };
+
     const paintAt = (time: number) => {
-      lastTimeSec = time;
+      lastKnownTimeSec = time;
       g.clearRect(0, 0, VIRTUAL_EXTENT, VIRTUAL_EXTENT);
 
       const canvasScale = extent / VIRTUAL_EXTENT;
-      heroes.forEach(({ hero, prepareFallbackArt }, i) => {
+      const activeGpu = ensureGpu();
+      heroes.forEach((hero, i) => {
         const { skin, art, image } = hero;
         const motion = characterMotion(skin, {
-          skinId: skin.id, x: 0, y: 0, time, motionFps: ultra && gpu ? 60 : 30, animState: 'idle',
+          skinId: skin.id, x: 0, y: 0, time, motionFps: ultra && activeGpu ? 60 : 30, animState: 'idle',
           facing: 1, aimAngle: 0, slopeAngle: 0, hp: 100, maxHp: 100,
           airSpinAngle: 0, walkCycle: 0, isCharging: false,
         }, 0);
@@ -129,21 +187,22 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
         const y = VIRTUAL_EXTENT - size - (i ? 0 : 8);
 
         let paintedOnGpu = false;
-        if (gpu) {
+        if (activeGpu) {
           articulate(points, skin.id, motion);
           const pad = size / RIG_CELLS;
           const outSide = Math.ceil((size + pad * 2) * canvasScale);
-          if (gpu.render(image, points, outSide)) {
-            g.drawImage(gpu.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
+          if (activeGpu.render(image, points, outSide)) {
+            g.drawImage(activeGpu.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
             drawCharacterEyes(g, skin, motion, x, y, size, skin.visuals.bodyColor);
             paintedOnGpu = true;
           } else {
-            gpu.dispose();
+            dropSharedGpu();
             gpu = null;
+            gpuFailed = true;
           }
         }
         if (!paintedOnGpu) {
-          prepareFallbackArt();
+          prepareFallbackArt(hero);
           paintCharacter(g, art, skin, motion, x, y, size);
         }
         drawSignature(g, skin.id, motion, x, y, size);
@@ -162,11 +221,12 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
 
     // Keep the last painted frame behind a dialog. No layout reads per frame
     // and no ticker at all while offscreen, loading or using reduced motion.
-    let blocked = true;
+    let blocked = pausedRef.current;
     let visible = typeof IntersectionObserver === 'undefined';
     function schedule() {
       cancelAnimationFrame(frame);
-      if (!blocked && visible && !document.hidden && !reduce.matches && heroes.every(({ hero }) => hero.ready)) {
+      if (!alive) return;
+      if (!blocked && visible && !document.hidden && !reduce.matches && heroes.every((h) => h.ready)) {
         frame = requestAnimationFrame(draw);
       }
     }
@@ -174,6 +234,41 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       blocked = value;
       schedule();
     };
+
+    const paintInitial = () => {
+      if (!alive || !heroes.every((h) => h.ready) || reduce.matches) return;
+      if (!ultra) {
+        for (const h of heroes) prepareFallbackArt(h);
+      }
+      paintAt(lastKnownTimeSec || performance.now() / 1000);
+      schedule();
+    };
+
+    const onHeroLoaded = () => {
+      if (!alive) return;
+      if (heroes.every((h) => h.ready) && !reduce.matches) {
+        // When toggled behind Settings, defer heavy WebGL/4K draw to the next rAF so the button paints immediately
+        if (pausedRef.current) {
+          cancelAnimationFrame(initFrame);
+          initFrame = requestAnimationFrame(paintInitial);
+        } else {
+          paintInitial();
+        }
+      }
+    };
+
+    for (const h of heroes) h.listeners.add(onHeroLoaded);
+
+    if (heroes.every((h) => h.ready) && !reduce.matches) {
+      if (pausedRef.current) {
+        // Behind Settings modal (e.g. clicking ULTRA preset): let the button press paint first!
+        initFrame = requestAnimationFrame(paintInitial);
+      } else {
+        // Returning to MainMenu: images & GPU are already warm, paint synchronously on mount!
+        paintInitial();
+      }
+    }
+
     const observer = visible
       ? null
       : new IntersectionObserver(([entry]) => {
@@ -188,8 +283,8 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
       if (Math.abs(next - extent) >= 64) {
         applyExtent(next);
         previous = -100;
-        if (heroes.every(({ hero }) => hero.ready) && !reduce.matches) {
-          paintAt(lastTimeSec || performance.now() / 1000);
+        if (heroes.every((h) => h.ready) && !reduce.matches) {
+          paintAt(lastKnownTimeSec || performance.now() / 1000);
         }
       }
     };
@@ -201,23 +296,19 @@ export function MenuCharacters({ paused }: { paused: boolean }) {
     reduce.addEventListener('change', schedule);
     window.addEventListener('pointermove', look, { passive: true });
     return () => {
+      alive = false;
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(initFrame);
       pause.current = null;
       observer?.disconnect();
       resizeObserver?.disconnect();
       document.removeEventListener('visibilitychange', schedule);
       reduce.removeEventListener('change', schedule);
       window.removeEventListener('pointermove', look);
-      heroes.forEach(({ hero }) => {
-        hero.image.onload = null;
-        hero.image.onerror = null;
-        hero.art.width = 0;
-        hero.art.height = 0;
-      });
-      gpu?.dispose();
+      for (const h of heroes) h.listeners.delete(onHeroLoaded);
     };
   }, [ultra]);
 
   useEffect(() => pause.current?.(paused), [paused, ultra]);
   return <canvas ref={ref} width={VIRTUAL_EXTENT} height={VIRTUAL_EXTENT} aria-hidden="true" />;
-}
+});

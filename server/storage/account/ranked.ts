@@ -60,6 +60,8 @@ export function ensureCurrentSeason(
     ).run(targetSeasonId);
   });
   store.leaderboardVersion++;
+  store.sessionCache.clear();
+  store.friendsStaticCache.clear();
   return true;
 }
 
@@ -100,14 +102,21 @@ export function applyInactivityDecaySweep(store: AccountStore, nowMs: number = D
     ).run(String(nowMs));
     return updated;
   });
-  if (updatedCount > 0) store.leaderboardVersion++;
+  if (updatedCount > 0) {
+    store.leaderboardVersion++;
+    store.sessionCache.clear();
+    store.friendsStaticCache.clear();
+  }
   return updatedCount;
 }
 
 export function getPlayerElo(store: AccountStore, playerId: string, mode: OnlineGameMode): number {
-  const acc = store.getAccountRowById(playerId);
-  if (!acc) return INITIAL_ELO;
-  return mode === '1v1' ? acc.elo_1v1 : acc.elo_4v4;
+  // Guests never exist in the accounts table: skip SQLite completely
+  if (!playerId || !playerId.startsWith('acc_')) return INITIAL_ELO;
+  const row = store
+    .stmt(mode === '1v1' ? 'SELECT elo_1v1 AS elo FROM accounts WHERE id = ?' : 'SELECT elo_4v4 AS elo FROM accounts WHERE id = ?')
+    .get(playerId) as { elo: number } | undefined;
+  return row ? row.elo : INITIAL_ELO;
 }
 
 // ==================== ELO RANKING (ANTI-BOOST, SHORT-MATCH FILTER, ABANDON PENALTY) ====================
@@ -182,6 +191,9 @@ export function applyAbandonPenalty(
   });
 
   store.leaderboardVersion++;
+  store.invalidateUserSessions(acc.id);
+  store.recentMatchesCache.delete(acc.id);
+  store.friendsStaticCache.clear();
   securityLogger.log(
     'ABANDON_PENALTY',
     'warn',
@@ -225,9 +237,14 @@ export function recordRankedMatch(
   const day = utcDayKey();
   const is1v1 = mode === '1v1';
   const accCache = new Map<string, AccountRow>();
-  for (const p of participants) {
-    const row = store.getAccountRowById(p.playerId);
-    if (row) accCache.set(p.playerId, row);
+  const accountIds = participants.filter((p) => p.playerId.startsWith('acc_')).map((p) => p.playerId);
+  if (accountIds.length > 0) {
+    const uniqueIds = [...new Set(accountIds)];
+    const placeholders = uniqueIds.map(() => '?').join(',');
+    const rows = store
+      .stmt(`SELECT * FROM accounts WHERE id IN (${placeholders})`)
+      .all(...uniqueIds) as unknown as AccountRow[];
+    for (const row of rows) accCache.set(row.id, row);
   }
 
   // Check daily opponent pair limits (max 3 ranked matches/day per pair)
@@ -373,16 +390,18 @@ export function recordRankedMatch(
         now,
       );
 
-      const recentGainRow = store.stmt(
-        'SELECT COALESCE(SUM(elo_delta), 0) as gain FROM match_history WHERE user_id = ? AND played_at > ?',
-      ).get(acc.id, now - 3600_000) as { gain: number } | undefined;
-      if ((recentGainRow?.gain ?? 0) >= 150) {
-        securityLogger.log(
-          'ELO_ANOMALY',
-          'high',
-          { reason: 'rapid_elo_spike', hourlyGain: recentGainRow?.gain, mode },
-          { userId: acc.id },
-        );
+      if (finalDelta > 0) {
+        const recentGainRow = store.stmt(
+          'SELECT COALESCE(SUM(elo_delta), 0) as gain FROM match_history WHERE user_id = ? AND played_at > ?',
+        ).get(acc.id, now - 3600_000) as { gain: number } | undefined;
+        if ((recentGainRow?.gain ?? 0) >= 150) {
+          securityLogger.log(
+            'ELO_ANOMALY',
+            'high',
+            { reason: 'rapid_elo_spike', hourlyGain: recentGainRow?.gain, mode },
+            { userId: acc.id },
+          );
+        }
       }
 
       deltas.push({
@@ -398,6 +417,13 @@ export function recordRankedMatch(
     }
   });
   store.leaderboardVersion++;
+  if (deltas.length > 0) {
+    for (const d of deltas) {
+      store.invalidateUserSessions(d.playerId);
+      store.recentMatchesCache.delete(d.playerId);
+    }
+    store.friendsStaticCache.clear();
+  }
 
   return deltas;
 }
@@ -474,13 +500,18 @@ export function getRecentMatches(
   userId: string,
   limit: number = 15,
 ): MatchHistoryRecord[] {
+  const cached = store.recentMatchesCache.get(userId);
+  if (cached) {
+    return limit >= cached.length ? cached : cached.slice(0, limit);
+  }
+  const fetchLim = Math.max(15, limit);
   const rows = store.stmt(
     `SELECT id, mode, outcome, elo_before, elo_after, elo_delta, damage_dealt, kos, played_at
        FROM match_history
        WHERE user_id = ?
        ORDER BY played_at DESC
        LIMIT ?`,
-  ).all(userId, limit) as {
+  ).all(userId, fetchLim) as {
     id: string;
     mode: string;
     outcome: string;
@@ -492,7 +523,7 @@ export function getRecentMatches(
     played_at: number;
   }[];
 
-  return rows.map((r) => ({
+  const mapped: MatchHistoryRecord[] = rows.map((r) => ({
     id: r.id,
     mode: r.mode === '4v4' ? '4v4' : '1v1',
     outcome:
@@ -508,4 +539,8 @@ export function getRecentMatches(
     kos: r.kos,
     playedAt: r.played_at,
   }));
+  if (fetchLim === 15) {
+    store.setCachedRecentMatches(userId, mapped);
+  }
+  return limit >= mapped.length ? mapped : mapped.slice(0, limit);
 }

@@ -7,7 +7,15 @@ import { useOnlineStore } from '../../store/useOnlineStore';
  * Main-menu account button (bottom navigation row): an invitation to sign in, or who is signed
  * in and whether the save is in the cloud. Opens "Mi perfil".
  */
-export function AccountNavButton({ onOpen, language }: { onOpen: () => void; language: 'es' | 'en' }) {
+export function AccountNavButton({
+  onOpen,
+  onIntent,
+  language,
+}: {
+  onOpen: () => void;
+  onIntent?: () => void;
+  language: 'es' | 'en';
+}) {
   const account = useOnlineStore((s) => s.account);
   const cloud = useSyncExternalStore(subscribeCloudSync, getCloudSyncStatus, getCloudSyncStatus);
   const es = language !== 'en';
@@ -37,6 +45,8 @@ export function AccountNavButton({ onOpen, language }: { onOpen: () => void; lan
   return (
     <button
       type="button"
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onClick={onOpen}
       title={title}
       aria-label={title}

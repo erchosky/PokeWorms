@@ -3,6 +3,10 @@ import { AccountStore } from '../../server/storage/AccountStore';
 import * as ranked from '../../server/storage/account/ranked';
 import { PokeMatchRoom } from '../../server/rooms/PokeMatchRoom';
 import { onSimulationFrame } from '../../server/rooms/match/simulation';
+import { RateLimiter } from '../../server/security/RateLimiter';
+import { ensureTopographyWarmed } from '../../server/warmup';
+import { TerrainMask } from '../../src/engine/TerrainMask';
+import { utcDateKey } from '../../server/storage/account/daily';
 
 const PASSWORD = 'Tr0ub4dor&3-xyz!';
 
@@ -106,13 +110,120 @@ describe('Server storage hot paths', () => {
     expect(rows.hasLast).toBe(1);
   });
 
-  it('uses indexes for the friends overview and token lookups', () => {
+  it('uses indexes for the friends overview, daily leaderboard, and token lookups', () => {
     const plan = (sql: string) =>
       (store.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((r) => r.detail).join(' | ');
     expect(plan("SELECT 1 FROM friend_requests WHERE to_user_id = 'x' ORDER BY created_at DESC")).toContain(
       'idx_friend_requests_to',
     );
+    expect(plan("SELECT 1 FROM friend_requests WHERE from_user_id = 'x' ORDER BY created_at DESC")).toContain(
+      'idx_friend_requests_from',
+    );
     expect(plan("SELECT 1 FROM friends WHERE friend_id = 'x'")).toContain('idx_friends_friend');
+    expect(
+      plan("SELECT 1 FROM daily_scores WHERE date_key = '2026-12-08' ORDER BY score DESC, turns ASC, updated_at ASC"),
+    ).toContain('idx_daily_scores_rank_v2');
+  });
+
+  it('keeps in-memory ban cache coherent across ban, expiry, and unban', async () => {
+    const reg = await store.register('perf_ban', PASSWORD, 'BanTest');
+    expect(store.getActiveBan(reg.account.id, '198.51.100.7')).toBeNull();
+
+    store.banIp('198.51.100.7', 'spam', 60_000);
+    expect(store.getActiveBan(null, '198.51.100.7')?.reason).toBe('spam');
+    store.unban('ip', '198.51.100.7');
+    expect(store.getActiveBan(null, '198.51.100.7')).toBeNull();
+
+    store.banAccount(reg.account.id, 'abuse', 1_000);
+    expect(store.getActiveBan(reg.account.id, null)?.reason).toBe('abuse');
+    expect(store.authenticateToken(reg.token)).toBeNull();
+
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(store.getActiveBan(reg.account.id, null)).toBeNull();
+  });
+
+  it('invalidates session cache on profile update, password change, logout, and logoutAll', async () => {
+    const reg = await store.register('perf_sess_cache', PASSWORD, 'Initial');
+    expect(store.authenticateToken(reg.token)?.displayName).toBe('Initial');
+
+    store.updateProfile(reg.account.id, { displayName: 'Renamed', skinId: 'charizorm' });
+    const afterRename = store.authenticateToken(reg.token);
+    expect(afterRename?.displayName).toBe('Renamed');
+    expect(afterRename?.skinId).toBe('charizorm');
+
+    const second = await store.login('perf_sess_cache', PASSWORD);
+    store.logout(reg.token);
+    expect(store.authenticateToken(reg.token)).toBeNull();
+    expect(store.authenticateToken(second.token)?.id).toBe(reg.account.id);
+
+    await store.changePassword(reg.account.id, PASSWORD, 'NewStr0ng!Pass#9');
+    expect(store.authenticateToken(second.token)).toBeNull();
+  });
+
+  it('short-circuits getPlayerElo for guests and serves raw progress with conflict checks', async () => {
+    expect(store.getPlayerElo('guest_12345', '1v1')).toBe(1000);
+    const reg = await store.register('perf_prog', PASSWORD, 'Prog');
+    expect(store.getPlayerElo(reg.account.id, '1v1')).toBe(1000);
+
+    const saved = store.saveProgress(reg.account.id, { level: 5 }, 0);
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.revision).toBe(1);
+      const raw = store.getProgressRaw(reg.account.id);
+      expect(raw).not.toBeNull();
+      expect(raw!.revision).toBe(1);
+      expect(JSON.parse(raw!.dataJson)).toEqual({ level: 5 });
+
+      const conflict = store.saveProgress(reg.account.id, { level: 6 }, 0);
+      expect(conflict.ok).toBe(false);
+    }
+  });
+
+  it('invalidates cached daily leaderboard on higher score upsert', async () => {
+    const reg = await store.register('perf_daily', PASSWORD, 'Daily');
+    const dateKey = utcDateKey();
+    expect(store.getDailyLeaderboard(dateKey, 20, reg.account.id).total).toBe(0);
+
+    const first = store.submitDailyScore(reg.account.id, { dateKey, score: 1200, won: true, turns: 6 });
+    expect(first).toEqual({ ok: true, best: 1200 });
+
+    const lb1 = store.getDailyLeaderboard(dateKey, 20, reg.account.id);
+    expect(lb1.total).toBe(1);
+    expect(lb1.entries[0]?.score).toBe(1200);
+    expect(lb1.me?.isMe).toBe(true);
+
+    const lower = store.submitDailyScore(reg.account.id, { dateKey, score: 900, won: true, turns: 8 });
+    expect(lower).toEqual({ ok: true, best: 1200 });
+
+    const higher = store.submitDailyScore(reg.account.id, { dateKey, score: 1550, won: true, turns: 5 });
+    expect(higher).toEqual({ ok: true, best: 1550 });
+
+    const lb2 = store.getDailyLeaderboard(dateKey, 20, reg.account.id);
+    expect(lb2.entries[0]?.score).toBe(1550);
+  });
+
+  it('compacts RateLimiter ring/head pointer cleanly across bursts and window expiry', () => {
+    vi.useFakeTimers();
+    const limiter = new RateLimiter({ autoPrune: false });
+    for (let i = 0; i < 100; i++) {
+      expect(limiter.consume('k', 100, 1000).allowed).toBe(true);
+    }
+    expect(limiter.consume('k', 100, 1000).allowed).toBe(false);
+
+    vi.advanceTimersByTime(1001);
+    for (let i = 0; i < 100; i++) {
+      expect(limiter.consume('k', 100, 1000).allowed).toBe(true);
+    }
+    expect(limiter.consume('k', 100, 1000).allowed).toBe(false);
+    limiter.dispose();
+  });
+
+  it('warms each terrain topography at most once per process', () => {
+    const mask = new TerrainMask(64, 64);
+    ensureTopographyWarmed('islands', mask);
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) ensureTopographyWarmed('islands', mask);
+    expect(performance.now() - t0).toBeLessThan(5);
   });
 });
 

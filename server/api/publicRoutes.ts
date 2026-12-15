@@ -20,6 +20,7 @@ import {
   extractBearerToken,
   resolveAnyAuthenticatedPlayerId,
   sendCompressedJson,
+  sendCachedCompressedJson,
   getCachedLeaderboard,
 } from './apiHelpers';
 import { serverMetrics } from '../serverMetrics';
@@ -93,6 +94,21 @@ export function mountPublicRoutes(app: Application): void {
       queue4v4: queues.queue4v4,
     };
 
+    if (!authedId) {
+      const etagHint = `hub-${mode}-${stats.activeRooms}-${stats.onlinePlayers}-${queues.queue1v1}-${queues.queue4v4}-${roomRegistry.publicRoomsVersion}-${accountStore.leaderboardVersion}`;
+      sendCachedCompressedJson(req, res, `hub:${mode}`, etagHint, (): HubSummaryResponse => ({
+        health,
+        publicRooms: roomRegistry.listPublicRooms(),
+        leaderboard: getCachedLeaderboard(mode, 50),
+        leaderboardMode: mode,
+        account: null,
+        recentMatches: [],
+        friendsOverview: null,
+        activeMatch: null,
+      }));
+      return;
+    }
+
     const payload: HubSummaryResponse = {
       health,
       publicRooms: roomRegistry.listPublicRooms(),
@@ -107,9 +123,9 @@ export function mountPublicRoutes(app: Application): void {
             presenceRegistry.getInvites(acc.id),
           )
         : null,
-      activeMatch: authedId ? presenceRegistry.getActiveMatch(authedId) : null,
+      activeMatch: presenceRegistry.getActiveMatch(authedId),
     };
-    sendCompressedJson(req, res, payload, !authedId, Boolean(authedId));
+    sendCompressedJson(req, res, payload, false, true);
   });
 
   app.get('/api/rooms', (req, res) => {
@@ -117,7 +133,10 @@ export function mountPublicRoutes(app: Application): void {
       res.status(429).json({ error: 'Demasiadas consultas de salas.' });
       return;
     }
-    sendCompressedJson(req, res, { rooms: roomRegistry.listPublicRooms() }, true);
+    const etagHint = `rooms-${roomRegistry.publicRoomsVersion}`;
+    sendCachedCompressedJson(req, res, 'rooms', etagHint, () => ({
+      rooms: roomRegistry.listPublicRooms(),
+    }));
   });
 
   app.get('/api/rooms/by-code/:code', (req, res) => {
@@ -172,12 +191,6 @@ export function mountPublicRoutes(app: Application): void {
 
   app.post('/api/guest/session', (req, res) => {
     const ip = getClientIp(req);
-    const ban = accountStore.getActiveBan(null, ip);
-    if (ban) {
-      securityLogger.log('AUTH_BANNED_BLOCKED', 'high', { route: 'guest_session' }, { ip });
-      res.status(403).json({ error: 'Acceso denegado.' });
-      return;
-    }
     const rl = rateLimiter.consume(`guest:ip:${ip}`, 30, 60 * 60_000);
     if (!rl.allowed) {
       res.status(429).json({

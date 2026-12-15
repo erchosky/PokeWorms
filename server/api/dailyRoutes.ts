@@ -2,7 +2,7 @@ import { Application } from 'express';
 import { rateLimiter } from '../security/RateLimiter';
 import { accountStore } from '../storage/AccountStore';
 import { isAcceptedDailyKey, utcDateKey } from '../storage/account/daily';
-import { extractBearerToken, getClientIp } from './apiHelpers';
+import { extractBearerToken, getClientIp, sendCachedCompressedJson, sendCompressedJson } from './apiHelpers';
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -20,8 +20,14 @@ export function mountDailyRoutes(app: Application): void {
     const raw = typeof req.query.date === 'string' ? req.query.date : utcDateKey();
     const dateKey = DATE_KEY.test(raw) ? raw : utcDateKey();
     const acc = accountStore.authenticateToken(extractBearerToken(req));
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(accountStore.getDailyLeaderboard(dateKey, 20, acc?.id));
+    if (!acc) {
+      const etagHint = `daily-${dateKey}-${accountStore.dailyLeaderboardVersion}`;
+      sendCachedCompressedJson(req, res, `daily:${dateKey}`, etagHint, () =>
+        accountStore.getDailyLeaderboard(dateKey, 20),
+      );
+      return;
+    }
+    sendCompressedJson(req, res, accountStore.getDailyLeaderboard(dateKey, 20, acc.id), false, true);
   });
 
   app.post('/api/daily/score', (req, res) => {

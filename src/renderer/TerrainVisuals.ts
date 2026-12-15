@@ -866,9 +866,37 @@ export class TerrainVisuals {
   }
 }
 
+const MAX_THUMB_CACHE = 48;
+const mapThumbCache = new Map<string, HTMLCanvasElement>();
+let thumbScratchCanvas: HTMLCanvasElement | null = null;
+let thumbScratchCtx: CanvasRenderingContext2D | null = null;
+let thumbScratchImg: ImageData | null = null;
+
+function getCachedMapThumb(key: string): HTMLCanvasElement | undefined {
+  const hit = mapThumbCache.get(key);
+  if (!hit) return undefined;
+  mapThumbCache.delete(key);
+  mapThumbCache.set(key, hit);
+  return hit;
+}
+
+function putCachedMapThumb(key: string, snap: HTMLCanvasElement): void {
+  mapThumbCache.delete(key);
+  mapThumbCache.set(key, snap);
+  if (mapThumbCache.size > MAX_THUMB_CACHE) {
+    const oldestKey = mapThumbCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = mapThumbCache.get(oldestKey);
+      if (oldest) oldest.width = 0;
+      mapThumbCache.delete(oldestKey);
+    }
+  }
+}
+
 /**
  * Renders a fast, seed-accurate miniature preview of any map directly onto a small Canvas
  * using a scaled-down TerrainMask(w, h) (~26 KB instead of 2.6 MB!) with all biome materials.
+ * Avoids GPU-to-CPU getImageData readbacks and caches rendered thumbnails in an LRU map.
  */
 export function renderMapThumbnail(
   canvas: HTMLCanvasElement,
@@ -881,6 +909,23 @@ export function renderMapThumbnail(
 
   const w = canvas.width;
   const h = canvas.height;
+  if (w <= 0 || h <= 0) return;
+
+  const panorama = assetLoader.getBiomeBackgroundLayer(biomeId, 'sky');
+  const pack = assetLoader.getBiomeTextures(biomeId);
+  const texMask =
+    (panorama ? 1 : 0) |
+    (pack.soil ? 2 : 0) |
+    (pack.rock ? 4 : 0) |
+    (pack.soft ? 8 : 0) |
+    (pack.hard ? 16 : 0);
+  const cacheKey = `${biomeId}|${topography}|${seed}|${w}x${h}|${texMask}`;
+  const cached = getCachedMapThumb(cacheKey);
+  if (cached) {
+    ctx.drawImage(cached, 0, 0);
+    return;
+  }
+
   const biome = getBiomeById(biomeId);
   const p = buildPalette(biomeId);
 
@@ -890,94 +935,119 @@ export function renderMapThumbnail(
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, w, h);
 
-  const panorama = assetLoader.getBiomeBackgroundLayer(biomeId, 'sky');
   if (panorama) ctx.drawImage(panorama, 0, 0, w, h);
 
   const mask = new TerrainMask(w, h);
   TerrainGenerator.generate(mask, biomeId, topography, seed ^ 0xa5a5a5a5);
 
-  const pack = assetLoader.getBiomeTextures(biomeId);
-  const img = ctx.getImageData(0, 0, w, h);
-  const out = img.data;
+  if (typeof document !== 'undefined') {
+    if (!thumbScratchCanvas) {
+      thumbScratchCanvas = document.createElement('canvas');
+      thumbScratchCtx = thumbScratchCanvas.getContext('2d');
+    }
+    if (thumbScratchCanvas && thumbScratchCtx) {
+      if (thumbScratchCanvas.width !== w || thumbScratchCanvas.height !== h) {
+        thumbScratchCanvas.width = w;
+        thumbScratchCanvas.height = h;
+        thumbScratchImg = thumbScratchCtx.createImageData(w, h);
+      } else if (!thumbScratchImg) {
+        thumbScratchImg = thumbScratchCtx.createImageData(w, h);
+      }
+      const out = thumbScratchImg.data;
+      out.fill(0);
 
-  for (let py = 0; py < h; py++) {
-    const rowOff = py * w;
-    const rowAbove = Math.max(0, py - 2) * w;
-    for (let px = 0; px < w; px++) {
-      const mat = mask.data[rowOff + px];
-      if (mat === TERRAIN_AIR) continue;
-      const idx = (rowOff + px) << 2;
-      const sx = (px * 4) & 255;
-      const sy = (py * 4) & 255;
-      if (mat === TERRAIN_ROCK) {
-        const t = pack.rock;
-        if (t) {
-          const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
-          out[idx] = t.data[ti];
-          out[idx + 1] = t.data[ti + 1];
-          out[idx + 2] = t.data[ti + 2];
-        } else {
-          out[idx] = p.rockR;
-          out[idx + 1] = p.rockG;
-          out[idx + 2] = p.rockB;
-        }
-      } else if (mat === TERRAIN_HARD) {
-        const t = pack.hard;
-        if (t) {
-          const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
-          out[idx] = t.data[ti];
-          out[idx + 1] = t.data[ti + 1];
-          out[idx + 2] = t.data[ti + 2];
-        } else {
-          out[idx] = p.hardR;
-          out[idx + 1] = p.hardG;
-          out[idx + 2] = p.hardB;
-        }
-      } else if (mat === TERRAIN_WOOD) {
-        out[idx] = 160;
-        out[idx + 1] = 100;
-        out[idx + 2] = 48;
-      } else if (mat === TERRAIN_ICE) {
-        out[idx] = 147;
-        out[idx + 1] = 225;
-        out[idx + 2] = 252;
-      } else if (mat === TERRAIN_SOFT) {
-        const t = pack.soft;
-        if (t) {
-          const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
-          out[idx] = t.data[ti];
-          out[idx + 1] = t.data[ti + 1];
-          out[idx + 2] = t.data[ti + 2];
-        } else {
-          out[idx] = p.softR;
-          out[idx + 1] = p.softG;
-          out[idx + 2] = p.softB;
-        }
-      } else if (mask.data[rowAbove + px] === TERRAIN_AIR) {
-        out[idx] = p.crustR;
-        out[idx + 1] = p.crustG;
-        out[idx + 2] = p.crustB;
-      } else {
-        const t = pack.soil;
-        if (t) {
-          const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
-          out[idx] = t.data[ti];
-          out[idx + 1] = t.data[ti + 1];
-          out[idx + 2] = t.data[ti + 2];
-        } else {
-          out[idx] = p.soilR;
-          out[idx + 1] = p.soilG;
-          out[idx + 2] = p.soilB;
+      for (let py = 0; py < h; py++) {
+        const rowOff = py * w;
+        const rowAbove = Math.max(0, py - 2) * w;
+        for (let px = 0; px < w; px++) {
+          const mat = mask.data[rowOff + px];
+          if (mat === TERRAIN_AIR) continue;
+          const idx = (rowOff + px) << 2;
+          const sx = (px * 4) & 255;
+          const sy = (py * 4) & 255;
+          if (mat === TERRAIN_ROCK) {
+            const t = pack.rock;
+            if (t) {
+              const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
+              out[idx] = t.data[ti];
+              out[idx + 1] = t.data[ti + 1];
+              out[idx + 2] = t.data[ti + 2];
+            } else {
+              out[idx] = p.rockR;
+              out[idx + 1] = p.rockG;
+              out[idx + 2] = p.rockB;
+            }
+          } else if (mat === TERRAIN_HARD) {
+            const t = pack.hard;
+            if (t) {
+              const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
+              out[idx] = t.data[ti];
+              out[idx + 1] = t.data[ti + 1];
+              out[idx + 2] = t.data[ti + 2];
+            } else {
+              out[idx] = p.hardR;
+              out[idx + 1] = p.hardG;
+              out[idx + 2] = p.hardB;
+            }
+          } else if (mat === TERRAIN_WOOD) {
+            out[idx] = 160;
+            out[idx + 1] = 100;
+            out[idx + 2] = 48;
+          } else if (mat === TERRAIN_ICE) {
+            out[idx] = 147;
+            out[idx + 1] = 225;
+            out[idx + 2] = 252;
+          } else if (mat === TERRAIN_SOFT) {
+            const t = pack.soft;
+            if (t) {
+              const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
+              out[idx] = t.data[ti];
+              out[idx + 1] = t.data[ti + 1];
+              out[idx + 2] = t.data[ti + 2];
+            } else {
+              out[idx] = p.softR;
+              out[idx + 1] = p.softG;
+              out[idx + 2] = p.softB;
+            }
+          } else if (mask.data[rowAbove + px] === TERRAIN_AIR) {
+            out[idx] = p.crustR;
+            out[idx + 1] = p.crustG;
+            out[idx + 2] = p.crustB;
+          } else {
+            const t = pack.soil;
+            if (t) {
+              const ti = ((sy & (t.height - 1)) * t.width + (sx & (t.width - 1))) << 2;
+              out[idx] = t.data[ti];
+              out[idx + 1] = t.data[ti + 1];
+              out[idx + 2] = t.data[ti + 2];
+            } else {
+              out[idx] = p.soilR;
+              out[idx + 1] = p.soilG;
+              out[idx + 2] = p.soilB;
+            }
+          }
+          out[idx + 3] = 255;
         }
       }
-      out[idx + 3] = 255;
+      thumbScratchCtx.putImageData(thumbScratchImg, 0, 0);
+      ctx.drawImage(thumbScratchCanvas, 0, 0);
     }
   }
-  ctx.putImageData(img, 0, 0);
 
   const waterY = Math.round((INITIAL_WATER_LEVEL / WORLD_HEIGHT) * h);
   ctx.fillStyle = biome.fluidColor;
   ctx.fillRect(0, waterY, w, h - waterY);
   ctx.fillStyle = biome.fluidSurface;
   ctx.fillRect(0, waterY, w, 2);
+
+  if (typeof document !== 'undefined') {
+    const snap = document.createElement('canvas');
+    snap.width = w;
+    snap.height = h;
+    const snapCtx = snap.getContext('2d', { alpha: false });
+    if (snapCtx) {
+      snapCtx.drawImage(canvas, 0, 0);
+      putCachedMapThumb(cacheKey, snap);
+    }
+  }
 }

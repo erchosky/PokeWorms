@@ -129,8 +129,8 @@ async function main() {
       const sample = tick * TICK_MS - now;
       if (s.bestOffset === null || sample > s.bestOffset) s.bestOffset = sample;
       s.lateness.push(s.bestOffset - sample);
-      // A stutter: consecutive 20 Hz packets (3 ticks apart) that arrive > 100 ms apart
-      if (s.lastTick > 0 && tick - s.lastTick === 3 && now - s.lastArrival > 100) s.stutters++;
+      // A stutter: consecutive 20 Hz (3 ticks) or 30 Hz combat (2 ticks) packets that arrive > 100 ms apart
+      if (s.lastTick > 0 && tick > s.lastTick && tick - s.lastTick <= 3 && now - s.lastArrival > 100) s.stutters++;
       s.lastArrival = now;
       s.lastTick = tick;
     });
@@ -206,7 +206,7 @@ async function main() {
   console.log(`          tick de sala p99 ${fmt(tickP99, 2)} ms · máx ${fmt(tickMax, 1)} ms`);
   console.log(`Clientes  ${packets} paquetes · retraso vs servidor p50 ${fmt(percentile(all, 50))} ms · p99 ${fmt(percentile(all, 99))} ms · máx ${fmt(all[all.length - 1] ?? 0)} ms`);
   console.log(`          tirones (>100 ms entre paquetes seguidos): ${stutters} (${fmt((stutters / Math.max(1, packets)) * 100, 3)}%)`);
-  console.log(`          bucle del proceso de pruebas p99 ${fmt(clientLoop.percentile(99) / 1e6 - 10)} ms (si es alto, el cuello es el generador de carga)`);
+  console.log(`          bucle del proceso de pruebas p99 ${fmt(Math.max(0, clientLoop.percentile(99) / 1e6 - 10))} ms (si es alto, el cuello es el generador de carga)`);
 
   await Promise.allSettled(rooms.map((r) => r.leave(true)));
   server.kill('SIGKILL');

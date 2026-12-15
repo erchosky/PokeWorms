@@ -19,13 +19,25 @@ export interface StoredProgress {
   updatedAt: number;
 }
 
-export function getProgress(store: AccountStore, userId: string): StoredProgress | null {
+export interface StoredProgressRaw {
+  dataJson: string;
+  revision: number;
+  updatedAt: number;
+}
+
+export function getProgressRaw(store: AccountStore, userId: string): StoredProgressRaw | null {
   const row = store
     .stmt('SELECT data, revision, updated_at FROM account_progress WHERE user_id = ?')
     .get(userId) as { data: string; revision: number; updated_at: number } | undefined;
   if (!row) return null;
+  return { dataJson: row.data, revision: row.revision, updatedAt: row.updated_at };
+}
+
+export function getProgress(store: AccountStore, userId: string): StoredProgress | null {
+  const row = getProgressRaw(store, userId);
+  if (!row) return null;
   try {
-    return { data: JSON.parse(row.data), revision: row.revision, updatedAt: row.updated_at };
+    return { data: JSON.parse(row.dataJson), revision: row.revision, updatedAt: row.updatedAt };
   } catch {
     return null;
   }
@@ -51,9 +63,13 @@ export function saveProgress(
   const json = JSON.stringify(data);
   if (json.length > MAX_PROGRESS_BYTES) return { ok: false, reason: 'too_large' };
   return store.transaction(() => {
-    const current = getProgress(store, userId);
-    const currentRevision = current?.revision ?? 0;
+    // Happy path reads ONLY the integer revision (avoids reading & JSON.parsing up to 200 KB!)
+    const revRow = store
+      .stmt('SELECT revision FROM account_progress WHERE user_id = ?')
+      .get(userId) as { revision: number } | undefined;
+    const currentRevision = revRow?.revision ?? 0;
     if (baseRevision !== currentRevision) {
+      const current = getProgress(store, userId);
       return current
         ? { ok: false as const, reason: 'conflict' as const, current }
         : { ok: false as const, reason: 'conflict' as const, current: { data: {}, revision: 0, updatedAt: 0 } };
