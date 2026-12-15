@@ -18,7 +18,14 @@ import { connectionGuard } from '../security/ConnectionGuard';
 import { isReservedDisplayName, resolveRoomAuth, RoomMessageGuard } from '../security/roomSecurity';
 import { sanitizeChatMessage } from '../security/textSanitizer';
 import { accountStore } from '../storage/AccountStore';
-import { sanitizePlayerName as sanitizeName, sanitizeSkinId } from './match/roomShared';
+import {
+  describeRoomError,
+  kickSession,
+  rootCauseOf,
+  sanitizePlayerName as sanitizeName,
+  sanitizeSkinId,
+  type RoomJoinAuth,
+} from './match/roomShared';
 
 interface PartyCreateOptions {
   mode?: OnlineGameMode;
@@ -324,9 +331,7 @@ export class PartyRoom extends Room {
   private kickPlayerById(playerId: string, reason: string): void {
     for (const [sid, m] of this.members.entries()) {
       if (m.playerId === playerId) {
-        const c = this.clients.find((cl) => cl.sessionId === sid);
-        c?.send('room_error', { message: reason });
-        c?.leave(4009, reason);
+        kickSession(this.clients, sid, reason);
       }
     }
   }
@@ -334,16 +339,17 @@ export class PartyRoom extends Room {
   private kickClientsByIp(ip: string, reason: string): void {
     for (const [sid, cip] of this.sessionIp.entries()) {
       if (cip === ip) {
-        const c = this.clients.find((cl) => cl.sessionId === sid);
-        c?.send('room_error', { message: reason });
-        c?.leave(4009, reason);
+        kickSession(this.clients, sid, reason);
       }
     }
   }
 
   override onUncaughtException(err: Error, methodName: string): void {
     if (methodName === 'onAuth') return;
-    console.error(`[PartyRoom ${this.roomId}] Uncaught exception in ${methodName}:`, err.message);
+    console.error(
+      `[${new Date().toISOString()}] [PartyRoom ${this.roomId}] Uncaught exception in ${methodName}: ${describeRoomError(err)}`,
+    );
+    roomRegistry.recordRoomError(this.roomId, methodName, rootCauseOf(err));
     // Do NOT destroy the whole party for a single bad handler call unless critical lifecycle failure
     if (methodName === 'onCreate' || methodName === 'onDispose') {
       void this.disconnect();
@@ -354,15 +360,7 @@ export class PartyRoom extends Room {
     _client: Client,
     options: PartyJoinOptions = {},
     context?: AuthContext,
-  ): {
-    playerId: string;
-    isAccount: boolean;
-    guestToken?: string;
-    authenticatedName?: string;
-    authenticatedSkin?: PokemonSkinId;
-    elo: number;
-    ip: string;
-  } {
+  ): RoomJoinAuth {
     const safeOpts = options && typeof options === 'object' ? options : {};
     const normalizedOpts = {
       authToken:
@@ -410,15 +408,7 @@ export class PartyRoom extends Room {
   override onJoin(
     client: Client,
     options: PartyJoinOptions = {},
-    auth?: {
-      playerId: string;
-      isAccount: boolean;
-      guestToken?: string;
-      authenticatedName?: string;
-      authenticatedSkin?: PokemonSkinId;
-      elo: number;
-      ip: string;
-    },
+    auth?: RoomJoinAuth,
   ): void {
     const safeOpts = options && typeof options === 'object' ? options : {};
     if (this.queueState === 'searching') {
@@ -511,7 +501,7 @@ export class PartyRoom extends Room {
     }
 
     if (client.sessionId === this.leaderSessionId) {
-      const nextLeader = this.members.values().next().value as PartyMemberInfo | undefined;
+      const nextLeader = this.members.values().next().value;
       if (nextLeader) {
         nextLeader.isLeader = true;
         this.leaderSessionId = nextLeader.sessionId;

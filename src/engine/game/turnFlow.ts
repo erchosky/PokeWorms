@@ -198,7 +198,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
           const useConversation = (nearestEnemy || nearestAlly) && engine.dialogueRng.chance(0.46);
           if (useConversation) {
             const talkToAlly = Boolean(nearestAlly && (!nearestEnemy || engine.dialogueRng.chance(0.24)));
-            const partner = talkToAlly ? nearestAlly! : nearestEnemy!;
+            const partner = talkToAlly ? nearestAlly : nearestEnemy;
             const exchange = pickBanterConversation(
               worm.skinId,
               worm.type,

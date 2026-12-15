@@ -1,5 +1,4 @@
 import { AuthContext, Client, CloseCode } from '@colyseus/core';
-import { PokemonSkinId } from '../../../src/data/pokemonSkins';
 import { getRankTierForElo, LobbyPlayerInfo, OnlineTeamIndex, PROTOCOL_VERSION } from '../../../src/net/protocol';
 import { eloModeFor, onlineTeamId, roomModeLabel } from '../../../src/net/teams';
 import { presenceRegistry } from '../../presenceRegistry';
@@ -18,6 +17,7 @@ import { DISCONNECT_GRACE_MS } from './afkTracker';
 import * as customRoom from './customRoom';
 import * as lobbySys from './lobbyState';
 import * as matchSys from './matchLifecycle';
+import type { MatchJoinAuth, RoomJoinAuth } from './roomShared';
 
 /** Rejects a join: frees the connection slot taken for this IP and shows `message` to the player. */
 function refuse(ip: string, message: string): never {
@@ -30,16 +30,7 @@ export function onAuth(
   _client: Client,
   options: MatchRoomJoinOptions = {},
   context?: AuthContext,
-): {
-    playerId: string;
-    isAccount: boolean;
-    isSpectator: boolean;
-    guestToken?: string;
-    authenticatedName?: string;
-    authenticatedSkin?: PokemonSkinId;
-    elo: number;
-    ip: string;
-  } {
+): MatchJoinAuth {
   if (
     typeof options.protocolVersion === 'number' &&
     options.protocolVersion !== PROTOCOL_VERSION
@@ -148,16 +139,7 @@ export function onJoin(
   matchRoom: PokeMatchRoom,
   client: Client,
   options: MatchRoomJoinOptions = {},
-  auth?: {
-      playerId: string;
-      isAccount: boolean;
-      isSpectator?: boolean;
-      guestToken?: string;
-      authenticatedName?: string;
-      authenticatedSkin?: PokemonSkinId;
-      elo: number;
-      ip: string;
-    },
+  auth?: RoomJoinAuth & { isSpectator?: boolean },
 ): void {
   const playerId = auth?.playerId || `guest_${client.sessionId}`;
   const elo = auth?.elo ?? 1000;

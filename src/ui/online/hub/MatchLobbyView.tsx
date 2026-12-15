@@ -86,7 +86,7 @@ export const MatchLobbyView = memo(function MatchLobbyView() {
 
   const handleShare = async () => {
     if (!canNativeShare) {
-      copyText('link', inviteUrl, 'Enlace de invitación');
+      void copyText('link', inviteUrl, 'Enlace de invitación');
       return;
     }
     try {

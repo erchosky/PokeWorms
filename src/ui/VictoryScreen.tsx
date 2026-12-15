@@ -417,7 +417,7 @@ export function VictoryScreen({ summary, captionRef }: VictoryScreenProps) {
               </div>
             </div>
             {(() => {
-              const pts = summary.hpTimeline!;
+              const pts = summary.hpTimeline;
               const maxHp = Math.max(
                 100,
                 ...pts.flatMap((p) => Object.values(p.teamHps)),

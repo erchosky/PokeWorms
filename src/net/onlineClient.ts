@@ -48,6 +48,7 @@ import * as httpApi from './client/httpApi';
 import * as partyConn from './client/partyConnection';
 import * as matchConn from './client/matchConnection';
 import { PlayoutMode, SnapshotPlayoutBuffer } from './client/snapshotPlayout';
+import type { BalanceTelemetryReport } from './protocol';
 export type { OnlineMatchHandlers, OnlineLifecycleHandlers } from './client/clientCore';
 export { HttpStatusError, toWsEndpoint, toHttpEndpoint } from './client/clientCore';
 
@@ -558,23 +559,7 @@ export class OnlineClientManager {
     return httpApi.deleteAccount(this, password);
   }
 
-  reportBalanceTelemetry(
-    payload: {
-    weapons?: Record<string, { shots: number; totalDamage: number; kos: number }>;
-    skins?: Record<string, { picks: number; wins: number; kos: number }>;
-    /** What the player just did (registered accounts only) so the server owner can follow it. */
-    activity?: {
-      mode: string;
-      outcome: 'win' | 'loss' | 'draw';
-      turns: number;
-      damage: number;
-      kos: number;
-      biome?: string;
-      team: string[];
-      opponent?: string;
-    };
-  },
-  ): Promise<void> {
+  reportBalanceTelemetry(payload: BalanceTelemetryReport): Promise<void> {
     return httpApi.reportBalanceTelemetry(this, payload);
   }
 

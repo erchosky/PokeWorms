@@ -678,3 +678,43 @@ export interface HubSummaryResponse {
   friendsOverview: FriendsOverviewResponse | null;
   activeMatch: ActiveMatchInfo | null;
 }
+
+/** Weapon and creature counters a client reports after a match (`POST /api/telemetry/balance`). */
+export interface BalanceTelemetryReport {
+  weapons?: Record<string, { shots: number; totalDamage: number; kos: number }>;
+  skins?: Record<string, { picks: number; wins: number; kos: number }>;
+  /** What the player just did (registered accounts only) so the server owner can follow it. */
+  activity?: {
+    mode: string;
+    outcome: 'win' | 'loss' | 'draw';
+    turns: number;
+    damage: number;
+    kos: number;
+    biome?: string;
+    team: string[];
+    opponent?: string;
+  };
+}
+
+/** One registered account in the admin player list (no secrets). */
+export interface AdminAccountRow {
+  username: string;
+  displayName: string;
+  createdAt: number;
+  lastSeenAt: number;
+  matchesPlayed: number;
+  totalKos: number;
+  elo1v1: number;
+  elo4v4: number;
+  hasRecoveryCode: boolean;
+  offlineMatches: number;
+}
+
+/** One entry of the admin activity feed: offline reports and online matches. */
+export interface AdminActivityRow {
+  username: string;
+  displayName: string;
+  kind: string;
+  detail: Record<string, unknown>;
+  at: number;
+}

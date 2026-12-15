@@ -18,6 +18,7 @@ import {
 import { isTrustedAuthOrigin } from '../onlineStorage';
 import { HttpStatusError, toHttpEndpoint, saveGuest, persistAuthToken } from './clientCore';
 import type { OnlineClientManager } from '../onlineClient';
+import type { BalanceTelemetryReport } from '../protocol';
 
 export async function ensureGuestSessionIfNeeded(manager: OnlineClientManager): Promise<void> {
   if (manager.authToken || manager.guestSession) return;
@@ -326,21 +327,7 @@ export async function deleteAccount(manager: OnlineClientManager, password: stri
 
 export async function reportBalanceTelemetry(
   manager: OnlineClientManager,
-  payload: {
-    weapons?: Record<string, { shots: number; totalDamage: number; kos: number }>;
-    skins?: Record<string, { picks: number; wins: number; kos: number }>;
-    /** What the player just did (registered accounts only) so the server owner can follow it. */
-    activity?: {
-      mode: string;
-      outcome: 'win' | 'loss' | 'draw';
-      turns: number;
-      damage: number;
-      kos: number;
-      biome?: string;
-      team: string[];
-      opponent?: string;
-    };
-  },
+  payload: BalanceTelemetryReport,
 ): Promise<void> {
   try {
     await ensureGuestSessionIfNeeded(manager);

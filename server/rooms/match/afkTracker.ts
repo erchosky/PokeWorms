@@ -65,8 +65,8 @@ export class AfkTracker {
    * control phase run out without acting.
    */
   onPhaseChange(
-    prev: TurnPhase | string,
-    cur: TurnPhase | string,
+    prev: TurnPhase | null,
+    cur: TurnPhase,
     turn: number,
     activeOwner: { playerId?: string; botControlled: boolean } | null,
     isConnected: (playerId: string) => boolean,

@@ -1,3 +1,4 @@
+import type { Client } from '@colyseus/core';
 import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from '../../../src/data/biomes';
 import { HELD_ITEMS, HeldItemId } from '../../../src/data/heldItems';
 import { POKEMON_SKINS, PokemonSkinId } from '../../../src/data/pokemonSkins';
@@ -97,3 +98,40 @@ export function sanitizeMapSeed(raw: unknown): number {
 export function randomSeed(): number {
   return Math.floor(100000 + Math.random() * 899999);
 }
+
+/** What `onAuth` resolves for a party or match room and Colyseus hands to `onJoin`. */
+export interface RoomJoinAuth {
+  playerId: string;
+  isAccount: boolean;
+  guestToken?: string;
+  authenticatedName?: string;
+  authenticatedSkin?: PokemonSkinId;
+  elo: number;
+  ip: string;
+}
+
+/** Match rooms also admit spectators. */
+export interface MatchJoinAuth extends RoomJoinAuth {
+  isSpectator: boolean;
+}
+
+/** Shows `reason` to one connected session and closes it (4009: removed by the server). */
+export function kickSession(clients: readonly Client[], sessionId: string, reason: string): void {
+  const client = clients.find((c) => c.sessionId === sessionId);
+  client?.send('room_error', { message: reason });
+  client?.leave(4009, reason);
+}
+
+/** Colyseus wraps handler errors in its own exception classes: returns the original error. */
+export function rootCauseOf(err: Error): Error {
+  const cause = (err as Error & { cause?: unknown }).cause;
+  return cause instanceof Error ? cause : err;
+}
+
+/** Root-cause message plus the first stack frames, for logs (never raw client objects or tokens). */
+export function describeRoomError(err: Error): string {
+  const cause = rootCauseOf(err);
+  const stackHead = typeof cause.stack === 'string' ? cause.stack.split('\n').slice(0, 6).join(' | ') : '';
+  return `${cause.message} ${stackHead}`.trim();
+}
+

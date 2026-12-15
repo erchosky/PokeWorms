@@ -209,33 +209,7 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
   manager.lastMatchRoomId = room.roomId;
   startPingLoop(manager, room);
 
-  room.onMessage<{ playerId?: string; guestToken?: string }>('session_identity', (id) => {
-    if (id?.playerId && id?.guestToken && !manager.authToken) {
-      manager.guestSession = { playerId: id.playerId, guestToken: id.guestToken };
-      saveGuest(id.playerId, id.guestToken);
-    }
-  });
-
-  room.onMessage<{ t: number; probe?: number }>('pong', (d) => {
-    if (typeof d?.probe === 'number') {
-      try {
-        room.send('ping_ack', { probe: d.probe });
-      } catch {
-        // ignore
-      }
-    }
-    if (typeof d?.t === 'number') {
-      const rtt = Math.max(0, Math.min(999, Math.round(pingClock() - d.t)));
-      // Median of the last 3 probes: one late packet (Wi-Fi power save, a busy frame) no longer
-      // flips the indicator to red, while a real latency rise shows within two probes.
-      const recent = manager.recentPingSamples;
-      recent.push(rtt);
-      if (recent.length > 3) recent.shift();
-      const sorted = [...recent].sort((a, b) => a - b);
-      manager.myPingMs = sorted[Math.floor(sorted.length / 2)];
-      manager.lifecycle.onPingsUpdate?.(manager.lastPingsMap, manager.myPingMs);
-    }
-  });
+  bindSessionChannels(manager, room);
 
   room.onMessage<Record<string, number>>('pings_update', (pings) => {
     manager.lastPingsMap = pings ?? {};
@@ -356,6 +330,40 @@ export function bindMatchRoom(manager: OnlineClientManager, room: Room): void {
 /** Monotonic clock for RTT probes (Date.now() can jump with NTP / system clock changes). */
 function pingClock(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+/**
+ * Handlers every party and match room shares: the guest identity the server assigns, and the
+ * latency probe (echo the server's probe, then measure our own round trip).
+ */
+export function bindSessionChannels(manager: OnlineClientManager, room: Room): void {
+  room.onMessage<{ playerId?: string; guestToken?: string }>('session_identity', (id) => {
+    if (id?.playerId && id?.guestToken && !manager.authToken) {
+      manager.guestSession = { playerId: id.playerId, guestToken: id.guestToken };
+      saveGuest(id.playerId, id.guestToken);
+    }
+  });
+
+  room.onMessage<{ t: number; probe?: number }>('pong', (d) => {
+    if (typeof d?.probe === 'number') {
+      try {
+        room.send('ping_ack', { probe: d.probe });
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof d?.t === 'number') {
+      const rtt = Math.max(0, Math.min(999, Math.round(pingClock() - d.t)));
+      // Median of the last 3 probes: one late packet (Wi-Fi power save, a busy frame) no longer
+      // flips the indicator to red, while a real latency rise shows within two probes.
+      const recent = manager.recentPingSamples;
+      recent.push(rtt);
+      if (recent.length > 3) recent.shift();
+      const sorted = [...recent].sort((a, b) => a - b);
+      manager.myPingMs = sorted[Math.floor(sorted.length / 2)];
+      manager.lifecycle.onPingsUpdate?.(manager.lastPingsMap, manager.myPingMs);
+    }
+  });
 }
 
 export function startPingLoop(manager: OnlineClientManager, room: Room): void {

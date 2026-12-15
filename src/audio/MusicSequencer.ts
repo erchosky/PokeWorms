@@ -258,12 +258,10 @@ export class MusicSequencer {
       // ignore
     }
 
-    const playPromise = el.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        this.pendingAutoplayRetry = true;
-      });
-    }
+    // Old engines return undefined from play(); Promise.resolve covers both
+    Promise.resolve(el.play()).catch(() => {
+      this.pendingAutoplayRetry = true;
+    });
   }
 
   /**

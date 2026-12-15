@@ -7,7 +7,7 @@
 import { getSkinById } from '../../data/pokemonSkins';
 import { createInitialAmmo, WeaponId } from '../../data/weapons';
 import { CombatResolver } from '../CombatResolver';
-import { HudSnapshot, TeamState, TurnPhase, WormEntity } from '../types';
+import { HudSnapshot, TeamState, WormEntity } from '../types';
 import type { GameEngine } from '../GameEngine';
 
 export function getStableActiveTeamAmmo(
@@ -192,7 +192,7 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     : undefined;
 
   return {
-    phase: engine.turnMachine.phase as TurnPhase,
+    phase: engine.turnMachine.phase,
     turnCount: engine.turnMachine.turnCount,
     roundCount: engine.turnMachine.roundCount,
     activeTeamTurnNumber: Math.max(1, activeTeam?.turnsTaken ?? 1),

@@ -7,7 +7,6 @@ import {
   PartyQueueStatus,
   PartySnapshot,
 } from '../protocol';
-import { saveGuest } from './clientCore';
 import type { OnlineClientManager } from '../onlineClient';
 import * as httpApi from './httpApi';
 import * as matchConn from './matchConnection';
@@ -70,26 +69,7 @@ export function bindPartyRoom(manager: OnlineClientManager, room: Room): void {
   manager.partyRoom = room;
   matchConn.startPingLoop(manager, room);
 
-  room.onMessage<{ playerId?: string; guestToken?: string }>('session_identity', (id) => {
-    if (id?.playerId && id?.guestToken && !manager.authToken) {
-      manager.guestSession = { playerId: id.playerId, guestToken: id.guestToken };
-      saveGuest(id.playerId, id.guestToken);
-    }
-  });
-
-  room.onMessage<{ t: number; probe?: number }>('pong', (d) => {
-    if (typeof d?.probe === 'number') {
-      try {
-        room.send('ping_ack', { probe: d.probe });
-      } catch {
-        // ignore
-      }
-    }
-    if (typeof d?.t === 'number') {
-      manager.myPingMs = Math.max(0, Math.min(999, Math.round(Date.now() - d.t)));
-      manager.lifecycle.onPingsUpdate?.(manager.lastPingsMap, manager.myPingMs);
-    }
-  });
+  matchConn.bindSessionChannels(manager, room);
 
   room.onMessage<PartySnapshot>('party_state', (snap) => {
     manager.lifecycle.onPartyState?.(snap);

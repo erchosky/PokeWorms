@@ -59,7 +59,7 @@ function sanitizeRoster(raw: unknown): StoryRosterMember[] {
     if (typeof r.skinId !== 'string' || !SKIN_IDS.has(r.skinId)) continue;
     const hpFrac = typeof r.hpFrac === 'number' && Number.isFinite(r.hpFrac) ? Math.max(0, Math.min(1, r.hpFrac)) : 1;
     out.push({
-      skinId: r.skinId as PokemonSkinId,
+      skinId: r.skinId,
       name: typeof r.name === 'string' && r.name ? r.name.slice(0, 24) : r.skinId,
       hpFrac,
       wounded: Boolean(r.wounded),
