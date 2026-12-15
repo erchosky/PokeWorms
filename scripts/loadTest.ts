@@ -3,6 +3,7 @@
  *
  *   npm run loadtest                       # 100 players, 4 per room, 90 s
  *   npm run loadtest -- --players 200 --per-room 5 --worms 5 --seconds 120
+ *   npm run loadtest -- --profile          # also writes a CPU profile of the server process
  *
  * The server runs in a child process (its own event loop, like production) on a throwaway data dir.
  * Every room is a custom match (one solo team per player + a CPU team placed by the host). Idle players are taken over
@@ -35,6 +36,9 @@ const PORT = arg('port', 2799);
 const BASE = `http://127.0.0.1:${PORT}`;
 const TICK_MS = 1000 / 60;
 
+const PROFILE = process.argv.includes('--profile');
+const PROFILE_DIR = path.join(process.cwd(), 'artifacts', 'server-profiles');
+
 const secret = crypto.randomBytes(32).toString('hex');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pokeworms-load-'));
 
@@ -46,7 +50,8 @@ function percentile(sorted: number[], p: number): number {
 const fmt = (n: number | undefined, d = 1) => (n === undefined ? '-' : n.toFixed(d));
 
 async function startServer(): Promise<ChildProcess> {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+  const profileArgs = PROFILE ? ['--cpu-prof', `--cpu-prof-dir=${PROFILE_DIR}`] : [];
+  const child = spawn(process.execPath, [...profileArgs, '--import', 'tsx', 'server/index.ts'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -58,6 +63,8 @@ async function startServer(): Promise<ChildProcess> {
       // Every simulated player shares 127.0.0.1: lift the per-IP abuse limits for this run only
       MAX_CONNS_PER_IP: '100000',
       MAX_ROOMS_PER_CREATOR: '100000',
+      // --profile: SIGINT must end the process at once (the profile is written on exit)
+      ...(PROFILE ? { SHUTDOWN_DRAIN_MAX_MS: '0' } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -209,6 +216,12 @@ async function main() {
   console.log(`          bucle del proceso de pruebas p99 ${fmt(Math.max(0, clientLoop.percentile(99) / 1e6 - 10))} ms (si es alto, el cuello es el generador de carga)`);
 
   await Promise.allSettled(rooms.map((r) => r.leave(true)));
+  if (PROFILE) {
+    const exited = new Promise<void>((resolve) => server.once('exit', () => resolve()));
+    server.kill('SIGINT');
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 15_000))]);
+    console.log(`Perfil de CPU del servidor en ${PROFILE_DIR}`);
+  }
   server.kill('SIGKILL');
   fs.rmSync(dataDir, { recursive: true, force: true });
   process.exit(0);

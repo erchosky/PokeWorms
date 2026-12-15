@@ -520,3 +520,23 @@ Chrome 156 (panel integrado), WebGPU sobre Metal en Apple M5, 1280×720 a DPR 2 
 - Pruebas: 776 en 72 archivos (3 nuevas de resincronización online, 1 de rótulos en el borde), lint, build, typecheck:server y build:server superados.
 
 Sin verificar: GPU distinta del M5, móvil físico, build de producción en el navegador y una resincronización online real con servidor (cubierta por prueba unitaria).
+
+## Servidor: tráfico de red y medición
+
+Apple M5, Node 22, proceso servidor real (`npm run loadtest`) y banco sin red (`npm run bench:server`, 40 salas de CPU, 5 equipos × 5 gusanos, codificación msgpack igual que Colyseus).
+
+| Medida | Antes | Después |
+|---|---:|---:|
+| Bytes por paquete (banco, 60 s) | 753 | 276 |
+| Tráfico total de 40 salas (banco) | 2.863 KiB/s | 717 KiB/s |
+| Paquetes enviados (banco, 60 s) | 46.706 | 31.987 |
+| Paquetes recibidos por los clientes (carga real, 200 jugadores, 60 s) | 125.835 | 70.915 |
+| Bocadillos por paquete (partida de 4 equipos) | 297 B | 10 B |
+
+- Carga real, 200 jugadores en 40 partidas: 0 tirones antes y después, tick p99 0,27–0,52 ms, RAM ~320 MB. La CPU varió entre 10 y 17 % de un núcleo de una ejecución a otra con el mismo código (había otra sesión usando la máquina), así que no se atribuye cambio de CPU.
+- Perfil del servidor real: la simulación es ~54 % del tiempo ocupado; red (Colyseus, ws, msgpack, writev) ~8 %. Memoria: ~3,2 MB por sala, estable durante la partida (2,6 MB del mapa).
+- Huella determinista: en los 6 escenarios solo cambian `net` (formato de red) y `mirror` (copia del cliente); estado, HUD, eventos, cráteres, guardado y final idénticos. Nueva prueba que compara la copia del cliente con el servidor en cada paquete durante 90 s (proyectiles con sus datos de lanzamiento, bocadillos con su texto, vida ±0,15 s y posición sobre su gusano).
+- Navegador: partida online real contra bots con el servidor local. El emote llega, su vida baja en el cliente entre paquetes y sigue al gusano; los proyectiles llegan completos en todos los paquetes (0 sin datos); 3 turnos sin errores de consola ni del servidor.
+- 781 pruebas, lint, build, typecheck:server y build:server superados.
+
+Sin verificar: Internet real, dos humanos a la vez y clientes de una versión anterior conectados a este servidor (el servidor drena partidas antes de reiniciar y el cliente se recarga).

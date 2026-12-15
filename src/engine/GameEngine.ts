@@ -808,6 +808,7 @@ export class GameEngine {
       for (const worm of this.worms) {
         if (worm.alive) wormSys.advanceHealthFeedback(worm, clampedRealDt);
       }
+      netIn.advanceRemoteSpeechBubbles(this, clampedRealDt);
       netIn.predictLocalControls(this, clampedRealDt);
       this.updateCameraFocus(clampedRealDt);
       return;

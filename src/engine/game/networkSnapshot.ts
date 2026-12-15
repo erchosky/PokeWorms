@@ -5,7 +5,7 @@
  * the state and thin public delegators. See src/engine/GameEngine.ts.
  */
 import { WeaponId } from '../../data/weapons';
-import { encodeAmmo, q1, q3 } from './netCodec';
+import { encodeAmmo, PROJECTILE_LAUNCH_KEYS, q1, q3 } from './netCodec';
 import type {
   CompactTeamDelta,
   CompactWormDelta,
@@ -14,6 +14,7 @@ import type {
   SerializedWorm,
 } from '../../net/protocol';
 import type { GameEngine } from '../GameEngine';
+import type { ProjectileEntity, SpeechBubbleEntity } from '../types';
 
 // ==================== NETWORK SYNC (AUTHORITATIVE SERVER <-> CLIENT) ====================
 export function getNetworkSnapshot(
@@ -85,6 +86,7 @@ export function getNetworkSnapshot(
       wormIds: [...t.wormIds],
     })),
     worms: serializedWorms,
+    // Also the local save format (matchState): keeps every simulation field.
     projectiles: engine.projectiles.map((p) => ({
       ...p,
       x: q1(p.x),
@@ -517,16 +519,15 @@ export function getNetworkDeltaSnapshot(
     }
   }
   if (projDirty) {
-    delta.pr = engine.projectiles.map((p) => ({
-      ...p,
-      x: q1(p.x),
-      y: q1(p.y),
-      vx: Math.round(p.vx),
-      vy: Math.round(p.vy),
-      rotation: q3(p.rotation),
-      fuse: q1(p.fuse),
-    }));
-    prev.projectiles = delta.pr;
+    const sent = prev.projectiles;
+    const full = engine.projectiles.map(quantizeProjectile);
+    delta.pr = full.map((p, i) => {
+      // Only what moves in flight; the launch data goes out once per projectile (and on
+      // keyframes, so a client that missed that frame heals within a second).
+      const before = sent[i]?.id === p.id ? sent[i] : sent.find((b) => b.id === p.id);
+      return keyframe || !before || !sameLaunchData(before, p) ? p : compactProjectile(p);
+    });
+    prev.projectiles = full;
     changed = true;
   }
 
@@ -562,30 +563,20 @@ export function getNetworkDeltaSnapshot(
     changed = true;
   }
 
-  // Speech bubbles (send only when actually added, moved, updated, or removed!)
+  // Speech bubbles: only when one is added or removed. Clients count down their life and keep
+  // them on their worm locally (advanceRemoteSpeechBubbles); resending every bubble's full text
+  // because its life ticked down was half of all the bytes a match sent.
   let bubblesDirty = engine.speechBubbles.length !== prev.speechBubbles.length;
   if (!bubblesDirty) {
     for (let i = 0; i < engine.speechBubbles.length; i++) {
-      const b = engine.speechBubbles[i];
-      const pb = prev.speechBubbles[i];
-      if (
-        b.id !== pb.id ||
-        q1(b.x) !== pb.x ||
-        q1(b.y) !== pb.y ||
-        q1(b.life) !== pb.life
-      ) {
+      if (engine.speechBubbles[i].id !== prev.speechBubbles[i].id) {
         bubblesDirty = true;
         break;
       }
     }
   }
   if (bubblesDirty) {
-    delta.sb = engine.speechBubbles.map((b) => ({
-      ...b,
-      x: q1(b.x),
-      y: q1(b.y),
-      life: q1(b.life),
-    }));
+    delta.sb = engine.speechBubbles.map(quantizeBubble);
     prev.speechBubbles = delta.sb;
     changed = true;
   }
@@ -652,6 +643,51 @@ export function getNetworkDeltaSnapshot(
 }
 
 /** Signature move state packed for the wire (1 used, 2 armed, 4 Baluarte guard). */
+/** Simulation-only bookkeeping the client never reads: not worth a float64 each on the wire. */
+const PROJECTILE_SIM_ONLY_KEYS = ['prevX', 'prevY', 'age', 'trailTimer'] as const;
+
+/** Delta wire form of a projectile (the full snapshot keeps every field for local saves). */
+function quantizeProjectile(p: ProjectileEntity): ProjectileEntity {
+  const out: ProjectileEntity = {
+    ...p,
+    x: q1(p.x),
+    y: q1(p.y),
+    vx: Math.round(p.vx),
+    vy: Math.round(p.vy),
+    rotation: q3(p.rotation),
+    fuse: q1(p.fuse),
+  };
+  for (const key of PROJECTILE_SIM_ONLY_KEYS) delete out[key];
+  if (out.originX !== undefined) out.originX = q1(out.originX);
+  if (out.originY !== undefined) out.originY = q1(out.originY);
+  return out;
+}
+
+function sameLaunchData(a: ProjectileEntity, b: ProjectileEntity): boolean {
+  for (const key of PROJECTILE_LAUNCH_KEYS) {
+    if (key === 'statusEffect') {
+      if (a.statusEffect?.type !== b.statusEffect?.type || a.statusEffect?.chance !== b.statusEffect?.chance) return false;
+    } else if (a[key] !== b[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function compactProjectile(p: ProjectileEntity): ProjectileEntity {
+  const out = { ...p } as Partial<ProjectileEntity>;
+  for (const key of PROJECTILE_LAUNCH_KEYS) delete out[key];
+  return out as ProjectileEntity;
+}
+
+/** Delta wire form of a bubble: interpolation origins are rebuilt by the client. */
+function quantizeBubble(b: SpeechBubbleEntity): SpeechBubbleEntity {
+  const out: SpeechBubbleEntity = { ...b, x: q1(b.x), y: q1(b.y), life: q1(b.life), maxLife: q1(b.maxLife) };
+  delete out.prevX;
+  delete out.prevY;
+  return out;
+}
+
 export function signatureBits(w: { signatureUsed?: boolean; signatureArmed?: boolean; signatureGuard?: boolean }): number {
   return (w.signatureUsed ? 1 : 0) | (w.signatureArmed ? 2 : 0) | (w.signatureGuard ? 4 : 0);
 }

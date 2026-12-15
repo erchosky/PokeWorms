@@ -255,3 +255,18 @@ Decisiones:
 - `?gputime` (solo desarrollo) activa las marcas de tiempo de GPU del compositor.
 
 Resultados en [final-evidence.md](final-evidence.md#rendimiento-y-fallos-del-compositor-ultra).
+
+## Servidor: tráfico de red y medición · 16 de diciembre
+
+Petición: mejorar rendimiento y calidad del servidor. Skill leída: threejs-debug-profiler (debug-playbook). Alcance: deltas de estado (`src/engine/game/network*`), avance del cliente online y herramientas de medida. La simulación local no cambia.
+
+Decisiones:
+
+- Medir primero. Con 200 jugadores en 40 partidas el servidor ya iba holgado (CPU ~10 % de un núcleo, tick p99 0,27 ms, 0 tirones, ~3,2 MB por sala). El coste dominante no era la CPU sino el tráfico.
+- Los bocadillos eran la mitad de los bytes: su vida bajaba cada tick, así que la lista entera con sus textos se reenviaba en cada paquete. Ahora solo viajan cuando aparece o se va uno; el cliente cuenta su vida y los mantiene sobre su gusano.
+- Los proyectiles repetían en cada paquete los datos fijos de lanzamiento (arma, dueño, daño, radio…). Ahora van una vez por proyectil y en los fotogramas clave; el cliente los copia por id. Fuera también los campos que solo usa la simulación (prevX/prevY, age, trailTimer).
+- La instantánea completa no cambia: también es el formato de las partidas guardadas.
+- Herramientas: `npm run bench:server` (banco sin red, determinista) y `npm run loadtest -- --profile` (perfil de CPU del proceso servidor real).
+- Revisado y descartado: optimizar el cálculo de deltas (30 % de una simulación que ya cuesta ~3,5 % de un núcleo) y el planificador de ticks (ya es uno compartido).
+
+Resultados en [final-evidence.md](final-evidence.md#servidor-tráfico-de-red-y-medición).

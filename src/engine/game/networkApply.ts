@@ -15,7 +15,7 @@ import {
   TeamState,
   WormEntity,
 } from '../types';
-import { decodeAmmoInPlace } from './netCodec';
+import { decodeAmmoInPlace, PROJECTILE_LAUNCH_KEYS } from './netCodec';
 import type { EngineDeltaSnapshot, EngineNetworkSnapshot, WireStateSync } from '../../net/protocol';
 import type { GameEngine } from '../GameEngine';
 import * as hudSys from './hud';
@@ -528,11 +528,45 @@ function interpolateEntities(
   }
 }
 
+/**
+ * Deltas carry a projectile's launch data (weapon, owner, blast...) only on its first frame and
+ * on keyframes: copy it over from the projectile already known by id. One that is still unknown
+ * (a frame missed while the view mounted) waits for the next keyframe instead of drawing blank.
+ */
+export function mergeProjectileLaunchData(previous: ProjectileEntity[], incoming: ProjectileEntity[]): ProjectileEntity[] {
+  let complete = true;
+  for (let i = 0; i < incoming.length; i++) {
+    if (incoming[i].weaponId === undefined) {
+      complete = false;
+      break;
+    }
+  }
+  if (complete) return incoming;
+  const byId = new Map<string, ProjectileEntity>();
+  for (const p of previous) byId.set(p.id, p);
+  const out: ProjectileEntity[] = [];
+  for (const next of incoming) {
+    if (next.weaponId !== undefined) {
+      out.push(next);
+      continue;
+    }
+    const known = byId.get(next.id);
+    if (!known) continue;
+    const merged = next as unknown as Record<string, unknown>;
+    for (const key of PROJECTILE_LAUNCH_KEYS) {
+      if (merged[key] === undefined && known[key] !== undefined) merged[key] = known[key];
+    }
+    out.push(next);
+  }
+  return out;
+}
+
 export function applyProjectilesInPlace(
   engine: GameEngine,
-  incoming: ProjectileEntity[],
+  wire: ProjectileEntity[],
   alpha: number,
 ): void {
+  const incoming = mergeProjectileLaunchData(engine.projectiles, wire);
   interpolateEntities(engine.projectiles, incoming, alpha, 220);
   // Restore Ghost Shot (Tiro Fantasma) in online mode locally without sending 18 KB trajectories on the wire!
   if (engine.remoteControlled && incoming.length > 0) {
@@ -574,6 +608,29 @@ export function applyCratesInPlace(
 ): void {
   interpolateEntities(engine.crates, incoming, alpha, 180);
   engine.crates = incoming;
+}
+
+/**
+ * Bubbles only arrive when one is added or removed: between packets the client counts their
+ * life down and keeps them on their worm, exactly as the server's own step does.
+ */
+export function advanceRemoteSpeechBubbles(engine: GameEngine, dt: number): void {
+  const bubbles = engine.speechBubbles;
+  let write = 0;
+  for (let i = 0; i < bubbles.length; i++) {
+    const b = bubbles[i];
+    b.life -= dt;
+    if (b.life <= 0) continue;
+    const host = engine.wormById.get(b.wormId);
+    if (host && host.alive) {
+      b.x = host.x;
+      b.y = host.y;
+      b.prevX = host.prevX ?? host.x;
+      b.prevY = host.prevY ?? host.y;
+    }
+    bubbles[write++] = b;
+  }
+  bubbles.length = write;
 }
 
 export function applySpeechBubblesInPlace(
