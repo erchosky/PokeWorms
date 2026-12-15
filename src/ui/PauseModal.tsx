@@ -235,6 +235,8 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
         if (inOnlineMatch) await leaveOnlineSession();
         returnToMenu();
         break;
+      case null:
+        break;
     }
   };
 

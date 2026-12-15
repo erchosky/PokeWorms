@@ -1,5 +1,33 @@
 import type { OnlineClientManager } from '../../net/onlineClient';
+import type { AccountPublicProfile } from '../../net/protocol';
 import { OnlineStoreState, StoreSet, StoreGet, EMPTY_FRIENDS } from './onlineStoreTypes';
+
+/** Store fields that follow the signed-in account. */
+function signedInState(account: AccountPublicProfile): Partial<OnlineStoreState> {
+  return {
+    account,
+    playerId: account.id,
+    playerName: account.displayName,
+    playerSkinId: account.skinId,
+  };
+}
+
+/** Back to the local guest profile: drops account data and any party, lobby or match. */
+function signedOutState(client: OnlineClientManager): Partial<OnlineStoreState> {
+  const guest = client.getProfile();
+  return {
+    account: null,
+    playerId: client.playerId,
+    playerName: guest.name,
+    playerSkinId: guest.skinId,
+    recentMatches: [],
+    friendsOverview: EMPTY_FRIENDS,
+    activeMatchReconnect: null,
+    party: null,
+    lobby: null,
+    inOnlineMatch: false,
+  };
+}
 
 /** Account lifecycle: hydrate, register, login/logout, recovery codes, deletion, password. */
 export function createAccountActions(
@@ -49,10 +77,7 @@ export function createAccountActions(
         set({
           busy: false,
           pendingRecoveryCode: res.recoveryCode ?? null,
-          account: res.account,
-          playerId: res.account.id,
-          playerName: res.account.displayName,
-          playerSkinId: res.account.skinId,
+          ...signedInState(res.account),
           notice: msg,
         });
         get().pushToast('success', msg);
@@ -72,10 +97,7 @@ export function createAccountActions(
         const msg = `¡Bienvenido de nuevo, ${res.account.displayName}!`;
         set({
           busy: false,
-          account: res.account,
-          playerId: res.account.id,
-          playerName: res.account.displayName,
-          playerSkinId: res.account.skinId,
+          ...signedInState(res.account),
           notice: msg,
         });
         get().pushToast('success', msg);
@@ -91,20 +113,7 @@ export function createAccountActions(
       const client = await ensureClient();
       await client.leaveAll();
       await client.logoutAccount();
-      const guestProf = client.getProfile();
-      set({
-        account: null,
-        playerId: client.playerId,
-        playerName: guestProf.name,
-        playerSkinId: guestProf.skinId,
-        recentMatches: [],
-        friendsOverview: EMPTY_FRIENDS,
-        activeMatchReconnect: null,
-        party: null,
-        lobby: null,
-        inOnlineMatch: false,
-        notice: 'Sesión cerrada (modo invitado activo).',
-      });
+      set({ ...signedOutState(client), notice: 'Sesión cerrada (modo invitado activo).' });
       get().pushToast('info', 'Sesión cerrada.');
     },
 
@@ -112,20 +121,7 @@ export function createAccountActions(
       const client = await ensureClient();
       await client.leaveAll();
       await client.logoutAllSessions();
-      const guestProf = client.getProfile();
-      set({
-        account: null,
-        playerId: client.playerId,
-        playerName: guestProf.name,
-        playerSkinId: guestProf.skinId,
-        recentMatches: [],
-        friendsOverview: EMPTY_FRIENDS,
-        activeMatchReconnect: null,
-        party: null,
-        lobby: null,
-        inOnlineMatch: false,
-        notice: 'Se han cerrado todas tus sesiones activas en todos los dispositivos.',
-      });
+      set({ ...signedOutState(client), notice: 'Se han cerrado todas tus sesiones activas en todos los dispositivos.' });
       get().pushToast('info', 'Todas las sesiones fueron cerradas.');
     },
 
@@ -141,10 +137,7 @@ export function createAccountActions(
         set({
           busy: false,
           pendingRecoveryCode: res.recoveryCode ?? null,
-          account: res.account,
-          playerId: res.account.id,
-          playerName: res.account.displayName,
-          playerSkinId: res.account.skinId,
+          ...signedInState(res.account),
           notice: msg,
         });
         get().pushToast('success', msg);
@@ -179,19 +172,9 @@ export function createAccountActions(
         const client = await ensureClient();
         await client.leaveAll();
         await client.deleteAccount(password);
-        const guestProf = client.getProfile();
         set({
           busy: false,
-          account: null,
-          playerId: client.playerId,
-          playerName: guestProf.name,
-          playerSkinId: guestProf.skinId,
-          recentMatches: [],
-          friendsOverview: EMPTY_FRIENDS,
-          activeMatchReconnect: null,
-          party: null,
-          lobby: null,
-          inOnlineMatch: false,
+          ...signedOutState(client),
           notice: 'Tu cuenta y todos tus datos asociados han sido eliminados permanentemente.',
         });
         get().pushToast('info', 'Cuenta eliminada permanentemente.');

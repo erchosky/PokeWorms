@@ -204,7 +204,7 @@ export function sanitizeInputPatch(
 
   for (const k of boolKeys) {
     if (typeof obj[k] === 'boolean') {
-      out[k] = obj[k] as boolean;
+      out[k] = obj[k];
       hasValid = true;
     }
   }

@@ -15,7 +15,7 @@ export const KEYFRAME_EVERY_TICKS = 60;
 const CALM_SEND_EVERY_TICKS = 3;
 /** 30 Hz while shots fly, terrain breaks and worms are knocked around. */
 const ACTION_SEND_EVERY_TICKS = 2;
-const ACTION_PHASES: ReadonlySet<TurnPhase | string> = new Set([
+const ACTION_PHASES: ReadonlySet<TurnPhase> = new Set([
   'ACTION_ACTIVE',
   'SETTLING',
   'DAMAGE_RESOLUTION',
@@ -104,7 +104,7 @@ export class MatchNetSync {
   }
 
   /** Whether this tick sends a state frame, and whether it is a keyframe. */
-  cadence(tick: number, phase: TurnPhase | string): { send: boolean; keyframe: boolean } {
+  cadence(tick: number, phase: TurnPhase): { send: boolean; keyframe: boolean } {
     const every = ACTION_PHASES.has(phase) ? ACTION_SEND_EVERY_TICKS : CALM_SEND_EVERY_TICKS;
     const keyframe = tick % KEYFRAME_EVERY_TICKS === 0;
     return { send: keyframe || tick % every === 0, keyframe };

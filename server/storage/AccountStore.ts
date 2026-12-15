@@ -32,6 +32,8 @@ import * as socialSys from './account/social';
 import * as rankedSys from './account/ranked';
 import * as progressSys from './account/progress';
 import * as wipeSys from './account/wipe';
+import type { AdminAccountRow, AdminActivityRow } from '../../src/net/protocol';
+import type { ActiveBanRow, PlayerReportRow } from './account/moderation';
 export type { RankedParticipantInput, RankedMatchOptions } from './account/accountShared';
 export { getDynamicEloKFactor, applySeasonSoftReset, applyInactivityDecay } from './account/accountShared';
 
@@ -216,15 +218,7 @@ export class AccountStore {
 
   listPlayerReports(
     limit: number = 100,
-  ): {
-    id: string;
-    reporterId: string;
-    targetPlayerId: string | null;
-    targetName: string;
-    reason: string;
-    roomId: string | null;
-    createdAt: number;
-  }[] {
+  ): PlayerReportRow[] {
     return moderationSys.listPlayerReports(this, limit);
   }
 
@@ -297,14 +291,7 @@ export class AccountStore {
     return moderationSys.unban(this, targetType, targetValue);
   }
 
-  listActiveBans(): {
-    id: string;
-    targetType: string;
-    targetValue: string;
-    reason: string;
-    createdAt: number;
-    expiresAt: number | null;
-  }[] {
+  listActiveBans(): ActiveBanRow[] {
     return moderationSys.listActiveBans(this);
   }
 
@@ -516,31 +503,14 @@ export class AccountStore {
   adminListActivity(
     limit: number = 100,
     username?: string,
-  ): {
-    username: string;
-    displayName: string;
-    kind: string;
-    detail: Record<string, unknown>;
-    at: number;
-  }[] {
+  ): AdminActivityRow[] {
     return moderationSys.adminListActivity(this, limit, username);
   }
 
   /** Every registered account with its headline numbers (no secrets). */
   adminListAccounts(
     limit: number = 200,
-  ): {
-    username: string;
-    displayName: string;
-    createdAt: number;
-    lastSeenAt: number;
-    matchesPlayed: number;
-    totalKos: number;
-    elo1v1: number;
-    elo4v4: number;
-    hasRecoveryCode: boolean;
-    offlineMatches: number;
-  }[] {
+  ): AdminAccountRow[] {
     return moderationSys.adminListAccounts(this, limit);
   }
 

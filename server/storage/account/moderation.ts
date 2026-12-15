@@ -4,6 +4,26 @@ import { securityLogger } from '../../security/SecurityLogger';
 import { guestSessionManager } from '../../security/GuestSessionManager';
 import type { AccountStore } from '../AccountStore';
 import * as authSys from './auth';
+import type { AdminAccountRow, AdminActivityRow } from '../../../src/net/protocol';
+
+export type PlayerReportRow = {
+  id: string;
+  reporterId: string;
+  targetPlayerId: string | null;
+  targetName: string;
+  reason: string;
+  roomId: string | null;
+  createdAt: number;
+};
+
+export type ActiveBanRow = {
+  id: string;
+  targetType: string;
+  targetValue: string;
+  reason: string;
+  createdAt: number;
+  expiresAt: number | null;
+};
 
 export function recordPlayerReport(
   store: AccountStore,
@@ -33,26 +53,10 @@ export function recordPlayerReport(
 export function listPlayerReports(
   store: AccountStore,
   limit: number = 100,
-): {
-    id: string;
-    reporterId: string;
-    targetPlayerId: string | null;
-    targetName: string;
-    reason: string;
-    roomId: string | null;
-    createdAt: number;
-  }[] {
+): PlayerReportRow[] {
   return store.stmt(
     'SELECT id, reporter_id as reporterId, target_player_id as targetPlayerId, target_name as targetName, reason, room_id as roomId, created_at as createdAt FROM reports ORDER BY created_at DESC LIMIT ?',
-  ).all(Math.max(1, Math.min(200, limit))) as {
-    id: string;
-    reporterId: string;
-    targetPlayerId: string | null;
-    targetName: string;
-    reason: string;
-    roomId: string | null;
-    createdAt: number;
-  }[];
+  ).all(Math.max(1, Math.min(200, limit))) as PlayerReportRow[];
 }
 
 // ==================== BANS (ACCOUNT & IP) ====================
@@ -111,25 +115,11 @@ export function unban(
   );
 }
 
-export function listActiveBans(store: AccountStore): {
-    id: string;
-    targetType: string;
-    targetValue: string;
-    reason: string;
-    createdAt: number;
-    expiresAt: number | null;
-  }[] {
+export function listActiveBans(store: AccountStore): ActiveBanRow[] {
   const now = Date.now();
   return store.stmt(
     'SELECT id, target_type as targetType, target_value as targetValue, reason, created_at as createdAt, expires_at as expiresAt FROM bans WHERE expires_at IS NULL OR expires_at > ? ORDER BY created_at DESC LIMIT 200',
-  ).all(now) as {
-    id: string;
-    targetType: string;
-    targetValue: string;
-    reason: string;
-    createdAt: number;
-    expiresAt: number | null;
-  }[];
+  ).all(now) as ActiveBanRow[];
 }
 
 export function getActiveBan(
@@ -181,13 +171,7 @@ export function adminListActivity(
   store: AccountStore,
   limit: number = 100,
   username?: string,
-): {
-    username: string;
-    displayName: string;
-    kind: string;
-    detail: Record<string, unknown>;
-    at: number;
-  }[] {
+): AdminActivityRow[] {
   const lim = Math.max(1, Math.min(500, Math.floor(limit)));
   const user = username ? store.getAccountRowByUsername(username) : undefined;
   if (username && !user) return [];
@@ -238,18 +222,7 @@ export function adminListActivity(
 export function adminListAccounts(
   store: AccountStore,
   limit: number = 200,
-): {
-    username: string;
-    displayName: string;
-    createdAt: number;
-    lastSeenAt: number;
-    matchesPlayed: number;
-    totalKos: number;
-    elo1v1: number;
-    elo4v4: number;
-    hasRecoveryCode: boolean;
-    offlineMatches: number;
-  }[] {
+): AdminAccountRow[] {
   const lim = Math.max(1, Math.min(1000, Math.floor(limit)));
   const rows = store.stmt(
     `SELECT a.username, a.display_name, a.created_at, a.last_seen_at, a.matches_played, a.total_kos,

@@ -3,6 +3,7 @@ import { Activity, BarChart3, KeyRound, LogOut, RefreshCw, Shield, Users } from 
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
 import { getWeaponById, WeaponId } from '../data/weapons';
 import { getDefaultServerUrl } from '../net/onlineStorage';
+import type { AdminAccountRow, AdminActivityRow } from '../net/protocol';
 
 /**
  * Owner-only admin panel (open the game with `?admin` in the URL).
@@ -10,27 +11,6 @@ import { getDefaultServerUrl } from '../net/onlineStorage';
  */
 
 const KEY_STORAGE = 'pokeworms_admin_key_session';
-
-interface PlayerRow {
-  username: string;
-  displayName: string;
-  createdAt: number;
-  lastSeenAt: number;
-  matchesPlayed: number;
-  totalKos: number;
-  elo1v1: number;
-  elo4v4: number;
-  hasRecoveryCode: boolean;
-  offlineMatches: number;
-}
-
-interface ActivityRow {
-  username: string;
-  displayName: string;
-  kind: string;
-  detail: Record<string, unknown>;
-  at: number;
-}
 
 interface TelemetryResponse {
   balance: {
@@ -73,8 +53,8 @@ export default function AdminPanel() {
   const [tab, setTab] = useState<Tab>('activity');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [players, setPlayers] = useState<PlayerRow[]>([]);
-  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [players, setPlayers] = useState<AdminAccountRow[]>([]);
+  const [activity, setActivity] = useState<AdminActivityRow[]>([]);
   const [activityFilter, setActivityFilter] = useState('');
   const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
   const [recoveryUser, setRecoveryUser] = useState('');
@@ -101,10 +81,10 @@ export default function AdminPanel() {
     setError(null);
     try {
       if (tab === 'players' || tab === 'recovery') {
-        setPlayers((await api<{ players: PlayerRow[] }>('/api/admin/players')).players);
+        setPlayers((await api<{ players: AdminAccountRow[] }>('/api/admin/players')).players);
       } else if (tab === 'activity') {
         const q = activityFilter.trim() ? `&username=${encodeURIComponent(activityFilter.trim())}` : '';
-        setActivity((await api<{ activity: ActivityRow[] }>(`/api/admin/activity?limit=200${q}`)).activity);
+        setActivity((await api<{ activity: AdminActivityRow[] }>(`/api/admin/activity?limit=200${q}`)).activity);
       } else {
         setTelemetry(await api<TelemetryResponse>('/api/admin/telemetry'));
       }
@@ -265,7 +245,7 @@ export default function AdminPanel() {
                 </thead>
                 <tbody className="divide-y divide-slate-800">
                   {activity.map((a, i) => {
-                    const d = a.detail as Record<string, unknown>;
+                    const d = a.detail;
                     const outcome = String(d.outcome ?? '');
                     const team = Array.isArray(d.team) ? (d.team as string[]) : [];
                     return (

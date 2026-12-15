@@ -296,3 +296,29 @@ En escritorio 2K, las ocho transiciones quedan entre 17 y 33 ms (antes, Bajo →
 - La planificación de la IA sigue en un solo tick (2–3 ms aislada en el M5). Repartirla en varios ticks cambiaría la partida.
 - La prueba de carga corre en el mismo Mac que el servidor. Allí, las mismas operaciones tardan 2–3 veces más que aisladas, y la causa no se ha aislado.
 - `three` y `@types/three` siguen en `package.json` aunque ya no se importan.
+
+## Auditoría y refactor de todo el proyecto
+
+**Entorno.** Apple M5, Node 22, Chrome del panel de Claude a 800 × 600. Servidor de QA con base SQLite temporal.
+
+| Hallazgo de la auditoría | Cantidad | Resultado |
+| --- | --- | --- |
+| Promesas sin esperar o mal pasadas (lint con tipos) | 9 | 2 marcadas con `void`, 1 reescrita; 6 manejadores de Colyseus cubiertos por `onUncaughtException` |
+| Aserciones de tipo innecesarias | 25 | 18 quitadas; las otras 7 eran falsos positivos del análisis sin `strict` y se revirtieron |
+| `switch` sin todos los casos | 1 | caso `null` explícito en la pausa |
+| Módulos sin uso | 1 | eliminado (`LoadingProgressBar.tsx`) |
+| Dependencias sin uso | 2 | `three`, `@types/three` |
+| Tipos copiados entre fachada y módulo o entre cliente y servidor | 11 bloques | 7 tipos con nombre |
+| Bloques repetidos de ≥10 líneas revisados | 18 | 5 unificados; los del motor y el terreno se dejan (bucles ajustados a rendimiento) |
+
+- Ping del grupo, comprobado en el navegador: el grupo recién creado muestra «Ping: 11 ms» con barras verdes. Prueba nueva `tests/online/sessionChannels.test.ts`: con el código anterior da 999 ms y falla; con el nuevo pasa.
+- Recorrido: menú → Reto diario → disparo cargado («¡Disparo perfecto!») → pausa → menú → Multijugador → Online → crear grupo → volver. Sin errores en la consola ni en el servidor.
+- Tamaños de compilación: `story-levels` sigue en 292,50 kB (los diálogos movidos siguen en carga diferida), `game-engine` en 464,37 kB e `index` sube de 159,68 a 159,90 kB por `describeError`.
+
+**Verificación.** Pasaron `npm test` (691 pruebas en 64 archivos), `npm run lint` con las reglas nuevas (comprobadas con un archivo trampa), `npx tsc -b`, `npm run typecheck:server`, `npm run build` y `npm run build:server`.
+
+**Límites y pendientes.**
+
+- Sin capturas en horizontal táctil (740 × 360) ni a 2K: ningún cambio afecta a la maquetación.
+- No se probó una partida online completa con dos clientes. Los cambios de red (ping y sala) los cubren la prueba nueva y la suite online existente.
+- `StoryRuntime` sigue siendo un único archivo de 2.320 líneas.

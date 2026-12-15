@@ -35,10 +35,10 @@ function installRoundRectPolyfill(): void {
       this.closePath();
     };
   };
-  install(proto as unknown as { roundRect?: unknown });
-  if (typeof Path2D !== 'undefined') install(Path2D.prototype as unknown as { roundRect?: unknown });
+  install(proto);
+  if (typeof Path2D !== 'undefined') install(Path2D.prototype);
   if (typeof OffscreenCanvasRenderingContext2D !== 'undefined') {
-    install(OffscreenCanvasRenderingContext2D.prototype as unknown as { roundRect?: unknown });
+    install(OffscreenCanvasRenderingContext2D.prototype);
   }
 }
 

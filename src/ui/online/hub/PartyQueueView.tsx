@@ -130,7 +130,7 @@ export const PartyQueueView = memo(function PartyQueueView() {
 
   const handleShare = async () => {
     if (!canNativeShare) {
-      copyText('link', inviteUrl, 'Enlace del grupo');
+      void copyText('link', inviteUrl, 'Enlace del grupo');
       return;
     }
     try {

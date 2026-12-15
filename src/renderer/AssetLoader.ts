@@ -582,11 +582,11 @@ class AssetLoaderImpl {
           (img) => {
             const decoded = this.decodeImageToPixels(img, entry.w, entry.h);
             if (decoded) {
-              pack![entry.slot] = decoded;
+              pack[entry.slot] = decoded;
               // Notify for every biome sharing this texture pack
               for (const bId of Object.keys(BIOME_PREFIX) as BiomeId[]) {
                 if (texturePackKey(bId) === packKey) {
-                  this.notifyBiomeListeners(bId as BiomeId);
+                  this.notifyBiomeListeners(bId);
                 }
               }
             }

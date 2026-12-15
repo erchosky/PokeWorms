@@ -1,4 +1,3 @@
-import { PokemonSkinId } from '../data/pokemonSkins';
 import { WeaponId } from '../data/weapons';
 import { EngineEvent } from '../engine/types';
 import { narratorEngine } from './NarratorEngine';
@@ -227,7 +226,7 @@ export class SoundEngine {
   }
 
   /** Plays the unique Poké-Worm cry (`cry_<skinId>.mp3`) for any of the 42 creatures! */
-  playCry(skinId: PokemonSkinId | string, worldX?: number, gain: number = 0.52): boolean {
+  playCry(skinId: string, worldX?: number, gain: number = 0.52): boolean {
     return this.playWav(`cry_${skinId}`, {
       gain,
       jitter: 0.05,

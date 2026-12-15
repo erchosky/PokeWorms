@@ -160,7 +160,7 @@ export function loadSavedOnlineProfile(): { name: string; skinId: PokemonSkinId 
     const parsed = JSON.parse(raw) as Partial<{ name: string; skinId: PokemonSkinId }>;
     const validSkin =
       typeof parsed.skinId === 'string' && VALID_SKIN_SET.has(parsed.skinId)
-        ? (parsed.skinId as PokemonSkinId)
+        ? (parsed.skinId)
         : fallback.skinId;
     return {
       name:

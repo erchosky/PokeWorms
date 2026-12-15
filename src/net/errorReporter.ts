@@ -73,14 +73,30 @@ function flushRemoteBatch(): void {
   }
 }
 
+/** Readable message for anything thrown: rejected promises and events are often plain objects. */
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  if (err === null || err === undefined) return 'Unknown error';
+  if (typeof err === 'object') {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string') return msg;
+    try {
+      return JSON.stringify(err).slice(0, 300);
+    } catch {
+      return Object.prototype.toString.call(err);
+    }
+  }
+  return String(err as number | boolean | bigint | symbol);
+}
+
 export function reportClientError(
   context: string,
   err: unknown,
   sendRemote: boolean = false,
   transitionLog?: readonly string[],
 ): void {
-  const message =
-    err instanceof Error ? err.message : typeof err === 'string' ? err : String(err ?? 'Unknown error');
+  const message = describeError(err);
   const stack = err instanceof Error ? err.stack?.slice(0, 600) : undefined;
   const now = Date.now();
   const entry: ClientErrorRecord = {

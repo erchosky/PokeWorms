@@ -146,3 +146,22 @@ Decisiones:
 - En iOS, Safari no da `deviceMemory` y puede informar de pocos núcleos. La calidad inicial se decide por la versión del sistema: Alto desde iOS 17 (A12 o superior) y Medio antes. Los iPad que se presentan como Mac se reconocen por sus puntos táctiles. Ultra sigue siendo opcional.
 
 Resultados en [final-evidence.md](final-evidence.md#tirones-pendientes-y-peso-de-webgl).
+
+## Auditoría y refactor de todo el proyecto · 15 de diciembre
+
+Petición: auditar, refactorizar y mejorar el código de todo el proyecto. Skills leídas: threejs-game-director (SKILL.md). develop-web-game no se usó. La simulación determinista, el arte y el comportamiento de juego no cambian.
+
+Auditoría con herramientas: lint con tipos (`no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`, aserciones innecesarias), exportaciones y módulos sin uso desde `main.tsx`, `server/index.ts` y `scripts/`, bloques repetidos de 10 líneas o más, fronteras entre capas (`src/engine` no importa presentación ni UI), relojes y azar dentro del motor (solo regulan el HUD remoto) y escuchas o temporizadores sin limpiar (ninguno real).
+
+Decisiones:
+
+- Fallo corregido: en el grupo el ping se enviaba con `performance.now()` y se medía con `Date.now()`. Siempre mostraba 999 ms y ese valor se reenviaba al servidor. La identidad de invitado y el sondeo de latencia se registran ahora en `bindSessionChannels` para grupo y partida: reloj monotónico y mediana de 3.
+- Contratos en un solo sitio: `BalanceTelemetryReport`, `AdminAccountRow` y `AdminActivityRow` en `src/net/protocol.ts`, compartidos por cliente, panel de administración y servidor. `RoomJoinAuth`/`MatchJoinAuth` sustituyen seis copias del resultado de `onAuth`. `PlayerReportRow` y `ActiveBanRow` sustituyen las copias de la fachada `AccountStore`.
+- Salas: `kickSession`, `rootCauseOf` y `describeRoomError` en `roomShared.ts`. `PartyRoom` registra ya la causa original y la anota en `roomRegistry`, como `PokeMatchRoom`.
+- Store online: `signedInState`/`signedOutState` sustituyen seis bloques repetidos de inicio y cierre de sesión.
+- Tipos más estrictos: fases del servidor como `TurnPhase` (antes `TurnPhase | string`), `lastBroadcastPhase` nulo al empezar y 18 aserciones innecesarias fuera. `reportClientError` ya no guarda `[object Object]`.
+- Limpieza: fuera `LoadingProgressBar.tsx` (sin uso) y las dependencias `three` y `@types/three`. Los diálogos del jefe y de los cautivos pasan de `StoryRuntime` a `src/data/story/storyBossLines.ts`, dentro del chunk `story-levels`.
+- `npm run lint` incluye ahora cuatro reglas con tipos sobre `src` y `server` (unos 6 s en total).
+- No se parte `StoryRuntime` (2.320 líneas, unos 90 campos privados compartidos): separar objetivos, HUD y acciones exige reorganizar antes ese estado. Queda como trabajo propio.
+
+Resultados en [final-evidence.md](final-evidence.md#auditoría-y-refactor-de-todo-el-proyecto).

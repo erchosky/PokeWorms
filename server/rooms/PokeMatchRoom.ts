@@ -1,8 +1,7 @@
 import { AuthContext, Client, Room } from '@colyseus/core';
 import { BIOMES, TOPOGRAPHIES } from '../../src/data/biomes';
-import { PokemonSkinId } from '../../src/data/pokemonSkins';
 import { GameEngine } from '../../src/engine/GameEngine';
-import { MatchSchemeId } from '../../src/engine/types';
+import { MatchSchemeId, TurnPhase } from '../../src/engine/types';
 import {
   LobbyPlayerInfo,
   LobbySettings,
@@ -31,6 +30,11 @@ import {
   MAX_SPECTATORS,
   maxPlayersFor,
   sanitizeMapSeed,
+  describeRoomError,
+  kickSession,
+  rootCauseOf,
+  type MatchJoinAuth,
+  type RoomJoinAuth,
 } from './match/roomShared';
 import { isRoomMode, onlineTeamColor } from '../../src/net/teams';
 import * as connHandlers from './match/connectionHandlers';
@@ -101,7 +105,7 @@ export class PokeMatchRoom extends Room implements TickTarget {
   readonly afk = new AfkTracker();
   simTick: number = 0;
   simAccumulator: number = 0;
-  lastBroadcastPhase: string = '';
+  lastBroadcastPhase: TurnPhase | null = null;
   lastRankingDeltas: MatchRankingDelta[] = [];
   emptyMatchDisposeTimer: ReturnType<typeof setTimeout> | null = null;
   finishedEngineCleanupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -175,7 +179,7 @@ export class PokeMatchRoom extends Room implements TickTarget {
     const randomTopo = TOPOGRAPHIES[Math.floor(Math.random() * TOPOGRAPHIES.length)].id;
     const safeScheme: MatchSchemeId =
       typeof options.scheme === 'string' && VALID_SCHEME_IDS.has(options.scheme)
-        ? (options.scheme as MatchSchemeId)
+        ? (options.scheme)
         : 'classic';
 
     this.settings = {
@@ -301,17 +305,11 @@ export class PokeMatchRoom extends Room implements TickTarget {
 
   private kickPlayerById(playerId: string, reason: string): void {
     const p = this.players.get(playerId);
-    if (p) {
-      const c = this.clients.find((cl) => cl.sessionId === p.sessionId);
-      c?.send('room_error', { message: reason });
-      c?.leave(4009, reason);
-    }
+    if (p?.sessionId) kickSession(this.clients, p.sessionId, reason);
     // Also kick if the banned/revoked account is watching as a Spectator!
     for (const [sid, spec] of this.spectators.entries()) {
       if (spec.playerId === playerId) {
-        const c = this.clients.find((cl) => cl.sessionId === sid);
-        c?.send('room_error', { message: reason });
-        c?.leave(4009, reason);
+        kickSession(this.clients, sid, reason);
       }
     }
   }
@@ -319,25 +317,18 @@ export class PokeMatchRoom extends Room implements TickTarget {
   private kickClientsByIp(ip: string, reason: string): void {
     for (const [sid, cip] of this.sessionIp.entries()) {
       if (cip === ip) {
-        const c = this.clients.find((cl) => cl.sessionId === sid);
-        c?.send('room_error', { message: reason });
-        c?.leave(4009, reason);
+        kickSession(this.clients, sid, reason);
       }
     }
   }
 
   override onUncaughtException(err: Error, methodName: string): void {
     if (methodName === 'onAuth') return;
-    const rootCause = (err as Error & { cause?: unknown }).cause;
+    const cause = rootCauseOf(err);
     // Expected refusal (e.g. overload guard): the client gets the message, nothing to log
-    if (rootCause instanceof RoomRefusedError || err instanceof RoomRefusedError) return;
-    // Root cause (Colyseus wraps the original error) with a short stack for debugging — never raw client objects/tokens
-    const cause = (err as Error & { cause?: unknown }).cause instanceof Error
-      ? ((err as Error & { cause?: Error }).cause as Error)
-      : err;
-    const stackHead = typeof cause.stack === 'string' ? cause.stack.split('\n').slice(0, 6).join(' | ') : '';
+    if (cause instanceof RoomRefusedError || err instanceof RoomRefusedError) return;
     console.error(
-      `[${new Date().toISOString()}] [PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}: ${cause.message} ${stackHead}`,
+      `[${new Date().toISOString()}] [PokeMatchRoom ${this.roomId}] Uncaught exception in ${methodName}: ${describeRoomError(err)}`,
     );
     roomRegistry.recordRoomError(this.roomId, methodName, cause);
 
@@ -428,32 +419,14 @@ export class PokeMatchRoom extends Room implements TickTarget {
     _client: Client,
     options: MatchRoomJoinOptions = {},
     context?: AuthContext,
-  ): {
-    playerId: string;
-    isAccount: boolean;
-    isSpectator: boolean;
-    guestToken?: string;
-    authenticatedName?: string;
-    authenticatedSkin?: PokemonSkinId;
-    elo: number;
-    ip: string;
-  } {
+  ): MatchJoinAuth {
     return sessionSys.onAuth(this, _client, options, context);
   }
 
   override onJoin(
     client: Client,
     options: MatchRoomJoinOptions = {},
-    auth?: {
-      playerId: string;
-      isAccount: boolean;
-      isSpectator?: boolean;
-      guestToken?: string;
-      authenticatedName?: string;
-      authenticatedSkin?: PokemonSkinId;
-      elo: number;
-      ip: string;
-    },
+    auth?: RoomJoinAuth & { isSpectator?: boolean },
   ): void {
     return sessionSys.onJoin(this, client, options, auth);
   }

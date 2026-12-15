@@ -1,4 +1,3 @@
-import { WeaponId } from '../../../src/data/weapons';
 import {
   ClientAimMessage,
   ClientInputMessage,
@@ -72,7 +71,7 @@ export function registerGameplayHandlers(matchRoom: PokeMatchRoom): void {
   onMatchMessage<ClientSelectWeaponMessage>(matchRoom, 'select_weapon', 'weapon_action', (msg, { player, engine }) => {
     if (typeof msg.weaponId !== 'string' || !VALID_WEAPON_IDS.has(msg.weaponId)) return;
     matchRoom.afk.noteInput(player.playerId);
-    engine.selectWeapon(msg.weaponId as WeaponId, false);
+    engine.selectWeapon(msg.weaponId, false);
   }, { requireControl: true });
 
   onMatchMessage<ClientSetFuseMessage>(matchRoom, 'set_fuse', 'command', (msg, { engine }) => {
@@ -103,7 +102,7 @@ export function registerGameplayHandlers(matchRoom: PokeMatchRoom): void {
       // Strictly validate emoteId against the allowlist (never relay unvalidated objects)
       const safeEmoteId =
         typeof msg.emoteId === 'string' && VALID_EMOTE_IDS.has(msg.emoteId)
-          ? (msg.emoteId as QuickEmoteId)
+          ? msg.emoteId
           : undefined;
       matchRoom.broadcastTeamPing(player, coords.wx, coords.wy, label, safeEmoteId);
     },

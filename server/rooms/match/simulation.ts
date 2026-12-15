@@ -1,4 +1,4 @@
-import { FIXED_DT } from '../../../src/engine/types';
+import { FIXED_DT, TurnPhase } from '../../../src/engine/types';
 import { roomRegistry } from '../../roomRegistry';
 import type { PokeMatchRoom } from '../PokeMatchRoom';
 import * as lobbySys from './lobbyState';
@@ -82,7 +82,7 @@ export function onSimulationTick(matchRoom: PokeMatchRoom): void {
   }
 }
 
-function onTurnPhaseChange(matchRoom: PokeMatchRoom, prevPhase: string, curPhase: string): void {
+function onTurnPhaseChange(matchRoom: PokeMatchRoom, prevPhase: TurnPhase | null, curPhase: TurnPhase): void {
   const engine = matchRoom.engine!;
   const active = curPhase === 'PLAYER_CONTROL' ? engine.getActiveWorm() : undefined;
   // Humans the CPU actually played a turn for (disconnect / AFK cover) this match

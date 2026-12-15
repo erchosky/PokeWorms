@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@colyseus/core';
 import { GameEngine } from '../../src/engine/GameEngine';
-import { FIXED_DT, MatchConfig } from '../../src/engine/types';
+import { FIXED_DT, MatchConfig, TurnPhase } from '../../src/engine/types';
 import { AfkTracker } from '../../server/rooms/match/afkTracker';
 import { KEYFRAME_EVERY_TICKS, MatchNetSync } from '../../server/rooms/match/netSync';
 import { tickScheduler, type TickTarget } from '../../server/rooms/match/tickScheduler';
@@ -78,7 +78,7 @@ describe('AfkTracker', () => {
 describe('MatchNetSync', () => {
   it('streams at 30 Hz while shots fly, 20 Hz otherwise, with a keyframe every second', () => {
     const net = new MatchNetSync();
-    const sends = (phase: string) =>
+    const sends = (phase: TurnPhase) =>
       Array.from({ length: 12 }, (_, i) => i + 1).filter((t) => net.cadence(t, phase).send).length;
     expect(sends('ACTION_ACTIVE')).toBe(6);
     expect(sends('PLAYER_CONTROL')).toBe(4);

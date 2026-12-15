@@ -95,7 +95,7 @@ export function recordMatchRanking(
     return {
       playerId: p.playerId,
       displayName: p.name,
-      teamIndex: (p.teamIndex === 1 ? 1 : 0) as OnlineTeamSide,
+      teamIndex: (p.teamIndex === 1 ? 1 : 0),
       damageDealt: exact?.damageDealt ?? 0,
       kos: exact?.kos ?? 0,
       abandoned,
