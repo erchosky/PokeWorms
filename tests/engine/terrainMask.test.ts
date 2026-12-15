@@ -261,3 +261,56 @@ it('keeps scanline noise identical to individual samples across lattice boundari
     });
   }
 });
+
+describe('coarse connectivity priming', () => {
+  const chunkKey = (chunks: ReturnType<TerrainMask['extractDetachedChunks']>) =>
+    chunks.map((c) => `${c.minX},${c.minY},${c.width},${c.height},${c.pixelCount},${c.dominantMaterial},${encodeMaskRle(c.pixels).join('.')}`).join('|');
+
+  it.each(['islands', 'cavern', 'floating'] as const)(
+    'gives the same chunks, crumbs and mask as the lazy first scan (%s)',
+    (topography) => {
+      const lazy = new TerrainMask();
+      const primed = new TerrainMask();
+      TerrainGenerator.generate(lazy, 'kanto_meadow', topography, 4242);
+      TerrainGenerator.generate(primed, 'kanto_meadow', topography, 4242);
+      primed.primeCoarseConnectivity();
+      const rng = new PRNG(99);
+      for (let i = 0; i < 160; i++) {
+        const cx = rng.int(60, lazy.width - 60);
+        const cy = rng.int(120, lazy.height - 40);
+        const r = rng.int(18, 70);
+        if (i % 5 === 4) {
+          const x1 = rng.int(60, lazy.width - 60);
+          lazy.carveBeam(cx, cy, x1, cy + 30, 12);
+          primed.carveBeam(cx, cy, x1, cy + 30, 12);
+        } else {
+          lazy.carveCircle(cx, cy, r, i % 3 === 0);
+          primed.carveCircle(cx, cy, r, i % 3 === 0);
+        }
+        const a = lazy.extractDetachedChunks(cx, cy, r, 360, 8);
+        const b = primed.extractDetachedChunks(cx, cy, r, 360, 8);
+        expect(chunkKey(b)).toBe(chunkKey(a));
+        expect(primed.lastVaporizedRect).toEqual(lazy.lastVaporizedRect);
+        if (a.length && i % 2 === 0) {
+          const c = a[0];
+          lazy.stampChunkPixels(c.minX, c.minY + 40, c.width, c.height, c.pixels);
+          primed.stampChunkPixels(c.minX, c.minY + 40, c.width, c.height, c.pixels);
+        }
+      }
+      expect(encodeMaskRle(primed.data)).toEqual(encodeMaskRle(lazy.data));
+    },
+  );
+
+  it('warming up on a copy leaves the match terrain untouched', async () => {
+    const { warmUpTerrainCode } = await import('../../src/engine/terrain/warmUpTerrain');
+    const mask = new TerrainMask();
+    TerrainGenerator.generate(mask, 'cinnabar_volcano', 'cavern', 7);
+    mask.primeCoarseConnectivity();
+    const before = Uint8Array.from(mask.data);
+    const coarse = Uint8Array.from(mask.coarseSolid);
+    warmUpTerrainCode(mask);
+    expect(mask.data).toEqual(before);
+    expect(mask.coarseSolid).toEqual(coarse);
+    expect(mask.coarseSolidInitialized).toBe(true);
+  });
+});

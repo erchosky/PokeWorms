@@ -1,4 +1,8 @@
+import { TOPOGRAPHIES } from '../src/data/biomes';
 import { GameEngine } from '../src/engine/GameEngine';
+import { TerrainGenerator } from '../src/engine/TerrainGenerator';
+import { TerrainMask } from '../src/engine/TerrainMask';
+import { warmUpTerrainCode } from '../src/engine/terrain/warmUpTerrain';
 import { FIXED_DT, MatchConfig } from '../src/engine/types';
 import { MatchNetSync } from './rooms/match/netSync';
 
@@ -10,6 +14,8 @@ const WARMUP_TARGET_CARVES = 12;
  * Plays a short CPU-only match before the server accepts players, so V8 has already compiled the
  * simulation, terrain-breaking and snapshot code. Measured without it, the first explosions of the
  * process cost 8-10 ms per tick (cold code) instead of ~1 ms, and every room shares that stall.
+ * The terrain-breaking code is then compiled once per topography: after an islands-only warm-up,
+ * the first blast of a cavern room still cost ~2.5 ms of tick (~0.4 ms once warmed).
  * Pure: nothing is sent or stored. Returns how long it took (ms).
  */
 export function warmUpSimulation(): number {
@@ -42,5 +48,10 @@ export function warmUpSimulation(): number {
     if (net.carveHistory.length >= WARMUP_TARGET_CARVES) break;
   }
   net.buildInitPayload(engine, 0, false);
+  const mask = new TerrainMask();
+  for (const topo of TOPOGRAPHIES) {
+    TerrainGenerator.generate(mask, 'kanto_meadow', topo.id, 424242);
+    warmUpTerrainCode(mask);
+  }
   return performance.now() - t0;
 }

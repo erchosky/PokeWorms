@@ -1,9 +1,6 @@
-import {
-  DataTexture, FloatType, NearestFilter, Mesh, NoBlending, OrthographicCamera,
-  PlaneGeometry, RGFormat, Scene, ShaderMaterial, type WebGLRenderer,
-} from 'three';
 import type { CharacterLight, CharacterPass } from '../characterLight';
 import { characterNormals } from './characterNormals';
+import { FullscreenPass, PassTexture } from './glPass';
 import { TILE } from './reliefRegions';
 
 // Light and deform the character in one GPU pass. The animation lattice and the
@@ -90,44 +87,28 @@ function normalsWorker() {
   return worker;
 }
 
-function texture(bytes: Uint8Array, size: number) {
-  const map = new DataTexture(bytes, size, size);
-  map.minFilter = map.magFilter = NearestFilter;
-  map.needsUpdate = true;
+function texture(gl: WebGL2RenderingContext, bytes: Uint8Array, size: number) {
+  const map = new PassTexture(gl, 'rgba8');
+  map.upload(bytes, size, size);
   return map;
 }
 
-type Maps = { paint: DataTexture; normals: DataTexture };
+type Maps = { paint: PassTexture; normals: PassTexture };
 
 export class CharacterShader implements CharacterPass {
   // `pending` while the worker bakes the normal map; the caller keeps its previous picture.
   private maps = new Map<HTMLCanvasElement, Maps | 'pending'>();
-  private scene = new Scene();
-  private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  private geometry = new PlaneGeometry(2, 2);
-  private material: ShaderMaterial;
-  private lattice?: DataTexture;
+  private readonly pass: FullscreenPass;
+  private lattice?: PassTexture;
   private failed = false;
 
-  constructor(private gl: WebGLRenderer) {
-    this.material = new ShaderMaterial({
-      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
-      uniforms: {
-        paint: { value: null }, normals: { value: null }, lattice: { value: null },
-        sky: { value: null }, ground: { value: null }, up: { value: null }, key: { value: null },
-        energy: { value: 0 }, direction: { value: null }, flash: { value: null }, power: { value: 0 },
-        cell: { value: 1 }, scale: { value: 1 }, size: { value: 1 }, side: { value: 1 },
-      },
-    });
-    const quad = new Mesh(this.geometry, this.material);
-    quad.frustumCulled = false;
-    this.scene.add(quad);
+  constructor(private gl: WebGL2RenderingContext) {
+    this.pass = new FullscreenPass(gl, fragmentShader, ['paint', 'normals', 'lattice']);
   }
 
   /** Link the program off the main thread before the first character needs it. */
   prepare() {
-    return this.gl.compileAsync(this.scene, this.camera);
+    return this.pass.prepare();
   }
 
   /** True when `sprite` can be drawn at once; otherwise starts baking its maps off the main thread. */
@@ -138,8 +119,8 @@ export class CharacterShader implements CharacterPass {
     const thread = pixels.length === size * size * 4 ? normalsWorker() : null;
     if (!thread) {
       this.maps.set(sprite, {
-        paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
-        normals: texture(characterNormals(pixels, size), size),
+        paint: texture(this.gl, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
+        normals: texture(this.gl, characterNormals(pixels, size), size),
       });
       return true;
     }
@@ -147,10 +128,10 @@ export class CharacterShader implements CharacterPass {
     const id = nextRequest++;
     waiting.set(id, (normals) => {
       // Ignore results for sprites dropped meanwhile (quality change, match end).
-      if (this.maps.get(sprite) !== 'pending') return;
+      if (this.maps.get(sprite) !== 'pending' || this.gl.isContextLost()) return;
       this.maps.set(sprite, {
-        paint: texture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
-        normals: texture(normals, size),
+        paint: texture(this.gl, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), size),
+        normals: texture(this.gl, normals, size),
       });
     });
     thread.postMessage({ id, pixels: pixels.slice(), size });
@@ -162,44 +143,31 @@ export class CharacterShader implements CharacterPass {
     const gl = this.gl;
     const size = sprite.width;
     const side = out.canvas.width;
-    if (this.failed || side > TILE || out.canvas.height !== side || gl.getContext().isContextLost()) return false;
+    if (this.failed || side > TILE || out.canvas.height !== side || gl.isContextLost()) return false;
     if (!this.ready(sprite, pixels)) return 'later';
     const rows = Math.round(Math.sqrt(points.length / 2));
-    const previousError = gl.debug.onShaderError;
     try {
       const maps = this.maps.get(sprite) as Maps;
-      if (!this.lattice || this.lattice.image.width !== rows) {
+      if (!this.lattice || this.lattice.width !== rows) {
         this.lattice?.dispose();
-        this.lattice = new DataTexture(new Float32Array(rows * rows * 2), rows, rows, RGFormat, FloatType);
-        this.lattice.minFilter = this.lattice.magFilter = NearestFilter;
+        this.lattice = new PassTexture(gl, 'rg32f');
       }
-      (this.lattice.image.data as Float32Array).set(points);
-      this.lattice.needsUpdate = true;
-      const u = this.material.uniforms;
-      u.paint.value = maps.paint;
-      u.normals.value = maps.normals;
-      u.lattice.value = this.lattice;
-      for (const [name, value] of Object.entries(light)) u[name].value = value;
-      u.cell.value = size / cells;
-      u.scale.value = size / 200;
-      u.size.value = size;
-      u.side.value = side;
-      gl.debug.onShaderError = () => { this.failed = true; };
-      gl.setViewport(0, 0, side, side);
-      gl.setScissor(0, 0, side, side);
-      gl.render(this.scene, this.camera);
-      if (this.failed || gl.getContext().isContextLost()) return false;
+      this.lattice.upload(points, rows, rows);
+      const drawn = this.pass.draw(side, [side, side], {
+        ...light, cell: size / cells, scale: size / 200, size, side,
+      }, [maps.paint, maps.normals, this.lattice]);
+      if (!drawn) {
+        this.failed = true;
+        return false;
+      }
       // The viewport sits at the bottom left of the GL canvas.
+      const canvas = gl.canvas as HTMLCanvasElement;
       out.clearRect(0, 0, side, side);
-      out.drawImage(gl.domElement, 0, gl.domElement.height - side, side, side, 0, 0, side, side);
+      out.drawImage(canvas, 0, canvas.height - side, side, side, 0, 0, side, side);
       return true;
     } catch {
       this.failed = true;
       return false;
-    } finally {
-      gl.debug.onShaderError = previousError;
-      gl.setViewport(0, 0, TILE, TILE);
-      gl.setScissor(0, 0, TILE, TILE);
     }
   }
 
@@ -212,27 +180,16 @@ export class CharacterShader implements CharacterPass {
     for (const sprite of only ? [...only] : [...this.maps.keys()]) {
       const pair = this.maps.get(sprite);
       if (pair && pair !== 'pending') {
-        if (this.material.uniforms.paint.value === pair.paint) {
-          this.material.uniforms.paint.value = null;
-        }
-        if (this.material.uniforms.normals.value === pair.normals) {
-          this.material.uniforms.normals.value = null;
-        }
         pair.paint.dispose();
         pair.normals.dispose();
       }
       this.maps.delete(sprite);
-    }
-    if (!only) {
-      this.material.uniforms.paint.value = null;
-      this.material.uniforms.normals.value = null;
     }
   }
 
   dispose() {
     this.clearMaps();
     this.lattice?.dispose();
-    this.material.dispose();
-    this.geometry.dispose();
+    this.pass.dispose();
   }
 }

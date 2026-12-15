@@ -180,6 +180,11 @@ export class TerrainMask {
   dirtyMinR: number = 0;
   dirtyMaxR: number = -1;
 
+  /** Precomputes the coarse connectivity cache. See primeCoarseCells in terrain/detachedChunks.ts. */
+  primeCoarseConnectivity(): void {
+    chunkSys.primeCoarseCells(this);
+  }
+
   extractDetachedChunks(
     cx: number,
     cy: number,

@@ -1,10 +1,7 @@
 import { CharacterShader } from './characterShader';
 import type { BiomeId } from '../../data/biomes';
-import {
-  CanvasTexture, Mesh, NearestFilter, NoBlending, OrthographicCamera,
-  PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer,
-} from 'three';
 import type { TimeOfDay } from '../../engine/types';
+import { FullscreenPass, PassTexture } from './glPass';
 
 import { HALO, ReliefRegions, TILE, type Patch } from './reliefRegions';
 
@@ -86,12 +83,10 @@ function surface(width: number, height: number) {
   return ctx;
 }
 
-function makePatch(size: number) {
+function makePatch(gl: WebGL2RenderingContext, size: number) {
   const side = size + 2 * HALO;
   const ctx = surface(side, side);
-  const texture = new CanvasTexture(ctx.canvas);
-  texture.generateMipmaps = false;
-  texture.minFilter = texture.magFilter = NearestFilter;
+  const texture = new PassTexture(gl, 'rgba8');
   return { side, ctx, texture };
 }
 
@@ -101,23 +96,15 @@ export class TerrainRelief {
   // A complete repaint in progress, and the tiles it still needs.
   private next?: CanvasRenderingContext2D;
   private readonly queue: Patch[] = [];
-  private readonly large = makePatch(TILE);
-  private readonly small = makePatch(TILE / 2);
-  private readonly scene = new Scene();
-  private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  private readonly geometry = new PlaneGeometry(2, 2);
-  private readonly material = new ShaderMaterial({
-    uniforms: {
-      tileBottom: { value: 0 },
-      ultra: { value: false },
-      paint: { value: this.large.texture },
-      sunlight: { value: [1, .84, .48] },
-      bounce: { value: [.05, .09, .18] },
-    },
-    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
-  });
-  private readonly renderer: WebGLRenderer;
+  private readonly large: ReturnType<typeof makePatch>;
+  private readonly small: ReturnType<typeof makePatch>;
+  private readonly pass: FullscreenPass;
+  private readonly uniforms = {
+    tileBottom: 0,
+    ultra: false,
+    sunlight: [1, .84, .48] as readonly number[],
+    bounce: [.05, .09, .18] as readonly number[],
+  };
   private readonly dirty: ReliefRegions;
   private biome?: BiomeId;
   private light?: TimeOfDay;
@@ -129,27 +116,24 @@ export class TerrainRelief {
   deleteCharacterMap(sprite: HTMLCanvasElement) { this.characters?.deleteMap(sprite); }
 
   characterPass() {
-    if (this.broken || this.renderer.getContext().isContextLost()) return;
-    return this.characters ??= new CharacterShader(this.renderer);
+    if (this.broken || this.gl.isContextLost()) return;
+    return this.characters ??= new CharacterShader(this.gl);
   }
 
-  constructor(private readonly raw: HTMLCanvasElement, context: WebGL2RenderingContext) {
+  constructor(private readonly raw: HTMLCanvasElement, private readonly gl: WebGL2RenderingContext) {
     this.dirty = new ReliefRegions(raw.width, raw.height);
-    const quad = new Mesh(this.geometry, this.material);
-    quad.frustumCulled = false;
-    this.scene.add(quad);
-    this.renderer = new WebGLRenderer({ canvas: context.canvas, context, premultipliedAlpha: false });
-    this.renderer.setClearAlpha(0);
-    this.renderer.setSize(TILE, TILE, false);
-    this.renderer.setScissorTest(true);
-    this.renderer.debug.onShaderError = () => { this.broken = true; };
+    const canvas = gl.canvas as HTMLCanvasElement;
+    canvas.width = canvas.height = TILE;
+    this.large = makePatch(gl, TILE);
+    this.small = makePatch(gl, TILE / 2);
+    this.pass = new FullscreenPass(gl, fragmentShader, ['paint']);
   }
 
   async prepare() {
-    this.renderer.initTexture(this.large.texture);
-    this.characters ??= new CharacterShader(this.renderer);
+    this.characters ??= new CharacterShader(this.gl);
     // Linking the character program on first use froze a frame for about 100 ms.
-    await Promise.all([this.renderer.compileAsync(this.scene, this.camera), this.characters.prepare()]);
+    await Promise.all([this.pass.prepare(), this.characters.prepare()]);
+    if (!this.pass.checkLink()) this.broken = true;
   }
 
   invalidate(x: number, y: number, width = this.raw.width, height = this.raw.height) {
@@ -165,17 +149,16 @@ export class TerrainRelief {
    * that land during the repaint are lit at once into both canvases.
    */
   bake(light: TimeOfDay, biome: BiomeId, ultra = false, budgetMs = REBUILD_BUDGET_MS): HTMLCanvasElement | null {
-    const gl = this.renderer;
-    if (gl.getContext().isContextLost()) throw new Error('Lost terrain context');
+    if (this.broken || this.gl.isContextLost()) throw new Error('Lost terrain context');
     if (!this.output && !this.next) this.light = undefined;
-    if (light !== this.light || biome !== this.biome || this.material.uniforms.ultra.value !== ultra) {
-      this.material.uniforms.ultra.value = ultra;
+    if (light !== this.light || biome !== this.biome || this.uniforms.ultra !== ultra) {
+      this.uniforms.ultra = ultra;
       this.biome = biome;
-      this.material.uniforms.bounce.value = biome === 'cinnabar_volcano' ? [.46,.10,.03]
+      this.uniforms.bounce = biome === 'cinnabar_volcano' ? [.46,.10,.03]
         : biome === 'lavender_tower' ? [.20,.06,.36]
         : biome === 'viridian_ruins' ? [.06,.21,.15] : [.05,.14,.26];
       this.light = light;
-      this.material.uniforms.sunlight.value = light === 'night' ? [.42,.73,1]
+      this.uniforms.sunlight = light === 'night' ? [.42,.73,1]
         : light === 'dawn' ? [1,.52,.28] : [1,.88,.56];
       this.next ??= surface(this.raw.width, this.raw.height);
       this.queue.length = 0;
@@ -205,23 +188,23 @@ export class TerrainRelief {
 
   /** Light one patch of the raw paint and copy it into each target canvas. */
   private paintPatch({ x, y, right, bottom }: Patch, ...targets: (CanvasRenderingContext2D | undefined)[]) {
-    const gl = this.renderer;
     const w = right - x, h = bottom - y;
     const { side, ctx, texture } = Math.max(w, h) <= TILE / 2 ? this.small : this.large;
     // Anchor the rectangle at the lower left in GL, with a sampling halo on every side.
     // CanvasTexture flips Y, so the corresponding canvas rows end at side - HALO.
     ctx.clearRect(0, 0, side, side);
     ctx.drawImage(this.raw, HALO - x, side - HALO - bottom);
-    texture.needsUpdate = true;
-    this.material.uniforms.paint.value = texture;
-    this.material.uniforms.tileBottom.value = bottom;
-    gl.setScissor(0, 0, w, h);
-    gl.render(this.scene, this.camera);
-    if (this.broken || gl.getContext().isContextLost()) throw new Error('Terrain shader unavailable');
+    texture.uploadCanvas(ctx.canvas);
+    this.uniforms.tileBottom = bottom;
+    if (!this.pass.draw(TILE, [w, h], this.uniforms, [texture])) {
+      this.broken = true;
+      throw new Error('Terrain shader unavailable');
+    }
+    const canvas = this.gl.canvas as HTMLCanvasElement;
     for (const target of targets) {
       if (!target) continue;
       target.clearRect(x, y, w, h);
-      target.drawImage(gl.domElement, 0, TILE - h, w, h, x, y, w, h);
+      target.drawImage(canvas, 0, TILE - h, w, h, x, y, w, h);
     }
   }
 
@@ -240,9 +223,7 @@ export class TerrainRelief {
     this.characters?.dispose();
     this.small.texture.dispose();
     this.large.texture.dispose();
-    this.geometry.dispose();
-    this.material.dispose();
-    this.renderer.dispose();
+    this.pass.dispose();
     this.dropRelief();
     this.large.ctx.canvas.width = this.small.ctx.canvas.width = 0;
   }

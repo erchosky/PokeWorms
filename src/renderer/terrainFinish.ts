@@ -2,8 +2,8 @@ import type { BiomeId } from '../data/biomes';
 import type { TimeOfDay } from '../engine/types';
 import type { TerrainRelief } from './gl/terrainRelief';
 
-// Keep Three out of Low and the menu, and the relief's full-map backing store out of Medium:
-// Medium only uses the character pass.
+// Keep the WebGL passes out of Low and the menu, and the relief's full-map backing store out of
+// Medium: Medium only uses the character pass.
 export class TerrainFinish {
   onReady?: () => void;
   private context?: WebGL2RenderingContext;
@@ -49,7 +49,7 @@ export class TerrainFinish {
   prepare(raw: HTMLCanvasElement) {
     if (this.pass || this.failed || this.pending || typeof WebGL2RenderingContext === 'undefined') return;
     // Some browsers expose the constructor even when WebGL is disabled.
-    // Probe with the same context Three will use, before downloading the module.
+    // Probe with the context the passes will use, before downloading their module.
     try {
       this.context = document.createElement('canvas').getContext('webgl2', {
         depth: false, stencil: false, alpha: true, premultipliedAlpha: false,
