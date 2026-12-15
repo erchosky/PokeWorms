@@ -1,10 +1,11 @@
+import { memo } from 'react';
 import { RANK_TIERS } from '../../../net/protocol';
 import { RANKED_TRAILS } from '../../../data/progression';
 import { Medal, Trophy } from 'lucide-react';
 import { useOnlineStore } from '../../../store/useOnlineStore';
 import { WormPreviewCanvas } from '../../WormPreviewCanvas';
 
-export function RankingTabPanel() {
+export const RankingTabPanel = memo(function RankingTabPanel() {
   const leaderboardMode = useOnlineStore((s) => s.leaderboardMode);
   const leaderboard = useOnlineStore((s) => s.leaderboard);
   const setLeaderboardMode = useOnlineStore((s) => s.setLeaderboardMode);
@@ -155,4 +156,4 @@ export function RankingTabPanel() {
       )}
     </div>
   );
-}
+});

@@ -23,7 +23,7 @@ import { ModalDialog } from './ModalDialog';
 import { CaptureCatalog } from './profile/CaptureCatalog';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
-interface AchievementsModalProps {
+export interface AchievementsModalProps {
   open: boolean;
   onClose: () => void;
 }
@@ -46,13 +46,27 @@ export const AchievementsModal = memo(function AchievementsModal({
 }: AchievementsModalProps) {
   const profile = useGameStore((s) => s.trainerProfile);
   const [tab, setTab] = useState<Tab>('achievements');
+  const [visited, setVisited] = useState<{ achievements: boolean; unlocks: boolean; medals: boolean }>({
+    achievements: true,
+    unlocks: false,
+    medals: false,
+  });
+
+  const unlocked = useMemo(() => new Set(profile.unlockedAchievements), [profile.unlockedAchievements]);
+  const doneCount = useMemo(() => {
+    let n = 0;
+    for (const a of ACHIEVEMENTS) if (unlocked.has(a.id)) n++;
+    return n;
+  }, [unlocked]);
+  const lvInfo = useMemo(() => computeLevelFromXp(profile.xp), [profile.xp]);
+  const unlockedSkinsCount = useMemo(() => getUnlockedOfflineSkins(profile).size, [profile]);
 
   if (!open) return null;
 
-  const unlocked = new Set(profile.unlockedAchievements);
-  const doneCount = ACHIEVEMENTS.filter((a) => unlocked.has(a.id)).length;
-  const lvInfo = computeLevelFromXp(profile.xp);
-  const unlockedSkinsCount = getUnlockedOfflineSkins(profile).size;
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    setVisited((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  };
 
   return (
     <ModalDialog
@@ -101,7 +115,7 @@ export const AchievementsModal = memo(function AchievementsModal({
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-black cursor-pointer transition-colors ${
                 tab === t.id ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
               }`}
@@ -112,15 +126,27 @@ export const AchievementsModal = memo(function AchievementsModal({
           ))}
         </div>
 
-        {tab === 'achievements' && <AchievementsTab profile={profile} unlocked={unlocked} />}
-        {tab === 'unlocks' && <UnlocksTab profile={profile} />}
-        {tab === 'medals' && <MedalsTab profile={profile} />}
+        {visited.achievements && (
+          <div aria-hidden={tab !== 'achievements'} className={tab === 'achievements' ? '' : 'tab-panel-hidden'}>
+            <AchievementsTab profile={profile} unlocked={unlocked} />
+          </div>
+        )}
+        {visited.unlocks && (
+          <div aria-hidden={tab !== 'unlocks'} className={tab === 'unlocks' ? '' : 'tab-panel-hidden'}>
+            <UnlocksTab profile={profile} />
+          </div>
+        )}
+        {visited.medals && (
+          <div aria-hidden={tab !== 'medals'} className={tab === 'medals' ? '' : 'tab-panel-hidden'}>
+            <MedalsTab profile={profile} />
+          </div>
+        )}
       </div>
     </ModalDialog>
   );
 });
 
-function AchievementsTab({ profile, unlocked }: { profile: TrainerProfile; unlocked: Set<string> }) {
+const AchievementsTab = memo(function AchievementsTab({ profile, unlocked }: { profile: TrainerProfile; unlocked: Set<string> }) {
   const [filter, setFilter] = useState<Filter>('progress');
   const [openCats, setOpenCats] = useState<Partial<Record<AchievementCategory, boolean>>>({});
   const [expanded, setExpanded] = useState<Partial<Record<AchievementCategory, boolean>>>({});
@@ -229,14 +255,14 @@ function AchievementsTab({ profile, unlocked }: { profile: TrainerProfile; unloc
       })}
     </div>
   );
-}
+});
 
-function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boolean; profile: TrainerProfile }) {
+const AchievementRow = memo(function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boolean; profile: TrainerProfile }) {
   const prog = !done && def.progress ? def.progress(profile) : null;
   const giftSkin = ACHIEVEMENT_SKIN_REWARDS[def.id];
   return (
     <div
-      className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${
+      className={`ach-row flex items-start gap-2.5 p-2.5 rounded-xl border ${
         done ? 'bg-emerald-950/35 border-emerald-500/50' : 'bg-slate-900/75 border-slate-800'
       }`}
     >
@@ -283,9 +309,9 @@ function AchievementRow({ def, done, profile }: { def: AchievementDef; done: boo
       </div>
     </div>
   );
-}
+});
 
-function SkinChip({ id, has }: { id: PokemonSkinId; has: boolean }) {
+const SkinChip = memo(function SkinChip({ id, has }: { id: PokemonSkinId; has: boolean }) {
   return (
     <span
       className={`inline-flex items-center gap-1 pr-2 rounded-lg border text-[0.6875rem] font-black ${
@@ -299,9 +325,9 @@ function SkinChip({ id, has }: { id: PokemonSkinId; has: boolean }) {
       {!has && <Lock className="w-3 h-3" aria-hidden="true" />}
     </span>
   );
-}
+});
 
-function UnlocksTab({ profile }: { profile: TrainerProfile }) {
+const UnlocksTab = memo(function UnlocksTab({ profile }: { profile: TrainerProfile }) {
   const unlockedSet = getUnlockedOfflineSkins(profile);
   const doneAch = new Set(profile.unlockedAchievements);
   const rewardLevels = getRewardLevels();
@@ -401,9 +427,9 @@ function UnlocksTab({ profile }: { profile: TrainerProfile }) {
       </section>
     </div>
   );
-}
+});
 
-function MedalsTab({ profile }: { profile: TrainerProfile }) {
+const MedalsTab = memo(function MedalsTab({ profile }: { profile: TrainerProfile }) {
   const language = useGameStore((s) => s.language);
   return (
     <div className="space-y-2">
@@ -438,4 +464,4 @@ function MedalsTab({ profile }: { profile: TrainerProfile }) {
       </div>
     </div>
   );
-}
+});

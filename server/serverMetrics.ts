@@ -87,12 +87,13 @@ class ServerMetrics {
 
   private sampleCpuPercent(): number {
     const now = process.hrtime.bigint();
-    const cpu = process.cpuUsage(this.lastCpu);
+    const cur = process.cpuUsage();
+    const deltaUs = (cur.user - this.lastCpu.user) + (cur.system - this.lastCpu.system);
     const elapsedUs = Number(now - this.lastCpuAt) / 1000;
-    this.lastCpu = process.cpuUsage();
+    this.lastCpu = cur;
     this.lastCpuAt = now;
     if (elapsedUs <= 0) return 0;
-    return Math.round(((cpu.user + cpu.system) / elapsedUs) * 1000) / 10;
+    return Math.round((deltaUs / elapsedUs) * 1000) / 10;
   }
 }
 

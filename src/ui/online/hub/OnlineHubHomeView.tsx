@@ -99,6 +99,16 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
 
   const [activeTab, setActiveTab] = useState<HubTab>('play');
+  const [visitedTabs, setVisitedTabs] = useState<Record<HubTab, boolean>>({
+    play: true,
+    friends: false,
+    ranking: false,
+    account: false,
+  });
+  const selectTab = (next: HubTab) => {
+    setActiveTab(next);
+    setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  };
   const [mode, setMode] = useState<OnlineGameMode>('1v1');
   const [codeInput, setCodeInput] = useState('');
   const [serverInput, setServerInput] = useState(serverUrl);
@@ -222,7 +232,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               className={`relative min-h-11 flex items-center justify-center gap-1.5 px-2 rounded-xl font-black text-xs sm:text-sm comic-border-sm cursor-pointer min-w-0 ${
                 activeTab === tab.id
                   ? 'bg-amber-400 text-slate-950'
@@ -356,14 +366,24 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
           </div>
         )}
 
-        {activeTab === 'friends' && (
-          <FriendsTabPanel onGoToAccount={() => setActiveTab('account')} />
+        {visitedTabs.friends && (
+          <div aria-hidden={activeTab !== 'friends'} className={activeTab === 'friends' ? '' : 'tab-panel-hidden'}>
+            <FriendsTabPanel onGoToAccount={() => selectTab('account')} />
+          </div>
         )}
-        {activeTab === 'ranking' && <RankingTabPanel />}
-        {activeTab === 'account' && <AccountTabPanel initialMode={rankedLocked ? 'login' : 'register'} />}
+        {visitedTabs.ranking && (
+          <div aria-hidden={activeTab !== 'ranking'} className={activeTab === 'ranking' ? '' : 'tab-panel-hidden'}>
+            <RankingTabPanel />
+          </div>
+        )}
+        {visitedTabs.account && (
+          <div aria-hidden={activeTab !== 'account'} className={activeTab === 'account' ? '' : 'tab-panel-hidden'}>
+            <AccountTabPanel initialMode={rankedLocked ? 'login' : 'register'} />
+          </div>
+        )}
 
-        {activeTab === 'play' && (
-          <>
+        {visitedTabs.play && (
+          <div aria-hidden={activeTab !== 'play'} className={activeTab === 'play' ? 'space-y-4 short:space-y-2' : 'tab-panel-hidden'}>
             {/* 3a. Shared selector: what kind of match */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <SegmentedControl<OnlineGameMode>
@@ -420,7 +440,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                 {rankedLocked ? (
                   <button
                     type="button"
-                    onClick={() => setActiveTab('account')}
+                    onClick={() => selectTab('account')}
                     className="flex-1 min-h-14 flex flex-col items-center justify-center gap-0.5 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border-2 border-emerald-400/70 text-emerald-200 font-black text-base cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2">
@@ -618,7 +638,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
                 </ul>
               )}
             </section>
-          </>
+          </div>
         )}
       </div>
 

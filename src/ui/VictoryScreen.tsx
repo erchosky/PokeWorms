@@ -117,7 +117,7 @@ function MissionClaims({ recent }: { recent: readonly MissionDef[] }) {
   );
 }
 
-interface VictoryScreenProps {
+export interface VictoryScreenProps {
   summary: MatchSummary;
   captionRef: (element: HTMLDivElement | null) => void;
 }

@@ -15,6 +15,7 @@ import {
   getStoryChapter,
   getStoryLevel,
   loadStoryLevels,
+  storyLevelsLoaded,
   TOKEN_XP,
 } from '../../data/story/storyCampaign';
 import {
@@ -91,6 +92,10 @@ export function createStoryActions(
 
   return {
     openStory: (focus) => {
+      if (storyLevelsLoaded()) {
+        enterStory(focus);
+        return;
+      }
       void loadStoryLevels().then(
         () => enterStory(focus),
         () => {

@@ -1,4 +1,4 @@
-import { TOPOGRAPHIES } from '../src/data/biomes';
+import { TOPOGRAPHIES, type TopographyId } from '../src/data/biomes';
 import { GameEngine } from '../src/engine/GameEngine';
 import { TerrainGenerator } from '../src/engine/TerrainGenerator';
 import { TerrainMask } from '../src/engine/TerrainMask';
@@ -18,6 +18,19 @@ const WARMUP_TARGET_CARVES = 12;
  * the first blast of a cavern room still cost ~2.5 ms of tick (~0.4 ms once warmed).
  * Pure: nothing is sent or stored. Returns how long it took (ms).
  */
+const warmedTopographies = new Set<TopographyId>();
+
+/**
+ * Ensures V8 has compiled the terrain-breaking code for `topography` at most ONCE per process.
+ * Running `warmUpTerrainCode` on every match launch stalled the shared 60 Hz event loop by ~10 ms
+ * and allocated a throwaway 2.6 MB TerrainMask every single time.
+ */
+export function ensureTopographyWarmed(topography: TopographyId, mask: TerrainMask): void {
+  if (warmedTopographies.has(topography)) return;
+  warmUpTerrainCode(mask);
+  warmedTopographies.add(topography);
+}
+
 export function warmUpSimulation(): number {
   const t0 = performance.now();
   const config: MatchConfig = {
@@ -52,6 +65,7 @@ export function warmUpSimulation(): number {
   for (const topo of TOPOGRAPHIES) {
     TerrainGenerator.generate(mask, 'kanto_meadow', topo.id, 424242);
     warmUpTerrainCode(mask);
+    warmedTopographies.add(topo.id);
   }
   return performance.now() - t0;
 }

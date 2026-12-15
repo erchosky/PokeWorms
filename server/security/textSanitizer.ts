@@ -144,8 +144,13 @@ const PROFANITY_WORDS = [
   'nazi',
 ];
 
-const PROFANITY_PATTERNS = PROFANITY_WORDS.map(
-  (w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'),
+// Single combined alternation regex (longest first so multi-word phrases like "hijo de puta" match whole).
+const PROFANITY_COMBINED_RE = new RegExp(
+  `\\b(?:${[...PROFANITY_WORDS]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')})\\b`,
+  'gi',
 );
 
 const COMMON_WEAK_PASSWORDS = new Set([
@@ -206,6 +211,7 @@ export function stripDangerousUnicode(raw: unknown): string {
 const PROFANITY_COMPACT = PROFANITY_WORDS.map((w) =>
   w.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ''),
 );
+const PROFANITY_COMPACT_SET = new Set(PROFANITY_COMPACT);
 
 export function safeSlice(str: string, maxCodePoints: number): string {
   const chars = Array.from(str);
@@ -213,10 +219,9 @@ export function safeSlice(str: string, maxCodePoints: number): string {
 }
 
 export function maskProfanity(text: string): string {
-  let out = text;
-  for (const re of PROFANITY_PATTERNS) {
-    out = out.replace(re, (m) => '*'.repeat(Math.min(6, Math.max(3, m.length))));
-  }
+  let out = text.replace(PROFANITY_COMBINED_RE, (m) =>
+    '*'.repeat(Math.min(6, Math.max(3, m.length))),
+  );
   // Catch spaced single-letter evasions (e.g. "p u t a", "m i e r d a")
   out = out.replace(/\b(?:[a-zA-Z0-9]\s+){3,}[a-zA-Z0-9]\b/g, (seq) => {
     const compact = foldConfusableText(seq).replace(/[^a-z]/g, '');
@@ -230,7 +235,7 @@ export function maskProfanity(text: string): string {
   let changed = false;
   for (let i = 0; i < tokens.length; i++) {
     const compact = foldConfusableText(tokens[i]).replace(/[^a-z]/g, '');
-    if (compact.length >= 4 && PROFANITY_COMPACT.includes(compact)) {
+    if (compact.length >= 4 && PROFANITY_COMPACT_SET.has(compact)) {
       tokens[i] = '*'.repeat(Math.min(6, Math.max(3, compact.length)));
       changed = true;
     }

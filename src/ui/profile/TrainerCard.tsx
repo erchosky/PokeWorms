@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { memo, useMemo, useSyncExternalStore } from 'react';
 import { BookOpen, Cloud, CloudOff, Loader2, Sparkles, Swords, Trophy } from 'lucide-react';
 import { POKEMON_SKINS, PokemonSkinId, getSkinById } from '../../data/pokemonSkins';
 import {
@@ -29,7 +29,7 @@ const num = (n: number | undefined) => (n ?? 0).toLocaleString('es-ES');
  * Poké-Worms, career and ranked badges. Every number comes from the real saves (trainer profile,
  * story save, online account), nothing is decorative.
  */
-export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean } = {}) {
+export const TrainerCard = memo(function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean } = {}) {
   const profile = useGameStore((s) => s.trainerProfile);
   const story = useGameStore((s) => s.storyProgress);
   const account = useOnlineStore((s) => s.account);
@@ -37,19 +37,36 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
   const playerSkinId = useOnlineStore((s) => s.playerSkinId);
   const cloud = useSyncExternalStore(subscribeCloudSync, getCloudSyncStatus, getCloudSyncStatus);
 
-  const lv = computeLevelFromXp(profile.xp);
-  const overview = storyOverview(story);
-  const beaten = new Set(story.recruits);
-  const unlocked = getUnlockedOfflineSkins(profile);
-  const shinies = POKEMON_SKINS.filter((s) => isShinyUnlocked(profile, s.id)).length;
-  const achievements = new Set(profile.unlockedAchievements);
-  const achievementsDone = ACHIEVEMENTS.filter(({ id }) => achievements.has(id)).length;
-  const masteryGold = Object.values(profile.creatureMastery ?? {}).filter((e) => getMasteryTier(e).tier === 'gold').length;
-  const favourites = Object.entries(profile.creatureMastery ?? {})
-    .map(([id, e]) => ({ id: id as PokemonSkinId, e, score: getMasteryTier(e).score }))
-    .filter((f) => POKEMON_SKINS.some((s) => s.id === f.id) && f.e.matches > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+  const lv = useMemo(() => computeLevelFromXp(profile.xp), [profile.xp]);
+  const overview = useMemo(() => storyOverview(story), [story]);
+  const beaten = useMemo(() => new Set(story.recruits), [story.recruits]);
+  const unlocked = useMemo(() => getUnlockedOfflineSkins(profile), [profile]);
+  const shinies = useMemo(
+    () => POKEMON_SKINS.filter((s) => isShinyUnlocked(profile, s.id)).length,
+    [profile],
+  );
+  const achievementsDone = useMemo(() => {
+    const achievements = new Set(profile.unlockedAchievements);
+    let n = 0;
+    for (const { id } of ACHIEVEMENTS) if (achievements.has(id)) n++;
+    return n;
+  }, [profile.unlockedAchievements]);
+  const creatureMastery = profile.creatureMastery;
+  const { masteryGold, favourites } = useMemo(() => {
+    const masteryEntries = Object.entries(creatureMastery ?? {});
+    let gold = 0;
+    const favs: { id: PokemonSkinId; e: NonNullable<typeof creatureMastery>[PokemonSkinId]; score: number }[] = [];
+    for (const [id, e] of masteryEntries) {
+      if (!e) continue;
+      const tierInfo = getMasteryTier(e);
+      if (tierInfo.tier === 'gold') gold++;
+      if (e.matches > 0 && POKEMON_SKINS.some((s) => s.id === id)) {
+        favs.push({ id: id as PokemonSkinId, e, score: tierInfo.score });
+      }
+    }
+    favs.sort((a, b) => b.score - a.score);
+    return { masteryGold: gold, favourites: favs.slice(0, 3) };
+  }, [creatureMastery]);
   const avatar = account?.skinId ?? playerSkinId;
   const name = account?.displayName ?? playerName;
   const winRate = profile.matchesPlayed > 0 ? Math.round((profile.matchesWon / profile.matchesPlayed) * 100) : 0;
@@ -215,7 +232,7 @@ export function TrainerCard({ hideIdentity = false }: { hideIdentity?: boolean }
       )}
     </div>
   );
-}
+});
 
 function FossilArchive() {
   useSyncExternalStore(subscribeFossils, getFossilsVersion, getFossilsVersion);

@@ -26,8 +26,11 @@ class RoomRegistry {
   private roomIdToMatchCode = new Map<string, string>();
   private publicListings = new Map<string, PublicRoomListing>();
   private cachedOpenPublicRooms: PublicRoomListing[] | null = null;
+  publicRoomsVersion = 1;
   private playerCounts = new Map<string, number>();
   private partyPlayerCounts = new Map<string, number>();
+  private totalRoomPlayers = 0;
+  private totalPartyPlayers = 0;
 
   private partyCodeToRoomId = new Map<string, string>();
   private roomIdToPartyCode = new Map<string, string>();
@@ -36,7 +39,7 @@ class RoomRegistry {
   private kickHandlers = new Map<string, RoomKickHandler>();
 
   // O(1) ring buffer tick telemetry with periodic max reset (every 5 min) + p95/p99
-  private tickSamplesMs: number[] = new Array(240).fill(0);
+  private tickSamplesMs = new Float64Array(240);
   private tickSampleHead = 0;
   private tickSampleCount = 0;
   private maxTickMs = 0;
@@ -61,10 +64,13 @@ class RoomRegistry {
   }
 
   recordTickDuration(ms: number): void {
-    const now = Date.now();
-    if (now - this.maxTickResetAt >= 5 * 60_000) {
-      this.maxTickMs = 0;
-      this.maxTickResetAt = now;
+    // Only read wall-clock every 240 ticks (~4 s per room) instead of 60 * N_rooms times/sec
+    if (this.tickSampleHead === 0) {
+      const now = Date.now();
+      if (now - this.maxTickResetAt >= 5 * 60_000) {
+        this.maxTickMs = 0;
+        this.maxTickResetAt = now;
+      }
     }
     if (ms > this.maxTickMs) this.maxTickMs = ms;
     this.tickSamplesMs[this.tickSampleHead] = ms;
@@ -174,8 +180,13 @@ class RoomRegistry {
     }
     if (this.publicListings.delete(roomId)) {
       this.cachedOpenPublicRooms = null;
+      this.publicRoomsVersion++;
     }
-    this.playerCounts.delete(roomId);
+    const prevCount = this.playerCounts.get(roomId);
+    if (prevCount !== undefined) {
+      this.totalRoomPlayers -= prevCount;
+      this.playerCounts.delete(roomId);
+    }
     this.kickHandlers.delete(roomId);
   }
 
@@ -187,19 +198,25 @@ class RoomRegistry {
   upsertPublicListing(listing: PublicRoomListing): void {
     this.publicListings.set(listing.roomId, listing);
     this.cachedOpenPublicRooms = null;
+    this.publicRoomsVersion++;
   }
 
   removePublicListing(roomId: string): void {
     if (this.publicListings.delete(roomId)) {
       this.cachedOpenPublicRooms = null;
+      this.publicRoomsVersion++;
     }
   }
 
   setRoomPlayerCount(roomId: string, count: number): void {
+    const prev = this.playerCounts.get(roomId) ?? 0;
+    this.totalRoomPlayers += count - prev;
     this.playerCounts.set(roomId, count);
   }
 
   setPartyPlayerCount(partyRoomId: string, count: number): void {
+    const prev = this.partyPlayerCounts.get(partyRoomId) ?? 0;
+    this.totalPartyPlayers += count - prev;
     this.partyPlayerCounts.set(partyRoomId, count);
   }
 
@@ -217,12 +234,9 @@ class RoomRegistry {
   }
 
   getStats(): { activeRooms: number; onlinePlayers: number } {
-    let onlinePlayers = 0;
-    for (const c of this.playerCounts.values()) onlinePlayers += c;
-    for (const c of this.partyPlayerCounts.values()) onlinePlayers += c;
     return {
       activeRooms: this.roomIdToMatchCode.size,
-      onlinePlayers,
+      onlinePlayers: Math.max(0, this.totalRoomPlayers + this.totalPartyPlayers),
     };
   }
 
@@ -242,7 +256,11 @@ class RoomRegistry {
       this.partyCodeToRoomId.delete(code);
       this.roomIdToPartyCode.delete(partyRoomId);
     }
-    this.partyPlayerCounts.delete(partyRoomId);
+    const prevParty = this.partyPlayerCounts.get(partyRoomId);
+    if (prevParty !== undefined) {
+      this.totalPartyPlayers -= prevParty;
+      this.partyPlayerCounts.delete(partyRoomId);
+    }
     this.kickHandlers.delete(partyRoomId);
   }
 

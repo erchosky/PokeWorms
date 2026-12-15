@@ -4,7 +4,7 @@ import { presenceRegistry } from '../presenceRegistry';
 import { rateLimiter } from '../security/RateLimiter';
 import { securityLogger } from '../security/SecurityLogger';
 import { accountStore } from '../storage/AccountStore';
-import { bodyString, getClientIp, extractBearerToken, publicErrorMessage } from './apiHelpers';
+import { bodyString, getClientIp, extractBearerToken, publicErrorMessage, sendCompressedJson } from './apiHelpers';
 
 /** Same canonical form as AccountStore usernames, so rate-limit buckets can't be dodged with "victim!". */
 function canonicalUsername(raw: unknown): string {
@@ -21,13 +21,6 @@ export function mountAuthRoutes(app: Application): void {
 
   app.post('/api/auth/register', async (req, res) => {
     const ip = getClientIp(req);
-    const ban = accountStore.getActiveBan(null, ip);
-    if (ban) {
-      securityLogger.log('AUTH_BANNED_BLOCKED', 'high', { route: 'register' }, { ip });
-      res.status(403).json({ error: 'Acceso denegado.' });
-      return;
-    }
-
     const maxRegsPerHour = Number(process.env.REGISTER_LIMIT_PER_HOUR || 5);
     const rl = rateLimiter.consume(`reg:ip:${ip}`, maxRegsPerHour, 60 * 60_000);
     if (!rl.allowed) {
@@ -285,7 +278,7 @@ export function mountAuthRoutes(app: Application): void {
     presenceRegistry.heartbeat(acc.id);
     const activeMatch = presenceRegistry.getActiveMatch(acc.id);
     const recentMatches = accountStore.getRecentMatches(acc.id, 15);
-    res.json({ account: acc, activeMatch, recentMatches });
+    sendCompressedJson(req, res, { account: acc, activeMatch, recentMatches }, false, true);
   });
 
   app.patch('/api/auth/profile', (req, res) => {

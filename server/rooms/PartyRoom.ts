@@ -400,7 +400,9 @@ export class PartyRoom extends Room {
       guestToken: resolved.guestToken,
       authenticatedName: resolved.authenticatedName,
       authenticatedSkin: resolved.authenticatedSkin,
-      elo: accountStore.getPlayerElo(resolved.playerId, this.mode),
+      elo: resolved.isAccount
+        ? (this.mode === '1v1' ? resolved.elo1v1 : resolved.elo4v4) ?? accountStore.getPlayerElo(resolved.playerId, this.mode)
+        : 1000,
       ip: resolved.ip,
     };
   }

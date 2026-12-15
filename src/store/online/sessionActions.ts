@@ -79,16 +79,22 @@ export function createSessionActions(
       try {
         const client = await ensureClient();
         const summary = await client.fetchHubSummary(get().leaderboardMode);
+        if (!summary || !Array.isArray(summary.publicRooms)) {
+          throw new Error('Invalid hub summary response');
+        }
         set({
           serverOnline: true,
-          health: summary.health,
+          health: summary.health ?? null,
           publicRooms: summary.publicRooms,
-          leaderboard: summary.leaderboard,
-          leaderboardMode: summary.leaderboardMode,
+          leaderboard: Array.isArray(summary.leaderboard) ? summary.leaderboard : [],
+          leaderboardMode: summary.leaderboardMode ?? get().leaderboardMode,
           playerId: client.playerId,
-          account: summary.account,
-          recentMatches: summary.recentMatches,
-          friendsOverview: summary.friendsOverview ?? EMPTY_FRIENDS,
+          account: summary.account ?? null,
+          recentMatches: Array.isArray(summary.recentMatches) ? summary.recentMatches : [],
+          friendsOverview:
+            summary.friendsOverview && Array.isArray(summary.friendsOverview.incomingRequests)
+              ? summary.friendsOverview
+              : EMPTY_FRIENDS,
           activeMatchReconnect: get().inOnlineMatch ? null : summary.activeMatch,
           ...(summary.account
             ? {

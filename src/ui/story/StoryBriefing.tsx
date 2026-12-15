@@ -40,13 +40,14 @@ export function StoryBriefing({ levelId, onClose }: { levelId: StoryLevelId; onC
   const reward = rewardLabel(level);
   const tokens = betTokens(picked);
   const profile = useGameStore((s) => s.trainerProfile);
+  const foundFossils = useMemo(() => loadFoundFossils(), []);
   const memory = useMemo(
-    () => storyMemoryLine(levelId, roster, { progress, profile, fossilsFound: loadFoundFossils() }),
-    [levelId, roster, progress, profile],
+    () => storyMemoryLine(levelId, roster, { progress, profile, fossilsFound: foundFossils }),
+    [levelId, roster, progress, profile, foundFossils],
   );
   const consequences = useMemo(() => storyConsequences(levelId, progress), [levelId, progress]);
   const fossil = fossilForLevel(levelId);
-  const fossilFound = Boolean(fossil && loadFoundFossils().includes(fossil.id));
+  const fossilFound = Boolean(fossil && foundFossils.includes(fossil.id));
 
   const briefingMood = useMemo(() => {
     if (streak >= 2) return streak % 2 === 0 ? 'cackle' : 'tired';

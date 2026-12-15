@@ -78,6 +78,11 @@ export function banAccount(
     now,
     expiresAt,
   );
+  // Update in-memory ban cache immediately before revoking sessions
+  const prev = store.activeAccountBans.get(userId);
+  if (!prev || (prev.expiresAt !== null && (expiresAt === null || expiresAt > prev.expiresAt))) {
+    store.activeAccountBans.set(userId, { reason, expiresAt });
+  }
   // Revoke all active sessions & immediately kick from any open WebSocket room/party!
   authSys.logoutAllSessions(store, userId);
   if (userId.startsWith('guest_')) {
@@ -100,7 +105,12 @@ export function banIp(store: AccountStore, ip: string, reason: string, durationM
     now,
     expiresAt,
   );
-  roomRegistry.kickIpEverywhere(ip.trim(), 'Acceso denegado: red suspendida.');
+  const cleanIp = ip.trim();
+  const prev = store.activeIpBans.get(cleanIp);
+  if (!prev || (prev.expiresAt !== null && (expiresAt === null || expiresAt > prev.expiresAt))) {
+    store.activeIpBans.set(cleanIp, { reason, expiresAt });
+  }
+  roomRegistry.kickIpEverywhere(cleanIp, 'Acceso denegado: red suspendida.');
   securityLogger.log('BAN_APPLIED', 'high', { targetType: 'ip', ip, reason });
 }
 
@@ -109,10 +119,13 @@ export function unban(
   targetType: 'account' | 'ip',
   targetValue: string,
 ): void {
+  const clean = targetValue.trim();
   store.stmt('DELETE FROM bans WHERE target_type = ? AND target_value = ?').run(
     targetType,
-    targetValue.trim(),
+    clean,
   );
+  if (targetType === 'ip') store.activeIpBans.delete(clean);
+  else store.activeAccountBans.delete(clean);
 }
 
 export function listActiveBans(store: AccountStore): ActiveBanRow[] {
@@ -129,16 +142,23 @@ export function getActiveBan(
 ): { targetType: 'account' | 'ip'; reason: string } | null {
   const now = Date.now();
   if (accountId) {
-    const row = store.stmt(
-      'SELECT reason FROM bans WHERE target_type = ? AND target_value = ? AND (expires_at IS NULL OR expires_at > ?) LIMIT 1',
-    ).get('account', accountId, now) as { reason: string } | undefined;
-    if (row) return { targetType: 'account', reason: row.reason };
+    const cached = store.activeAccountBans.get(accountId);
+    if (cached) {
+      if (cached.expiresAt === null || cached.expiresAt > now) {
+        return { targetType: 'account', reason: cached.reason };
+      }
+      store.activeAccountBans.delete(accountId);
+    }
   }
   if (ip) {
-    const row = store.stmt(
-      'SELECT reason FROM bans WHERE target_type = ? AND target_value = ? AND (expires_at IS NULL OR expires_at > ?) LIMIT 1',
-    ).get('ip', ip.trim(), now) as { reason: string } | undefined;
-    if (row) return { targetType: 'ip', reason: row.reason };
+    const cleanIp = ip.trim();
+    const cached = store.activeIpBans.get(cleanIp);
+    if (cached) {
+      if (cached.expiresAt === null || cached.expiresAt > now) {
+        return { targetType: 'ip', reason: cached.reason };
+      }
+      store.activeIpBans.delete(cleanIp);
+    }
   }
   return null;
 }
@@ -227,8 +247,15 @@ export function adminListAccounts(
   const rows = store.stmt(
     `SELECT a.username, a.display_name, a.created_at, a.last_seen_at, a.matches_played, a.total_kos,
               a.elo_1v1, a.elo_4v4, a.recovery_hash,
-              (SELECT COUNT(*) FROM player_activity p WHERE p.user_id = a.id AND p.kind = 'offline_match') AS offline_matches
-       FROM accounts a ORDER BY a.last_seen_at DESC LIMIT ?`,
+              COALESCE(pa.cnt, 0) AS offline_matches
+       FROM accounts a
+       LEFT JOIN (
+         SELECT user_id, COUNT(*) AS cnt
+           FROM player_activity
+          WHERE kind = 'offline_match'
+          GROUP BY user_id
+       ) pa ON pa.user_id = a.id
+       ORDER BY a.last_seen_at DESC LIMIT ?`,
   ).all(lim) as {
     username: string;
     display_name: string;

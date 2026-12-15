@@ -7,7 +7,12 @@ import type { AccountStore } from '../AccountStore';
 
 export function initSchema(store: AccountStore): void {
   if (store.dbPath) {
-    store.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+    store.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA mmap_size = 67108864;
+      PRAGMA journal_size_limit = 67108864;
+    `);
   }
   store.db.exec(`
       PRAGMA foreign_keys = ON;
@@ -41,6 +46,8 @@ export function initSchema(store: AccountStore): void {
       DROP INDEX IF EXISTS idx_accounts_elo_4v4;
       CREATE INDEX IF NOT EXISTS idx_accounts_elo_1v1_rank ON accounts(elo_1v1 DESC, wins_1v1 DESC, total_kos DESC, display_name ASC);
       CREATE INDEX IF NOT EXISTS idx_accounts_elo_4v4_rank ON accounts(elo_4v4 DESC, wins_4v4 DESC, total_kos DESC, display_name ASC);
+      CREATE INDEX IF NOT EXISTS idx_accounts_last_seen ON accounts(last_seen_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_accounts_decay ON accounts(last_seen_at) WHERE elo_1v1 > 1500 OR elo_4v4 > 1500;
 
       CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY,
@@ -71,6 +78,7 @@ export function initSchema(store: AccountStore): void {
         FOREIGN KEY (to_user_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_friend_requests_from ON friend_requests(from_user_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS match_history (
         id TEXT PRIMARY KEY,
@@ -86,6 +94,7 @@ export function initSchema(store: AccountStore): void {
         FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS idx_match_history_user ON match_history(user_id, played_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_match_history_played ON match_history(played_at DESC);
 
       CREATE TABLE IF NOT EXISTS pair_daily_matches (
         day_utc TEXT NOT NULL,
@@ -123,6 +132,7 @@ export function initSchema(store: AccountStore): void {
         PRIMARY KEY (user_id, season_id, mode),
         FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
+      CREATE INDEX IF NOT EXISTS idx_season_results_user ON season_results(user_id, recorded_at DESC, mode ASC);
 
       CREATE TABLE IF NOT EXISTS server_meta (
         key TEXT PRIMARY KEY,
@@ -151,6 +161,7 @@ export function initSchema(store: AccountStore): void {
       );
       CREATE INDEX IF NOT EXISTS idx_player_activity_created ON player_activity(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_player_activity_user ON player_activity(user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_player_activity_user_kind ON player_activity(user_id, kind);
 
       CREATE TABLE IF NOT EXISTS daily_scores (
         date_key TEXT NOT NULL,
@@ -163,7 +174,8 @@ export function initSchema(store: AccountStore): void {
         PRIMARY KEY (date_key, user_id),
         FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
-      CREATE INDEX IF NOT EXISTS idx_daily_scores_rank ON daily_scores(date_key, score DESC, turns ASC);
+      DROP INDEX IF EXISTS idx_daily_scores_rank;
+      CREATE INDEX IF NOT EXISTS idx_daily_scores_rank_v2 ON daily_scores(date_key, score DESC, turns ASC, updated_at ASC);
     `);
 }
 
@@ -315,4 +327,5 @@ export function resetForTesting(store: AccountStore): void {
       DELETE FROM accounts;
     `);
   store.leaderboardVersion++;
+  store.invalidateAllCaches();
 }
