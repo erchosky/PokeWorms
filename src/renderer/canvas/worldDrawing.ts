@@ -2,12 +2,13 @@ import type { WaterWaves } from './waterWaves';
 import type { Reflection } from './reflection';
 import { finishedObject } from '../spriteFinish';
 import { drawTreasure } from './treasure';
-import { BiomeDef } from '../../data/biomes';
+import type { BiomeDef, BiomeId } from '../../data/biomes';
 import { GameEngine } from '../../engine/GameEngine';
 import { SURFACE_ZONE_META } from '../../engine/SurfaceZoneManager';
 import { CrateEntity, LastShotRecord, SurfaceZoneEntity, WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
 import { assetLoader, BIOME_FLUID_STRIP, type SurfaceZoneSpriteId } from '../AssetLoader';
 import { OUTLINE } from './rendererShared';
+import { drawContactShadow, drawGroundDressing, gradedSprite, groundTilt } from './sceneryGrounding';
 
 /** Ground lookup for zones that hug the terrain (fire). */
 export interface ZoneGround {
@@ -56,15 +57,25 @@ function drawGroundFire(
 
   ctx.save();
 
-  // 1) Scorch: soot darkening the floor right under the flames
-  ctx.fillStyle = cursed ? 'rgba(24, 6, 40, 0.42)' : 'rgba(26, 10, 4, 0.46)';
-  ctx.beginPath();
-  ctx.moveTo(left - sliceW, fireGround[0] + 1);
-  for (let i = 0; i <= FIRE_SLICES; i++) ctx.lineTo(left + i * sliceW, fireGround[i] - 2);
-  ctx.lineTo(left + w + sliceW, fireGround[FIRE_SLICES] + 1);
-  for (let i = FIRE_SLICES; i >= 0; i--) ctx.lineTo(left + i * sliceW, fireGround[i] + 7);
-  ctx.closePath();
-  ctx.fill();
+  // 1) Scorch: soot soaking into the floor under the flames. Soft overlapping blobs that follow
+  // the ground and fade at the ends, never a hard-edged ribbon laid on top of the terrain.
+  const soot = cursed ? '24, 6, 40' : '26, 10, 4';
+  for (let i = 0; i <= FIRE_SLICES; i += 2) {
+    const u = i / FIRE_SLICES;
+    const fade = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, u * 0.9 + 0.05))), 0.6);
+    const bx = left + i * sliceW;
+    const by = fireGround[i] + 3;
+    const rx = sliceW * 2.6;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale(1, 0.42);
+    const blob = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    blob.addColorStop(0, `rgba(${soot}, ${(0.34 * fade).toFixed(3)})`);
+    blob.addColorStop(1, `rgba(${soot}, 0)`);
+    ctx.fillStyle = blob;
+    ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+    ctx.restore();
+  }
 
   // 2) Warm light pooling on the floor and lighting the flame base
   ctx.globalCompositeOperation = 'lighter';
@@ -132,6 +143,7 @@ export function drawSurfaceZone(
   z: SurfaceZoneEntity,
   t: number,
   ground?: ZoneGround,
+  biomeId: BiomeId = 'kanto_meadow',
 ): void {
   const meta = SURFACE_ZONE_META[z.kind];
   const zx = z.x;
@@ -157,21 +169,43 @@ export function drawSurfaceZone(
       ctx.globalAlpha = 0.86;
       ctx.drawImage(spr, -sz * 0.5, -sz * 0.5, sz, sz);
     } else if (z.kind === 'bush') {
+      // A real shrub rooted in the ground: graded to the biome light, leaning with the slope,
+      // casting a contact shadow and with grass/snow/ash grown over its cut base.
       const w = z.radius * (z.grown ? 1.85 : 1.35);
       const h = w / aspect;
       const sway = Math.sin(t * 2.6 + zx * 0.03) * 0.035;
-      ctx.translate(zx, zy + 4);
-      ctx.rotate(sway);
-      ctx.globalAlpha = z.grown ? 0.92 : 0.88;
-      ctx.drawImage(spr, -w * 0.5, -h + 4, w, h);
+      const baseY = ground?.findSurfaceY(zx, zy - 20, zy + 20) ?? zy;
+      const tilt = groundTilt(ground, zx, baseY, w * 0.3, 0.28);
+      drawContactShadow(ctx, biomeId, zx, baseY + 2, w * 0.58, 3.5 + h * 0.05);
+      ctx.save();
+      ctx.translate(zx, baseY + 3);
+      ctx.rotate(tilt * 0.8 + sway);
+      // Sunk a little deeper with a feathered base: the cut dissolves into the dressing below
+      ctx.drawImage(gradedSprite(spr, `zone:${spriteId}`, biomeId, false, 0.16), -w * 0.5, -h + 6, w, h);
+      ctx.restore();
+      drawGroundDressing(ctx, biomeId, ground, zx, baseY, w * 0.42, Math.round(zoneSeed(z.id) * 997), sway);
     } else if (z.kind === 'fire' || z.kind === 'cursed') {
       drawGroundFire(ctx, spr, z, t, ground);
     } else {
-      // Ground puddles / patches: water, ice, toxic, mud
-      const w = z.radius * 2.15 * pulse;
+      // Ground puddles / patches: water, ice, toxic, mud. They lie on the ground (following its
+      // slope) and keep their size: only the surface shimmers instead of the whole decal breathing.
+      const w = z.radius * 2.15;
       const h = w / aspect;
-      ctx.globalAlpha = 0.92;
-      ctx.drawImage(spr, zx - w * 0.5, zy + 6 - h * 0.75, w, h);
+      const baseY = ground?.findSurfaceY(zx, zy - 20, zy + 20) ?? zy;
+      const tilt = groundTilt(ground, zx, baseY, w * 0.3, 0.3);
+      ctx.translate(zx, baseY);
+      ctx.rotate(tilt);
+      ctx.globalAlpha = z.kind === 'water' ? 0.88 : 0.95;
+      ctx.drawImage(spr, -w * 0.5, 6 - h * 0.75, w, h);
+      if (z.kind === 'water' || z.kind === 'ice' || z.kind === 'toxic') {
+        const shimmer = 0.5 + Math.sin(t * 2.4 + zx * 0.07) * 0.5;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.12 + shimmer * 0.12;
+        ctx.fillStyle = z.kind === 'toxic' ? '#d8b4fe' : '#e0f2fe';
+        ctx.beginPath();
+        ctx.ellipse((shimmer - 0.5) * w * 0.3, 6 - h * 0.45, w * 0.18, Math.max(1, h * 0.06), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
     return;
