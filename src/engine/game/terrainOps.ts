@@ -334,6 +334,7 @@ export function regenerateBaseTerrain(engine: GameEngine): void {
     engine.config.topography,
     engine.config.seed ^ 0xa5a5a5a5,
   );
+  engine.terrain.primeCoarseConnectivity();
   engine.fallingChunks = [];
 }
 
@@ -343,7 +344,7 @@ export function applyFullTerrainRle(
   targetVersion: number,
 ): void {
   decodeMaskRle(rle, engine.terrain.data);
-  engine.terrain.markCoarseDirty();
+  engine.terrain.primeCoarseConnectivity();
   engine.terrainVersion = targetVersion;
   engine.fallingChunks = [];
 }

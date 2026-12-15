@@ -55,11 +55,39 @@ export function sanitizeGraphicsQuality(raw: unknown, fallback: GraphicsQuality)
   return raw === 'ultra' || raw === 'high' || raw === 'medium' || raw === 'low' ? raw : fallback;
 }
 
-/** First-run default from the device's hardware hints (users can always change it). */
-export function detectDefaultQuality(): GraphicsQuality {
-  if (typeof navigator === 'undefined') return 'high';
-  const cores = navigator.hardwareConcurrency || 4;
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+type DeviceHints = Pick<Navigator, 'userAgent' | 'hardwareConcurrency' | 'maxTouchPoints'> & {
+  deviceMemory?: number;
+};
+
+/**
+ * iOS/iPadOS major version, or null elsewhere. iPadOS reports itself as a Mac: it is told apart by
+ * its touch points and read from Safari's version, which follows the OS.
+ */
+export function appleMobileVersion(hints: DeviceHints): number | null {
+  const ua = hints.userAgent ?? '';
+  const ios = /(?:iPhone|iPad|iPod).*? OS (\d+)_/.exec(ua);
+  if (ios) return Number(ios[1]);
+  if (/Macintosh/.test(ua) && (hints.maxTouchPoints ?? 0) > 1) {
+    const safari = /Version\/(\d+)/.exec(ua);
+    return safari ? Number(safari[1]) : 0;
+  }
+  return null;
+}
+
+/**
+ * First-run default from the device's hardware hints (users can always change it).
+ *
+ * Safari exposes no `deviceMemory` and may report fewer cores than an iPhone has, which put
+ * capable iPhones and iPads on Medium. On Apple devices the OS version is the better hint:
+ * iOS 17 and later only run on A12 chips or newer, which hold High at 60 FPS.
+ */
+export function detectDefaultQuality(hints?: DeviceHints): GraphicsQuality {
+  const nav = hints ?? (typeof navigator === 'undefined' ? undefined : navigator as DeviceHints);
+  if (!nav) return 'high';
+  const apple = appleMobileVersion(nav);
+  if (apple !== null) return apple >= 17 ? 'high' : 'medium';
+  const cores = nav.hardwareConcurrency || 4;
+  const memory = nav.deviceMemory ?? 8;
   if (cores <= 2 || memory <= 2) return 'low';
   if (cores <= 4 || memory <= 4) return 'medium';
   return 'high';

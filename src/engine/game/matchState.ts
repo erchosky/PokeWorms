@@ -250,6 +250,8 @@ export function initMatch(engine: GameEngine): void {
     engine.story = new (storyEngine().Runtime)(engine, storyLevel, engine.config.story);
     engine.story.setup();
   }
+  // The terrain is final from here on, so the first blast of the match skips the full-map scan.
+  engine.terrain.primeCoarseConnectivity();
 
   engine.stats.initTeams(engine.teams);
   engine.replayRecorder.start(engine.config);
@@ -453,7 +455,7 @@ export function exportLocalSaveState(engine: GameEngine): SavedLocalMatch {
 export function restoreLocalSaveState(engine: GameEngine, saved: SavedLocalMatch): void {
   if (saved.terrainRle && saved.terrainRle.length > 0) {
     decodeMaskRle(saved.terrainRle, engine.terrain.data);
-    engine.terrain.markCoarseDirty();
+    engine.terrain.primeCoarseConnectivity();
     engine.terrainVersion += 1;
   }
   if (typeof saved.rngState === 'number' && Number.isFinite(saved.rngState)) {

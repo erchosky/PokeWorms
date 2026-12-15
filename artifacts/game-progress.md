@@ -132,3 +132,17 @@ Decisiones:
 - Bajo dibuja a 1× en pantallas densas (antes 0,8×) y sigue a 0,8× en pantallas 1×.
 
 Resultados en [final-evidence.md](final-evidence.md#cambio-de-calidad-y-equilibrio-por-dispositivo).
+
+## Tirones pendientes y peso de WebGL · 15 de diciembre
+
+Petición: quitar los tirones conocidos (trozos de terreno, primera explosión, tick suelto del servidor, subida de Bajo a Medio), aligerar `terrain-relief` y corregir la calidad por defecto en iOS. Fuera de alcance por decisión del usuario: marca propia y traducción. Skills leídas: threejs-game-director y threejs-debug-profiler (solo SKILL.md).
+
+Decisiones:
+
+- El tirón de los trozos y el de la primera explosión tenían la misma causa: la primera extracción de cada partida clasificaba el mapa entero en frío. La conectividad se calcula ahora al terminar de montar la partida (`primeCoarseConnectivity`), con el mismo resultado que el cálculo perezoso. Todas las escrituras posteriores al terreno ya pasaban por métodos que marcan su zona.
+- El resto era código sin compilar para la forma de ese mapa. Un calentamiento sobre un terreno sintético no servía: el bucle caro recorre las islas reales. `warmUpTerrainCode` repite rotura y extracción sobre una copia del mapa de la partida al cargarla (cliente) y al crear la sala (servidor). El servidor lo hace además en las seis topografías al arrancar.
+- El tick suelto del servidor queda localizado: primera explosión de cada sala (resuelto) y planificación de la IA, una vez por turno (2–3 ms aislada). Se descartaron el recolector de basura (ninguna pausa coincidía) y los núcleos de eficiencia. La IA no se toca: cualquier atajo cambiaría sus decisiones y la huella determinista.
+- Three.js solo dibujaba un cuadrado a pantalla completa en dos pases. `glPass.ts` lo sustituye con WebGL2 directo y replica el prefijo GLSL, los formatos de textura y el estado de Three, sin cambiar los shaders. Desaparecen los bloques `three-core` y `three-webgl`.
+- En iOS, Safari no da `deviceMemory` y puede informar de pocos núcleos. La calidad inicial se decide por la versión del sistema: Alto desde iOS 17 (A12 o superior) y Medio antes. Los iPad que se presentan como Mac se reconocen por sus puntos táctiles. Ultra sigue siendo opcional.
+
+Resultados en [final-evidence.md](final-evidence.md#tirones-pendientes-y-peso-de-webgl).

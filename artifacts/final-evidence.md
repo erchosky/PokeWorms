@@ -268,3 +268,31 @@ En escritorio 2K, las ocho transiciones quedan entre 17 y 33 ms (antes, Bajo →
 - La primera explosión mantiene unos 36 ms de simulación con CPU ×4 (unos 10 ms en un móvil rápido).
 - La primera subida de Bajo a Medio hace una pausa de 50 ms con el menú abierto.
 - `detectDefaultQuality` no se cambió. En iOS, `hardwareConcurrency` puede proponer un preset más bajo del que aguanta el dispositivo. El jugador puede cambiarlo.
+
+## Tirones pendientes y peso de WebGL
+
+**Entorno.** Apple M5. Simulación medida con `tsx` en Node. Navegador: Chrome con ANGLE Metal en el servidor de desarrollo, con el panel visible. Prueba de carga: `npm run loadtest -- --players 16 --per-room 4 --seconds 60`, cliente y servidor en el mismo Mac.
+
+| Medida | Antes | Ahora |
+| --- | --- | --- |
+| Primera explosión de la partida, simulación (islas / cueva) | 6,7 / 8,0 ms | 0,2 + 0,3 ms (cráter + extracción) con el calentamiento |
+| Extracción de trozos en régimen normal | p50 0,2 ms | sin cambio |
+| Tick máximo del servidor, dos ejecuciones | 12,7 / 12,7 ms | 4,8 / 6,4 ms |
+| Bloque WebGL descargado en Medio, Alto y Ultra | 541 kB (`terrain-relief` 15 + `three-core` 174 + `three-webgl` 352) | 17,7 kB, sin aviso de Vite |
+| Preparación de los shaders | 15,7 ms | 2,4 ms |
+| Primera subida de Bajo a Medio en partida | pausa de 50 ms (informe anterior) | peor fotograma 24,9 ms, sin tareas largas |
+
+- Cargar Three en desarrollo costaba 75 ms y construir su `WebGLRenderer` 3,9 ms. El pase nuevo se construye en 0,7 ms. Crear el contexto WebGL2 cuesta 4,4 ms en los dos casos.
+- Paridad comprobada en Chrome sobre el M5, comparando la versión con Three y la nueva en la misma página. Terreno: 4 combinaciones de luz, bioma y Alto/Ultra, más el repintado de un cráter, con 0 píxeles distintos (1,08 M opacos en cada una). Personajes: 32 dibujos de 4 sprites reales a 128 y 384 px, con deformaciones, luces y destello, con 0 píxeles distintos (1,2 M opacos).
+- El precálculo y el calentamiento no cambian la simulación. La huella del motor (`engineFingerprint`) sigue idéntica. Pruebas nuevas: igualdad de trozos, migas y máscara frente al cálculo perezoso en 160 explosiones por topografía, y el calentamiento no toca la partida (`terrainMask.test.ts`). Calidad por defecto en iOS, iPadOS, Mac y Android (`defaultQuality.test.ts`).
+- En el servidor, la extracción ya no supera 1,3 ms dentro de un tick. Los picos restantes de 4–6 ms son la planificación de la IA al empezar su turno. En la prueba de carga no coincidieron con ninguna pausa del recolector de más de 0,8 ms.
+- Recorrido en el navegador: Bajo → Medio → Bajo → Medio → Alto → Ultra → Bajo → Ultra → Medio, sin tareas largas ni errores. En horizontal táctil 740 × 360, en Alto, el relieve y los personajes se ven iluminados y una explosión no hizo perder fotogramas (peor 9,2 ms a unos 108 Hz).
+
+**Verificación.** Pasaron `npm test` (689 pruebas en 63 archivos), `npm run lint`, `npx tsc -b`, `npm run build`, `npm run typecheck:server` y `npm run build:server`.
+
+**Límites y pendientes.**
+
+- Sin Safari, iPhone ni Android reales: la detección de iOS se probó con cadenas de agente de usuario. La paridad de píxeles se comprobó solo en ANGLE Metal.
+- La planificación de la IA sigue en un solo tick (2–3 ms aislada en el M5). Repartirla en varios ticks cambiaría la partida.
+- La prueba de carga corre en el mismo Mac que el servidor. Allí, las mismas operaciones tardan 2–3 veces más que aisladas, y la causa no se ha aislado.
+- `three` y `@types/three` siguen en `package.json` aunque ya no se importan.

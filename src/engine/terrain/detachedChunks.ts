@@ -56,6 +56,30 @@ function classifyCoarseCells(
   }
 }
 
+function ensureBedrock(maskGrid: TerrainMask): Uint8Array {
+  const totalCells = maskGrid.coarseCols * maskGrid.coarseRows;
+  if (!maskGrid.coarseBedrock || maskGrid.coarseBedrock.length !== totalCells) {
+    maskGrid.coarseBedrock = new Uint8Array(totalCells);
+  }
+  return maskGrid.coarseBedrock;
+}
+
+/**
+ * Classifies every coarse cell now, exactly as the first extraction of a match would, so that
+ * first blast only refreshes its dirty rect instead of scanning the whole map (3.5-5.6 ms cold on
+ * an M5, about four times that on a phone). Call it once the terrain is fully built: from then on
+ * every write has to go through the tracked TerrainMask methods, which all of them already do.
+ */
+export function primeCoarseCells(maskGrid: TerrainMask): void {
+  const bedrock = ensureBedrock(maskGrid);
+  classifyCoarseCells(maskGrid, bedrock, 0, maskGrid.coarseRows - 1, 0, maskGrid.coarseCols - 1);
+  maskGrid.coarseSolidInitialized = true;
+  maskGrid.dirtyMinC = 0;
+  maskGrid.dirtyMaxC = -1;
+  maskGrid.dirtyMinR = 0;
+  maskGrid.dirtyMaxR = -1;
+}
+
 export function extractDetachedChunks(
   maskGrid: TerrainMask,
   cx: number,
@@ -72,10 +96,7 @@ export function extractDetachedChunks(
   const queue = maskGrid.coarseQueue;
   const compCells = maskGrid.coarseComp;
   const anchors = maskGrid.anchorCells;
-  if (!maskGrid.coarseBedrock || maskGrid.coarseBedrock.length !== totalCells) {
-    maskGrid.coarseBedrock = new Uint8Array(totalCells);
-  }
-  const bedrock = maskGrid.coarseBedrock;
+  const bedrock = ensureBedrock(maskGrid);
 
   visited.fill(0);
 

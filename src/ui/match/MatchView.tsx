@@ -5,6 +5,7 @@ import { getSchemeById } from '../../data/schemes';
 import { WeaponId, WEAPONS } from '../../data/weapons';
 import type { ShotReplayRecord } from '../../engine/ShotReplay';
 import { GameEngine } from '../../engine/GameEngine';
+import { warmUpTerrainCode } from '../../engine/terrain/warmUpTerrain';
 import { GamepadPoller, isEditableEventTarget } from '../../engine/InputManager';
 import { saveLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
 import { canSwitchWeapon } from '../../engine/TurnMachine';
@@ -328,6 +329,9 @@ export function MatchView() {
       renderer.syncTerrain(engine, isFreshLocalMatch);
       setHud(engine.getHudSnapshot());
     }
+    // Compile the terrain-breaking code on a copy of this map while the match is still loading,
+    // so the first explosion doesn't stall (~10 ms here instead of a hitch mid-shot).
+    warmUpTerrainCode(engine.terrain);
 
     const canControlNow = () => (!isOnline || Boolean(localPlayerId)) && engine.canPlayerControl(localPlayerId);
     const sendOrSetInput = (patch: Partial<InputState>) => {

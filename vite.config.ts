@@ -38,8 +38,6 @@ function cspPlugin(): Plugin {
 const CHUNK_NAMES = [
   'vendor-icons',
   'vendor-react',
-  'three-core',
-  'three-webgl',
   'game-engine',
   'story-levels',
   'game-audio',
@@ -58,10 +56,7 @@ function chunkFor(id: string): (typeof CHUNK_NAMES)[number] | undefined {
     return 'story-levels';
   }
   if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
-  // Keep the optional WebGL runtime cached across shader edits. Both
-  // pieces remain behind TerrainFinish's successful context probe.
-  if (id.endsWith('/node_modules/three/build/three.core.js')) return 'three-core';
-  if (id.includes('/node_modules/three/')) return 'three-webgl';
+  // The optional WebGL passes stay behind TerrainFinish's successful context probe.
   if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
   if (id.includes('/src/renderer/')) return 'game-renderer';
   if (id.includes('/src/audio/')) return 'game-audio';
@@ -81,8 +76,8 @@ export default defineConfig({
         codeSplitting: {
           // A Rolldown group also takes the modules it imports, unless an earlier group already
           // claimed them. CHUNK_NAMES runs from libraries to app code, so each group gets a higher
-          // priority than the ones after it: Three.js stays out of terrain-relief and the engine
-          // stays out of story-levels, without breaking module execution order.
+          // priority than the ones after it: the engine stays out of story-levels without breaking
+          // module execution order.
           groups: CHUNK_NAMES.map((name, i) => ({
             name,
             test: (id: string) => chunkFor(id) === name,
