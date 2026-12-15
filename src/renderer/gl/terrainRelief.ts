@@ -2,6 +2,7 @@ import { CharacterShader } from './characterShader';
 import type { BiomeId } from '../../data/biomes';
 import type { TimeOfDay } from '../../engine/types';
 import { FullscreenPass, PassTexture } from './glPass';
+import { detailShader, TerrainDetail, type TerrainDetailSource } from './terrainDetail';
 
 import { HALO, ReliefRegions, TILE, type Patch } from './reliefRegions';
 
@@ -9,57 +10,76 @@ import { HALO, ReliefRegions, TILE, type Patch } from './reliefRegions';
 // Spread complete repaints at about this many milliseconds per frame (at least one tile).
 const REBUILD_BUDGET_MS = 4;
 
-// Work on display-referred colours from the painted canvas. Keep alpha exact so
-// light can never close a tunnel or change the silhouette used for aiming.
-const fragmentShader = `
+/** Output pixels per world pixel when the screen enlarges the map. */
+const DETAIL_SCALE = 2;
+
+// Work on display-referred colours from the painted canvas. At 1x alpha stays exact, so light
+// can never close a tunnel. The DETAIL variant (2x) lights the same scene from fractional
+// positions over a repainted colour; its outline stays within half a pixel of the collision one.
+const reliefShader = (detail: boolean) => `
+${detail ? '#define DETAIL\n#define POS vec2' : '#define POS ivec2'}
 uniform sampler2D paint;
 uniform vec3 sunlight;
 uniform vec3 bounce;
 uniform float tileBottom;
 uniform bool ultra;
+#ifdef DETAIL
+uniform float side;
+${detail ? detailShader : ''}
+vec4 sampleAt(vec2 p) { return textureLod(paint, p / side, 0.); }
+#else
 // Sample at integer texels. Half-texel ties with normalized UVs used to change
 // the shade at crater rims when the same pixel moved to another patch.
-float air(ivec2 p) { return 1.0 - texelFetch(paint, p, 0).a; }
-float exposure(ivec2 p, ivec2 nearX, ivec3 farX, int dy) {
-  return air(p + ivec2(nearX.x, dy*2)) * .32 + air(p + ivec2(nearX.y, dy*5)) * .26
-       + air(p + ivec2(farX.x, dy*10)) * .20 + air(p + ivec2(farX.y, dy*18)) * .14
-       + air(p + ivec2(farX.z, dy*30)) * .08;
+vec4 sampleAt(ivec2 p) { return texelFetch(paint, p, 0); }
+#endif
+float air(POS p) { return 1.0 - sampleAt(p).a; }
+float exposure(POS p, ivec2 nearX, ivec3 farX, int dy) {
+  return air(p + POS(nearX.x, dy*2)) * .32 + air(p + POS(nearX.y, dy*5)) * .26
+       + air(p + POS(farX.x, dy*10)) * .20 + air(p + POS(farX.y, dy*18)) * .14
+       + air(p + POS(farX.z, dy*30)) * .08;
 }
-float heightAt(ivec2 p, vec3 base) {
-  vec4 c = texelFetch(paint, p, 0);
+float heightAt(POS p, vec3 base) {
+  vec4 c = sampleAt(p);
   return dot(mix(base, c.rgb, c.a), vec3(.299, .587, .114));
 }
 void main() {
+#ifdef DETAIL
+  vec2 p = gl_FragCoord.xy / ${DETAIL_SCALE}. + vec2(${HALO});
+  vec4 ink = repaint(p);
+  float worldY = origin.y - p.y;
+#else
   ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(${HALO});
   vec4 ink = texelFetch(paint, p, 0);
+  float worldY = tileBottom - gl_FragCoord.y;
+#endif
   if (ink.a == 0.) { gl_FragColor = vec4(0.); return; }
-  ivec2 diagonal = ivec2(-1, 1);
+  POS diagonal = POS(-1, 1);
   float slope = heightAt(p - diagonal, ink.rgb) - heightAt(p + diagonal, ink.rgb);
   float key = exposure(p, ivec2(-1,-3), ivec3(-6,-12,-19), 1);
   float under = exposure(p, ivec2(1,3), ivec3(6,10,17), -1);
   vec3 colour = ink.rgb * (vec3(.91,.93,.99) + clamp(slope * .66, -.22, .24));
   // The cut face reads as stone in the shade. Colour the back edge with
   // reflected light, leaving an occlusion band just below the top crust.
-  float lip = max(0., air(p + ivec2(-7, 27)) - key);
+  float lip = max(0., air(p + POS(-7, 27)) - key);
   colour *= 1. - .52 * under - .14 * lip;
   colour += sunlight * key * (.13 + .36 * ink.rgb);
-  float depth = smoothstep(410., 1000., tileBottom - gl_FragCoord.y);
+  float depth = smoothstep(410., 1000., worldY);
   colour = mix(colour, colour * vec3(.54,.62,.76) + bounce * .32, depth);
   colour += bounce * under * under;
   vec3 core = mix(vec3(.23,.36,.78),bounce * 2.8,.66);
   float lowerEdge = smoothstep(.18,.96,under);
   colour += core * lowerEdge * (.25 + .22 * ink.b);
   // One sample from the key side catches vertical cliff rims and tunnels.
-  colour += sunlight * air(p - ivec2(4,0)) * (.045 + .27 * ink.rgb);
+  colour += sunlight * air(p - POS(4,0)) * (.045 + .27 * ink.rgb);
   if (ultra) {
     // Build a broad bevel from the silhouette and a finer normal from the
     // illustrated grain. All samples stay within the same 32px update halo.
-    ivec2 x = ivec2(1,0), y = ivec2(0,1);
+    POS x = POS(1,0), y = POS(0,1);
     float west = exposure(p, ivec2(-2,-5), ivec3(-10,-18,-30), 0);
     float east = exposure(p, ivec2(2,5), ivec3(10,18,30), 0);
     vec2 bevel = vec2(east - west, key - under);
-    vec2 grain = vec2(heightAt(p-x*3,ink.rgb) - heightAt(p+x*3,ink.rgb),
-                      heightAt(p-y*3,ink.rgb) - heightAt(p+y*3,ink.rgb));
+    vec2 grain = vec2(heightAt(p-x-x-x,ink.rgb) - heightAt(p+x+x+x,ink.rgb),
+                      heightAt(p-y-y-y,ink.rgb) - heightAt(p+y+y+y,ink.rgb));
     vec3 n = normalize(vec3(bevel * 2.4 + grain * 1.65, 1.));
     vec3 L = normalize(vec3(-.72, 1., .62));
     float diffuse = dot(n,L);
@@ -83,10 +103,10 @@ function surface(width: number, height: number) {
   return ctx;
 }
 
-function makePatch(gl: WebGL2RenderingContext, size: number) {
+function makePatch(gl: WebGL2RenderingContext, size: number, filter: 'nearest' | 'linear' = 'nearest') {
   const side = size + 2 * HALO;
   const ctx = surface(side, side);
-  const texture = new PassTexture(gl, 'rgba8');
+  const texture = new PassTexture(gl, 'rgba8', filter);
   return { side, ctx, texture };
 }
 
@@ -96,16 +116,25 @@ export class TerrainRelief {
   // A complete repaint in progress, and the tiles it still needs.
   private next?: CanvasRenderingContext2D;
   private readonly queue: Patch[] = [];
-  private readonly large: ReturnType<typeof makePatch>;
-  private readonly small: ReturnType<typeof makePatch>;
+  private large: ReturnType<typeof makePatch>;
+  private small: ReturnType<typeof makePatch>;
   private readonly pass: FullscreenPass;
+  // Double-resolution bake, while the screen enlarges the map.
+  private scale = 1;
+  private detail?: TerrainDetail;
+  private detailPass?: FullscreenPass;
+  private detailReady = false;
+  private detailBlocked = false;
   private readonly uniforms = {
     tileBottom: 0,
     ultra: false,
     sunlight: [1, .84, .48] as readonly number[],
     bounce: [.05, .09, .18] as readonly number[],
+    origin: [0, 0] as readonly number[],
+    crustColour: [0, 0, 0] as readonly number[],
+    side: 1,
   };
-  private readonly dirty: ReliefRegions;
+  private dirty: ReliefRegions;
   private biome?: BiomeId;
   private light?: TimeOfDay;
   private broken = false;
@@ -126,7 +155,42 @@ export class TerrainRelief {
     canvas.width = canvas.height = TILE;
     this.large = makePatch(gl, TILE);
     this.small = makePatch(gl, TILE / 2);
-    this.pass = new FullscreenPass(gl, fragmentShader, ['paint']);
+    this.pass = new FullscreenPass(gl, reliefShader(false), ['paint']);
+  }
+
+  private get tile() { return TILE / this.scale; }
+
+  /**
+   * Bake at twice the resolution from the native pictures, or at 1x without a source. The switch
+   * repaints in the background like any other complete bake, so the current picture stays up.
+   */
+  setDetail(requested: TerrainDetailSource | null) {
+    const source = this.detailBlocked ? null : requested;
+    if (source && !this.detailPass) {
+      this.detailPass = new FullscreenPass(this.gl, reliefShader(true), ['paint', 'info', 'folds', 'tiles', 'strip']);
+      const pass = this.detailPass;
+      void pass.prepare().then(() => { this.detailReady = pass.checkLink(); });
+    }
+    const wanted = source && this.detailReady ? source : null;
+    if (wanted === (this.detail?.source ?? null)) return;
+    this.detail?.dispose();
+    this.detail = wanted ? new TerrainDetail(this.gl, wanted) : undefined;
+    if (wanted) this.uniforms.crustColour = wanted.crust.map((v) => v / 255);
+    const scale = wanted ? DETAIL_SCALE : 1;
+    if (scale !== this.scale) {
+      this.scale = scale;
+      for (const patch of [this.large, this.small]) {
+        patch.texture.dispose();
+        patch.ctx.canvas.width = 0;
+      }
+      const filter = wanted ? 'linear' : 'nearest';
+      this.large = makePatch(this.gl, this.tile, filter);
+      this.small = makePatch(this.gl, this.tile / 2, filter);
+      this.dirty = new ReliefRegions(this.raw.width, this.raw.height, this.tile);
+      if (this.next) this.next.canvas.width = this.next.canvas.height = 0;
+      this.next = undefined;
+    }
+    this.light = undefined;
   }
 
   async prepare() {
@@ -151,7 +215,15 @@ export class TerrainRelief {
   bake(light: TimeOfDay, biome: BiomeId, ultra = false, budgetMs = REBUILD_BUDGET_MS): HTMLCanvasElement | null {
     if (this.broken || this.gl.isContextLost()) throw new Error('Lost terrain context');
     if (!this.output && !this.next) this.light = undefined;
-    if (light !== this.light || biome !== this.biome || this.uniforms.ultra !== ultra) {
+    let budget = budgetMs;
+    const repainted = this.dirty.complete;
+    if (repainted) {
+      // The painter redrew the whole map. Every tile goes through the queue once; with a picture
+      // already on screen it finishes now, because that one may show craters in the wrong place.
+      this.dirty.clear();
+      if (this.output) budget = Infinity;
+    }
+    if (repainted || light !== this.light || biome !== this.biome || this.uniforms.ultra !== ultra) {
       this.uniforms.ultra = ultra;
       this.biome = biome;
       this.uniforms.bounce = biome === 'cinnabar_volcano' ? [.46,.10,.03]
@@ -160,11 +232,20 @@ export class TerrainRelief {
       this.light = light;
       this.uniforms.sunlight = light === 'night' ? [.42,.73,1]
         : light === 'dawn' ? [1,.52,.28] : [1,.88,.56];
-      this.next ??= surface(this.raw.width, this.raw.height);
+      try {
+        this.next ??= surface(this.raw.width * this.scale, this.raw.height * this.scale);
+      } catch (error) {
+        if (this.scale === 1) throw error;
+        // No memory for the large canvas (iOS caps it per tab): stay at 1x for this match.
+        this.detailBlocked = true;
+        this.setDetail(null);
+        return this.bake(light, biome, ultra, budgetMs);
+      }
       this.queue.length = 0;
-      for (let y = 0; y < this.raw.height; y += TILE) {
-        for (let x = 0; x < this.raw.width; x += TILE) {
-          this.queue.push({ x, y, right: Math.min(x + TILE, this.raw.width), bottom: Math.min(y + TILE, this.raw.height) });
+      const tile = this.tile;
+      for (let y = 0; y < this.raw.height; y += tile) {
+        for (let x = 0; x < this.raw.width; x += tile) {
+          this.queue.push({ x, y, right: Math.min(x + tile, this.raw.width), bottom: Math.min(y + tile, this.raw.height) });
         }
       }
     }
@@ -176,7 +257,7 @@ export class TerrainRelief {
         const tile = this.queue.shift();
         if (!tile) break;
         this.paintPatch(tile, this.next);
-      } while (performance.now() - started < budgetMs);
+      } while (performance.now() - started < budget);
       if (!this.queue.length) {
         if (this.output) this.output.canvas.width = this.output.canvas.height = 0;
         this.output = this.next;
@@ -189,22 +270,32 @@ export class TerrainRelief {
   /** Light one patch of the raw paint and copy it into each target canvas. */
   private paintPatch({ x, y, right, bottom }: Patch, ...targets: (CanvasRenderingContext2D | undefined)[]) {
     const w = right - x, h = bottom - y;
-    const { side, ctx, texture } = Math.max(w, h) <= TILE / 2 ? this.small : this.large;
+    const { side, ctx, texture } = Math.max(w, h) <= this.tile / 2 ? this.small : this.large;
     // Anchor the rectangle at the lower left in GL, with a sampling halo on every side.
     // CanvasTexture flips Y, so the corresponding canvas rows end at side - HALO.
     ctx.clearRect(0, 0, side, side);
     ctx.drawImage(this.raw, HALO - x, side - HALO - bottom);
     texture.uploadCanvas(ctx.canvas);
     this.uniforms.tileBottom = bottom;
-    if (!this.pass.draw(TILE, [w, h], this.uniforms, [texture])) {
+    const { detail, detailPass, scale } = this;
+    this.uniforms.side = side;
+    // World position of a texel: rows count upwards from the bottom of the padded patch.
+    this.uniforms.origin = [x - HALO, bottom + HALO];
+    const drawn = detail && detailPass
+      ? detailPass.draw(TILE, [w * scale, h * scale], this.uniforms,
+        [texture, detail.upload(x, bottom, side), detail.folds, detail.tiles, detail.strip])
+      : this.pass.draw(TILE, [w, h], this.uniforms, [texture]);
+    if (!drawn) {
       this.broken = true;
       throw new Error('Terrain shader unavailable');
     }
     const canvas = this.gl.canvas as HTMLCanvasElement;
     for (const target of targets) {
       if (!target) continue;
-      target.clearRect(x, y, w, h);
-      target.drawImage(canvas, 0, TILE - h, w, h, x, y, w, h);
+      // A canvas from before a resolution switch takes the patch at its own scale.
+      const k = target.canvas.width / this.raw.width;
+      target.clearRect(x * k, y * k, w * k, h * k);
+      target.drawImage(canvas, 0, TILE - h * scale, w * scale, h * scale, x * k, y * k, w * k, h * k);
     }
   }
 
@@ -221,6 +312,9 @@ export class TerrainRelief {
 
   dispose() {
     this.characters?.dispose();
+    this.detail?.dispose();
+    this.detail = undefined;
+    this.detailPass?.dispose();
     this.small.texture.dispose();
     this.large.texture.dispose();
     this.pass.dispose();

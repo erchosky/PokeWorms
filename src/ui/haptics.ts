@@ -1,4 +1,5 @@
-import { isGamepadConnected, isTouchUi } from './inputMode';
+import { readGamepads } from '../engine/InputManager';
+import { isTouchUi } from './inputMode';
 
 /**
  * Calibrated vibration for phones (Vibration API, Android) and pads (Gamepad haptics, dual
@@ -44,9 +45,8 @@ interface Rumble {
 }
 
 function padActuators(): GamepadHapticActuator[] {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
   const out: GamepadHapticActuator[] = [];
-  for (const p of navigator.getGamepads()) {
+  for (const p of readGamepads()) {
     const act = (p as (Gamepad & { vibrationActuator?: GamepadHapticActuator }) | null)?.vibrationActuator;
     if (p && p.connected && act) out.push(act);
   }
@@ -55,14 +55,14 @@ function padActuators(): GamepadHapticActuator[] {
 
 export function rumble(r: Rumble): void {
   if (!enabled || reducedMotion() || typeof navigator === 'undefined') return;
-  if (r.pad && isGamepadConnected()) {
+  if (r.pad) {
     for (const act of padActuators()) {
       try {
         void act.playEffect?.('dual-rumble', {
           duration: r.pad.ms,
           strongMagnitude: Math.max(0, Math.min(1, r.pad.strong)),
           weakMagnitude: Math.max(0, Math.min(1, r.pad.weak)),
-        });
+        }).catch(() => {});
       } catch {
         // pad without haptics
       }
@@ -87,7 +87,7 @@ export function stopHaptics(): void {
   }
   for (const act of padActuators()) {
     try {
-      void act.reset?.();
+      void act.reset?.().catch(() => {});
     } catch {
       // ignore
     }

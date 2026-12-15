@@ -268,7 +268,7 @@ export class WeaponRenderer {
 
     // 1. Directional Crosshair Reticle
     if (showAim && !weapon.requiresTargetClick && !worm.rope.active) {
-      // Leave room for the power gauge, including its rounded end at full charge.
+      // Move the sight ahead of the muzzle as the charge builds.
       const reticleDist = worm.isCharging ? 100 : 56;
       const rx = pivotX + dirX * reticleDist;
       const ry = pivotY + dirY * reticleDist;
@@ -279,12 +279,15 @@ export class WeaponRenderer {
       ctx.strokeStyle = 'rgba(17, 24, 49, 0.72)';
       ctx.lineWidth = 1.3;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
       for (let d = 20; d < reticleDist - 14; d += 8) {
-        ctx.beginPath();
-        ctx.arc(pivotX + dirX * d, pivotY + dirY * d, 1.8, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fill();
+        const x = pivotX + dirX * d;
+        const y = pivotY + dirY * d;
+        ctx.moveTo(x + 1.8, y);
+        ctx.arc(x, y, 1.8, 0, Math.PI * 2);
       }
+      ctx.stroke();
+      ctx.fill();
 
       // Reticle target
       ctx.translate(rx, ry);
@@ -326,50 +329,7 @@ export class WeaponRenderer {
       }
     }
 
-    // 2. Tapered Power Charge Bar + Golden Perfect-Shot Sweet Spot (0.72..0.82)
-    if (worm.isCharging && worm.chargeRatio > 0) {
-      ctx.save();
-      ctx.translate(pivotX, pivotY);
-      ctx.rotate(worldAngle);
-      const maxLen = 58;
-      const ratio = Math.min(1, Math.max(0.05, worm.chargeRatio));
-      const inSweetSpot = ratio >= 0.72 && ratio <= 0.82;
-      const x0 = 16;
-      const x1 = x0 + ratio * maxLen;
-      const r0 = 2.8;
-      const r1 = 2.8 + ratio * 5.2;
-
-      // Subtle guide outline + golden sweet-spot bracket (72%-82%)
-      const sweetX0 = x0 + 0.72 * maxLen;
-      const sweetX1 = x0 + 0.82 * maxLen;
-      ctx.fillStyle = inSweetSpot ? 'rgba(250, 204, 21, 0.55)' : 'rgba(250, 204, 21, 0.25)';
-      ctx.fillRect(sweetX0, -9.5, sweetX1 - sweetX0, 19);
-      ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(sweetX0, -9.5, sweetX1 - sweetX0, 19);
-
-      ctx.fillStyle = inSweetSpot
-        ? '#FEF08A'
-        : ratio < 0.45
-          ? '#22C55E'
-          : ratio < 0.78
-            ? '#FACC15'
-            : '#EF4444';
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(x0, -r0);
-      ctx.lineTo(x1, -r1);
-      ctx.arc(x1, 0, r1, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.lineTo(x0, r0);
-      ctx.arc(x0, 0, r0, Math.PI * 0.5, -Math.PI * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 3. Weapon rotating cleanly on front pivot over the sprite (with living recoil, charge windup & glow!)
+    // 2. Weapon rotating cleanly on front pivot over the sprite (with living recoil, charge windup & glow!)
     const rig = HELD_WEAPON_RIG[weaponId];
     const heldImg = assetLoader.getHeldWeapon(weaponId);
 

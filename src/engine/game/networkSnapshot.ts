@@ -357,7 +357,19 @@ export function getNetworkDeltaSnapshot(
     if (vy !== base.vy) { wd.vy = vy; base.vy = vy; wChanged = true; }
     if (cur.facing !== base.facing) { wd.f = cur.facing; base.facing = cur.facing; wChanged = true; }
     if (a !== base.aimAngle) { wd.a = a; base.aimAngle = a; wChanged = true; }
-    if (cur.hp !== base.hp) { wd.hp = cur.hp; base.hp = cur.hp; wChanged = true; }
+    if (cur.hp !== base.hp) {
+      wd.hp = cur.hp;
+      if (cur.recentDamageTaken && cur.recentDamageTimer) {
+        wd.dmg = [cur.recentDamageTaken, Math.max(0.001, q3(cur.recentDamageTimer))];
+      }
+      base.hp = cur.hp;
+      wChanged = true;
+    }
+    if (keyframe || Boolean(cur.shieldActive) !== Boolean(base.shieldActive)) {
+      wd.sh = Boolean(cur.shieldActive);
+      base.shieldActive = cur.shieldActive;
+      wChanged = true;
+    }
     if (cur.maxHp !== base.maxHp) { wd.mhp = cur.maxHp; base.maxHp = cur.maxHp; wChanged = true; }
     const stm = Math.round(cur.stamina);
     if (stm !== Math.round(base.stamina)) { wd.stm = stm; base.stamina = stm; wChanged = true; }

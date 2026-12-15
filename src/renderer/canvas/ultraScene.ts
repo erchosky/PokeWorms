@@ -16,7 +16,9 @@ const palettes = {
 export class UltraScene {
   private shadow?: CanvasRenderingContext2D;
   private silhouette?: CanvasRenderingContext2D;
+  private softener?: CanvasRenderingContext2D;
   private version = -1;
+  private minerals?: { water: number; paths: Path2D[] };
   private anchors: { x: number; y: number; size: number }[] = [];
 
   static bakeSky(ctx: CanvasRenderingContext2D, id: BiomeId, time: TimeOfDay, width: number, height: number) {
@@ -66,11 +68,23 @@ export class UltraScene {
     if (!g || !s) return;
     if (version !== this.version) {
       this.version = version;
+      this.minerals = undefined;
       s.globalCompositeOperation = 'copy';
       s.drawImage(terrain, 0, 0, s.canvas.width, s.canvas.height);
       s.globalCompositeOperation = 'source-in';
       s.fillStyle = '#090f36';
       s.fillRect(0, 0, s.canvas.width, s.canvas.height);
+      // Pass through an eighth of the size and back: enlarged 4-8x on screen, the quarter-size
+      // silhouette showed its pixels as blocks along every slope.
+      const soft = this.softener ??= document.createElement('canvas').getContext('2d') ?? undefined;
+      if (soft) {
+        const w = soft.canvas.width = Math.ceil(s.canvas.width / 2);
+        const h = soft.canvas.height = Math.ceil(s.canvas.height / 2);
+        soft.imageSmoothingQuality = s.imageSmoothingQuality = 'medium';
+        soft.drawImage(s.canvas, 0, 0, w, h);
+        s.globalCompositeOperation = 'copy';
+        s.drawImage(soft.canvas, 0, 0, s.canvas.width, s.canvas.height);
+      }
       // Both drop shadows share one colour, so stacking them here once replaces two
       // full-screen blends per frame. Offsets stay on whole quarter-resolution pixels
       // (8,16 and 4,8 world px): Chrome snaps fractional unscaled draws.
@@ -96,33 +110,34 @@ export class UltraScene {
     const id = engine.config.biome;
     const lush = id === 'viridian_ruins' || id === 'kanto_meadow';
     const [, dark, light] = palettes[id];
-    const t = engine.elapsedTime;
-    // Batch the dark silhouettes and their lit edges into two fills. Long
-    // leaves bow with the wind, mineral clusters keep their cut facets.
-    for (let pass = 0; pass < 2; pass++) {
-      ctx.fillStyle = pass ? light : dark;
-      ctx.beginPath();
-      for (const a of this.anchors) {
-        if (a.x < x - 30 || a.x > x + w + 30 || a.y < y || a.y > Math.min(engine.waterLevel, y + h + 25)) continue;
-        const sway = lush ? Math.sin(t * 2 + a.x * .024) * 3 + engine.wind * .045 : 0;
-        for (let j = -1; j <= 1; j++) {
-          const base = a.x + j * 4;
-          const tip = base + j * 6 + sway;
-          const top = a.y - a.size * (j ? .45 + (a.x + j * 5) % 9 * .035 : 1);
-          ctx.moveTo(base - (pass ? 2 : 4), a.y + 2);
-          if (lush) {
-            ctx.quadraticCurveTo(base - 4, top + 2, tip, top);
-            ctx.quadraticCurveTo(base + (pass ? -1 : 4), top + 5, base + (pass ? 0 : 4), a.y + 2);
-          } else {
-            ctx.lineTo(tip - 3, top + 4);
-            ctx.lineTo(tip, top);
-            ctx.lineTo(tip + (pass ? 0 : 4), top + 3);
-            ctx.lineTo(base + (pass ? 0 : 5), a.y + 2);
-          }
-          ctx.closePath();
+    if (!lush && typeof Path2D !== 'undefined') {
+      // Static world-space geometry. Canvas clips it as the camera moves.
+      // An explosion invalidates it via visualVersion, flooding via waterLevel.
+      if (this.minerals?.water !== engine.waterLevel) {
+        const paths = [new Path2D(), new Path2D()];
+        for (const a of this.anchors) {
+          if (a.y > engine.waterLevel) continue;
+          traceCluster(paths[0], a, false, false, 0);
+          traceCluster(paths[1], a, true, false, 0);
         }
+        this.minerals = { water: engine.waterLevel, paths };
       }
-      ctx.fill();
+      ctx.fillStyle = dark;
+      ctx.fill(this.minerals.paths[0]);
+      ctx.fillStyle = light;
+      ctx.fill(this.minerals.paths[1]);
+    } else {
+      const bottom = Math.min(engine.waterLevel, y + h + 25);
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.fillStyle = pass ? light : dark;
+        ctx.beginPath();
+        for (const a of this.anchors) {
+          if (a.x < x - 30 || a.x > x + w + 30 || a.y < y || a.y > bottom) continue;
+          const sway = lush ? Math.sin(engine.elapsedTime * 2 + a.x * .024) * 3 + engine.wind * .045 : 0;
+          traceCluster(ctx, a, pass === 1, lush, sway);
+        }
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -138,7 +153,34 @@ export class UltraScene {
       this.silhouette.canvas.height = 0;
       this.silhouette = undefined;
     }
+    if (this.softener) {
+      this.softener.canvas.width = this.softener.canvas.height = 0;
+      this.softener = undefined;
+    }
     this.anchors.length = 0;
+    this.minerals = undefined;
     this.version = -1;
+  }
+}
+
+function traceCluster(
+  path: CanvasPath, a: { x: number; y: number; size: number },
+  lit: boolean, lush: boolean, sway: number,
+) {
+  for (let j = -1; j <= 1; j++) {
+    const base = a.x + j * 4;
+    const tip = base + j * 6 + sway;
+    const top = a.y - a.size * (j ? .45 + (a.x + j * 5) % 9 * .035 : 1);
+    path.moveTo(base - (lit ? 2 : 4), a.y + 2);
+    if (lush) {
+      path.quadraticCurveTo(base - 4, top + 2, tip, top);
+      path.quadraticCurveTo(base + (lit ? -1 : 4), top + 5, base + (lit ? 0 : 4), a.y + 2);
+    } else {
+      path.lineTo(tip - 3, top + 4);
+      path.lineTo(tip, top);
+      path.lineTo(tip + (lit ? 0 : 4), top + 3);
+      path.lineTo(base + (lit ? 0 : 5), a.y + 2);
+    }
+    path.closePath();
   }
 }

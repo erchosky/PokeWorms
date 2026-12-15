@@ -167,6 +167,20 @@ interface GamepadLike {
   buttons: readonly (GamepadButtonLike | undefined)[];
 }
 
+type Gamepads = readonly (GamepadLike | null)[];
+const NO_GAMEPADS: Gamepads = [];
+
+/** Embedded browsers may expose the API but deny access to controllers. */
+export function readGamepads(): Gamepads {
+  if (typeof navigator === 'undefined') return NO_GAMEPADS;
+  try {
+    const nav = navigator as unknown as { getGamepads?: () => Gamepads };
+    return nav.getGamepads?.() ?? NO_GAMEPADS;
+  } catch {
+    return NO_GAMEPADS;
+  }
+}
+
 /**
  * Returns true if keyboard focus is inside an editable form field (INPUT, TEXTAREA, SELECT, or contentEditable).
  */
@@ -264,20 +278,16 @@ export class GamepadPoller {
     if (clearToggleButtons) {
       this.prevArsenal = false;
       this.prevPause = false;
+      this.prevSignature = false;
+      this.prevTactical = false;
     }
   }
 
   poll(deadzone: number = 0.28): GamepadInputFrame | null {
-    const nav =
-      typeof navigator !== 'undefined'
-        ? (navigator as unknown as { getGamepads?: () => ArrayLike<GamepadLike | null> })
-        : null;
-    if (!nav || typeof nav.getGamepads !== 'function') {
-      return null;
-    }
+    const pads = readGamepads();
+    if (!pads.length && !this.wasConnected) return null;
     const dead = Math.max(0.08, Math.min(0.65, deadzone));
     const stickActivateThreshold = Math.min(0.85, Math.max(0.55, dead + 0.25));
-    const pads = nav.getGamepads();
 
     const isPadBtnActive = (p: GamepadLike): boolean =>
       p.buttons.some((b) => Boolean(b?.pressed || (b?.value ?? 0) > 0.5));
@@ -285,12 +295,14 @@ export class GamepadPoller {
       Math.abs(p.axes[0] ?? 0) > stickActivateThreshold ||
       Math.abs(p.axes[1] ?? 0) > stickActivateThreshold;
 
-    // 1) Any connected pad with an explicit BUTTON press immediately wins over stick drift on another pad!
-    let chosenIdx = -1;
-    for (let i = 0; i < pads.length; i++) {
-      const candidate = pads[i];
-      if (!candidate || !candidate.connected) continue;
-      if (isPadBtnActive(candidate)) {
+    const previousPad = pads[this.activePadIndex];
+    // A second controller must not steal an active charge and synthesize a release.
+    let chosenIdx = this.prevFire && previousPad?.connected ? this.activePadIndex : -1;
+    // 1) A button press wins over stick drift, preferring standard mapping.
+    if (chosenIdx === -1) {
+      for (let i = 0; i < pads.length; i++) {
+        const candidate = pads[i];
+        if (!candidate?.connected || !isPadBtnActive(candidate)) continue;
         if (chosenIdx === -1 || (candidate.mapping === 'standard' && pads[chosenIdx]?.mapping !== 'standard')) {
           chosenIdx = i;
         }
@@ -298,12 +310,7 @@ export class GamepadPoller {
     }
 
     // 2) Otherwise keep previously active connected pad if it still exists
-    if (chosenIdx === -1 && this.activePadIndex >= 0 && this.activePadIndex < pads.length) {
-      const prevPad = pads[this.activePadIndex];
-      if (prevPad && prevPad.connected) {
-        chosenIdx = this.activePadIndex;
-      }
-    }
+    if (chosenIdx === -1 && previousPad?.connected) chosenIdx = this.activePadIndex;
 
     // 3) Otherwise pick a pad with deliberate stick push (> 0.55), preferring standard mapping
     if (chosenIdx === -1) {
@@ -361,6 +368,9 @@ export class GamepadPoller {
       }
       return null;
     }
+    // Losing the active pad is a disconnect even if an idle spare is plugged in.
+    const disconnected = this.wasConnected && !previousPad?.connected;
+    if (disconnected) this.reset(true);
     this.activePadIndex = chosenIdx;
     this.wasConnected = true;
 
@@ -384,6 +394,7 @@ export class GamepadPoller {
     const tacticalNow = btn(8);
 
     const frame: GamepadInputFrame = {
+      disconnected,
       left,
       right,
       up,

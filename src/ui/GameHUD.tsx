@@ -476,6 +476,7 @@ export const GameHUD = memo(function GameHUD({
             <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden md:inline short:hidden">{tr('hud.centerWorm', language)}</span>
           </button>
+          <TacticalViewButton touch={showTouchControls} active={Boolean(hud.overview)} />
           {onRepeatLastShot && isHumanTurn && hud.phase === 'PLAYER_CONTROL' && hud.lastShotAvailable && (
             <button
               type="button"
@@ -535,7 +536,7 @@ export const GameHUD = memo(function GameHUD({
             </button>
           )}
 
-          {!liveToast && <NewcomerTip hud={hud} humanTurn={isHumanTurn} touch={showTouchControls} />}
+          {!liveToast && !hud.overview && <NewcomerTip hud={hud} humanTurn={isHumanTurn} touch={showTouchControls} />}
 
           <div className="pointer-events-auto max-w-full flex flex-nowrap items-center justify-start gap-1.5 overflow-x-auto no-scrollbar *:shrink-0 *:whitespace-nowrap sm:flex-wrap sm:justify-center short:flex-nowrap short:justify-start">
             {/* Grouped Chip 1: Round + Weather */}
@@ -564,7 +565,7 @@ export const GameHUD = memo(function GameHUD({
               {(hud.activeTeamController !== 'human' || hud.activeWormBotControlled) && <span className="text-slate-400">(CPU)</span>}
               <span className="text-slate-600">|</span>
               <span className="battle-stamina text-sky-300 tabular-nums" title="Estamina restante">
-                <span>{language === 'en' ? 'Stamina' : 'Energía'}</span> {hud.activeWormStamina}/{hud.activeWormMaxStamina}
+                <span className="short:sr-only">{language === 'en' ? 'Stamina' : 'Energía'}</span> {hud.activeWormStamina}/{hud.activeWormMaxStamina}
                 <i aria-hidden="true"><i style={{width: `${Math.min(100, 100 * hud.activeWormStamina / Math.max(1, hud.activeWormMaxStamina))}%`}} /></i>
               </span>
             </span>
@@ -579,7 +580,7 @@ export const GameHUD = memo(function GameHUD({
                 title={`${activeItem.name}: ${heldItemEffectsText(activeItem, language)}`}
               >
                 <HeldItemSpriteIcon itemId={activeItem.id} size={14} className="w-3.5 h-3.5" />
-                {activeItem.shortName}
+                <span className="short:sr-only">{activeItem.shortName}</span>
               </span>
             )}
             {hud.activeWormGrudgeTargetName && (
@@ -921,7 +922,6 @@ export const GameHUD = memo(function GameHUD({
               )}
 
               {!inTutorial && <SignatureButton hud={hud} canUse={isHumanTurn} touch={showTouchControls} />}
-              <TacticalViewButton touch={showTouchControls} />
 
               {onSelectWeapon && favoriteWeapons.length > 0 && (
                 <button
@@ -987,8 +987,8 @@ export const GameHUD = memo(function GameHUD({
               <div className="bg-slate-950/94 p-1 rounded-xl comic-border hidden sm:block short:hidden">
                 <canvas
                   ref={minimapRef}
-                  width={184}
-                  height={84}
+                  width={368}
+                  height={168}
                   onClick={handleMinimapPointer}
                   className="w-[11.5rem] h-[5.25rem] rounded cursor-crosshair block"
                   title="Haz clic en el minimapa para mover la cámara"

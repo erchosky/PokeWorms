@@ -6,7 +6,7 @@ import { WeaponId, WEAPONS } from '../../data/weapons';
 import type { ShotReplayRecord } from '../../engine/ShotReplay';
 import { GameEngine } from '../../engine/GameEngine';
 import { warmUpTerrainCode } from '../../engine/terrain/warmUpTerrain';
-import { GamepadPoller, isEditableEventTarget } from '../../engine/InputManager';
+import { type GamepadInputFrame, GamepadPoller, isEditableEventTarget } from '../../engine/InputManager';
 import { saveLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
 import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState, TimeOfDay } from '../../engine/types';
@@ -32,7 +32,7 @@ import '../story/storyCinematic.css';
 import { isPhonePortrait } from '../orientation';
 import { useTutorialStore } from '../../store/useTutorialStore';
 import { createTutorialDirector, TutorialDirector } from '../tutorialDirector';
-import { attachMatchInputHandlers, matchInputPatch } from './matchInputHandlers';
+import { attachMatchInputHandlers, gamepadInputPatch, matchInputPatch } from './matchInputHandlers';
 import { reportOfflineMatchTelemetry } from './offlineTelemetry';
 import { attachOnlineMatchHandlers, HiddenTerrainBacklog } from './onlineMatchSync';
 import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPanels';
@@ -548,7 +548,7 @@ export function MatchView() {
     let fpsRawAccum = 0;
     const gamepadPoller = new GamepadPoller();
     let gamepadWasInModal = false;
-    let gamepadWasActive = false;
+    let lastPadInput: GamepadInputFrame | null = null;
     let consecutiveLoopErrors = 0;
 
     let wasRotateBlocked = false;
@@ -624,10 +624,8 @@ export function MatchView() {
           // Input was consumed by the presentation above.
         } else if (pausedNow || store.arsenalOpen || store.typeChartOpen || store.pauseOpen || rotateBlocked || (isOnline && isEditableEventTarget(document.activeElement))) {
           gamepadWasInModal = true;
-          if (gamepadWasActive) {
-            gamepadWasActive = false;
-            gamepadPoller.reset(false);
-          }
+          // Preserve button edges so holding A/B cannot confirm or dismiss a newly opened menu.
+          lastPadInput = null;
           const gpModal = gamepadPoller.poll();
           if (gpModal) {
             if (store.arsenalOpen) {
@@ -656,35 +654,19 @@ export function MatchView() {
           }
         } else {
           const gp = gamepadPoller.poll();
-          if (gp?.disconnected && gamepadWasActive) {
-            gamepadWasActive = false;
-            sendOrResetInputs(true);
-          }
           if (gamepadWasInModal) {
             // First frame after a menu/modal closed: the button that closed it (B = jump,
             // A = fire, Start…) is still held. This poll only primes edge detection so it
             // can never leak into the match as a jump or a shot.
             gamepadWasInModal = false;
-          } else if (gp && !gp.disconnected) {
+            lastPadInput = null;
+          } else if (gp) {
             if (gp.pausePressed) {
               store.setPauseOpen(true);
             } else {
-              const anyGp =
-                gp.left || gp.right || gp.up || gp.down || gp.fireJustPressed || gp.fireJustReleased || gp.jumpForward || gp.jumpBack;
-              if (anyGp || gamepadWasActive) {
-                gamepadWasActive = anyGp;
-                sendOrSetInput({
-                  left: gp.left,
-                  right: gp.right,
-                  up: gp.up,
-                  down: gp.down,
-                  fireHeld: gp.fireJustPressed || gp.fireJustReleased ? gp.fireHeld : undefined,
-                  fireJustPressed: gp.fireJustPressed,
-                  fireJustReleased: gp.fireJustReleased,
-                  jumpForward: gp.jumpForward,
-                  jumpBack: gp.jumpBack,
-                });
-              }
+              const patch = gamepadInputPatch(gp, lastPadInput, engine.input);
+              lastPadInput = gp;
+              if (patch) sendOrSetInput(patch);
               if (gp.toggleArsenal && canControlNow() && (canSwitchWeapon(engine.turnMachine.phase) || engine.turnMachine.phase === 'CHARGING')) {
                 store.setArsenalOpen(true);
               }

@@ -667,6 +667,8 @@ export interface TurnQueueEntry {
 }
 
 export interface HudSnapshot {
+  /** Local camera state only, never sent over the network. */
+  overview?: boolean;
   phase: TurnPhase;
   turnCount: number;
   roundCount: number;

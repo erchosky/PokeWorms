@@ -2,6 +2,11 @@
 export class WaterWaves {
   private waves: { x: number; age: number; strength: number }[] = [];
 
+  /** 7.5 px of base swell plus the displacement below and a 2 px half-stroke. */
+  get crestMargin(): number {
+    return this.waves.length ? 28 : 11;
+  }
+
   add(x: number, strength: number) {
     if (this.waves.length === 6) this.waves.shift();
     this.waves.push({ x, age: 0, strength: Math.min(1.6, Math.max(.25, strength)) });

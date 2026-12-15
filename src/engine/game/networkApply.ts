@@ -142,6 +142,10 @@ export function applyNetworkSnapshot(engine: GameEngine, snap: EngineNetworkSnap
         dst.aimAngle = sw.aimAngle;
       }
       dst.hp = sw.hp;
+      dst.shieldActive = sw.shieldActive;
+      dst.displayHp = sw.displayHp ?? sw.hp;
+      dst.recentDamageTaken = sw.recentDamageTaken;
+      dst.recentDamageTimer = sw.recentDamageTimer;
       dst.maxHp = sw.maxHp;
       dst.alive = sw.alive;
       dst.drowned = sw.drowned;
@@ -152,10 +156,10 @@ export function applyNetworkSnapshot(engine: GameEngine, snap: EngineNetworkSnap
       dst.walkCycle = sw.walkCycle;
       dst.animState = sw.animState;
       dst.hurtTimer = sw.hurtTimer;
-      if (!(isLocalActive && engine.input.fireHeld)) {
-        dst.isCharging = sw.isCharging;
-        dst.chargeRatio = sw.chargeRatio;
-      }
+      // A server cancellation can arrive while the local button is still held.
+      // Predict between snapshots, but always honour the server's charge state.
+      dst.isCharging = sw.isCharging;
+      dst.chargeRatio = sw.chargeRatio;
       dst.airSpinAngle = sw.airSpinAngle;
       dst.name = sw.name;
       dst.ownerName = sw.ownerName;
@@ -318,6 +322,10 @@ export function applyNetworkDelta(engine: GameEngine, delta: EngineDeltaSnapshot
         dst.aimAngle = wd.a;
       }
       if (wd.hp !== undefined) dst.hp = wd.hp;
+      if (wd.sh !== undefined) dst.shieldActive = wd.sh;
+      if (wd.dmg) {
+        [dst.recentDamageTaken, dst.recentDamageTimer] = wd.dmg;
+      }
       if (wd.mhp !== undefined) dst.maxHp = wd.mhp;
       if (wd.stm !== undefined) dst.stamina = wd.stm;
       if (wd.ev !== undefined) dst.evolutionCharge = wd.ev;
@@ -339,8 +347,8 @@ export function applyNetworkDelta(engine: GameEngine, delta: EngineDeltaSnapshot
       if (wd.wc !== undefined) dst.walkCycle = wd.wc;
       if (wd.an !== undefined) dst.animState = wd.an;
       if (wd.ht !== undefined) dst.hurtTimer = wd.ht;
-      if (wd.ch !== undefined && !(isLocalActive && engine.input.fireHeld)) dst.isCharging = wd.ch;
-      if (wd.cr !== undefined && !(isLocalActive && engine.input.fireHeld)) dst.chargeRatio = wd.cr;
+      if (wd.ch !== undefined) dst.isCharging = wd.ch;
+      if (wd.cr !== undefined) dst.chargeRatio = wd.cr;
       if (wd.as !== undefined) dst.airSpinAngle = wd.as;
       if (wd.nm !== undefined) dst.name = wd.nm;
       if (wd.on !== undefined) dst.ownerName = wd.on || undefined;

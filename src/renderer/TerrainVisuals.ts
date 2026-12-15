@@ -1,4 +1,5 @@
 import { TerrainFinish } from './terrainFinish';
+import type { TerrainDetailSource } from './gl/terrainDetail';
 import { stampSurface } from './canvas/surfaceDetails';
 import { BiomeId, getBiomeById, TopographyId } from '../data/biomes';
 import { PRNG } from '../engine/PRNG';
@@ -194,6 +195,12 @@ export class TerrainVisuals {
   private deepSoil: Uint32Array | null = null;
   private soilSource: BiomeTexturePack['soil'] = null;
   private readonly depthFromTop: Int16Array;
+  // Depth of every solid pixel, for the double-resolution bake (its crust follows the slope).
+  private readonly depthMap: Uint8Array;
+  // The same folds before rounding to whole pixels.
+  private readonly dipCurve: Float32Array;
+  private readonly driftCurve: Float32Array;
+  private detail: TerrainDetailSource | null = null;
   private readonly crustDepth: Uint8Array;
   private readonly xWaveLut: Int8Array;
   // World-space offsets, shared by full, partial and detached-chunk painting.
@@ -276,9 +283,12 @@ export class TerrainVisuals {
     this.ctx = ctx;
 
     this.depthFromTop = new Int16Array(width);
+    this.depthMap = new Uint8Array(width * height);
     this.crustDepth = new Uint8Array(width);
     this.xWaveLut = new Int8Array(width);
     this.strataDip = new Int8Array(width);
+    this.dipCurve = new Float32Array(width);
+    this.driftCurve = new Float32Array(height);
     this.strataDrift = new Int8Array(height);
     this.scorchMap = new Uint8Array(width * height);
     this.palette = buildPalette('kanto_meadow');
@@ -501,6 +511,21 @@ export class TerrainVisuals {
   }
 
   // Most earth pixels lie below the light falloff. Store their final RGBA as a single word.
+  private prepareDetail(mask: TerrainMask): void {
+    const images = assetLoader.getBiomeTextureImages(this.biomeId);
+    const { crustR, crustG, crustB } = this.palette;
+    const last = this.detail;
+    // Same map and pictures: keep the object, so the GPU textures are not uploaded again.
+    if (images && last && last.mask === mask && last.seed === this.lastSeed && last.images.soil === images.soil) return;
+    this.detail = images && {
+      seed: this.lastSeed,
+      mask, images, depth: this.depthMap, drift: this.driftCurve, dip: this.dipCurve, crust: [crustR, crustG, crustB],
+    };
+  }
+
+  /** Native pictures and depths for the 2x bake. A new object per full repaint, null until loaded. */
+  get detailSource(): TerrainDetailSource | null { return this.detail; }
+
   private prepareDeepSoil(): void {
     const tile = this.texturePack.soil;
     if (tile === this.soilSource) return;
@@ -542,6 +567,7 @@ export class TerrainVisuals {
 
     const rng = new PRNG(seed ^ 0x51a7);
     const depth = this.depthFromTop;
+    const depthMap = this.depthMap;
     const crust = this.crustDepth;
     const xWave = this.xWaveLut;
 
@@ -554,10 +580,12 @@ export class TerrainVisuals {
     // repeating on a 256 px grid. Keep the surface strip on the collision edge.
     const phase = (seed & 255) * Math.PI / 128;
     for (let y = 0; y < h; y++) {
-      this.strataDrift[y] = Math.round(33 * Math.sin(y * .008 + phase) + 7 * Math.sin(y * .021));
+      this.driftCurve[y] = 33 * Math.sin(y * .008 + phase) + 7 * Math.sin(y * .021);
+      this.strataDrift[y] = Math.round(this.driftCurve[y]);
     }
     for (let x = 0; x < w; x++) {
-      this.strataDip[x] = Math.round(28 * Math.sin(x * .009 - phase) + 8 * Math.sin(x * .023 + phase));
+      this.dipCurve[x] = 28 * Math.sin(x * .009 - phase) + 8 * Math.sin(x * .023 + phase);
+      this.strataDip[x] = Math.round(this.dipCurve[x]);
       const tuft = Math.sin(x * 0.085) * 4 + Math.sin(x * 0.24) * 3.5 + rng.next() * 3;
       crust[x] = Math.max(8, Math.min(22, (12 + tuft) | 0));
       xWave[x] = Math.round(Math.sin(x * 0.02) * 14);
@@ -582,6 +610,7 @@ export class TerrainVisuals {
           continue;
         }
         const d = ++depth[x];
+        depthMap[idx] = d < 255 ? d : 255;
         const isBorder =
           d <= 3 ||
           (yBelow3 >= 0 && data[yBelow3 + x] === TERRAIN_AIR) ||
@@ -600,6 +629,7 @@ export class TerrainVisuals {
     this.ctx.putImageData(imgData, 0, 0);
     this.stampBuriedFossils(mask, seed);
     stampSurface(this.ctx, mask, biomeId, this.scorchMap);
+    this.prepareDetail(mask);
     this.finish.invalidate();
     this.visualVersion++;
   }
@@ -646,6 +676,7 @@ export class TerrainVisuals {
 
     // Seed each column once instead of walking up to 34 pixels for every soil pixel.
     const depth = this.depthFromTop;
+    const depthMap = this.depthMap;
     for (let x = sx; x <= ex; x++) {
       let d = 0;
       while (d < SHADE_DEPTH && d < sy && data[(sy - 1 - d) * w + x] !== TERRAIN_AIR) d++;
@@ -669,6 +700,7 @@ export class TerrainVisuals {
           continue;
         }
         const d = ++depth[x];
+        depthMap[idx] = d < 255 ? d : 255;
         const border = d <= 3 ||
           (yBelow3 >= 0 && data[yBelow3 + x] === TERRAIN_AIR) ||
           (x >= 3 && data[idx - 3] === TERRAIN_AIR) ||

@@ -1,6 +1,6 @@
 import { getWeaponById, quickSlotOrder } from '../../data/weapons';
 import { GameEngine } from '../../engine/GameEngine';
-import { isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
+import { type GamepadInputFrame, isEditableEventTarget, matchesActionKey } from '../../engine/InputManager';
 import { canSwitchWeapon } from '../../engine/TurnMachine';
 import { InputState } from '../../engine/types';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
@@ -38,7 +38,36 @@ export function matchInputPatch(
   return patch;
 }
 
+/**
+ * Send edges, not a full controller snapshot on every animation frame. A held
+ * stick is reapplied after a turn reset. Neutral axes leave keyboard input alone.
+ */
+export function gamepadInputPatch(
+  frame: GamepadInputFrame,
+  previous: GamepadInputFrame | null,
+  input: InputState,
+): Partial<InputState> | null {
+  if (frame.disconnected && previous?.fireHeld && input.fireHeld) return { cancelCharge: true };
+  let patch: Partial<InputState> | null = null;
+  for (const key of DIRECTIONS) {
+    if (frame[key] !== input[key] && (frame[key] || previous?.[key])) {
+      (patch ??= {})[key] = frame[key];
+    }
+  }
+  if (frame.fireJustPressed || (frame.fireJustReleased && previous?.fireHeld && input.fireHeld)) {
+    patch ??= {};
+    patch.fireHeld = frame.fireHeld;
+    if (frame.fireJustPressed) patch.fireJustPressed = true;
+    else patch.fireJustReleased = true;
+  }
+  if (frame.jumpForward) (patch ??= {}).jumpForward = true;
+  if (frame.jumpBack) (patch ??= {}).jumpBack = true;
+  return patch;
+}
+
+const DIRECTIONS = ['left', 'right', 'up', 'down'] as const;
 const TARGET_CLICK_DRAG_THRESHOLD = 8;
+const TAP_DRAG_THRESHOLD = 12;
 
 /** Everything the match input handlers need from MatchView's match-session effect. */
 export interface MatchInputDeps {
@@ -63,8 +92,9 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     deps;
 
   const { presenting = () => false } = deps;
-  const blocked = (store = useGameStore.getState()) =>
-    presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen || store.photoMode;
+  const cameraBlocked = (store = useGameStore.getState()) =>
+    presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen;
+  const blocked = (store = useGameStore.getState()) => cameraBlocked(store) || store.photoMode;
   const canEquip = () => canControlNow() && canSwitchWeapon(engine.turnMachine.phase);
   let audioUnlockedOnce = false;
   const ensureAudioUnlocked = () => {
@@ -86,11 +116,23 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     const on = engine.camera.toggleOverview();
     if (!on) engine.centerCameraOnActiveWorm();
   };
-  const onSignatureRequest = () => triggerSignature();
-  const onTacticalRequest = () => toggleTactical();
+  const onSignatureRequest = () => { if (!blocked()) triggerSignature(); };
+  const onTacticalRequest = () => { if (!blocked()) toggleTactical(); };
+
+  // Match each release to the key we accepted. A key held through a modal must
+  // never release a new shot, and two aliases can hold the same direction.
+  type HeldKey = 'left' | 'right' | 'up' | 'down' | 'fire';
+  const heldKeys = new Map<string, HeldKey>();
+  const press = (e: KeyboardEvent, key: HeldKey) => {
+    e.preventDefault();
+    if (e.repeat || heldKeys.has(e.code)) return;
+    heldKeys.set(e.code, key);
+    sendOrSetInput(key === 'fire' ? { fireJustPressed: true, fireHeld: true } : { [key]: true });
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (presenting()) return;
+    if (presenting() || e.defaultPrevented || e.metaKey) return;
+    if ((e.ctrlKey || e.altKey) && (e.code === 'KeyF' || e.code === 'KeyM')) return;
     if (isEditableEventTarget(e.target)) {
       if (e.key === 'Escape') {
         (e.target as HTMLElement).blur();
@@ -156,20 +198,15 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     }
 
     if (matchesActionKey(code, 'moveLeft', bindings)) {
-      e.preventDefault();
-      if (!e.repeat) sendOrSetInput({ left: true });
+      press(e, 'left');
     } else if (matchesActionKey(code, 'moveRight', bindings)) {
-      e.preventDefault();
-      if (!e.repeat) sendOrSetInput({ right: true });
+      press(e, 'right');
     } else if (matchesActionKey(code, 'aimUp', bindings)) {
-      e.preventDefault();
-      if (!e.repeat) sendOrSetInput({ up: true });
+      press(e, 'up');
     } else if (matchesActionKey(code, 'aimDown', bindings)) {
-      e.preventDefault();
-      if (!e.repeat) sendOrSetInput({ down: true });
+      press(e, 'down');
     } else if (matchesActionKey(code, 'fire', bindings)) {
-      e.preventDefault();
-      if (!e.repeat) sendOrSetInput({ fireJustPressed: true, fireHeld: true });
+      press(e, 'fire');
     } else if (matchesActionKey(code, 'jumpForward', bindings)) {
       e.preventDefault();
       if (!e.repeat) sendOrSetInput({ jumpForward: true });
@@ -209,21 +246,12 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   };
 
   const onKeyUp = (e: KeyboardEvent) => {
-    if (blocked() || isEditableEventTarget(e.target)) return;
-    const storeUp = useGameStore.getState();
-    const bindings = storeUp.keyBindings;
-    const code = e.code;
-    if (matchesActionKey(code, 'moveLeft', bindings)) {
-      sendOrSetInput({ left: false });
-    } else if (matchesActionKey(code, 'moveRight', bindings)) {
-      sendOrSetInput({ right: false });
-    } else if (matchesActionKey(code, 'aimUp', bindings)) {
-      sendOrSetInput({ up: false });
-    } else if (matchesActionKey(code, 'aimDown', bindings)) {
-      sendOrSetInput({ down: false });
-    } else if (matchesActionKey(code, 'fire', bindings)) {
-      sendOrSetInput({ fireHeld: false, fireJustReleased: true });
-    }
+    const key = heldKeys.get(e.code);
+    if (!key) return;
+    heldKeys.delete(e.code);
+    if (blocked()) return;
+    for (const other of heldKeys.values()) if (other === key) return;
+    sendOrSetInput(key === 'fire' ? { fireHeld: false, fireJustReleased: true } : { [key]: false });
   };
 
   let isDragging = false;
@@ -243,8 +271,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     if (isSyntheticMouse()) return;
     ensureAudioUnlocked();
 
-    const store = useGameStore.getState();
-    if (presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
+    if (cameraBlocked()) return;
 
     const worldPt = engine.camera.screenToWorld(
       e.clientX - getCanvasRect().left,
@@ -330,7 +357,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
 
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    engine.camera.adjustZoom(e.deltaY < 0 ? 0.1 : -0.1);
+    if (!cameraBlocked() && e.deltaY !== 0) engine.camera.adjustZoom(e.deltaY < 0 ? 0.1 : -0.1);
   };
 
   const onContextMenu = (e: MouseEvent) => {
@@ -344,7 +371,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
 
   // Touch camera pan (1 finger), tap targeting (Thunder/Teleport), & pinch-zoom (2 fingers)
   let touchPanning = false;
-  let touchMovedDist = 0;
+  let pendingTargetTap = false;
   let lastTouchX = 0;
   let lastTouchY = 0;
   let lastPinchDist = 0;
@@ -352,37 +379,38 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   const onTouchStart = (e: TouchEvent) => {
     lastTouchAt = performance.now();
     ensureAudioUnlocked();
-    const store = useGameStore.getState();
-    if (presenting() || store.pauseOpen || store.arsenalOpen || store.typeChartOpen) return;
-    if (e.touches.length === 1) {
-      touchPanning = true;
-      touchMovedDist = 0;
-      lastTouchX = e.touches[0].clientX;
-      lastTouchY = e.touches[0].clientY;
-    } else if (e.touches.length === 2) {
-      touchPanning = false;
+    if (cameraBlocked()) return;
+    // A thumb on a HUD control must not count as a second finger on the map.
+    touchPanning = e.targetTouches.length === 1;
+    pendingTargetTap = touchPanning && isTargetClickTurn();
+    if (touchPanning) {
+      lastTouchX = e.targetTouches[0].clientX;
+      lastTouchY = e.targetTouches[0].clientY;
+    } else if (e.targetTouches.length === 2) {
       lastPinchDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY,
+        e.targetTouches[0].clientX - e.targetTouches[1].clientX,
+        e.targetTouches[0].clientY - e.targetTouches[1].clientY,
       );
     }
   };
 
   const onTouchMove = (e: TouchEvent) => {
-    if (e.touches.length === 1 && touchPanning) {
-      const tx = e.touches[0].clientX;
-      const ty = e.touches[0].clientY;
+    if (cameraBlocked()) return;
+    if (e.targetTouches.length === 1 && touchPanning) {
+      const tx = e.targetTouches[0].clientX;
+      const ty = e.targetTouches[0].clientY;
       const dx = tx - lastTouchX;
       const dy = ty - lastTouchY;
-      touchMovedDist += Math.hypot(dx, dy);
+      e.preventDefault();
+      if (pendingTargetTap && Math.hypot(dx, dy) < TAP_DRAG_THRESHOLD) return;
+      pendingTargetTap = false;
       engine.camera.panByScreenDelta(dx, dy);
       lastTouchX = tx;
       lastTouchY = ty;
-      e.preventDefault();
-    } else if (e.touches.length === 2) {
+    } else if (e.targetTouches.length === 2) {
       const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY,
+        e.targetTouches[0].clientX - e.targetTouches[1].clientX,
+        e.targetTouches[0].clientY - e.targetTouches[1].clientY,
       );
       if (lastPinchDist > 0) {
         const delta = (dist - lastPinchDist) * 0.004;
@@ -395,15 +423,15 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
 
   const onTouchCancel = () => {
     lastTouchAt = performance.now();
-    touchPanning = false;
+    pendingTargetTap = touchPanning = false;
     lastPinchDist = 0;
   };
 
   const onTouchEnd = (e: TouchEvent) => {
     lastTouchAt = performance.now();
-    if (touchPanning && touchMovedDist < 12 && e.changedTouches.length > 0) {
+    if (pendingTargetTap && e.targetTouches.length === 0 && e.changedTouches.length === 1) {
       const t = e.changedTouches[0];
-      if (isTargetClickTurn()) {
+      if (Math.hypot(t.clientX - lastTouchX, t.clientY - lastTouchY) < TAP_DRAG_THRESHOLD && isTargetClickTurn()) {
         const worldPt = engine.camera.screenToWorld(
           t.clientX - getCanvasRect().left,
           t.clientY - getCanvasRect().top,
@@ -413,30 +441,32 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
         else engine.handleMapClick(worldPt.x, worldPt.y, false);
       }
     }
-    if (e.touches.length === 0) {
+    pendingTargetTap = false;
+    if (e.targetTouches.length === 0) {
       touchPanning = false;
       lastPinchDist = 0;
-    } else if (e.touches.length === 1) {
+    } else if (e.targetTouches.length === 1) {
       // Pinch ended with one finger still down: keep panning from it without jumping
       touchPanning = true;
-      touchMovedDist = 999;
-      lastTouchX = e.touches[0].clientX;
-      lastTouchY = e.touches[0].clientY;
+      lastTouchX = e.targetTouches[0].clientX;
+      lastTouchY = e.targetTouches[0].clientY;
       lastPinchDist = 0;
     }
   };
 
   const onDblClick = () => {
-    engine.centerCameraOnActiveWorm();
+    if (!cameraBlocked()) engine.centerCameraOnActiveWorm();
   };
 
   // The online clock and the local arsenal keep running. Stop held actions at
   // the transition itself, before the next simulation tick or a delayed keyup.
   const cancelGesture = () => {
-    isDragging = pendingTargetClick = touchPanning = false;
+    heldKeys.clear();
+    isDragging = pendingTargetClick = pendingTargetTap = touchPanning = false;
     lastPinchDist = 0;
     renderer.hoverWorldX = renderer.hoverWorldY = null;
   };
+  const onVisibilityChange = () => { if (document.hidden) cancelGesture(); };
   // Opening the online chat can redirect keyup to an input element.
   const onFocusIn = (e: FocusEvent) => {
     if (isEditableEventTarget(e.target) && !blocked() && canControlNow()) {
@@ -450,6 +480,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     if (blocked(next) && canControlNow()) sendOrSetInput({ cancelCharge: true });
   });
 
+  document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('focusin', onFocusIn);
   window.addEventListener('blur', cancelGesture);
   window.addEventListener('keydown', onKeyDown);
@@ -469,6 +500,7 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
 
   return () => {
     unsubscribe();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('focusin', onFocusIn);
     window.removeEventListener('blur', cancelGesture);
     window.removeEventListener('keydown', onKeyDown);

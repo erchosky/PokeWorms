@@ -193,6 +193,7 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
 
   return {
     phase: engine.turnMachine.phase,
+    overview: engine.camera.overview || undefined,
     turnCount: engine.turnMachine.turnCount,
     roundCount: engine.turnMachine.roundCount,
     activeTeamTurnNumber: Math.max(1, activeTeam?.turnsTaken ?? 1),
@@ -307,7 +308,8 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
         (engine.matchSummary ? 32 : 0) |
         (activeWorm?.signatureUsed ? 64 : 0) |
         (activeWorm?.signatureArmed ? 128 : 0) |
-        (activeWorm?.signatureGuard ? 256 : 0)),
+        (activeWorm?.signatureGuard ? 256 : 0) |
+        (engine.camera.overview ? 512 : 0)),
     16777619,
   );
   const wid = activeWorm?.id ?? '';

@@ -6,6 +6,7 @@
 const PRECISION = `precision highp float;
 precision highp int;
 precision highp sampler2D;
+precision highp sampler2DArray;
 `;
 
 const VERTEX = `#version 300 es
@@ -27,13 +28,14 @@ export class PassTexture {
   width = 0;
   height = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly format: 'rgba8' | 'rg32f') {
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly format: 'rgba8' | 'rg8' | 'rg32f',
+    filter: 'nearest' | 'linear' = 'nearest') {
     const handle = gl.createTexture();
     if (!handle) throw new Error('Texture unavailable');
     this.handle = handle;
     gl.bindTexture(gl.TEXTURE_2D, handle);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter === 'linear' ? gl.LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter === 'linear' ? gl.LINEAR : gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
@@ -43,7 +45,8 @@ export class PassTexture {
     gl.bindTexture(gl.TEXTURE_2D, this.handle);
     if (width === this.width && height === this.height) return;
     if (this.width) throw new Error('Texture size is fixed');
-    gl.texStorage2D(gl.TEXTURE_2D, 1, this.format === 'rgba8' ? gl.RGBA8 : gl.RG32F, width, height);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, this.format === 'rgba8' ? gl.RGBA8 : this.format === 'rg8' ? gl.RG8 : gl.RG32F,
+      width, height);
     this.width = width;
     this.height = height;
   }
@@ -55,6 +58,8 @@ export class PassTexture {
     unpack(gl, false, 1);
     if (this.format === 'rgba8') {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    } else if (this.format === 'rg8') {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RG, gl.UNSIGNED_BYTE, data);
     } else {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RG, gl.FLOAT, data);
     }
@@ -72,6 +77,33 @@ export class PassTexture {
     this.gl.deleteTexture(this.handle);
     this.width = this.height = 0;
   }
+}
+
+/** Same-sized pictures in one repeating, mipmapped array texture (top row first). */
+export class PassImageArray {
+  readonly handle: WebGLTexture;
+  readonly target: number;
+
+  constructor(private readonly gl: WebGL2RenderingContext, images: readonly HTMLImageElement[], width: number, height: number) {
+    const handle = gl.createTexture();
+    if (!handle) throw new Error('Texture unavailable');
+    this.handle = handle;
+    this.target = gl.TEXTURE_2D_ARRAY;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, handle);
+    const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, width, height, images.length);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    unpack(gl, false, 4);
+    images.forEach((image, layer) => {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    });
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  }
+
+  dispose() { this.gl.deleteTexture(this.handle); }
 }
 
 function unpack(gl: WebGL2RenderingContext, flipY: boolean, alignment: number) {
@@ -166,7 +198,7 @@ export class FullscreenPass {
    * no blending, depth or culling, the scissor clipping the draw, cleared to transparent first.
    */
   draw(viewport: number, scissor: readonly [number, number], uniforms: Record<string, UniformValue>,
-    textures: readonly (PassTexture | undefined)[]): boolean {
+    textures: readonly (PassTexture | PassImageArray | undefined)[]): boolean {
     const gl = this.gl;
     if (!this.checkLink()) return false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -183,7 +215,8 @@ export class FullscreenPass {
     gl.useProgram(this.program);
     textures.forEach((texture, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture?.handle ?? null);
+      if (texture instanceof PassImageArray) gl.bindTexture(texture.target, texture.handle);
+      else gl.bindTexture(gl.TEXTURE_2D, texture?.handle ?? null);
     });
     for (const [name, value] of Object.entries(uniforms)) this.set(name, value);
     gl.bindVertexArray(this.vao);

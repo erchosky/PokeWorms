@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Map as MapIcon, X } from 'lucide-react';
+import { Map as MapIcon, Undo2, X } from 'lucide-react';
 import { getSignatureForSkin } from '../../data/signatureMoves';
 import { getWeatherById, WeatherId } from '../../data/weather';
 import { recommendWeapons } from '../../data/weaponAdvice';
@@ -34,8 +34,9 @@ export const ForecastChip = memo(function ForecastChip({ hud }: { hud: HudSnapsh
       }`}
       title={`${next.name}: ${next.description}`}
     >
-      {soon ? 'Siguiente turno' : `En ${hud.weatherTurnsLeft} turnos`}: {next.emoji} {next.name}
-      <span className={soon ? 'font-extrabold' : 'font-bold text-slate-300'}>
+      <span className="short:hidden">{soon ? 'Siguiente turno' : `En ${hud.weatherTurnsLeft} turnos`}: {next.emoji} {next.name}</span>
+      <span className="hidden short:inline">{next.emoji} {soon ? 'Próximo' : `en ${hud.weatherTurnsLeft}t`}</span>
+      <span className={`short:hidden ${soon ? 'font-extrabold' : 'font-bold text-slate-300'}`}>
         ({FORECAST_HINT[next.id] ?? next.shortEffect})
       </span>
     </span>
@@ -77,16 +78,22 @@ export const SignatureButton = memo(function SignatureButton({ hud, canUse, touc
 });
 
 /** Whole-map tactical view toggle (also M, Select on a pad, or pinch out past the minimum). */
-export const TacticalViewButton = memo(function TacticalViewButton({ touch }: { touch: boolean }) {
+export const TacticalViewButton = memo(function TacticalViewButton({ touch, active }: { touch: boolean; active: boolean }) {
+  const title = active ? 'Volver al combate' : 'Vista táctica del mapa';
+  const Icon = active ? Undo2 : MapIcon;
   return (
     <button
       type="button"
       onClick={() => window.dispatchEvent(new CustomEvent('pokeworms:toggle-tactical'))}
-      title={touch ? 'Vista táctica (o pellizca hacia fuera)' : 'Vista táctica (M)'}
-      aria-label="Vista táctica del mapa"
-      className="shrink-0 inline-flex items-center justify-center p-1.5 pointer-coarse:min-w-[2.75rem] pointer-coarse:min-h-[2.75rem] rounded-lg border border-black bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer short:hidden"
+      title={touch ? title : title + ' (M)'}
+      aria-label={title}
+      aria-pressed={active}
+      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl comic-border-sm text-xs font-black cursor-pointer ${active
+        ? 'bg-amber-300 text-slate-950 hover:bg-amber-200'
+        : 'bg-slate-950/92 text-sky-300 hover:bg-slate-800'}`}
     >
-      <MapIcon className="w-4 h-4" aria-hidden="true" />
+      <Icon aria-hidden="true" />
+      <span className="hidden lg:inline short:hidden">{active ? 'Volver' : 'Mapa'}{!touch && ' (M)'}</span>
     </button>
   );
 });
@@ -111,7 +118,7 @@ export const NewcomerTip = memo(function NewcomerTip({ hud, humanTurn, touch }: 
   const recs = recommendWeapons(hud.activeTeamAmmo, hud.nearestEnemyType, hud.activeTeamTurnNumber, false, 1);
   if (ownTurn === 1) {
     tip = touch
-      ? 'Mantén el botón de disparo para cargar y suelta para lanzar. ¡Apunta con el arco!'
+      ? 'Mantén Fuego para cargar y suelta para lanzar.'
       : 'Mantén Espacio para cargar y suelta para disparar. W/S apuntan, A/D mueven.';
   } else if (ownTurn === 2 && recs[0] && hud.nearestEnemyType) {
     tip = `Ventaja de tipo: ${recs[0].weapon.name} hace ×${recs[0].multiplier} contra ${TYPE_META[hud.nearestEnemyType].label} (${hud.nearestEnemyName ?? 'el rival'}). Búscalo con ↑ en el Arsenal.`;
@@ -120,7 +127,7 @@ export const NewcomerTip = memo(function NewcomerTip({ hud, humanTurn, touch }: 
   } else if (ownTurn === 4) {
     tip = `✦ Movimiento firma: ${getSignatureForSkin(hud.activeWormSkinId).name}. 1 uso por Poké-Worm${touch ? '' : ' (tecla F)'}.`;
   } else {
-    tip = `Vista táctica: ${touch ? 'pellizca hacia fuera' : 'pulsa M'} para ver todo el mapa y planear tiros largos.`;
+    tip = `Vista táctica: ${touch ? 'toca el mapa de arriba' : 'pulsa M'} para ver todo el mapa y planear tiros largos.`;
   }
   return (
     <div

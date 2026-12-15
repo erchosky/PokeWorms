@@ -40,7 +40,9 @@ interface CachedFloatingSprite {
   h: number;
 }
 
-interface FloatingText {
+interface LabelBounds { left: number; right: number; top: number; bottom: number }
+
+interface FloatingText extends LabelBounds {
   x: number;
   y: number;
   vy: number;
@@ -51,10 +53,6 @@ interface FloatingText {
   maxLife: number;
   sprite: CachedFloatingSprite | null;
   side: number;
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
 }
 
 interface AmbientParticle {
@@ -191,6 +189,48 @@ export class ParticleSystem {
 
   // Ring-buffer floating texts (ZERO shift() calls!)
   private readonly texts: FloatingText[] = [];
+  private readonly visibleRows: LabelBounds[] = [];
+  private readonly plates: LabelBounds[] = [];
+  private plateCount = 0;
+
+  private visibleCount = 0;
+
+  beginTextLayout(reserveEdges = false) {
+    this.visibleCount = 0;
+    this.plateCount = 0;
+    return this.textCount > 0 || reserveEdges ? this.reservePlate : undefined;
+  }
+
+  /** World-space exclusion test for markers and speech bubbles. Reuse this frame's layout. */
+  overlapsLabel(x: number, y: number, halfWidth: number, halfHeight = halfWidth): boolean {
+    const rows = this.visibleCount ? this.visibleRows : this.plates;
+    const count = this.visibleCount || this.plateCount;
+    for (let i = 0; i < count; i++) {
+      const row = rows[i];
+      if (row.left < x + halfWidth && row.right > x - halfWidth &&
+          row.top < y + halfHeight && row.bottom > y - halfHeight) return true;
+    }
+    return false;
+  }
+
+  private readonly reservePlate = (left: number, top: number, right: number, bottom: number) => {
+    const rect = this.plates[this.plateCount] ??= { left, top, right, bottom };
+    rect.left = left;
+    rect.top = top;
+    rect.right = right;
+    rect.bottom = bottom;
+    this.plateCount++;
+  };
+
+  private insertRow(rect: LabelBounds, count: number) {
+    const rows = this.visibleRows;
+    let insert = count;
+    while (insert > 0 && rows[insert - 1].top < rect.top) {
+      rows[insert] = rows[insert - 1];
+      insert--;
+    }
+    rows[insert] = rect;
+  }
   private textCount: number = 0;
   private textOverwriteCursor: number = 0;
 
@@ -739,12 +779,14 @@ export class ParticleSystem {
     }
     ctx.save();
 
-    const starSprite = assetLoader.getFx('star_bounce') ?? getStarSprite();
-    const smokeSprite = assetLoader.getFx('smoke_puff');
-    const explosionSprite = assetLoader.getFx('explosion_puff');
-    const sparkSprite = assetLoader.getFx('teleport_spark');
-    const waterSplashSprite = assetLoader.getFx('splash_water');
-    const lavaSplashSprite = assetLoader.getFx('splash_lava');
+    // Resolve only the sprites used in this view. A null result is valid for this frame
+    // (still decoding), undefined means we haven't queried that sprite yet.
+    let starSprite: CanvasImageSource | null | undefined;
+    let smokeSprite: HTMLImageElement | null | undefined;
+    let explosionSprite: HTMLImageElement | null | undefined;
+    let sparkSprite: HTMLImageElement | null | undefined;
+    let waterSplashSprite: HTMLImageElement | null | undefined;
+    let lavaSplashSprite: HTMLImageElement | null | undefined;
     let lastFill = '';
 
     // Single order-preserving pass using illustrated FX sprites with crisp Canvas fallback
@@ -764,20 +806,31 @@ export class ParticleSystem {
       const alpha = Math.max(0, (p.life / p.maxLife) * p.alpha);
       ctx.globalAlpha = alpha;
 
-      if (p.kind === 'smoke' && smokeSprite && p.size >= 6) {
-        const drawSz = p.size * (1.8 + progress * 1.4);
-        ctx.drawImage(smokeSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
-      } else if (p.kind === 'spark' && sparkSprite) {
-        const drawSz = p.size * (2.6 * (1 - progress * 0.35));
-        ctx.drawImage(sparkSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
-      } else if (p.kind === 'splash' && (waterSplashSprite || lavaSplashSprite)) {
-        const isHot = p.color === '#F97316' || p.color === '#FEF08A';
-        const spr = isHot ? lavaSplashSprite : waterSplashSprite;
-        if (spr) {
-          const drawSz = p.size * 2.4 * (1 - progress * 0.3);
-          ctx.drawImage(spr, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
+      if (p.kind === 'circle' || p.kind === 'smoke' || p.kind === 'spark' || p.kind === 'splash') {
+        let sprite: HTMLImageElement | null = null;
+        let size = 0;
+        if (p.kind === 'smoke' && p.size >= 6) {
+          if (smokeSprite === undefined) smokeSprite = assetLoader.getFx('smoke_puff');
+          sprite = smokeSprite;
+          size = p.size * (1.8 + progress * 1.4);
+        } else if (p.kind === 'spark') {
+          if (sparkSprite === undefined) sparkSprite = assetLoader.getFx('teleport_spark');
+          sprite = sparkSprite;
+          size = p.size * (2.6 * (1 - progress * 0.35));
+        } else if (p.kind === 'splash') {
+          if (p.color === '#F97316' || p.color === '#FEF08A') {
+            if (lavaSplashSprite === undefined) lavaSplashSprite = assetLoader.getFx('splash_lava');
+            sprite = lavaSplashSprite;
+          } else {
+            if (waterSplashSprite === undefined) waterSplashSprite = assetLoader.getFx('splash_water');
+            sprite = waterSplashSprite;
+          }
+          size = p.size * 2.4 * (1 - progress * 0.3);
         }
-      } else if (p.kind === 'circle' || p.kind === 'smoke' || p.kind === 'spark' || p.kind === 'splash') {
+        if (sprite) {
+          ctx.drawImage(sprite, p.x - size * 0.5, p.y - size * 0.5, size, size);
+          continue;
+        }
         if (p.color !== lastFill) {
           ctx.fillStyle = p.color;
           lastFill = p.color;
@@ -815,11 +868,14 @@ export class ParticleSystem {
           ctx.fill();
           ctx.restore();
         }
-        if (explosionSprite && progress < 0.72 && !p.animated) {
-          ctx.globalAlpha = alpha * (1 - progress * 1.15);
-          const puffSz = r * 2.05;
-          ctx.drawImage(explosionSprite, p.x - puffSz * 0.5, p.y - puffSz * 0.5, puffSz, puffSz);
-          ctx.globalAlpha = alpha;
+        if (!p.animated && progress < 0.72) {
+          if (explosionSprite === undefined) explosionSprite = assetLoader.getFx('explosion_puff');
+          if (explosionSprite) {
+            ctx.globalAlpha = alpha * (1 - progress * 1.15);
+            const puffSz = r * 2.05;
+            ctx.drawImage(explosionSprite, p.x - puffSz * 0.5, p.y - puffSz * 0.5, puffSz, puffSz);
+            ctx.globalAlpha = alpha;
+          }
         }
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.max(1.5, 7 * (1 - progress));
@@ -842,7 +898,9 @@ export class ParticleSystem {
           ctx.fillStyle = lastFill = p.color;
           ctx.fillRect(p.x - p.size * .5, p.y - p.size * .5, p.size, p.size);
         }
-      } else if (p.kind === 'star' && starSprite) {
+      } else if (p.kind === 'star') {
+        if (starSprite === undefined) starSprite = assetLoader.getFx('star_bounce') ?? getStarSprite();
+        if (!starSprite) continue;
         const drawSz = p.size * 2.4 * (1 - progress * 0.35);
         ctx.drawImage(starSprite, p.x - drawSz * 0.5, p.y - drawSz * 0.5, drawSz, drawSz);
       }
@@ -895,9 +953,13 @@ export class ParticleSystem {
     const { a, d, e, f } = ctx.getTransform();
     const left = -e / a, right = (ctx.canvas.width - e) / a;
     const compact = ctx.canvas.height / d < 550 * uiScale;
+    const rows = this.visibleRows;
+    let rowCount = 0;
+    for (let i = 0; i < this.plateCount; i++) this.insertRow(this.plates[i], rowCount++);
     ctx.save();
     for (let i = 0; i < this.textCount; i++) {
       const ft = this.texts[i];
+      if (ft.x < left || ft.x > right) continue;
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
       const pop = 1 + .16 * Math.max(0, 1 - (ft.maxLife - ft.life) / .16);
       const width = ft.sprite?.w ?? (10 * ft.text.length + 18);
@@ -911,25 +973,40 @@ export class ParticleSystem {
       if (!ft.side) ft.side = ft.x < (left + right) * .5 ? 1 : -1;
       const beside = compact || ft.y + f / d < 195 * uiScale;
       const offset = beside ? ft.side * (42 * uiScale + dw * .5) : 0;
-      const x = Math.max(left + dw * .5, Math.min(right - dw * .5, ft.x + offset));
+      let x = Math.max(left + dw * .5, Math.min(right - dw * .5, ft.x + offset));
       let y = ft.y - (beside ? 0 : 75 * uiScale);
+      // A neighbouring worm can occupy the normal side lane. Move past
+      // the group before stacking so the result doesn't cover anyone's HP.
+      if (beside) {
+        for (let pass = 0; pass < this.plateCount; pass++) {
+          const start = x;
+          for (let j = 0; j < this.plateCount; j++) {
+            const plate = this.plates[j];
+            if (plate.top > y + dh || plate.bottom < y - dh || plate.right <= x - dw / 2 || plate.left >= x + dw / 2) continue;
+            const candidate = ft.side === 1 ? plate.right + 4 + dw / 2 : plate.left - 4 - dw / 2;
+            if (candidate - dw / 2 >= left && candidate + dw / 2 <= right) x = candidate;
+          }
+          if (start === x) break;
+        }
+      }
       // Fit simultaneous damage, affinity and status into separate rows.
       // Only padded glyph bounds matter, not the transparent sprite margins.
       const half = dh * .38;
       ft.left = x - dw * .5;
       ft.right = x + dw * .5;
-      for (let j = 0; j < i; j++) {
-        const previous = this.texts[j];
+      // Scan from the lowest row up. Each collision moves the new label above
+      // all rows checked so far, so even a full stack needs only one pass.
+      for (let j = 0; j < rowCount; j++) {
+        const previous = rows[j];
         if (previous.right > ft.left && previous.left < ft.right &&
             previous.bottom > y - half && previous.top < y + half) {
           y = previous.top - half - .5;
-          // Earlier rows can now be in the way. Each move goes strictly up.
-          j = -1;
         }
       }
       ft.top = y - half;
       ft.bottom = y + half;
-      if (ft.x < left || ft.x > right || ft.bottom < -f / d) continue;
+      if (ft.bottom < -f / d) continue;
+      this.insertRow(ft, rowCount++);
       ctx.globalAlpha = alpha;
       if (ft.sprite) {
         ctx.drawImage(ft.sprite.canvas, ft.left, y - dh * .5, dw, dh);
@@ -943,6 +1020,7 @@ export class ParticleSystem {
         ctx.fillText(ft.text, x, y);
       }
     }
+    this.visibleCount = rowCount;
     ctx.restore();
   }
 }
