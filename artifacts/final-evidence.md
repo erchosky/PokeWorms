@@ -502,3 +502,21 @@ Consola: sin errores del juego. Hubo errores de conexión porque el servidor onl
 - Sin build de producción probado en el navegador (solo el servidor de desarrollo).
 - No se revisaron uno a uno los cambios de la rama WebGPU en dibujo 2D compartido (elementos de bioma, esqueleto de personajes, manos sombreadas del arma): pasan las pruebas y se vieron bien en Alto, Medio y Bajo.
 
+
+## Rendimiento y fallos del compositor Ultra
+
+Chrome 156 (panel integrado), WebGPU sobre Metal en Apple M5, 1280×720 a DPR 2 (lienzo 2560×1440). Servidor de desarrollo. Misma partida guardada en modo `?step`, cámara fija.
+
+| Medida (GPU, lote de 40 fotogramas) | Antes | Después |
+|---|---:|---:|
+| Fotograma Ultra completo | 0,80 ms | 0,70 ms |
+| Coste de los rayos de luz | 0,27 ms | 0,18 ms |
+| Desenfoque activo (diferencia) | +0,07 ms | igual, y 0 cuando está apagado |
+
+- Partida de 20 s CPU contra CPU en Ultra: hasta 675 partículas, estelas y rayos dibujados, 14 cráteres. Sin errores de consola salvo las peticiones al servidor online apagado. Desaparece el aviso de dibujo con 0 vértices.
+- Cráteres con la textura reutilizada: dos huecos rectangulares de 91×71 y 38×24 abiertos a mano aparecen con su forma exacta en Ultra.
+- Filtros de foto (noir, retro), viñeta y bandas de cine comprobados en Ultra tras ramificar el shader.
+- Frecuencia en escritorio: mediana 8,3 ms (120 Hz) en Ultra, Alto, Medio y Bajo. En la emulación móvil 740×360 el panel limitaba a 33 ms incluso con el render anulado: esas cifras no se atribuyen al juego.
+- Pruebas: 776 en 72 archivos (3 nuevas de resincronización online, 1 de rótulos en el borde), lint, build, typecheck:server y build:server superados.
+
+Sin verificar: GPU distinta del M5, móvil físico, build de producción en el navegador y una resincronización online real con servidor (cubierta por prueba unitaria).

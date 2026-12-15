@@ -959,7 +959,8 @@ export class ParticleSystem {
     ctx.save();
     for (let i = 0; i < this.textCount; i++) {
       const ft = this.texts[i];
-      if (ft.x < left || ft.x > right) continue;
+      // Targets above the view stay hidden, as targets beside it do.
+      if (ft.x < left || ft.x > right || ft.y < -f / d) continue;
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.8);
       const pop = 1 + .16 * Math.max(0, 1 - (ft.maxLife - ft.life) / .16);
       const width = ft.sprite?.w ?? (10 * ft.text.length + 18);
@@ -1003,9 +1004,27 @@ export class ParticleSystem {
           y = previous.top - half - .5;
         }
       }
+      // A tall stack used to climb past the top edge and draw half cut off. Keep the label on
+      // screen and, when it hits the edge, stack it below the rows it would cover instead.
+      const viewTop = -f / d;
+      const minY = viewTop + (ctx.canvas.height / d) * .012 + half;
+      if (y < minY) {
+        y = minY;
+        // Rows are not kept in vertical order: repeat until a pass moves nothing.
+        for (let pass = 0; pass <= rowCount; pass++) {
+          const start = y;
+          for (let j = 0; j < rowCount; j++) {
+            const previous = rows[j];
+            if (previous.right > ft.left && previous.left < ft.right &&
+                previous.bottom > y - half && previous.top < y + half) {
+              y = previous.bottom + half + .5;
+            }
+          }
+          if (y === start) break;
+        }
+      }
       ft.top = y - half;
       ft.bottom = y + half;
-      if (ft.bottom < -f / d) continue;
       this.insertRow(ft, rowCount++);
       ctx.globalAlpha = alpha;
       if (ft.sprite) {

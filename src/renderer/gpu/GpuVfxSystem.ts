@@ -47,6 +47,23 @@ const MAX_RIBBONS = 16;
 const RIBBON_POINTS = 18;
 const MAX_BOLT_SEGMENTS = 96;
 
+const RIBBON_ATTRS = ['position', 'uv', 'aRibbonColor'] as const;
+const BOLT_ATTRS = ['position', 'uv', 'aBoltColor'] as const;
+const PARTICLE_ATTRS = ['aPosSize', 'aColorAlpha', 'aKindAge'] as const;
+
+/**
+ * Uploads only the first `used` elements of each attribute. A full upload sent the whole pool
+ * (about 250 kB a frame for 12 live sparks); with update ranges it scales with what is drawn.
+ */
+function uploadPrefix(geometry: BufferGeometry, names: readonly string[], used: number): void {
+  for (const name of names) {
+    const attr = geometry.getAttribute(name) as BufferAttribute | InstancedBufferAttribute;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, used * attr.itemSize);
+    attr.needsUpdate = true;
+  }
+}
+
 interface ParticleSlot {
   active: boolean;
   x: number;
@@ -271,6 +288,7 @@ export class GpuVfxSystem {
       for (let i = 0; i < capacity; i++) mesh.setMatrixAt(i, id);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.count = 0;
+      mesh.visible = false;
       mesh.frustumCulled = false;
       this.group.add(mesh);
       return mesh;
@@ -317,6 +335,7 @@ export class GpuVfxSystem {
     })();
     this.ribbonMesh = new Mesh(ribbonGeo, ribbonMat);
     this.ribbonMesh.frustumCulled = false;
+    this.ribbonMesh.visible = false;
     this.ribbonMesh.position.z = 0.2;
     this.group.add(this.ribbonMesh);
 
@@ -354,6 +373,7 @@ export class GpuVfxSystem {
     })();
     this.boltMesh = new Mesh(boltGeo, boltMat);
     this.boltMesh.frustumCulled = false;
+    this.boltMesh.visible = false;
     this.boltMesh.position.z = 1.2;
     this.group.add(this.boltMesh);
   }
@@ -849,11 +869,8 @@ export class GpuVfxSystem {
       }
     }
     this.ribbonMesh.geometry.setDrawRange(0, rVert);
-    if (rVert > 0) {
-      (this.ribbonMesh.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
-      (this.ribbonMesh.geometry.getAttribute('uv') as BufferAttribute).needsUpdate = true;
-      (this.ribbonMesh.geometry.getAttribute('aRibbonColor') as BufferAttribute).needsUpdate = true;
-    }
+    this.ribbonMesh.visible = rVert > 0;
+    if (rVert > 0) uploadPrefix(this.ribbonMesh.geometry, RIBBON_ATTRS, rVert);
 
     // Rebuild stepped 24fps fractal lightning / Hyper Beam rail strips
     let bVert = 0;
@@ -911,11 +928,8 @@ export class GpuVfxSystem {
       }
     }
     this.boltMesh.geometry.setDrawRange(0, bVert);
-    if (bVert > 0) {
-      (this.boltMesh.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
-      (this.boltMesh.geometry.getAttribute('uv') as BufferAttribute).needsUpdate = true;
-      (this.boltMesh.geometry.getAttribute('aBoltColor') as BufferAttribute).needsUpdate = true;
-    }
+    this.boltMesh.visible = bVert > 0;
+    if (bVert > 0) uploadPrefix(this.boltMesh.geometry, BOLT_ATTRS, bVert);
 
     // Advance & pack both GPU instanced particle pools (zero allocations!)
     const stepPool = (
@@ -972,11 +986,8 @@ export class GpuVfxSystem {
         count++;
       }
       mesh.count = count;
-      if (count > 0) {
-        (mesh.geometry.getAttribute('aPosSize') as InstancedBufferAttribute).needsUpdate = true;
-        (mesh.geometry.getAttribute('aColorAlpha') as InstancedBufferAttribute).needsUpdate = true;
-        (mesh.geometry.getAttribute('aKindAge') as InstancedBufferAttribute).needsUpdate = true;
-      }
+      mesh.visible = count > 0;
+      if (count > 0) uploadPrefix(mesh.geometry, PARTICLE_ATTRS, count);
     };
 
     stepPool(this.addSlots, this.addMesh, this.addPosSize, this.addColorAlpha, this.addKindAge);

@@ -238,3 +238,20 @@ Decisiones:
 
 Resultados en [final-evidence.md](final-evidence.md#integración-webgpu-por-calidades).
 
+
+## Rendimiento y fallos del compositor Ultra · 16 de diciembre
+
+Petición: refactorizar, depurar y mejorar rendimiento sin perder calidad. Skills leídas: threejs-game-director y threejs-debug-profiler (con debug-playbook). Otra sesión («Arbustos mal integrados en mapas») trabajaba a la vez en vegetación y props: sus archivos quedan fuera de este commit.
+
+Decisiones:
+
+- Medir antes de tocar. En el M5 todas las calidades van a 120 FPS, así que se buscó desperdicio de GPU y fallos, no cuellos de botella visibles. Las marcas de tiempo de GPU de Chrome en Metal salen cuantizadas (todas las pasadas ≈16); se mide con lotes de 40 fotogramas y `onSubmittedWorkDone`.
+- Los rayos de luz de Ultra se llevaban un tercio del fotograma: pasan a un mapa de oclusión de 300×138 (cobertura por bloque de 8×8, filtrado lineal) en vez de la máscara de 2400×1100.
+- El postprocesado ramifica por uniformes: aberración, desenfoque, rayos, filtro de foto y bandas solo trabajan cuando están activos.
+- Partículas, estelas y rayos GPU suben solo la parte usada de sus búferes y se ocultan vacíos (fuera el aviso «Draw with a vertex count of 0»).
+- Los cráteres de Ultra reutilizan una textura de paso que crece por potencias de dos, en vez de crear y destruir una por cráter.
+- Fallo online: una resincronización completa del terreno no llegaba al compositor Ultra, que seguía pintando el mapa viejo.
+- Rótulos de daño apilados cerca del borde superior salían cortados; ahora se quedan en pantalla y se apilan hacia abajo.
+- `?gputime` (solo desarrollo) activa las marcas de tiempo de GPU del compositor.
+
+Resultados en [final-evidence.md](final-evidence.md#rendimiento-y-fallos-del-compositor-ultra).
