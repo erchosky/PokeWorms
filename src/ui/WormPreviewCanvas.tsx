@@ -1,9 +1,10 @@
-import { useGameStore } from '../store/useGameStore';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
 import { HdSprites } from '../renderer/hdSprites';
 import { spriteLoader } from '../renderer/SpriteLoader';
+import { getUiPixelScale } from '../renderer/uiPixelScale';
 import { drawContactShadow, WormRenderer } from '../renderer/WormRenderer';
+import { useGameStore } from '../store/useGameStore';
 
 type TickCallback = (timeSec: number) => void;
 
@@ -70,6 +71,59 @@ function observeVisibility(el: Element, cb: (visible: boolean) => void): () => v
   };
 }
 
+// Shared HD sprite cache & bounded static thumbnail bitmap cache across all menu previews.
+// Static thumbnails (`animate={false}`) paint once after their sprite loads and blit in < 0.05 ms
+// on every subsequent menu open, tab switch or role filter change.
+let sharedHdSprites: HdSprites | null = null;
+function getSharedHdSprites(): HdSprites {
+  if (!sharedHdSprites) {
+    sharedHdSprites = new HdSprites();
+    sharedHdSprites.beginFrame(6);
+  }
+  return sharedHdSprites;
+}
+
+const MAX_STATIC_CACHE = 180;
+const staticThumbCache = new Map<string, HTMLCanvasElement>();
+let spriteInvalidationWired = false;
+
+function ensureSpriteInvalidation() {
+  if (spriteInvalidationWired) return;
+  spriteInvalidationWired = true;
+  spriteLoader.subscribe((loadedSkinId) => {
+    if (!loadedSkinId) {
+      staticThumbCache.clear();
+      return;
+    }
+    const prefix = `${loadedSkinId}|`;
+    for (const key of staticThumbCache.keys()) {
+      if (key.startsWith(prefix)) staticThumbCache.delete(key);
+    }
+  });
+}
+
+function getCachedStaticThumb(key: string): HTMLCanvasElement | undefined {
+  const hit = staticThumbCache.get(key);
+  if (!hit) return undefined;
+  // Refresh LRU recency
+  staticThumbCache.delete(key);
+  staticThumbCache.set(key, hit);
+  return hit;
+}
+
+function putCachedStaticThumb(key: string, bitmap: HTMLCanvasElement): void {
+  staticThumbCache.delete(key);
+  staticThumbCache.set(key, bitmap);
+  if (staticThumbCache.size > MAX_STATIC_CACHE) {
+    const oldestKey = staticThumbCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = staticThumbCache.get(oldestKey);
+      if (oldest) oldest.width = 0;
+      staticThumbCache.delete(oldestKey);
+    }
+  }
+}
+
 interface WormPreviewCanvasProps {
   skinId: PokemonSkinId;
   size?: number;
@@ -82,9 +136,9 @@ interface WormPreviewCanvasProps {
 
 /**
  * Animated character portraits and static thumbnails.
- * Uses a SINGLE shared IntersectionObserver + 30Hz shared rAF ticker (or static mode for leaderboards).
+ * Uses a SINGLE shared IntersectionObserver + 30Hz shared rAF ticker + LRU static thumbnail cache.
  */
-export function WormPreviewCanvas({
+export const WormPreviewCanvas = memo(function WormPreviewCanvas({
   skinId,
   size = 64,
   celebrating = false,
@@ -92,41 +146,51 @@ export function WormPreviewCanvas({
   className = '',
   shiny = false,
 }: WormPreviewCanvasProps) {
-  const ultra = useGameStore(s => s.particleQuality === 'ultra');
+  const ultra = useGameStore((s) => s.particleQuality === 'ultra');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    ensureSpriteInvalidation();
     spriteLoader.preloadAll([skinId]);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Previews are sized in rem: render sharper when the UI is scaled up on big monitors
-    const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const dpr = Math.min(2.5, Math.max(ultra ? 2 : 1, window.devicePixelRatio || 1) * Math.max(1, rootPx / 16));
-    canvas.width = Math.round(size * dpr);
-    canvas.height = Math.round(size * dpr);
+    // Previews are sized in rem: use the cached UI scale instead of forcing getComputedStyle per canvas
+    const uiScale = getUiPixelScale();
+    const dpr = Math.min(2.5, Math.max(ultra ? 2 : 1, window.devicePixelRatio || 1) * Math.max(1, uiScale));
+    const pixelSide = Math.round(size * dpr);
+    if (canvas.width !== pixelSide || canvas.height !== pixelSide) {
+      canvas.width = pixelSide;
+      canvas.height = pixelSide;
+    }
 
     const skin = getSkinById(skinId);
     // Keep tiny team and leaderboard icons on the shared 128 px sprite.
-    const portrait = ultra && canvas.width > 144 ? new HdSprites() : null;
+    const useHd = ultra && pixelSide > 144;
+    const staticKey = !animate
+      ? `${skinId}|${size}|${pixelSide}|${celebrating ? 1 : 0}|${shiny ? 1 : 0}|${useHd ? 1 : 0}`
+      : null;
 
-    const renderAt = (t: number) => {
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.imageSmoothingQuality = 'high';
-      ctx.clearRect(0, 0, size, size);
+    const paintToContext = (targetCtx: CanvasRenderingContext2D, t: number) => {
+      targetCtx.save();
+      targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      targetCtx.imageSmoothingQuality = 'high';
+      targetCtx.clearRect(0, 0, size, size);
 
-      drawContactShadow(ctx, size * 0.5, size * 0.85, size * 0.4, size * 0.085);
+      drawContactShadow(targetCtx, size * 0.5, size * 0.85, size * 0.4, size * 0.085);
 
-      WormRenderer.drawWorm(ctx, {
+      const hdSprites = useHd ? getSharedHdSprites() : null;
+      if (hdSprites) hdSprites.beginFrame(6);
+
+      WormRenderer.drawWorm(targetCtx, {
         x: size * 0.5,
         y: size * 0.57,
         facing: 1,
         aimAngle: animate ? Math.sin(t * 1.6) * 0.25 : 0.15,
         skinId,
-        hdSprite: portrait?.get(skinId, shiny, canvas.width > 240),
+        hdSprite: hdSprites?.get(skinId, shiny, pixelSide > 240),
         animState: celebrating ? 'victory' : 'idle',
         walkCycle: 0,
         slopeAngle: 0,
@@ -140,7 +204,33 @@ export function WormPreviewCanvas({
         shiny,
       });
 
-      ctx.restore();
+      targetCtx.restore();
+    };
+
+    const renderAt = (t: number) => {
+      if (staticKey) {
+        const cached = getCachedStaticThumb(staticKey);
+        if (cached) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, pixelSide, pixelSide);
+          ctx.drawImage(cached, 0, 0);
+          return;
+        }
+        paintToContext(ctx, 0);
+        // Only cache once the real sprite is decoded (don't freeze the procedural placeholder)
+        if (spriteLoader.getSprite(skinId)) {
+          const snap = document.createElement('canvas');
+          snap.width = pixelSide;
+          snap.height = pixelSide;
+          const snapCtx = snap.getContext('2d');
+          if (snapCtx) {
+            snapCtx.drawImage(canvas, 0, 0);
+            putCachedStaticThumb(staticKey, snap);
+          }
+        }
+        return;
+      }
+      paintToContext(ctx, t);
     };
 
     let unsubTick: (() => void) | null = null;
@@ -173,7 +263,6 @@ export function WormPreviewCanvas({
     });
 
     return () => {
-      portrait?.clear();
       reduce?.removeEventListener('change', updateMotion);
       unobserve();
       unsubTick?.();
@@ -192,4 +281,4 @@ export function WormPreviewCanvas({
       aria-hidden="true"
     />
   );
-}
+});

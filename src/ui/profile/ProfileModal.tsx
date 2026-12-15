@@ -12,6 +12,8 @@ import { TrainerCard } from './TrainerCard';
 export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const account = useOnlineStore((s) => s.account);
   const [signIn, setSignIn] = useState(false);
+  const [visitedSignIn, setVisitedSignIn] = useState(false);
+  const showAccount = Boolean(account) || signIn;
   return (
     <ModalDialog panorama="kanto_meadow" open={open} onClose={onClose} title="Mi perfil" maxWidthClass="max-w-3xl">
       <div className="space-y-4">
@@ -20,12 +22,29 @@ export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => 
             <button type="button" className="flex items-center justify-center gap-2 cursor-pointer" aria-pressed={!signIn} onClick={() => setSignIn(false)}>
               <UserRound size={16} aria-hidden /> Progreso
             </button>
-            <button type="button" className="flex items-center justify-center gap-2 cursor-pointer" aria-pressed={signIn} onClick={() => setSignIn(true)}>
+            <button
+              type="button"
+              className="flex items-center justify-center gap-2 cursor-pointer"
+              aria-pressed={signIn}
+              onClick={() => {
+                setVisitedSignIn(true);
+                setSignIn(true);
+              }}
+            >
               <LogIn size={16} aria-hidden /> Iniciar sesión
             </button>
           </div>
         )}
-        {account || signIn ? <AccountTabPanel initialMode="login" /> : <TrainerCard />}
+        {(account || visitedSignIn) && (
+          <div aria-hidden={!showAccount} className={showAccount ? '' : 'tab-panel-hidden'}>
+            <AccountTabPanel initialMode="login" />
+          </div>
+        )}
+        {!account && (
+          <div aria-hidden={showAccount} className={!showAccount ? '' : 'tab-panel-hidden'}>
+            <TrainerCard />
+          </div>
+        )}
       </div>
     </ModalDialog>
   );

@@ -36,6 +36,7 @@ const gameServer = new Server({
     const servesFrontend = fs.existsSync(indexHtml);
     mountApiRoutes(app, servesFrontend);
     if (servesFrontend) {
+      const indexHtmlBuf = fs.readFileSync(indexHtml);
       app.use(
         '/assets',
         express.static(path.join(distDir, 'assets'), {
@@ -62,7 +63,7 @@ const gameServer = new Server({
           return;
         }
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.sendFile(indexHtml);
+        res.type('text/html; charset=utf-8').send(indexHtmlBuf);
       });
     }
   },

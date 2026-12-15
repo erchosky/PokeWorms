@@ -17,16 +17,19 @@ const FRAME_MS = 1000 / 60;
 
 class TickScheduler {
   private targets = new Map<TickTarget, number>();
+  private targetList: TickTarget[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
   add(target: TickTarget): void {
     if (this.targets.has(target)) return;
     this.targets.set(target, performance.now());
+    this.targetList = Array.from(this.targets.keys());
     if (!this.timer) this.timer = setInterval(() => this.frame(), FRAME_MS);
   }
 
   remove(target: TickTarget): void {
     if (!this.targets.delete(target)) return;
+    this.targetList = Array.from(this.targets.keys());
     if (this.targets.size === 0 && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -42,8 +45,10 @@ class TickScheduler {
   }
 
   private frame(): void {
-    // Snapshot: a room may stop (remove itself) or another may start during the pass
-    for (const target of Array.from(this.targets.keys())) {
+    // Snapshot reference: targetList is replaced on add/remove so iteration is allocation-free and mutation-safe
+    const list = this.targetList;
+    for (let i = 0; i < list.length; i++) {
+      const target = list[i];
       const last = this.targets.get(target);
       if (last === undefined) continue;
       const now = performance.now();

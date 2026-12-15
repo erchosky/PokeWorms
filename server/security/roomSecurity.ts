@@ -23,6 +23,8 @@ export interface ResolvedRoomAuth {
   guestToken?: string;
   authenticatedName?: string;
   authenticatedSkin?: PokemonSkinId;
+  elo1v1?: number;
+  elo4v4?: number;
   ip: string;
 }
 
@@ -75,6 +77,8 @@ export function resolveRoomAuth(
   let guestToken: string | undefined;
   let authenticatedName: string | undefined;
   let authenticatedSkin: PokemonSkinId | undefined;
+  let elo1v1: number | undefined;
+  let elo4v4: number | undefined;
 
   if (typeof options.authToken === 'string' && options.authToken.trim()) {
     const account = accountStore.authenticateToken(options.authToken);
@@ -92,20 +96,13 @@ export function resolveRoomAuth(
       }
       throw new Error('Token de sesión inválido o caducado.');
     }
-    const accBan = accountStore.getActiveBan(account.id, ip);
-    if (accBan) {
-      securityLogger.log(
-        'AUTH_BANNED_BLOCKED',
-        'high',
-        { scope: 'room_account', reason: accBan.reason },
-        { ip, userId: account.id },
-      );
-      throw new Error('Acceso denegado: cuenta suspendida.');
-    }
+    // IP ban was already checked above; authenticateToken already checked account ban in O(1) memory
     playerId = account.id;
     isAccount = true;
     authenticatedName = account.displayName;
     authenticatedSkin = account.skinId;
+    elo1v1 = account.stats1v1.elo;
+    elo4v4 = account.stats4v4.elo;
   } else if (typeof options.guestToken === 'string' && options.guestToken.trim()) {
     const verifiedGuest = guestSessionManager.verifyGuestToken(options.guestToken);
     if (!verifiedGuest) {
@@ -116,7 +113,7 @@ export function resolveRoomAuth(
       playerId = verifiedGuest;
       guestToken = options.guestToken;
     }
-    const guestBan = accountStore.getActiveBan(playerId, ip);
+    const guestBan = accountStore.getActiveBan(playerId, null);
     if (guestBan) {
       guestSessionManager.revokeGuest(playerId);
       securityLogger.log(
@@ -143,6 +140,8 @@ export function resolveRoomAuth(
     guestToken,
     authenticatedName,
     authenticatedSkin,
+    elo1v1,
+    elo4v4,
     ip,
   };
 }
@@ -180,6 +179,19 @@ export function validateWorldCoords(
  * In authoritative online rooms, `allowClientFirePower` is FALSE so clients cannot spoof
  * exact aimbot launch power — power comes strictly from server-side charge duration.
  */
+const INPUT_BOOL_KEYS = [
+  'left',
+  'right',
+  'up',
+  'down',
+  'fireHeld',
+  'fireJustPressed',
+  'fireJustReleased',
+  'jumpForward',
+  'jumpBack',
+  'cancelCharge',
+] as const;
+
 export function sanitizeInputPatch(
   raw: unknown,
   allowClientFirePower: boolean = false,
@@ -189,22 +201,11 @@ export function sanitizeInputPatch(
   const out: Partial<InputState> = {};
   let hasValid = false;
 
-  const boolKeys = [
-    'left',
-    'right',
-    'up',
-    'down',
-    'fireHeld',
-    'fireJustPressed',
-    'fireJustReleased',
-    'jumpForward',
-    'jumpBack',
-    'cancelCharge',
-  ] as const;
-
-  for (const k of boolKeys) {
-    if (typeof obj[k] === 'boolean') {
-      out[k] = obj[k];
+  for (let i = 0; i < INPUT_BOOL_KEYS.length; i++) {
+    const k = INPUT_BOOL_KEYS[i];
+    const v = obj[k];
+    if (typeof v === 'boolean') {
+      out[k] = v;
       hasValid = true;
     }
   }
@@ -307,7 +308,7 @@ const GUEST_IP_KICK_TTL_MS = 5 * 60_000;
  * mint a fresh guest identity to re-enter the same room!
  */
 export class RoomMessageGuard {
-  private limiter = new RateLimiter();
+  private limiter = new RateLimiter({ autoPrune: false });
   private strikeTimestamps = new Map<string, number[]>();
   private lastChatBySession = new Map<string, { text: string; ts: number }>();
   private kickedIdentifiers = new Set<string>();

@@ -25,6 +25,7 @@ class PresenceRegistry {
   private activeMatchByPlayerId = new Map<string, ActiveMatchInfo>();
   private playerIdsByRoomId = new Map<string, Set<string>>();
   private invitesByTargetId = new Map<string, GameInviteEntry[]>();
+  private targetsByInviteCode = new Map<string, Set<string>>();
   private inviteSeq = 1;
   private pruneTimer: ReturnType<typeof setInterval>;
 
@@ -55,13 +56,14 @@ class PresenceRegistry {
 
   heartbeat(userId: string): void {
     const cur = this.presenceByUserId.get(userId);
-    if (!cur || cur.status === 'offline' || cur.status === 'online') {
+    const now = Date.now();
+    if (!cur || cur.status === 'offline') {
       this.presenceByUserId.set(userId, {
         status: 'online',
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
     } else {
-      cur.updatedAt = Date.now();
+      cur.updatedAt = now;
     }
   }
 
@@ -201,7 +203,11 @@ class PresenceRegistry {
 
   revokeInvitesForCode(code: string): void {
     const clean = code.trim().toUpperCase();
-    for (const [uid, list] of this.invitesByTargetId.entries()) {
+    const targets = this.targetsByInviteCode.get(clean);
+    if (!targets) return;
+    for (const uid of targets) {
+      const list = this.invitesByTargetId.get(uid);
+      if (!list) continue;
       let write = 0;
       for (let i = 0; i < list.length; i++) {
         if (list[i].code !== clean) {
@@ -211,6 +217,7 @@ class PresenceRegistry {
       list.length = write;
       if (write === 0) this.invitesByTargetId.delete(uid);
     }
+    this.targetsByInviteCode.delete(clean);
   }
 
   sendInvite(params: {
@@ -248,6 +255,13 @@ class PresenceRegistry {
     list.unshift(invite);
     if (list.length > 10) list.length = 10;
     this.invitesByTargetId.set(params.targetUserId, list);
+    const codeKey = params.code.trim().toUpperCase();
+    let targets = this.targetsByInviteCode.get(codeKey);
+    if (!targets) {
+      targets = new Set<string>();
+      this.targetsByInviteCode.set(codeKey, targets);
+    }
+    targets.add(params.targetUserId);
     return invite;
   }
 

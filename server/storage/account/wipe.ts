@@ -67,5 +67,10 @@ export function wipeAllAccounts(store: AccountStore, now: number = Date.now()): 
     return n;
   });
   store.leaderboardVersion++;
+  store.sessionCache.clear();
+  store.recentMatchesCache.clear();
+  store.friendsStaticCache.clear();
+  store.dailyLeaderboardVersion++;
+  store.progressEpochCache = progressEpoch;
   return { backupPath, accountsDeleted, progressEpoch };
 }

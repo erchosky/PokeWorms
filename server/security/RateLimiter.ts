@@ -4,51 +4,76 @@ export interface RateLimitResult {
   retryAfterSec: number;
 }
 
+interface Bucket {
+  times: number[];
+  head: number;
+}
+
 /**
- * In-memory sliding-window rate limiter with in-place head pruning (zero filter allocations
- * on hot paths) and explicit dispose() to prevent timer leaks when rooms close.
+ * In-memory sliding-window rate limiter with O(1) amortized head pointer pruning
+ * (avoids per-message `Array.splice()` allocations on 60 Hz WebSocket input paths)
+ * and optional auto-pruning timer.
  */
 export class RateLimiter {
-  private buckets = new Map<string, number[]>();
+  private buckets = new Map<string, Bucket>();
   private cleanupTimer: ReturnType<typeof setInterval> | null;
 
-  constructor() {
-    this.cleanupTimer = setInterval(() => this.prune(3600_000), 10 * 60_000);
-    this.cleanupTimer.unref();
+  constructor(opts?: { autoPrune?: boolean }) {
+    if (opts?.autoPrune === false) {
+      this.cleanupTimer = null;
+    } else {
+      this.cleanupTimer = setInterval(() => this.prune(3600_000), 10 * 60_000);
+      this.cleanupTimer.unref();
+    }
   }
 
-  private pruneInPlace(list: number[], cutoff: number): void {
-    let head = 0;
-    const len = list.length;
-    while (head < len && list[head] <= cutoff) {
+  private pruneBucket(bucket: Bucket, cutoff: number): number {
+    const { times } = bucket;
+    const len = times.length;
+    let head = bucket.head;
+    while (head < len && times[head] <= cutoff) {
       head++;
     }
-    if (head > 0) {
-      list.splice(0, head);
+    if (head === len) {
+      times.length = 0;
+      bucket.head = 0;
+      return 0;
     }
+    // Compact only occasionally so hot 60/s calls do zero splice allocations
+    if (head >= 32 && head * 2 >= len) {
+      const activeLen = len - head;
+      for (let i = 0; i < activeLen; i++) times[i] = times[head + i];
+      times.length = activeLen;
+      bucket.head = 0;
+      return activeLen;
+    }
+    bucket.head = head;
+    return len - head;
   }
 
   consume(key: string, maxHits: number, windowMs: number): RateLimitResult {
     const now = Date.now();
     const cutoff = now - windowMs;
-    let active = this.buckets.get(key);
-    if (!active) {
-      active = [];
-      this.buckets.set(key, active);
+    let bucket = this.buckets.get(key);
+    let activeCount: number;
+    if (!bucket) {
+      bucket = { times: [], head: 0 };
+      this.buckets.set(key, bucket);
+      activeCount = 0;
     } else {
-      this.pruneInPlace(active, cutoff);
+      activeCount = this.pruneBucket(bucket, cutoff);
     }
 
-    if (active.length >= maxHits) {
-      const oldest = active[0] ?? now;
+    if (activeCount >= maxHits) {
+      const oldest = bucket.times[bucket.head] ?? now;
       const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
       return { allowed: false, remaining: 0, retryAfterSec };
     }
 
-    active.push(now);
+    bucket.times.push(now);
     return {
       allowed: true,
-      remaining: Math.max(0, maxHits - active.length),
+      remaining: Math.max(0, maxHits - (activeCount + 1)),
       retryAfterSec: 0,
     };
   }
@@ -56,23 +81,23 @@ export class RateLimiter {
   check(key: string, maxHits: number, windowMs: number): RateLimitResult {
     const now = Date.now();
     const cutoff = now - windowMs;
-    const active = this.buckets.get(key);
-    if (!active) {
+    const bucket = this.buckets.get(key);
+    if (!bucket) {
       return { allowed: true, remaining: maxHits, retryAfterSec: 0 };
     }
-    this.pruneInPlace(active, cutoff);
-    if (active.length === 0) {
+    const activeCount = this.pruneBucket(bucket, cutoff);
+    if (activeCount === 0) {
       this.buckets.delete(key);
       return { allowed: true, remaining: maxHits, retryAfterSec: 0 };
     }
-    if (active.length >= maxHits) {
-      const oldest = active[0] ?? now;
+    if (activeCount >= maxHits) {
+      const oldest = bucket.times[bucket.head] ?? now;
       const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
       return { allowed: false, remaining: 0, retryAfterSec };
     }
     return {
       allowed: true,
-      remaining: Math.max(0, maxHits - active.length),
+      remaining: Math.max(0, maxHits - activeCount),
       retryAfterSec: 0,
     };
   }
@@ -80,24 +105,24 @@ export class RateLimiter {
   record(key: string, windowMs: number): void {
     const now = Date.now();
     const cutoff = now - windowMs;
-    let active = this.buckets.get(key);
-    if (!active) {
-      active = [];
-      this.buckets.set(key, active);
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = { times: [], head: 0 };
+      this.buckets.set(key, bucket);
     } else {
-      this.pruneInPlace(active, cutoff);
+      this.pruneBucket(bucket, cutoff);
     }
-    active.push(now);
+    bucket.times.push(now);
   }
 
   /**
    * Removes the most recent entry from a bucket (used to refund a pre-consumed login slot on success).
    */
   unconsumeOne(key: string): void {
-    const active = this.buckets.get(key);
-    if (!active || active.length === 0) return;
-    active.pop();
-    if (active.length === 0) {
+    const bucket = this.buckets.get(key);
+    if (!bucket || bucket.times.length <= bucket.head) return;
+    bucket.times.pop();
+    if (bucket.times.length <= bucket.head) {
       this.buckets.delete(key);
     }
   }
@@ -120,9 +145,8 @@ export class RateLimiter {
 
   private prune(maxAgeMs: number): void {
     const cutoff = Date.now() - maxAgeMs;
-    for (const [key, list] of this.buckets.entries()) {
-      this.pruneInPlace(list, cutoff);
-      if (list.length === 0) this.buckets.delete(key);
+    for (const [key, bucket] of this.buckets.entries()) {
+      if (this.pruneBucket(bucket, cutoff) === 0) this.buckets.delete(key);
     }
   }
 }

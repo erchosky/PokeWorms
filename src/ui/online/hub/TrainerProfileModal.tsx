@@ -66,6 +66,7 @@ export const TrainerProfileModal = memo(function TrainerProfileModal({
   const playerSkinId = useOnlineStore((s) => s.playerSkinId);
   const updateProfile = useOnlineStore((s) => s.updateProfile);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
+  if (!open) return null;
   const nameInput = nameDraft ?? playerName;
 
   const commitName = () => {
@@ -129,7 +130,7 @@ export const TrainerProfileModal = memo(function TrainerProfileModal({
                   title={`${sk.name} (${TYPE_META[sk.type].label}) · ${sk.passiveName}`}
                   aria-label={`Elegir ${sk.name}`}
                   aria-pressed={selected}
-                  className={`p-1 rounded-xl border flex flex-col items-center cursor-pointer transition-transform ${
+                  className={`skin-pick-tile p-1 rounded-xl border flex flex-col items-center cursor-pointer transition-transform ${
                     selected
                       ? 'bg-amber-400/20 border-amber-400 scale-105'
                       : 'bg-slate-800/70 border-slate-700 hover:border-slate-500'

@@ -17,7 +17,6 @@ import {
 import { tr } from '../i18n';
 import {
   ALL_TYPES,
-  ElementType,
   REDUCED_IMMUNITY,
   SUPER_EFFECTIVE,
   TYPE_CHART,
@@ -31,7 +30,7 @@ import { BalanceStatsPanel } from './BalanceStatsPanel';
 import { ModalDialog } from './ModalDialog';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
-interface TypeChartModalProps {
+export interface TypeChartModalProps {
   open: boolean;
   onClose: () => void;
 }
@@ -88,14 +87,25 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
     return () => cancelAnimationFrame(id);
   }, [open]);
   const [tab, setTab] = useState<'pokedex' | 'matrix' | 'telemetry'>('pokedex');
+  const [visitedTabs, setVisitedTabs] = useState<{ pokedex: boolean; matrix: boolean; telemetry: boolean }>({
+    pokedex: true,
+    matrix: false,
+    telemetry: false,
+  });
+  const selectTab = (next: 'pokedex' | 'matrix' | 'telemetry') => {
+    setTab(next);
+    setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  };
   const [query, setQuery] = useState('');
-  const term = searchTerm(query);
+  const term = useMemo(() => searchTerm(query), [query]);
   // In a match (local, story or online) the Pokédex only lists who is actually on the field
   const matchConfig = useGameStore((s) => (s.screen === 'playing' ? s.activeMatchConfig : null));
   const roster = useMemo(() => matchRosterEntries(matchConfig), [matchConfig]);
   const pool = roster ?? indexedSkins;
-  const matches = term ? pool.filter((entry) => entry.terms.includes(term)) : pool;
-  const [highlightAtk, setHighlightAtk] = useState<ElementType | null>(null);
+  const matches = useMemo(
+    () => (term ? pool.filter((entry) => entry.terms.includes(term)) : pool),
+    [pool, term],
+  );
   const trainerProfile = useGameStore((s) => s.trainerProfile);
   const language = useGameStore((s) => s.language);
   const setShinyEnabled = useGameStore((s) => s.setShinyEnabled);
@@ -127,7 +137,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         <button
           type="button"
           aria-pressed={tab === 'pokedex'}
-          onClick={() => setTab('pokedex')}
+          onClick={() => selectTab('pokedex')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'pokedex'
               ? 'bg-amber-400 text-slate-950'
@@ -139,7 +149,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         <button
           type="button"
           aria-pressed={tab === 'matrix'}
-          onClick={() => setTab('matrix')}
+          onClick={() => selectTab('matrix')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'matrix'
               ? 'bg-amber-400 text-slate-950'
@@ -151,7 +161,7 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         <button
           type="button"
           aria-pressed={tab === 'telemetry'}
-          onClick={() => setTab('telemetry')}
+          onClick={() => selectTab('telemetry')}
           className={`px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer comic-border-sm ${
             tab === 'telemetry'
               ? 'bg-amber-400 text-slate-950'
@@ -176,8 +186,11 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
         )}
       </div>
 
-      {tab === 'pokedex' ? (
-        <div className="dex-list grid grid-cols-1 gap-3.5">
+      {visitedTabs.pokedex && (
+        <div
+          aria-hidden={tab !== 'pokedex'}
+          className={tab === 'pokedex' ? 'dex-list grid grid-cols-1 gap-3.5' : 'tab-panel-hidden'}
+        >
           {matches.length === 0 && (
             <p className="col-span-full py-4 text-center text-sm font-bold">
               {language === 'en' ? 'No matches. Try another name, type or role.' : 'Sin resultados. Prueba otro nombre, tipo o rol.'}
@@ -397,10 +410,14 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
             );
           })}
         </div>
-      ) : tab === 'telemetry' ? (
-        <BalanceStatsPanel telemetry={telemetry} />
-      ) : (
-        <div>
+      )}
+      {visitedTabs.telemetry && (
+        <div aria-hidden={tab !== 'telemetry'} className={tab === 'telemetry' ? '' : 'tab-panel-hidden'}>
+          <BalanceStatsPanel telemetry={telemetry} />
+        </div>
+      )}
+      {visitedTabs.matrix && (
+        <div aria-hidden={tab !== 'matrix'} className={tab === 'matrix' ? '' : 'tab-panel-hidden'}>
           <div className="flex flex-wrap items-center gap-3 mb-3 text-xs">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400 text-emerald-200 font-bold">
               ×1.75 Súper eficaz (+35% knockback)
@@ -453,13 +470,10 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
               <tbody>
                 {ALL_TYPES.map((atk) => {
                   const atkMeta = TYPE_META[atk];
-                  const isRowHi = highlightAtk === atk;
                   return (
                     <tr
                       key={atk}
-                      onMouseEnter={() => setHighlightAtk(atk)}
-                      onMouseLeave={() => setHighlightAtk(null)}
-                      className={isRowHi ? 'bg-slate-800/80' : 'bg-slate-900/40'}
+                      className="bg-slate-900/40 hover:bg-slate-800/80"
                     >
                       <th
                         scope="row"

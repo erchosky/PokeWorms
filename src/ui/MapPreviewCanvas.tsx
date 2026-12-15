@@ -1,8 +1,8 @@
-import { useGameStore } from '../store/useGameStore';
 import { memo, useEffect, useRef } from 'react';
 import { BiomeId, getBiomeById, TopographyId, TOPOGRAPHIES } from '../data/biomes';
 import { assetLoader } from '../renderer/AssetLoader';
 import { renderMapThumbnail } from '../renderer/TerrainVisuals';
+import { useGameStore } from '../store/useGameStore';
 
 // Scrolling the draft into view can reveal six maps at once. Paint at most
 // one per frame and discard queued generations if the seed changes meanwhile.
@@ -19,6 +19,32 @@ function paintNext() {
 function enqueue(job: () => void) {
   pending.add(job);
   if (frame === undefined) frame = requestAnimationFrame(paintNext);
+}
+
+// Single shared IntersectionObserver across all MapPreviewCanvas tiles
+const mapVisCallbacks = new WeakMap<Element, (visible: boolean) => void>();
+let sharedMapObserver: IntersectionObserver | null = null;
+function observeMapTile(el: Element, cb: (visible: boolean) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    cb(true);
+    return () => {};
+  }
+  if (!sharedMapObserver) {
+    sharedMapObserver = new IntersectionObserver(
+      (entries) => {
+        for (let i = 0; i < entries.length; i++) {
+          mapVisCallbacks.get(entries[i].target)?.(entries[i].isIntersecting);
+        }
+      },
+      { rootMargin: '100px' },
+    );
+  }
+  mapVisCallbacks.set(el, cb);
+  sharedMapObserver.observe(el);
+  return () => {
+    mapVisCallbacks.delete(el);
+    sharedMapObserver?.unobserve(el);
+  };
 }
 
 interface MapPreviewCanvasProps {
@@ -40,7 +66,7 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
   className = '',
   gallery = false,
 }: MapPreviewCanvasProps) {
-  const density = useGameStore(s => s.particleQuality === 'ultra' ? 2 : 1);
+  const density = useGameStore((s) => (s.particleQuality === 'ultra' ? 2 : 1));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -54,11 +80,12 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
       renderMapThumbnail(canvas, biome, topography, seed);
       dirty = false;
     };
-    const observer = visible ? null : new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (visible && dirty) enqueue(paint);
-    }, { rootMargin: '100px' });
-    observer?.observe(canvas);
+    const unobserve = gallery
+      ? observeMapTile(canvas, (isVisible) => {
+          visible = isVisible;
+          if (visible && dirty) enqueue(paint);
+        })
+      : null;
     if (visible) enqueue(paint);
 
     const unsub = assetLoader.subscribeBiome((id) => {
@@ -72,7 +99,7 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
     return () => {
       window.clearTimeout(debounce);
       pending.delete(paint);
-      observer?.disconnect();
+      unobserve?.();
       unsub();
     };
   }, [biome, topography, seed, width, height, density, gallery]);
@@ -83,7 +110,7 @@ export const MapPreviewCanvas = memo(function MapPreviewCanvas({
       width={width * density}
       height={height * density}
       aria-hidden={gallery || undefined}
-      aria-label={gallery ? undefined : `${getBiomeById(biome).name} · ${TOPOGRAPHIES.find(t => t.id === topography)?.name}`}
+      aria-label={gallery ? undefined : `${getBiomeById(biome).name} · ${TOPOGRAPHIES.find((t) => t.id === topography)?.name}`}
       className={`block rounded-xl border-2 border-slate-950 bg-slate-900 ${className}`}
     />
   );
