@@ -1,3 +1,4 @@
+import type { EngineEvent } from '../../engine/types';
 import { MutableRefObject } from 'react';
 import { soundEngine } from '../../audio/SoundEngine';
 import { GameEngine } from '../../engine/GameEngine';
@@ -20,6 +21,8 @@ export interface OnlineMatchSyncDeps {
   renderer: CanvasRenderer;
   onlineClient: NonNullable<ReturnType<typeof getLoadedOnlineClient>>;
   pingsRef: MutableRefObject<MapPingPayload[]>;
+  /** Presentation feedback (haptics, music tension, commentary). */
+  onEvent?: (ev: EngineEvent) => void;
 }
 
 /**
@@ -27,7 +30,7 @@ export interface OnlineMatchSyncDeps {
  * match (re)init and terrain resyncs, state deltas, engine events, terrain ops and map pings.
  */
 export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
-  const { engine, renderer, onlineClient, pingsRef } = deps;
+  const { engine, renderer, onlineClient, pingsRef, onEvent } = deps;
   let lastResyncRequestAt = 0;
   let resyncInFlight = false;
 
@@ -85,6 +88,7 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
       if (!document.hidden) {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
+        onEvent?.(ev);
       }
     },
     onTerrainOp: (op, version) => {

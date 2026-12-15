@@ -100,7 +100,6 @@ export function initMatch(engine: GameEngine): void {
   engine.matchSummary = null;
   engine.waterLevel = INITIAL_WATER_LEVEL;
   engine.combosTriggered = 0;
-  engine.wormsEvolved = 0;
   engine.hitstopTimer = 0;
   engine.lastBiomeEventRound = 0;
   engine.aimPanicCooldown = 0;
@@ -254,7 +253,7 @@ export function initMatch(engine: GameEngine): void {
   engine.terrain.primeCoarseConnectivity();
 
   engine.stats.initTeams(engine.teams);
-  engine.replayRecorder.start(engine.config);
+  engine.replayRecorder.start();
   // Randomize starting team deterministically, EXCEPT Quick Match (humanFirst) or Tutorial where player acts immediately!
   engine.activeTeamIndex =
     engine.teams.length > 0 ? spawnRng.int(0, engine.teams.length - 1) : 0;

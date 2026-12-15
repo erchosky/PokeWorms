@@ -35,6 +35,7 @@ import { StoryBossBar, StoryObjectivesTracker } from './story/StoryMatchHud';
 import { useGameStore } from '../store/useGameStore';
 import { HeldItemSpriteIcon, RoleSpriteIcon, TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
+import { ForecastChip, NewcomerTip, SignatureButton, TacticalViewButton } from './match/HudExtras';
 import {
   getFullscreenElement,
   isFullscreenSupported,
@@ -265,6 +266,8 @@ export const GameHUD = memo(function GameHUD({
   const showFps = useGameStore((s) => s.showFps);
   const textScale = useGameStore((s) => s.textScale);
   const language = useGameStore((s) => s.language);
+  const quickTurnFlow = useGameStore((s) => s.quickTurnFlow);
+  const onlineMatch = useOnlineStore((s) => s.inOnlineMatch);
   const favoriteWeapons = useGameStore((s) => s.favoriteWeapons);
   const liveToast = useGameStore((s) => s.liveToast);
   const dismissLiveToast = useGameStore((s) => s.dismissLiveToast);
@@ -532,6 +535,8 @@ export const GameHUD = memo(function GameHUD({
             </button>
           )}
 
+          {!liveToast && <NewcomerTip hud={hud} humanTurn={isHumanTurn} touch={showTouchControls} />}
+
           <div className="pointer-events-auto max-w-full flex flex-nowrap items-center justify-start gap-1.5 overflow-x-auto no-scrollbar *:shrink-0 *:whitespace-nowrap sm:flex-wrap sm:justify-center short:flex-nowrap short:justify-start">
             {/* Grouped Chip 1: Round + Weather */}
             <span
@@ -542,6 +547,9 @@ export const GameHUD = memo(function GameHUD({
               <span className="text-slate-600">|</span>
               <span className="text-sky-200">{weatherDef.name}{!practice && ` (${hud.weatherTurnsLeft}t)`}</span>
             </span>
+
+            {/* Weather forecast you can plan around (loud the turn before it changes) */}
+            {!practice && <ForecastChip hud={hud} />}
 
             {/* Grouped Chip 2: Active Worm + Type Icon + Role Icon + Stamina */}
             <span
@@ -696,6 +704,7 @@ export const GameHUD = memo(function GameHUD({
             charging={hud.phase === 'CHARGING'}
             chargeable={weapon.chargeable}
             retreat={hud.phase === 'RETREAT'}
+            canEndRetreat={quickTurnFlow && !onlineMatch}
             onRotateGirder={onRotateGirder}
             onTouchInput={onTouchInput}
           />
@@ -910,6 +919,9 @@ export const GameHUD = memo(function GameHUD({
                   })}
                 </div>
               )}
+
+              {!inTutorial && <SignatureButton hud={hud} canUse={isHumanTurn} touch={showTouchControls} />}
+              <TacticalViewButton touch={showTouchControls} />
 
               {onSelectWeapon && favoriteWeapons.length > 0 && (
                 <button

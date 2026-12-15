@@ -1,3 +1,4 @@
+import { getSignatureForSkin } from '../data/signatureMoves';
 import { memo, startTransition, useEffect, useMemo, useState } from 'react';
 import { Lock, Search, Sparkles, Volume2 } from 'lucide-react';
 import { soundEngine } from '../audio/SoundEngine';
@@ -288,6 +289,18 @@ export const TypeChartModal = memo(function TypeChartModal({ open, onClose }: Ty
                     </span>
                     <span className="text-slate-200">{skin.passiveDescription}</span>
                   </div>
+                  {(() => {
+                    const sig = getSignatureForSkin(skin.id);
+                    return (
+                      <div className="mt-1 text-xs rounded-lg px-2.5 py-1.5 border" style={{ borderColor: `${sig.color}88`, background: `${sig.color}1f` }}>
+                        <span className="font-extrabold" style={{ color: sig.color }}>
+                          {sig.emoji} Firma — {sig.name}
+                        </span>
+                        <span className="text-slate-400"> ({sig.verb}, 1 uso): </span>
+                        <span className="text-slate-200">{sig.description}</span>
+                      </div>
+                    );
+                  })()}
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-slate-300">
                     <span className="italic text-amber-200/90">“{skin.tagline}”</span>
                     <span className={`px-1.5 py-0.5 rounded border text-[0.625rem] font-black shrink-0 ${masteryCls}`}>

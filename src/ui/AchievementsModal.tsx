@@ -9,9 +9,7 @@ import {
   ACHIEVEMENTS,
   computeLevelFromXp,
   getLevelRewardLabels,
-  getNextSkinUnlock,
   getRewardLevels,
-  getSkinUnlockLevel,
   getTrainerTitle,
   getUnlockedOfflineSkins,
   LAST_SKIN_LEVEL,
@@ -22,6 +20,7 @@ import {
 } from '../data/progression';
 import { useGameStore } from '../store/useGameStore';
 import { ModalDialog } from './ModalDialog';
+import { CaptureCatalog } from './profile/CaptureCatalog';
 import { WormPreviewCanvas } from './WormPreviewCanvas';
 
 interface AchievementsModalProps {
@@ -83,8 +82,8 @@ export const AchievementsModal = memo(function AchievementsModal({
             />
           </div>
           <p className="text-[0.6875rem] text-slate-400">
-            Ganas XP jugando partidas, completando logros y reclamando misiones. Los niveles dan Poké-Worms
-            (hasta el Nivel {LAST_SKIN_LEVEL}), títulos y estilos; algunos logros regalan un Poké-Worm concreto.
+            Ganas XP jugando partidas, completando logros y reclamando misiones. Los niveles dan Tickets de
+            Captura (canjéalos por el Poké-Worm que tú elijas), títulos y estilos; algunos logros regalan un Poké-Worm concreto.
           </p>
         </div>
 
@@ -304,7 +303,6 @@ function SkinChip({ id, has }: { id: PokemonSkinId; has: boolean }) {
 
 function UnlocksTab({ profile }: { profile: TrainerProfile }) {
   const unlockedSet = getUnlockedOfflineSkins(profile);
-  const next = getNextSkinUnlock(profile);
   const doneAch = new Set(profile.unlockedAchievements);
   const rewardLevels = getRewardLevels();
   const nextRewardLevel = rewardLevels.find((lv) => lv > profile.level) ?? null;
@@ -312,11 +310,12 @@ function UnlocksTab({ profile }: { profile: TrainerProfile }) {
   return (
     <div className="space-y-3">
       <p className="text-[0.6875rem] text-slate-400">
-        Empiezas con {STARTER_UNLOCKED_SKINS.length} Poké-Worms. Del Nivel 2 al {LAST_SKIN_LEVEL} llegan {LEVEL_UNLOCK_SKINS.length} más
-        (2 por nivel) y otros {Object.keys(ACHIEVEMENT_SKIN_REWARDS).length} te los regalan logros concretos. Después,
-        cada pocos niveles ganas títulos y estilos. En Online siempre están todos disponibles.
-        {next ? ` Siguiente Poké-Worm por nivel: Nivel ${next.level}.` : ''}
+        Empiezas con {STARTER_UNLOCKED_SKINS.length} Poké-Worms. Del Nivel 2 al {LAST_SKIN_LEVEL} ganas un Ticket de Captura por
+        nivel para elegir entre {LEVEL_UNLOCK_SKINS.length} más, en el orden que quieras; otros {Object.keys(ACHIEVEMENT_SKIN_REWARDS).length} te
+        los regalan logros concretos (o los canjeas antes por 2 tickets). En Online siempre están todos disponibles.
       </p>
+
+      <CaptureCatalog profile={profile} compact />
 
       <section className="space-y-1.5">
         <h3 className="text-xs font-black text-amber-300">🏆 Poké-Worms que regalan los logros</h3>
@@ -358,8 +357,8 @@ function UnlocksTab({ profile }: { profile: TrainerProfile }) {
             </div>
           </div>
           {rewardLevels.map((lv) => {
-            const skins = LEVEL_UNLOCK_SKINS.filter((id) => getSkinUnlockLevel(id) === lv);
-            const others = getLevelRewardLabels(lv).filter((l) => !l.startsWith('Poké-Worms:'));
+            const skins: PokemonSkinId[] = [];
+            const others = getLevelRewardLabels(lv);
             const reached = profile.level >= lv || profile.unlockAllOfflineOverride;
             const isNext = nextRewardLevel === lv;
             return (

@@ -85,7 +85,32 @@ export class MusicSequencer {
   setUrgency(urgent: boolean): void {
     if (this.urgentMode === urgent) return;
     this.urgentMode = urgent;
-    const rate = urgent ? 1.13 : 1.0;
+    this.applyPlaybackRate();
+  }
+
+  /**
+   * Battle tension (the gym leader's last Pokémon): 0 calm, 1 high (final 1v1, a worm under 25 HP,
+   * Sudden Death). High tension nudges the tempo up 6 % and adds a low war-drum layer under the
+   * soundtrack. The drum is a free-running heartbeat pattern, so it never fights the track's beat.
+   */
+  setTension(level: 0 | 1): void {
+    if (this.tension === level) return;
+    this.tension = level;
+    this.applyPlaybackRate();
+    if (level > 0 && this.enabled && !this.paused) this.startTensionDrums();
+    else this.stopTensionDrums();
+  }
+
+  getTension(): 0 | 1 {
+    return this.tension;
+  }
+
+  private currentRate(): number {
+    return this.urgentMode ? 1.13 : this.tension > 0 ? 1.06 : 1.0;
+  }
+
+  private applyPlaybackRate(): void {
+    const rate = this.currentRate();
     for (const el of this.trackElements.values()) {
       try {
         el.playbackRate = rate;
@@ -93,6 +118,78 @@ export class MusicSequencer {
         // ignore unsupported playbackRate
       }
     }
+  }
+
+  private tension: 0 | 1 = 0;
+  private drumTimer: number | null = null;
+  private drumNextTime = 0;
+  private drumStep = 0;
+
+  private startTensionDrums(): void {
+    if (this.drumTimer !== null || typeof window === 'undefined') return;
+    const ctx = soundEngine.getContext();
+    if (!ctx) return;
+    this.drumNextTime = ctx.currentTime + 0.08;
+    this.drumStep = 0;
+    this.drumTimer = window.setInterval(() => this.scheduleDrums(), 90);
+  }
+
+  private stopTensionDrums(): void {
+    if (this.drumTimer !== null) {
+      clearInterval(this.drumTimer);
+      this.drumTimer = null;
+    }
+  }
+
+  /** "Boom-boom … boom-boom" low toms, plus a tight snare tick on the off-beat while urgent. */
+  private scheduleDrums(): void {
+    const ctx = soundEngine.getContext();
+    if (!ctx || !this.enabled || this.paused) return;
+    const step = this.urgentMode ? 0.2 : 0.24;
+    const level = this.volume * this.duckFactor;
+    while (this.drumNextTime < ctx.currentTime + 0.2) {
+      const pos = this.drumStep % 8;
+      if (pos === 0 || pos === 1) this.playTom(ctx, this.drumNextTime, pos === 0 ? 62 : 55, level * (pos === 0 ? 0.55 : 0.4));
+      if (this.urgentMode && (pos === 4 || pos === 6)) this.playTick(ctx, this.drumNextTime, level * 0.16);
+      this.drumNextTime += step;
+      this.drumStep++;
+    }
+  }
+
+  private playTom(ctx: AudioContext, time: number, freq: number, gainVal: number): void {
+    if (gainVal <= 0.001) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 1.9, time);
+    osc.frequency.exponentialRampToValueAtTime(freq, time + 0.09);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(gainVal, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.32);
+    osc.connect(gain);
+    gain.connect(soundEngine.getCompressor() ?? ctx.destination);
+    osc.start(time);
+    osc.stop(time + 0.34);
+  }
+
+  private playTick(ctx: AudioContext, time: number, gainVal: number): void {
+    if (gainVal <= 0.001) return;
+    const len = Math.floor(ctx.sampleRate * 0.05);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(gainVal, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(soundEngine.getCompressor() ?? ctx.destination);
+    src.start(time);
   }
 
   /** Temporarily ducks BGM volume while the Spanish announcer speaks. */
@@ -172,6 +269,7 @@ export class MusicSequencer {
     if (!this.enabled || this.paused || typeof window === 'undefined') {
       return;
     }
+    if (this.tension > 0) this.startTensionDrums();
     if (typeof Audio !== 'undefined') {
       this.startAudioTrack(this.currentTrack);
       return;
@@ -253,7 +351,7 @@ export class MusicSequencer {
       el.volume = eff;
     }
     try {
-      el.playbackRate = this.urgentMode ? 1.13 : 1.0;
+      el.playbackRate = this.currentRate();
     } catch {
       // ignore
     }
@@ -303,6 +401,7 @@ export class MusicSequencer {
 
   stop(): void {
     this.pendingAutoplayRetry = false;
+    this.stopTensionDrums();
     for (const el of this.trackElements.values()) {
       el.pause();
     }

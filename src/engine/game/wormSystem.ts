@@ -398,7 +398,10 @@ export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath:
       worm.teamId,
       killerWorm?.ownerPlayerId,
     );
+    if (killerWorm) recordKoEvent(engine, killerWorm, worm);
     if (!engine.config.demoMode) {
+      // Ring-out by an enemy: same freeze + camera punch as a KO, on the splash
+      combatSys.triggerCriticalImpact(engine, worm.x, engine.waterLevel - 10, worm.id, 'ring_out');
       const ringAward = engine.skillshots.recordRingOut();
       if (ringAward) {
         engine.emitFloatingText(worm.x, engine.waterLevel - 56, ringAward.labelEs, ringAward.color, 1.2);
@@ -475,6 +478,7 @@ export function killWormOnLand(engine: GameEngine, worm: WormEntity, killerTeamI
     killerWorm?.id,
     engine.lastFiredWormId === killerWorm?.id ? engine.lastFiredWeaponId : undefined,
   );
+  if (killerWorm && killerTeamId && killerTeamId !== worm.teamId) recordKoEvent(engine, killerWorm, worm);
   engine.pushLog(formatTemplate(engine.dialogueRng.pick(TICKER_KO_TEMPLATES), { name: worm.name }));
   engine.emitFloatingText(worm.x, worm.y - 34, '¡BOOM! ¡KO!', '#EF4444', 1.35);
   if (!engine.firstBloodEmitted && !engine.config.demoMode) {
@@ -521,4 +525,18 @@ export function killWormOnLand(engine: GameEngine, worm: WormEntity, killerTeamI
   if (aliveAfterTombstone < aliveBeforeTombstone) {
     engine.stats.tombstoneKills += aliveBeforeTombstone - aliveAfterTombstone;
   }
+}
+
+/** Nemesis bookkeeping: who knocked out whom (enemy KOs only). */
+function recordKoEvent(engine: GameEngine, killer: WormEntity, victim: WormEntity): void {
+  if (killer.teamId === victim.teamId) return;
+  engine.stats.recordKoEvent({
+    killerSkinId: killer.skinId,
+    killerTeamId: killer.teamId,
+    killerOwnerPlayerId: killer.ownerPlayerId,
+    killerOwnerName: killer.ownerName,
+    victimSkinId: victim.skinId,
+    victimTeamId: victim.teamId,
+    victimOwnerPlayerId: victim.ownerPlayerId,
+  });
 }

@@ -17,7 +17,32 @@ export const CLOUD_KEYS = {
   tutorial: 'pokeworms_tutorial_done_v1',
   schemes: 'pokeworms_custom_schemes_v1',
   fossils: 'pokeworms_story_fossils_v1',
+  missions: 'pokeworms_missions_v1',
+  daily: 'pokeworms_daily_v1',
+  dailyStreak: 'pokeworms_daily_streak_v1',
+  nemesis: 'pokeworms_nemesis_v1',
 } as const;
+
+const dirtyListeners = new Set<() => void>();
+
+/**
+ * Saves that are not the trainer profile or story (missions, daily records, streak, nemesis) call
+ * this after writing, so the signed-in account uploads them too (cloudSync listens).
+ */
+export function markLocalSaveDirty(): void {
+  for (const l of dirtyListeners) {
+    try {
+      l();
+    } catch {
+      // a listener must never break a save
+    }
+  }
+}
+
+export function onLocalSaveDirty(listener: () => void): () => void {
+  dirtyListeners.add(listener);
+  return () => dirtyListeners.delete(listener);
+}
 
 type CloudKey = (typeof CLOUD_KEYS)[keyof typeof CLOUD_KEYS];
 
@@ -36,7 +61,6 @@ const PROFILE_LOCAL_FIELDS = new Set([
   'unlockAllOfflineOverride',
   'cosmetics',
   'shinyDisabled',
-  'savedTeamPresets',
 ]);
 
 /** Story fields that describe the current attempt, not progress. */
@@ -119,7 +143,21 @@ function mergeKey(key: CloudKey, local: unknown, remote: unknown): unknown {
     case CLOUD_KEYS.fossils:
       return Array.isArray(local) && Array.isArray(remote) ? [...new Set([...local, ...remote])] : local;
     case CLOUD_KEYS.profile:
-      return mergeEnvelope(local, remote, (a, b) => mergeProgressObject(a, b, PROFILE_LOCAL_FIELDS));
+      return mergeEnvelope(local, remote, (a, b) => {
+        const out = mergeProgressObject(a, b, PROFILE_LOCAL_FIELDS);
+        // Saved teams travel with the account: the union by id (this device's copy wins a clash)
+        if (Array.isArray(a.savedTeamPresets) || Array.isArray(b.savedTeamPresets)) {
+          out.savedTeamPresets = mergeById(a.savedTeamPresets ?? [], b.savedTeamPresets ?? []);
+        }
+        return out;
+      });
+    case CLOUD_KEYS.dailyStreak:
+      return mergeStreak(local, remote);
+    case CLOUD_KEYS.missions:
+    case CLOUD_KEYS.daily:
+    case CLOUD_KEYS.nemesis:
+      // Counters take the max, completed/claimed flags are OR-ed
+      return isObj(local) && isObj(remote) ? mergeProgressObject(local, remote) : local;
     case CLOUD_KEYS.story:
       return mergeEnvelope(local, remote, mergeStory);
     default:
@@ -198,6 +236,20 @@ function furtherRun(a: unknown, b: unknown): unknown {
   if (Boolean(a.finished) !== Boolean(b.finished)) return a.finished ? a : b;
   const len = (r: Obj) => (Array.isArray(r.completed) ? r.completed.length : 0);
   return len(b) > len(a) ? b : a;
+}
+
+/** Daily streak: the copy that played most recently wins the streak; the best ever is kept. */
+function mergeStreak(local: unknown, remote: unknown): unknown {
+  if (!isObj(local)) return remote;
+  if (!isObj(remote)) return local;
+  const la = String(local.lastDateKey ?? '');
+  const lb = String(remote.lastDateKey ?? '');
+  const newer = lb > la ? remote : la > lb ? local : Number(remote.current) > Number(local.current) ? remote : local;
+  return {
+    ...newer,
+    best: Math.max(Number(local.best) || 0, Number(remote.best) || 0),
+    totalPlayed: Math.max(Number(local.totalPlayed) || 0, Number(remote.totalPlayed) || 0),
+  };
 }
 
 function mergeById(local: unknown, remote: unknown): unknown {

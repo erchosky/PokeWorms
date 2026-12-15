@@ -1,10 +1,26 @@
 import { BIOMES, BiomeId, TOPOGRAPHIES, TopographyId } from './biomes';
+import { markLocalSaveDirty } from './cloudSave';
 import { HELD_ITEMS, HeldItemId } from './heldItems';
 import { POKEMON_SKINS, PokemonSkinId } from './pokemonSkins';
-import { grantTrainerXp, TrainerProfile } from './progression';
-import { ElementType } from './typeChart';
+import { grantBonusTickets, grantTrainerXp, loadTrainerProfile, saveTrainerProfile, TrainerProfile } from './progression';
+import { ElementType, TYPE_META } from './typeChart';
 import { PRNG } from '../engine/PRNG';
 import { MatchConfig } from '../engine/types';
+
+export type MissionKind =
+  | 'win_with_type'
+  | 'trigger_combos'
+  | 'drown_enemy'
+  | 'win_daily'
+  | 'deal_damage'
+  | 'story_level'
+  | 'story_stars'
+  | 'get_kos'
+  | 'super_effective'
+  | 'use_signature'
+  | 'win_matches'
+  | 'weapon_variety'
+  | 'daily_played';
 
 export interface MissionDef {
   id: string;
@@ -13,16 +29,10 @@ export interface MissionDef {
   cadence: 'daily' | 'weekly';
   target: number;
   xpReward: number;
+  /** Capture Tickets paid on claim (weekly missions). */
+  ticketReward?: number;
   rewardLabel: string;
-  kind:
-    | 'win_with_type'
-    | 'trigger_combos'
-    | 'drown_enemy'
-    | 'evolve_worm'
-    | 'win_daily'
-    | 'deal_damage'
-    | 'story_level'
-    | 'story_stars';
+  kind: MissionKind;
   elementFilter?: ElementType;
 }
 
@@ -41,10 +51,21 @@ export interface DailyChallengeRecord {
   bestScore: number;
   bestTurns: number;
   completed: boolean;
+  /** Mutator of that day (see DAILY_MUTATORS). */
+  mutatorId?: string;
 }
 
-const MISSIONS_STORAGE_KEY = 'pokeworms_missions_v1';
-const DAILY_STORAGE_KEY = 'pokeworms_daily_v1';
+/** Consecutive days with a finished Daily Challenge (any result counts, a win is not required). */
+export interface DailyStreak {
+  current: number;
+  best: number;
+  lastDateKey: string;
+  totalPlayed: number;
+}
+
+export const MISSIONS_STORAGE_KEY = 'pokeworms_missions_v1';
+export const DAILY_STORAGE_KEY = 'pokeworms_daily_v1';
+export const DAILY_STREAK_STORAGE_KEY = 'pokeworms_daily_streak_v1';
 
 const DAILY_RECORDS_KEPT = 30;
 
@@ -72,9 +93,11 @@ function readJsonRecord<T>(key: string): Record<string, T> {
   }
 }
 
+/** Writes a save that travels with the account (cloud sync picks the change up). */
 function writeJson(key: string, value: unknown): void {
   try {
     getBrowserStorage()?.setItem(key, JSON.stringify(value));
+    markLocalSaveDirty();
   } catch {
     // ignore storage quota / privacy-mode errors
   }
@@ -83,6 +106,13 @@ function writeJson(key: string, value: unknown): void {
 export function getTodayDateKey(date: Date = new Date()): string {
   // Always use UTC date so every player worldwide gets the exact same Daily Challenge
   return date.toISOString().slice(0, 10);
+}
+
+/** The UTC day before `dateKey` (YYYY-MM-DD). */
+export function previousDateKey(dateKey: string): string {
+  const d = new Date(`${dateKey}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return getTodayDateKey(d);
 }
 
 export function hashDateToSeed(dateKey: string): number {
@@ -104,51 +134,62 @@ export function getWeekKey(date: Date = new Date()): string {
   return `${copy.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
+// ==================== MISSIONS ====================
+
+const ELEMENT_CHOICES: readonly ElementType[] = ['water', 'fire', 'grass', 'electric', 'ghost', 'dragon', 'psychic', 'fighting', 'rock'];
+
+type MissionTemplate = (key: string, rng: PRNG) => MissionDef;
+
+/** Daily pool: two are drawn each day (seeded by the date, same for everyone). */
+const DAILY_POOL: readonly MissionTemplate[] = [
+  (key, rng) => {
+    const el = rng.pick(ELEMENT_CHOICES);
+    const label = TYPE_META[el].label;
+    return { id: `daily_type_${key}`, title: `Maestro ${label}`, description: `Gana 1 partida llevando un Poké-Worm tipo ${label}`, cadence: 'daily', target: 1, xpReward: 150, rewardLabel: '+150 XP', kind: 'win_with_type', elementFilter: el };
+  },
+  (key) => ({ id: `daily_combos_${key}`, title: 'Alquimista Elemental', description: 'Provoca 3 combos elementales en el terreno', cadence: 'daily', target: 3, xpReward: 120, rewardLabel: '+120 XP', kind: 'trigger_combos' }),
+  (key) => ({ id: `daily_drown_${key}`, title: '¡Al Agua Patos!', description: 'Tira a un enemigo al agua, lava o niebla', cadence: 'daily', target: 1, xpReward: 100, rewardLabel: '+100 XP', kind: 'drown_enemy' }),
+  (key) => ({ id: `daily_kos_${key}`, title: 'Cazador de KOs', description: 'Consigue 3 KOs', cadence: 'daily', target: 3, xpReward: 120, rewardLabel: '+120 XP', kind: 'get_kos' }),
+  (key) => ({ id: `daily_super_${key}`, title: 'Profesor de Tipos', description: 'Acierta 4 golpes súper eficaces', cadence: 'daily', target: 4, xpReward: 120, rewardLabel: '+120 XP', kind: 'super_effective' }),
+  (key) => ({ id: `daily_signature_${key}`, title: 'Movimiento Firma', description: 'Usa el movimiento firma de 2 Poké-Worms', cadence: 'daily', target: 2, xpReward: 110, rewardLabel: '+110 XP', kind: 'use_signature' }),
+  (key) => ({ id: `daily_win_${key}`, title: 'Victoria del Día', description: 'Gana 2 partidas', cadence: 'daily', target: 2, xpReward: 130, rewardLabel: '+130 XP', kind: 'win_matches' }),
+  (key) => ({ id: `daily_arsenal_${key}`, title: 'Navaja Suiza', description: 'Usa 5 armas distintas en una partida', cadence: 'daily', target: 1, xpReward: 110, rewardLabel: '+110 XP', kind: 'weapon_variety' }),
+];
+
+/** Weekly pool: one is drawn each week, next to the fixed story-stars mission. Both pay a ticket. */
+const WEEKLY_POOL: readonly MissionTemplate[] = [
+  (key) => ({ id: `weekly_damage_${key}`, title: 'Lluvia de Golpes', description: 'Inflige 1.000 de daño en total esta semana (historia incluida)', cadence: 'weekly', target: 1000, xpReward: 400, ticketReward: 1, rewardLabel: '+400 XP · 🎟️', kind: 'deal_damage' }),
+  (key) => ({ id: `weekly_wins_${key}`, title: 'Racha Ganadora', description: 'Gana 5 partidas esta semana', cadence: 'weekly', target: 5, xpReward: 400, ticketReward: 1, rewardLabel: '+400 XP · 🎟️', kind: 'win_matches' }),
+  (key) => ({ id: `weekly_kos_${key}`, title: 'Temporada de Caza', description: 'Consigue 15 KOs esta semana', cadence: 'weekly', target: 15, xpReward: 400, ticketReward: 1, rewardLabel: '+400 XP · 🎟️', kind: 'get_kos' }),
+  (key) => ({ id: `weekly_daily_${key}`, title: 'Fiel al Reto', description: 'Juega 3 Retos Diarios esta semana', cadence: 'weekly', target: 3, xpReward: 450, ticketReward: 1, rewardLabel: '+450 XP · 🎟️', kind: 'daily_played' }),
+];
+
+/**
+ * Today's missions: «gana el Reto Diario», two from the daily pool, the story daily, the weekly
+ * story stars and one from the weekly pool. Seeded by date/week, so every player gets the same.
+ */
 export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
   const dateKey = getTodayDateKey(date);
+  const weekKey = getWeekKey(date);
   const rng = new PRNG(hashDateToSeed(`missions-${dateKey}`));
-  const elementChoices: { type: ElementType; label: string }[] = [
-    { type: 'water', label: 'Agua' },
-    { type: 'fire', label: 'Fuego' },
-    { type: 'grass', label: 'Planta' },
-    { type: 'electric', label: 'Eléctrico' },
-    { type: 'ghost', label: 'Fantasma' },
-    { type: 'dragon', label: 'Dragón' },
-  ];
-  const pickedEl = rng.pick(elementChoices);
+  const pool = [...DAILY_POOL];
+  const picks: MissionTemplate[] = [];
+  for (let i = 0; i < 2 && pool.length > 0; i++) picks.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
+  const weekRng = new PRNG(hashDateToSeed(`weekly-${weekKey}`));
+  const weekly = WEEKLY_POOL[weekRng.int(0, WEEKLY_POOL.length - 1)];
 
   return [
     {
-      id: `daily_type_${dateKey}`,
-      title: `Maestro ${pickedEl.label}`,
-      description: `Gana 1 partida llevando un worm tipo ${pickedEl.label}`,
+      id: `daily_challenge_${dateKey}`,
+      title: 'Campeón del Día',
+      description: 'Gana el Reto Diario de hoy (con su mutador)',
       cadence: 'daily',
       target: 1,
       xpReward: 150,
       rewardLabel: '+150 XP',
-      kind: 'win_with_type',
-      elementFilter: pickedEl.type,
+      kind: 'win_daily',
     },
-    {
-      id: `daily_combos_${dateKey}`,
-      title: 'Alquimista Elemental',
-      description: 'Provoca 3 combos elementales en el terreno',
-      cadence: 'daily',
-      target: 3,
-      xpReward: 120,
-      rewardLabel: '+120 XP',
-      kind: 'trigger_combos',
-    },
-    {
-      id: `daily_drown_${dateKey}`,
-      title: '¡Al Agua Patos!',
-      description: 'Tira a un enemigo al agua, lava o niebla',
-      cadence: 'daily',
-      target: 1,
-      xpReward: 100,
-      rewardLabel: '+100 XP',
-      kind: 'drown_enemy',
-    },
+    ...picks.map((t) => t(dateKey, rng)),
     {
       id: `daily_story_${dateKey}`,
       title: 'Capítulo a Capítulo',
@@ -160,31 +201,117 @@ export function buildDailyMissions(date: Date = new Date()): MissionDef[] {
       kind: 'story_level',
     },
     {
-      id: `weekly_story_stars_${getWeekKey(date)}`,
+      id: `weekly_story_stars_${weekKey}`,
       title: 'Cazaestrellas',
       description: 'Consigue 9 estrellas en niveles de historia esta semana',
       cadence: 'weekly',
       target: 9,
       xpReward: 350,
-      rewardLabel: '+350 XP',
+      ticketReward: 1,
+      rewardLabel: '+350 XP · 🎟️',
       kind: 'story_stars',
     },
-    {
-      id: `weekly_damage_${getWeekKey(date)}`,
-      title: 'Lluvia de Golpes',
-      description: 'Inflige 1.000 de daño en total esta semana',
-      cadence: 'weekly',
-      target: 1000,
-      xpReward: 400,
-      rewardLabel: '+400 XP',
-      kind: 'deal_damage',
-    },
+    weekly(weekKey, weekRng),
   ];
+}
+
+// ==================== DAILY CHALLENGE ====================
+
+export interface DailyMutator {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  apply: (cfg: MatchConfig, rng: PRNG) => void;
+}
+
+/**
+ * The crazy rule of the day. Built only from levers the match already supports (schemes, sudden
+ * death variants, time of day, crates, items, team composition), so every mutator is tested
+ * simulation and plays identically for everyone on that date.
+ */
+export const DAILY_MUTATORS: readonly DailyMutator[] = [
+  {
+    id: 'latigo_loco', name: 'Látigo Loco', emoji: '🌿',
+    description: 'Látigo Cepa infinito, cajas cada ronda y 45 s por turno.',
+    apply: (cfg) => Object.assign(cfg, { scheme: 'roper', turnTime: 45, crateFrequency: 1 }),
+  },
+  {
+    id: 'un_hp', name: '1 HP Caos', emoji: '💀',
+    description: 'Todos empiezan con 1 HP: cada rasguño es KO.',
+    apply: (cfg) => Object.assign(cfg, { scheme: 'chaos_1hp', turnTime: 20, suddenDeathTurn: 8, crateFrequency: 1 }),
+  },
+  {
+    id: 'lluvia_super', name: 'Lluvia Súper', emoji: '☄️',
+    description: 'Súper Armas desde el turno 1 y cajas cada ronda.',
+    apply: (cfg) => Object.assign(cfg, { scheme: 'super_rain', crateFrequency: 1, suddenDeathTurn: 8 }),
+  },
+  {
+    id: 'blitz', name: 'Blitz', emoji: '⏱️',
+    description: 'Turnos de 18 s y Muerte Súbita en la ronda 6.',
+    apply: (cfg) => Object.assign(cfg, { turnTime: 18, suddenDeathTurn: 6 }),
+  },
+  {
+    id: 'tormenta_nocturna', name: 'Tormenta Nocturna', emoji: '🌩️',
+    description: 'De noche, y en la ronda 7 llega la tormenta de la Muerte Súbita.',
+    apply: (cfg) => Object.assign(cfg, { timeOfDay: 'night', suddenDeathVariant: 'storm_fury', suddenDeathTurn: 7 }),
+  },
+  {
+    id: 'marea_alta', name: 'Marea Alta', emoji: '🌊',
+    description: 'El agua empieza a subir en la ronda 5: pelea por el terreno alto.',
+    apply: (cfg) => Object.assign(cfg, { suddenDeathVariant: 'water_rise', suddenDeathTurn: 5 }),
+  },
+  {
+    id: 'derrumbe', name: 'Derrumbe', emoji: '🪨',
+    description: 'Desde la ronda 6 el terreno se desmorona solo.',
+    apply: (cfg) => Object.assign(cfg, { suddenDeathVariant: 'terrain_crumble', suddenDeathTurn: 6 }),
+  },
+  {
+    id: 'cristal', name: 'Cañón de Cristal', emoji: '🔮',
+    description: 'Todos llevan Vidasfera: +25% de daño y retroceso al disparar.',
+    apply: (cfg) => {
+      for (const t of cfg.teams) for (const m of t.members) m.heldItem = 'life_orb';
+    },
+  },
+  {
+    id: 'monotipo', name: 'Monotipo', emoji: '🧪',
+    description: 'Tu equipo es de un solo tipo: busca combos y cuida tus debilidades.',
+    apply: (cfg, rng) => {
+      const byType = new Map<ElementType, PokemonSkinId[]>();
+      for (const s of POKEMON_SKINS) {
+        if (s.isLegendary) continue;
+        byType.set(s.type, [...(byType.get(s.type) ?? []), s.id]);
+      }
+      const options = [...byType.entries()].filter(([, ids]) => ids.length >= 3);
+      if (options.length === 0) return;
+      const [, ids] = options[rng.int(0, options.length - 1)];
+      const pool = [...ids];
+      cfg.teams[0].members = cfg.teams[0].members.map((m) => {
+        const skinId = pool.splice(rng.int(0, pool.length - 1), 1)[0];
+        return { ...m, skinId, name: POKEMON_SKINS.find((s) => s.id === skinId)?.name ?? m.name };
+      });
+    },
+  },
+  {
+    id: 'lluvia_cajas', name: 'Lluvia de Cajas', emoji: '📦',
+    description: 'Cae una caja cada turno: arriesga para conseguirlas.',
+    apply: (cfg) => Object.assign(cfg, { crateFrequency: 1 }),
+  },
+];
+
+export function getDailyMutator(date: Date = new Date()): DailyMutator {
+  const rng = new PRNG(hashDateToSeed(`daily-mutator-${getTodayDateKey(date)}`));
+  return DAILY_MUTATORS[rng.int(0, DAILY_MUTATORS.length - 1)];
+}
+
+export function getDailyMutatorById(id: string | undefined): DailyMutator | undefined {
+  return id ? DAILY_MUTATORS.find((m) => m.id === id) : undefined;
 }
 
 export function buildDailyChallengeConfig(date: Date = new Date()): {
   dateKey: string;
   config: MatchConfig;
+  mutator: DailyMutator;
 } {
   const dateKey = getTodayDateKey(date);
   const seed = hashDateToSeed(`daily-challenge-${dateKey}`);
@@ -250,8 +377,14 @@ export function buildDailyChallengeConfig(date: Date = new Date()): {
     ],
   };
 
-  return { dateKey, config };
+  // The mutator gets its own seeded stream so it never shifts the map/team picks above
+  const mutator = getDailyMutator(date);
+  mutator.apply(config, new PRNG(hashDateToSeed(`daily-mutator-apply-${dateKey}`)));
+
+  return { dateKey, config, mutator };
 }
+
+// ==================== PROGRESS ====================
 
 export function loadMissionProgress(): Record<string, MissionProgress> {
   return readJsonRecord<MissionProgress>(MISSIONS_STORAGE_KEY);
@@ -270,39 +403,107 @@ export function saveMissionProgress(map: Record<string, MissionProgress>): void 
   writeJson(MISSIONS_STORAGE_KEY, pruned);
 }
 
-export function recordMissionMatchResult(params: {
+export function loadDailyStreak(): DailyStreak {
+  const raw = readJsonRecord<unknown>(DAILY_STREAK_STORAGE_KEY) as Partial<DailyStreak>;
+  return {
+    current: Math.max(0, Math.floor(Number(raw.current) || 0)),
+    best: Math.max(0, Math.floor(Number(raw.best) || 0)),
+    lastDateKey: typeof raw.lastDateKey === 'string' ? raw.lastDateKey : '',
+    totalPlayed: Math.max(0, Math.floor(Number(raw.totalPlayed) || 0)),
+  };
+}
+
+/**
+ * The streak as it stands today: still alive if the last finished Daily was today or yesterday,
+ * otherwise 0 (it will restart at 1 with the next one).
+ */
+export function getActiveDailyStreak(today: string = getTodayDateKey()): DailyStreak {
+  const s = loadDailyStreak();
+  if (s.lastDateKey === today || s.lastDateKey === previousDateKey(today)) return s;
+  return { ...s, current: 0 };
+}
+
+/** Days of streak that pay a Capture Ticket (paid by applyMatchProgression). */
+export const STREAK_TICKET_MILESTONES: readonly number[] = [3, 7, 14, 21, 30];
+
+/** Bonus XP for finishing a Daily on day `streak` of a streak. */
+export function streakXpBonus(streak: number): number {
+  return Math.min(70, Math.max(0, streak) * 10);
+}
+
+/** First finished Daily of a day: extends (or restarts) the streak. Same-day replays change nothing. */
+function advanceDailyStreak(dateKey: string): { streak: DailyStreak; firstToday: boolean } {
+  const prev = loadDailyStreak();
+  if (prev.lastDateKey === dateKey) return { streak: prev, firstToday: false };
+  const current = prev.lastDateKey === previousDateKey(dateKey) ? prev.current + 1 : 1;
+  const streak: DailyStreak = {
+    current,
+    best: Math.max(prev.best, current),
+    lastDateKey: dateKey,
+    totalPlayed: prev.totalPlayed + 1,
+  };
+  writeJson(DAILY_STREAK_STORAGE_KEY, streak);
+  return { streak, firstToday: true };
+}
+
+export interface MissionMatchParams {
   won: boolean;
   playerTypes: readonly ElementType[];
   combosTriggered: number;
   enemiesDrowned: number;
-  wormsEvolved: number;
   isDailyChallenge?: boolean;
   dailyDateKey?: string;
   turnsPlayed?: number;
   totalDamage?: number;
+  kos?: number;
+  superEffectiveHits?: number;
+  signaturesUsed?: number;
+  distinctWeapons?: number;
   biome?: BiomeId;
   topography?: TopographyId;
   seed?: number;
-}): { newlyCompleted: MissionDef[]; dailyScore?: number } {
+  mutatorId?: string;
+}
+
+export interface MissionMatchOutcome {
+  newlyCompleted: MissionDef[];
+  dailyScore?: number;
+  /** Streak after this Daily (only set the first time a Daily is finished that day). */
+  dailyStreak?: number;
+}
+
+export function recordMissionMatchResult(params: MissionMatchParams): MissionMatchOutcome {
   const newlyCompleted = advanceMissions((m) => {
-    let delta = 0;
-    if (m.kind === 'win_with_type' && params.won && m.elementFilter) {
-      if (params.playerTypes.includes(m.elementFilter)) delta = 1;
-    } else if (m.kind === 'trigger_combos') {
-      delta = params.combosTriggered;
-    } else if (m.kind === 'drown_enemy') {
-      delta = params.enemiesDrowned;
-    } else if (m.kind === 'evolve_worm') {
-      delta = params.wormsEvolved;
-    } else if (m.kind === 'deal_damage') {
-      delta = Math.max(0, Math.round(params.totalDamage ?? 0));
-    } else if (m.kind === 'win_daily' && params.won && params.isDailyChallenge) {
-      delta = 1;
+    switch (m.kind) {
+      case 'win_with_type':
+        return params.won && m.elementFilter && params.playerTypes.includes(m.elementFilter) ? 1 : 0;
+      case 'trigger_combos':
+        return params.combosTriggered;
+      case 'drown_enemy':
+        return params.enemiesDrowned;
+      case 'deal_damage':
+        return Math.max(0, Math.round(params.totalDamage ?? 0));
+      case 'win_daily':
+        return params.won && params.isDailyChallenge ? 1 : 0;
+      case 'get_kos':
+        return Math.max(0, params.kos ?? 0);
+      case 'super_effective':
+        return Math.max(0, params.superEffectiveHits ?? 0);
+      case 'use_signature':
+        return Math.max(0, params.signaturesUsed ?? 0);
+      case 'win_matches':
+        return params.won ? 1 : 0;
+      case 'weapon_variety':
+        return (params.distinctWeapons ?? 0) >= 5 ? 1 : 0;
+      case 'daily_played':
+        return params.isDailyChallenge && params.dailyDateKey && loadDailyStreak().lastDateKey !== params.dailyDateKey ? 1 : 0;
+      default:
+        return 0;
     }
-    return delta;
   });
 
   let dailyScore: number | undefined;
+  let dailyStreak: number | undefined;
   if (params.isDailyChallenge && params.dailyDateKey) {
     const turns = Math.max(1, params.turnsPlayed ?? 1);
     const dmg = Math.max(0, params.totalDamage ?? 0);
@@ -328,6 +529,7 @@ export function recordMissionMatchResult(params: {
         bestScore: Math.max(dailyScore, prevRec?.bestScore ?? 0),
         bestTurns,
         completed: Boolean(params.won || prevRec?.completed),
+        mutatorId: params.mutatorId ?? prevRec?.mutatorId,
       };
       // Keep only the most recent records (date keys sort lexicographically).
       const keep = Object.keys(existing).sort().slice(-DAILY_RECORDS_KEPT);
@@ -336,9 +538,11 @@ export function recordMissionMatchResult(params: {
         Object.fromEntries(keep.map((k) => [k, existing[k]])),
       );
     }
+    const adv = advanceDailyStreak(params.dailyDateKey);
+    if (adv.firstToday) dailyStreak = adv.streak.current;
   }
 
-  return { newlyCompleted, dailyScore };
+  return { newlyCompleted, dailyScore, dailyStreak };
 }
 
 /** Adds each active mission's delta to its saved progress; returns the missions it completed. */
@@ -358,10 +562,13 @@ function advanceMissions(deltaFor: (m: MissionDef) => number): MissionDef[] {
   return newlyCompleted;
 }
 
-/** A won story level (replays count too) and the stars it earned this time. */
-export function recordStoryMissionProgress(params: { won: boolean; stars: number }): MissionDef[] {
-  if (!params.won) return [];
+/** A won story level (replays count too), the stars it earned and the damage dealt. */
+export function recordStoryMissionProgress(params: { won: boolean; stars: number; damage?: number }): MissionDef[] {
+  const dmg = Math.max(0, Math.round(params.damage ?? 0));
+  if (!params.won && dmg <= 0) return [];
   return advanceMissions((m) => {
+    if (m.kind === 'deal_damage') return dmg;
+    if (!params.won) return 0;
     if (m.kind === 'story_level') return 1;
     if (m.kind === 'story_stars') return Math.max(0, Math.floor(params.stars));
     return 0;
@@ -372,9 +579,16 @@ export function getTodayDailyRecord(): DailyChallengeRecord | null {
   return readJsonRecord<DailyChallengeRecord>(DAILY_STORAGE_KEY)[getTodayDateKey()] ?? null;
 }
 
+/** Missions ready to claim right now. */
+export function getClaimableMissions(): MissionDef[] {
+  const progress = loadMissionProgress();
+  return buildDailyMissions().filter((m) => progress[m.id]?.completed && !progress[m.id]?.claimed);
+}
+
 export function claimMissionReward(missionId: string): {
   claimed: boolean;
   xpAwarded: number;
+  ticketsAwarded: number;
   leveledUp: boolean;
   profile: TrainerProfile | null;
 } {
@@ -383,14 +597,18 @@ export function claimMissionReward(missionId: string): {
   const progress = loadMissionProgress();
   const entry = progress[missionId];
   if (!def || !entry || !entry.completed || entry.claimed) {
-    return { claimed: false, xpAwarded: 0, leveledUp: false, profile: null };
+    return { claimed: false, xpAwarded: 0, ticketsAwarded: 0, leveledUp: false, profile: null };
   }
   progress[missionId] = { ...entry, claimed: true };
   saveMissionProgress(progress);
-  const res = grantTrainerXp(def.xpReward);
+  const tickets = Math.max(0, def.ticketReward ?? 0);
+  const base = tickets > 0 ? grantBonusTickets(loadTrainerProfile(), tickets) : undefined;
+  if (base) saveTrainerProfile(base);
+  const res = grantTrainerXp(def.xpReward, base);
   return {
     claimed: true,
     xpAwarded: def.xpReward,
+    ticketsAwarded: tickets,
     leveledUp: res.leveledUp,
     profile: res.profile,
   };

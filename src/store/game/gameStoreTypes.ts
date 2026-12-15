@@ -3,7 +3,7 @@ import { BiomeId, TopographyId } from '../../data/biomes';
 import { HeldItemId } from '../../data/heldItems';
 import { MissionDef } from '../../data/missions';
 import { PokemonSkinId } from '../../data/pokemonSkins';
-import { AchievementDef, CosmeticPreferences, MatchProgressionReward, TrainerProfile } from '../../data/progression';
+import { AchievementDef, CosmeticPreferences, MasteryTier, MatchProgressionReward, TrainerProfile } from '../../data/progression';
 import { WeaponId } from '../../data/weapons';
 import type { StoryProgress } from '../../data/story/storyProgress';
 import type { StoryBetId, StoryLevelId, StoryLevelResult } from '../../data/story/storyTypes';
@@ -49,7 +49,10 @@ export interface StorySession {
 export interface StoryResultView {
   result: StoryLevelResult;
   tokensWon: number;
+  /** Trainer XP for the level: the full reward on a win, a small consolation on a loss. */
   xpGained: number;
+  /** Creatures whose mastery climbed a rank with this level (wins and losses both count). */
+  masteryUps: { skinId: PokemonSkinId; tier: MasteryTier }[];
   leveledUp: boolean;
   newRecruits: PokemonSkinId[];
   firstClear: boolean;
@@ -89,6 +92,8 @@ export interface PersistedSettings {
   touchOffsetY: number;
   favoriteWeapons: WeaponId[];
   adaptiveAi: boolean;
+  /** Offline: CPU turns at ×2 and a retreat ends by firing again or standing still. */
+  quickTurnFlow: boolean;
   language: AppLanguage;
   keyBindings: KeyBindings;
 }
@@ -104,6 +109,8 @@ export interface GameStoreState extends PersistedSettings {
   lastProgressionReward: MatchProgressionReward | null;
   recentlyCompletedMissions: MissionDef[];
   trainerProfile: TrainerProfile;
+  /** Bumped when synced saves (missions, daily, nemesis) change under the UI (cloud merge, claims). */
+  localSaveRevision: number;
 
   // Story mode
   storyProgress: StoryProgress;
@@ -153,7 +160,16 @@ export interface GameStoreState extends PersistedSettings {
 
   // Progression actions
   refreshTrainerProfile: () => void;
-  claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; leveledUp: boolean };
+  claimMission: (missionId: string) => { claimed: boolean; xpAwarded: number; ticketsAwarded: number; leveledUp: boolean };
+  /** Spends Capture Tickets on a Poké-Worm of the catalogue (or an achievement one, early). */
+  redeemCaptureTicket: (skinId: PokemonSkinId) => boolean;
+  /** Unlocks the Ranked-exclusive trails of a league (and the ones below). */
+  grantRankedRewards: (tierId: string) => void;
+  /** «Mi Equipo Titular» for Quick Match (null = random team). */
+  setStarterPreset: (presetId: string | null) => void;
+  /** One-off welcome gift for finishing the tutorial (1 Capture Ticket). */
+  grantTutorialGift: () => void;
+  bumpLocalSaveRevision: () => void;
   setUnlockAllOfflineOverride: (enabled: boolean) => void;
   setCosmetics: (patch: Partial<CosmeticPreferences>) => void;
   /** Turn an earned shiny palette on/off for one Poké-Worm. */
@@ -220,6 +236,7 @@ export interface GameStoreState extends PersistedSettings {
   toggleFavoriteWeapon: (weaponId: WeaponId) => void;
   resetSettingsToDefaults: () => void;
   setAdaptiveAi: (enabled: boolean) => void;
+  setQuickTurnFlow: (enabled: boolean) => void;
   setLanguage: (lang: AppLanguage) => void;
   setKeyBinding: (action: KeyAction, code: string) => void;
   resetKeyBindings: () => void;

@@ -24,8 +24,10 @@ import {
   CosmeticPreferences,
   getEffectiveCosmetics,
   isCosmeticUnlocked,
+  RANKED_TRAILS,
   TrainerProfile,
 } from '../data/progression';
+import { isHapticsEnabled, setHapticsEnabled } from './haptics';
 import {
   canBindKey,
   formatKeyCode,
@@ -86,6 +88,9 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   const touchOpacity = useGameStore((s) => s.touchOpacity);
   const touchOffsetY = useGameStore((s) => s.touchOffsetY);
   const adaptiveAi = useGameStore((s) => s.adaptiveAi);
+  const quickTurnFlow = useGameStore((s) => s.quickTurnFlow);
+  // Stored by haptics.ts under its own key (not part of PersistedSettings)
+  const [haptics, setHaptics] = useState(isHapticsEnabled);
   const language = useGameStore((s) => s.language);
   const keyBindings = useGameStore((s) => s.keyBindings);
   const biome = useGameStore((s) => s.activeMatchConfig?.biome);
@@ -108,6 +113,7 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   const setTouchOpacity = useGameStore((s) => s.setTouchOpacity);
   const setTouchOffsetY = useGameStore((s) => s.setTouchOffsetY);
   const setAdaptiveAi = useGameStore((s) => s.setAdaptiveAi);
+  const setQuickTurnFlow = useGameStore((s) => s.setQuickTurnFlow);
   const setLanguage = useGameStore((s) => s.setLanguage);
   const setKeyBinding = useGameStore((s) => s.setKeyBinding);
   const resetKeyBindings = useGameStore((s) => s.resetKeyBindings);
@@ -457,6 +463,30 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
               >
                 {tr('settings.adaptiveAi', language)}: {adaptiveAi ? 'ON' : 'OFF'}
               </button>
+              <button
+                type="button"
+                onClick={() => setQuickTurnFlow(!quickTurnFlow)}
+                aria-pressed={quickTurnFlow}
+                title={tr('settings.quickTurnFlowHint', language)}
+                className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  quickTurnFlow ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                ⏩ {tr('settings.quickTurnFlow', language)}: {quickTurnFlow ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHapticsEnabled(!haptics);
+                  setHaptics(!haptics);
+                }}
+                aria-pressed={haptics}
+                className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  haptics ? 'bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                📳 {language === 'en' ? 'Vibration (phone & gamepad)' : 'Vibración (móvil y mando)'}: {haptics ? 'ON' : 'OFF'}
+              </button>
             </div>
           </div>
         )}
@@ -487,6 +517,7 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
           <div className="space-y-3 bg-slate-800/70 p-4 rounded-2xl border border-slate-700">
             <p className="text-[0.6875rem] text-slate-400">
               Los estilos con candado se desbloquean al subir de nivel de Entrenador (ahora: Nivel {trainerProfile.level}).
+              Las estelas de Ranked solo se ganan al alcanzar su liga.
             </p>
             <CosmeticRow
               label={tr('cosmetics.tombstone', language)}
@@ -509,6 +540,12 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
                 { id: 'ember', label: '🔥 Ascuas' },
                 { id: 'plasma', label: '⚡ Plasma' },
                 { id: 'rainbow', label: '🌈 Arcoíris' },
+                ...RANKED_TRAILS.map((t) => ({
+                  id: t.id,
+                  label: t.label,
+                  lockHint: `Exclusiva de Ranked: llega a liga ${t.tierLabel}`,
+                  lockBadge: `🔒 ${t.tierLabel}`,
+                })),
               ]}
               selected={cosmetics.shotTrailStyle}
               profile={trainerProfile}
@@ -883,7 +920,8 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
 }: {
   label: string;
   slot: K;
-  options: readonly { id: CosmeticPreferences[K]; label: string; icon?: string }[];
+  /** lockHint / lockBadge replace the default "Trainer Level" lock text (e.g. Ranked-only trails). */
+  options: readonly { id: CosmeticPreferences[K]; label: string; icon?: string; lockHint?: string; lockBadge?: string }[];
   selected: CosmeticPreferences[K];
   profile: TrainerProfile;
   onPick: (id: CosmeticPreferences[K]) => void;
@@ -902,7 +940,7 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
               type="button"
               disabled={!unlocked}
               onClick={() => onPick(opt.id)}
-              title={unlocked ? undefined : `Se desbloquea en el Nivel ${levels[String(opt.id)]} de Entrenador`}
+              title={unlocked ? undefined : opt.lockHint ?? `Se desbloquea en el Nivel ${levels[String(opt.id)]} de Entrenador`}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black ${
                 isSel
                   ? 'bg-amber-400 text-slate-950 cursor-pointer'
@@ -920,7 +958,7 @@ function CosmeticRow<K extends keyof CosmeticPreferences>({
                 />
               )}
               {opt.label}
-              {!unlocked && <span className="ml-1 text-amber-300/80">🔒 Nv {levels[String(opt.id)]}</span>}
+              {!unlocked && <span className="ml-1 text-amber-300/80">{opt.lockBadge ?? `🔒 Nv ${levels[String(opt.id)]}`}</span>}
             </button>
           );
         })}

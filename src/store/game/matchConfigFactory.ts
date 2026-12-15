@@ -144,6 +144,7 @@ export function sanitizeMatchConfig(raw: MatchConfig): MatchConfig {
   const cfg = { ...base };
   delete cfg.isDailyChallenge;
   delete cfg.dailyDateKey;
+  delete cfg.dailyMutatorId;
   delete cfg.tutorial;
   delete cfg.practice;
   delete cfg.demoMode;
@@ -233,31 +234,82 @@ export function aiLevelToController(lv: number): ControllerType {
  * Instant 3v3 against the CPU. Both teams come from the player's unlocked Poké-Worms and fit the team
  * budget, the same rules as a custom match (no free legendaries).
  */
+export interface QuickMatchOptions {
+  /** «Mi Equipo Titular»: play with this saved team instead of a random one. */
+  starter?: { name: string; members: { name: string; skinId: PokemonSkinId; heldItem?: string }[] };
+  /** First quick matches of a new player: the friendly Focus Sash / Balloon / Boots kit. */
+  newcomer?: boolean;
+}
+
+/** Held items that suit each role (a random team still gets a sensible tactical layer). */
+const ROLE_ITEMS: Record<PokemonSkinDef['role'], readonly HeldItemId[]> = {
+  tank: ['leftovers', 'assault_vest', 'rocky_helmet'],
+  agile: ['air_balloon', 'choice_scarf', 'focus_sash'],
+  artillery: ['life_orb', 'focus_sash', 'heavy_boots'],
+  brawler: ['rocky_helmet', 'heavy_boots', 'life_orb'],
+  support: ['leftovers', 'focus_sash', 'assault_vest'],
+  hybrid: ['focus_sash', 'life_orb', 'air_balloon'],
+};
+
+/** The beginner kit: easy to read and forgiving (survive one hit, float once, don't fly off). */
+const NEWCOMER_ITEMS: readonly HeldItemId[] = ['focus_sash', 'air_balloon', 'heavy_boots'];
+
+/** One item per member, by role, never repeating an item inside the team while there are options. */
+export function assignRoleItems(team: readonly PokemonSkinDef[], newcomer = false): HeldItemId[] {
+  if (newcomer) return team.map((_, i) => NEWCOMER_ITEMS[i % NEWCOMER_ITEMS.length]);
+  const used = new Set<HeldItemId>();
+  return team.map((s) => {
+    const options = ROLE_ITEMS[s.role] ?? ROLE_ITEMS.hybrid;
+    const fresh = options.filter((id) => !used.has(id));
+    const pick = (fresh.length > 0 ? fresh : options)[Math.floor(Math.random() * (fresh.length > 0 ? fresh.length : options.length))];
+    used.add(pick);
+    return pick;
+  });
+}
+
 export function createQuickMatchConfig(
   adaptiveDelta: number = 0,
   unlocked?: ReadonlySet<PokemonSkinId>,
+  options: QuickMatchOptions = {},
 ): MatchConfig {
   const biome = BIOMES[Math.floor(Math.random() * BIOMES.length)].id;
   const topography = TOPOGRAPHIES[Math.floor(Math.random() * TOPOGRAPHIES.length)].id;
   const available = skinsIn(unlocked);
-  const playerTeam = pickRandomTeam(3, available);
-  const cpuTeam = pickRandomTeam(3, available, new Set(playerTeam.map((s) => s.id)));
+  const starter = options.starter
+    ? options.starter.members
+        .slice(0, 5)
+        .map((m) => ({ ...m, def: POKEMON_SKINS.find((s) => s.id === m.skinId) }))
+        .filter((m) => m.def && (!unlocked || unlocked.has(m.def.id)))
+    : [];
+  const useStarter = starter.length >= 1;
+  const teamSize = useStarter ? starter.length : 3;
+  const playerTeam = useStarter ? starter.map((m) => m.def!) : pickRandomTeam(3, available);
+  const cpuTeam = pickRandomTeam(teamSize, available, new Set(playerTeam.map((s) => s.id)));
   const aiController = aiLevelToController(3 + adaptiveDelta);
+  const playerItems = assignRoleItems(playerTeam, options.newcomer);
+  const cpuItems = assignRoleItems(cpuTeam, options.newcomer);
   return {
     teams: [
       {
         id: 'team_1',
-        name: 'Tus Poké-Worms',
+        name: useStarter ? options.starter!.name : 'Tus Poké-Worms',
         color: TEAM_PALETTE[0],
         controller: 'human',
-        members: playerTeam.map((s) => ({ name: s.name, skinId: s.id })),
+        members: useStarter
+          ? starter.map((m, i) => ({
+              name: m.name || m.def!.name,
+              skinId: m.def!.id,
+              // A saved team keeps its own items; empty slots still get a role item
+              heldItem: HELD_ITEMS.some((h) => h.id === m.heldItem && h.id !== 'none') ? (m.heldItem as HeldItemId) : playerItems[i],
+            }))
+          : playerTeam.map((s, i) => ({ name: s.name, skinId: s.id, heldItem: playerItems[i] })),
       },
       {
         id: 'team_2',
         name: 'Rivales CPU',
         color: TEAM_PALETTE[1],
         controller: aiController,
-        members: cpuTeam.map((s) => ({ name: s.name, skinId: s.id })),
+        members: cpuTeam.map((s, i) => ({ name: s.name, skinId: s.id, heldItem: cpuItems[i] })),
       },
     ],
     biome,
@@ -268,5 +320,6 @@ export function createQuickMatchConfig(
     crateFrequency: 2,
     scheme: 'classic',
     humanFirst: true,
+    aimAssistArc: true,
   };
 }

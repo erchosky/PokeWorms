@@ -32,6 +32,7 @@ import * as socialSys from './account/social';
 import * as rankedSys from './account/ranked';
 import * as progressSys from './account/progress';
 import * as wipeSys from './account/wipe';
+import * as dailySys from './account/daily';
 import type { AdminAccountRow, AdminActivityRow } from '../../src/net/protocol';
 import type { ActiveBanRow, PlayerReportRow } from './account/moderation';
 export type { RankedParticipantInput, RankedMatchOptions } from './account/accountShared';
@@ -469,6 +470,17 @@ export class AccountStore {
 
   saveProgress(userId: string, data: unknown, baseRevision: number): progressSys.SaveProgressResult {
     return progressSys.saveProgress(this, userId, data, baseRevision);
+  }
+
+  submitDailyScore(
+    userId: string,
+    entry: { dateKey: string; score: number; won: boolean; turns: number; mutatorId?: string },
+  ): { ok: boolean; best: number } {
+    return dailySys.submitDailyScore(this, userId, entry);
+  }
+
+  getDailyLeaderboard(dateKey: string, limit?: number, userId?: string): dailySys.DailyLeaderboard {
+    return dailySys.getDailyLeaderboard(this, dateKey, limit, userId);
   }
 
   getSeasonResults(userId: string): progressSys.SeasonResult[] {

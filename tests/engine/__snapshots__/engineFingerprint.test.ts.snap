@@ -4,14 +4,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: cerul
 {
   "carves": "ab93956c",
   "corruption": "null",
-  "eventCount": "236",
-  "events": "576ad407",
+  "eventCount": "239",
+  "events": "ac56d305",
   "final": "TURN_INTRO|turn=13|alive=4",
-  "hud": "8b3af7c5",
-  "mirror": "c054cb51",
-  "net": "c464f8f2",
-  "restored": "e19aae7@3000",
-  "state": "517ebea5",
+  "hud": "f1505b33",
+  "mirror": "2cf4c057",
+  "net": "30e81aae",
+  "restored": "9403ca9f@3000",
+  "state": "b4e72b4f",
 }
 `;
 
@@ -19,14 +19,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: kanto
 {
   "carves": "30ad7d47",
   "corruption": "null",
-  "eventCount": "301",
-  "events": "fb6bfafa",
+  "eventCount": "305",
+  "events": "b1e3934c",
   "final": "TURN_INTRO|turn=15|alive=3",
-  "hud": "4f146532",
-  "mirror": "e905cdfe",
-  "net": "8e53b165",
-  "restored": "17f53783@3500",
-  "state": "70dd2baf",
+  "hud": "378e3ea5",
+  "mirror": "1536f395",
+  "net": "28b98410",
+  "restored": "955b53cd@3500",
+  "state": "382b4257",
 }
 `;
 
@@ -34,29 +34,29 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: laven
 {
   "carves": "b48d6253",
   "corruption": "null",
-  "eventCount": "172",
-  "events": "cf8bd0b1",
+  "eventCount": "175",
+  "events": "172295da",
   "final": "MATCH_OVER|turn=7|alive=2",
-  "hud": "dcac36cc",
-  "mirror": "5291f75f",
-  "net": "d8c0efe",
-  "restored": "bdb0f5e9@3000",
-  "state": "df511574",
+  "hud": "45a74dde",
+  "mirror": "e70fd149",
+  "net": "b944b149",
+  "restored": "d440e4f8@3000",
+  "state": "56237a3a",
 }
 `;
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: seafoam floating super rain sudden death 1`] = `
 {
-  "carves": "ef872340",
+  "carves": "1b6946a2",
   "corruption": "null",
-  "eventCount": "291",
-  "events": "280dfb04",
-  "final": "ACTION_ACTIVE|turn=13|alive=3",
-  "hud": "cf05c7cb",
-  "mirror": "7aaaecb2",
-  "net": "787b2c0b",
-  "restored": "e8440b0d@3500",
-  "state": "4a19113",
+  "eventCount": "185",
+  "events": "7c855264",
+  "final": "MATCH_OVER|turn=5|alive=2",
+  "hud": "34a9cd72",
+  "mirror": "2045c4dc",
+  "net": "2c2f0b1c",
+  "restored": "4ec2634e@3500",
+  "state": "ecfede29",
 }
 `;
 
@@ -64,28 +64,28 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: virid
 {
   "carves": "69ad7bb2",
   "corruption": "null",
-  "eventCount": "203",
-  "events": "fd7850cf",
+  "eventCount": "209",
+  "events": "6cfe0569",
   "final": "MATCH_OVER|turn=6|alive=1",
-  "hud": "c53a1e33",
-  "mirror": "131d3f5e",
-  "net": "65569b7d",
-  "restored": "8bce537@3000",
-  "state": "201a138e",
+  "hud": "2293d5a7",
+  "mirror": "4cbbdf73",
+  "net": "4b7568b9",
+  "restored": "6d49ff2b@3000",
+  "state": "d1c45b07",
 }
 `;
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: volcano cavern chaos 4 teams 1`] = `
 {
-  "carves": "cb384e33",
+  "carves": "80e9cbea",
   "corruption": "null",
-  "eventCount": "98",
-  "events": "5234c8fc",
+  "eventCount": "110",
+  "events": "9d6e7032",
   "final": "MATCH_OVER|turn=2|alive=1",
-  "hud": "9bce99e7",
-  "mirror": "fbd7a9f1",
-  "net": "58d43649",
-  "restored": "c46f0e9d@3500",
-  "state": "b7cbee4c",
+  "hud": "6adf7e06",
+  "mirror": "2a3251f1",
+  "net": "a8adafd3",
+  "restored": "3f16748b@3500",
+  "state": "eb9b533b",
 }
 `;

@@ -325,7 +325,6 @@ class MatchmakerService {
       waitSeconds,
       estimatedWaitSeconds,
       eloRange: Number.isFinite(spread) ? spread : 9999,
-      canLaunchWithBots: true,
     };
   }
 

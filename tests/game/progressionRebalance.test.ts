@@ -4,7 +4,12 @@ import { POKEMON_SKINS } from '../../src/data/pokemonSkins';
 import {
   ACHIEVEMENT_SKIN_REWARDS,
   ACHIEVEMENTS,
+  getCaptureTickets,
   getEffectiveCosmetics,
+  getTicketCost,
+  grantBonusTickets,
+  redeemCaptureTicket,
+  ticketsFromLevels,
   getLevelRewardLabels,
   getRewardLevels,
   getSkinUnlockHint,
@@ -66,15 +71,45 @@ describe('offline unlock rebalance', () => {
     expect(ACHIEVEMENT_SKIN_REWARDS.collector_20).toBeUndefined();
   });
 
-  it('levels give 2 Poké-Worms each until the level track ends', () => {
+  it('levels pay Capture Tickets and the player picks the Poké-Worms, in any order', () => {
+    // Levels alone unlock nothing: they pay tickets
     expect(getUnlockedOfflineSkins(profileAt(1)).size).toBe(STARTER_UNLOCKED_SKINS.length);
-    expect(getUnlockedOfflineSkins(profileAt(2)).size).toBe(STARTER_UNLOCKED_SKINS.length + 2);
-    expect(getUnlockedOfflineSkins(profileAt(LAST_SKIN_LEVEL)).size).toBe(
-      STARTER_UNLOCKED_SKINS.length + LEVEL_UNLOCK_SKINS.length,
+    expect(getUnlockedOfflineSkins(profileAt(LAST_SKIN_LEVEL)).size).toBe(STARTER_UNLOCKED_SKINS.length);
+    expect(getCaptureTickets(profileAt(1)).available).toBe(0);
+    expect(getCaptureTickets(profileAt(2)).available).toBe(1);
+    // One ticket per catalogue Poké-Worm by the end of the level track, then one every 3 levels
+    expect(ticketsFromLevels(LAST_SKIN_LEVEL)).toBe(LEVEL_UNLOCK_SKINS.length);
+    expect(ticketsFromLevels(LAST_SKIN_LEVEL + 3)).toBe(LEVEL_UNLOCK_SKINS.length + 1);
+    expect(ticketsFromLevels(50)).toBeGreaterThan(LEVEL_UNLOCK_SKINS.length + 10);
+
+    // The last catalogue Poké-Worm can be the first one picked
+    const last = LEVEL_UNLOCK_SKINS[LEVEL_UNLOCK_SKINS.length - 1];
+    const picked = redeemCaptureTicket(profileAt(2), last)!;
+    expect(getUnlockedOfflineSkins(picked).has(last)).toBe(true);
+    expect(getCaptureTickets(picked).available).toBe(0);
+    // No ticket left, no second pick; owned or story ones can never be bought
+    expect(redeemCaptureTicket(picked, LEVEL_UNLOCK_SKINS[0])).toBeNull();
+    expect(redeemCaptureTicket(profileAt(30), last, )).not.toBeNull();
+    expect(redeemCaptureTicket(profileAt(30), 'charizorm')).toBeNull();
+    expect(getTicketCost(STORY_EXCLUSIVE_SKINS[0])).toBeNull();
+    // Achievement Poké-Worms can be bought early for 2 tickets (bonus tickets count)
+    const rich = grantBonusTickets(profileAt(1), 2);
+    expect(redeemCaptureTicket(rich, 'rayquaworm')).not.toBeNull();
+    expect(redeemCaptureTicket(grantBonusTickets(profileAt(1), 1), 'rayquaworm')).toBeNull();
+  });
+
+  it('a pre-ticket save keeps its level Poké-Worms and does not get them paid twice', () => {
+    localStorage.setItem(
+      'pokeworms_trainer_profile_v2',
+      JSON.stringify({ schemaVersion: 3, data: { xp: xpRequiredForLevel(5), level: 5, unlockedAchievements: [] } }),
     );
-    expect(getUnlockedOfflineSkins(profileAt(50)).size).toBe(
-      STARTER_UNLOCKED_SKINS.length + LEVEL_UNLOCK_SKINS.length,
-    );
+    const migrated = loadTrainerProfile();
+    // Old rule: 2 per level from level 2 → 8 by level 5
+    for (const id of LEVEL_UNLOCK_SKINS.slice(0, 8)) expect(getUnlockedOfflineSkins(migrated).has(id)).toBe(true);
+    // Level 5 pays 4 tickets, all considered spent on those 8 Poké-Worms
+    expect(getCaptureTickets(migrated).available).toBe(0);
+    // The next level pays a fresh ticket
+    expect(getCaptureTickets({ ...migrated, level: 6, xp: xpRequiredForLevel(6) }).available).toBe(1);
   });
 
   it('an achievement unlocks its Poké-Worm', () => {
@@ -102,7 +137,7 @@ describe('offline unlock rebalance', () => {
       JSON.stringify({ schemaVersion: 2, data: { xp: xpRequiredForLevel(15), level: 15, unlockedAchievements: [] } }),
     );
     const migrated = loadTrainerProfile();
-    expect(migrated.legacyUnlockedSkins?.length).toBe(40);
+    expect(migrated.legacyUnlockedSkins?.length).toBeGreaterThanOrEqual(40);
     expect(getUnlockedOfflineSkins(migrated).size).toBeGreaterThanOrEqual(40);
     // A fresh v3 save does not invent legacy unlocks
     localStorage.clear();

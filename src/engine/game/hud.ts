@@ -224,6 +224,15 @@ export function getHudSnapshot(engine: GameEngine): HudSnapshot {
     activeWormEvolved: Boolean(activeWorm?.evolved),
     activeWormHeldItem: activeWorm?.heldItem ?? 'none',
     activeWormHeldItemUsed: Boolean(activeWorm?.heldItemUsed),
+    activeWormSignature: !activeWorm
+      ? undefined
+      : activeWorm.signatureArmed
+        ? 'armed'
+        : activeWorm.signatureGuard
+          ? 'guard'
+          : activeWorm.signatureUsed
+            ? 'used'
+            : 'ready',
     activeWormGrudgeTargetName: grudgeWorm && grudgeWorm.alive ? grudgeWorm.name : null,
     activeWormPassiveName: activeSkin.passiveName,
     activeWormPassiveDesc: activeSkin.passiveDescription,
@@ -295,7 +304,10 @@ export function emitHudSnapshot(engine: GameEngine, force: boolean = false): voi
         (activeWorm?.botControlled ? 4 : 0) |
         (engine.killCamTimer > 0 ? 8 : 0) |
         (engine.turnMachine.suddenDeathActive ? 16 : 0) |
-        (engine.matchSummary ? 32 : 0)),
+        (engine.matchSummary ? 32 : 0) |
+        (activeWorm?.signatureUsed ? 64 : 0) |
+        (activeWorm?.signatureArmed ? 128 : 0) |
+        (activeWorm?.signatureGuard ? 256 : 0)),
     16777619,
   );
   const wid = activeWorm?.id ?? '';

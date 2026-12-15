@@ -121,6 +121,14 @@ export class TurnMachine {
     }
   }
 
+  /** Ends the retreat now (the player fired again or stood still): the turn moves on to settling. */
+  endRetreatEarly(): void {
+    if (this.phase === 'RETREAT') {
+      this.turnTimer = 0;
+      this.transitionTo('SETTLING', SETTLING_FAILSAFE_TIMEOUT);
+    }
+  }
+
   notifyActiveWormLost(): void {
     if (
       this.phase === 'PLAYER_CONTROL' ||

@@ -3,7 +3,10 @@ import { claimMissionReward } from '../../data/missions';
 import {
   DEFAULT_COSMETICS,
   evaluateProfileAchievements,
+  grantBonusTickets,
+  grantRankedRewards,
   loadTrainerProfile,
+  redeemCaptureTicket,
   SavedTeamPreset,
   saveTrainerProfile,
   TrainerProfile,
@@ -17,7 +20,7 @@ import { GameStoreState, StoreSet, StoreGet } from './gameStoreTypes';
 export function createProfileActions(
   set: StoreSet,
   get: StoreGet,
-): Pick<GameStoreState, 'refreshTrainerProfile' | 'claimMission' | 'setUnlockAllOfflineOverride' | 'setCosmetics' | 'setShinyEnabled' | 'saveTeamPreset' | 'loadTeamPreset' | 'deleteTeamPreset' | 'pushLiveToast' | 'dismissLiveToast' | 'triggerLiveAchievement'> {
+): Pick<GameStoreState, 'refreshTrainerProfile' | 'claimMission' | 'redeemCaptureTicket' | 'grantRankedRewards' | 'setStarterPreset' | 'grantTutorialGift' | 'bumpLocalSaveRevision' | 'setUnlockAllOfflineOverride' | 'setCosmetics' | 'setShinyEnabled' | 'saveTeamPreset' | 'loadTeamPreset' | 'deleteTeamPreset' | 'pushLiveToast' | 'dismissLiveToast' | 'triggerLiveAchievement'> {
   return {
     refreshTrainerProfile: () => set({ trainerProfile: loadTrainerProfile() }),
 
@@ -32,9 +35,54 @@ export function createProfileActions(
           get().pushLiveToast(`🏆 ${def.title}`, `${def.description} (+${def.xpReward} XP)`, '#FACC15');
         }
         announceSkins(get, evald.newlyUnlockedSkins);
+        if (res.ticketsAwarded > 0) {
+          get().pushLiveToast('🎟️ ¡Ticket de Captura!', 'Canjéalo por el Poké-Worm que quieras en Logros → Recompensas', '#FBBF24');
+        }
       }
-      return { claimed: res.claimed, xpAwarded: res.xpAwarded, leveledUp: res.leveledUp };
+      set((st) => ({ localSaveRevision: st.localSaveRevision + 1 }));
+      return { claimed: res.claimed, xpAwarded: res.xpAwarded, ticketsAwarded: res.ticketsAwarded, leveledUp: res.leveledUp };
     },
+
+    redeemCaptureTicket: (skinId) => {
+      const next = redeemCaptureTicket(get().trainerProfile, skinId);
+      if (!next) return false;
+      saveTrainerProfile(next);
+      const evald = evaluateProfileAchievements(next);
+      set({ trainerProfile: evald.profile });
+      soundEngine.playCreatureUnlock();
+      get().pushLiveToast('🎟️ ¡Capturado!', `${getSkinById(skinId).name} se une a tu equipo`, '#38BDF8');
+      return true;
+    },
+
+    grantRankedRewards: (tierId) => {
+      const cur = get().trainerProfile;
+      const next = grantRankedRewards(cur, tierId);
+      if (next === cur) return;
+      saveTrainerProfile(next);
+      set({ trainerProfile: next });
+      get().pushLiveToast('🏆 Recompensa Ranked', 'Nueva estela exclusiva en Ajustes → Cosméticos', '#38BDF8');
+    },
+
+    setStarterPreset: (presetId) => {
+      const cur = get().trainerProfile;
+      const next: TrainerProfile = { ...cur, starterPresetId: presetId ?? undefined };
+      saveTrainerProfile(next);
+      set({ trainerProfile: next });
+    },
+
+    grantTutorialGift: () => {
+      const cur = get().trainerProfile;
+      if ((cur.oneOffRewards ?? []).includes('tutorial_gift')) return;
+      const next = grantBonusTickets({ ...cur, oneOffRewards: [...(cur.oneOffRewards ?? []), 'tutorial_gift'] }, 1);
+      saveTrainerProfile(next);
+      set({ trainerProfile: next });
+      window.setTimeout(
+        () => get().pushLiveToast('🎁 Regalo de bienvenida', '1 Ticket de Captura: elige tu primer Poké-Worm nuevo', '#FBBF24'),
+        3800,
+      );
+    },
+
+    bumpLocalSaveRevision: () => set((st) => ({ localSaveRevision: st.localSaveRevision + 1 })),
 
     setUnlockAllOfflineOverride: (enabled) => {
       const next = { ...get().trainerProfile, unlockAllOfflineOverride: enabled };
@@ -108,7 +156,11 @@ export function createProfileActions(
     deleteTeamPreset: (presetId) => {
       const cur = get().trainerProfile;
       const presets = (cur.savedTeamPresets ?? []).filter((p) => p.id !== presetId);
-      const next: TrainerProfile = { ...cur, savedTeamPresets: presets };
+      const next: TrainerProfile = {
+        ...cur,
+        savedTeamPresets: presets,
+        starterPresetId: cur.starterPresetId === presetId ? undefined : cur.starterPresetId,
+      };
       saveTrainerProfile(next);
       set({ trainerProfile: next });
     },
