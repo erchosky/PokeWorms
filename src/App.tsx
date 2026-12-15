@@ -12,31 +12,19 @@ import { MainMenu } from './ui/MainMenu';
 import { RotateDeviceOverlay } from './ui/RotateDeviceOverlay';
 import { ToastContainer } from './ui/ToastContainer';
 import { GamemasterOverlay } from './ui/GamemasterOverlay';
-import { PauseModal } from './ui/match/lazyMatchPanels';
-import { lazyWithPreload } from './ui/lazyWithPreload';
+import {
+  AchievementsModal,
+  MatchSetup,
+  OnlineHub,
+  PauseModal,
+  StoryScreen,
+  TypeChartModal,
+  VictoryScreen,
+  preloadMenuDestinations,
+} from './ui/lazyMenuScreens';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { installUiClickFeedback } from './ui/uiClickFeedback';
 import { MatchView } from './ui/match/MatchView';
-
-const AchievementsModal = lazyWithPreload(() =>
-  import('./ui/AchievementsModal').then((m) => ({ default: m.AchievementsModal })),
-);
-
-const MatchSetup = lazyWithPreload(() =>
-  import('./ui/MatchSetup').then((m) => ({ default: m.MatchSetup })),
-);
-const OnlineHub = lazyWithPreload(() =>
-  import('./ui/OnlineHub').then((m) => ({ default: m.OnlineHub })),
-);
-const VictoryScreen = lazyWithPreload(() =>
-  import('./ui/VictoryScreen').then((m) => ({ default: m.VictoryScreen })),
-);
-const StoryScreen = lazyWithPreload(() =>
-  import('./ui/story/StoryScreen').then((m) => ({ default: m.StoryScreen })),
-);
-const TypeChartModal = lazyWithPreload(() =>
-  import('./ui/TypeChartModal').then((m) => ({ default: m.TypeChartModal })),
-);
 
 export default function App() {
   const [resultsCaption, setResultsCaption] = useState<HTMLDivElement | null>(null);
@@ -116,24 +104,17 @@ export default function App() {
     }
   }, [pendingInviteLink]);
 
-  // Warm common menu destinations. Leave networking and match-only panels on demand.
+  // Warm all menu destinations once the first paint settles so the first tap renders synchronously
   useEffect(() => {
-    const preload = () => {
-      // Menu buttons open these: warm them all so the first tap renders without suspending
-      void TypeChartModal.preload();
-      void AchievementsModal.preload();
-      void MatchSetup.preload();
-      void StoryScreen.preload();
-    };
     const w = window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(preload, { timeout: 3000 });
+      const id = w.requestIdleCallback(preloadMenuDestinations, { timeout: 1200 });
       return () => w.cancelIdleCallback?.(id);
     }
-    const tid = window.setTimeout(preload, 1800);
+    const tid = window.setTimeout(preloadMenuDestinations, 400);
     return () => window.clearTimeout(tid);
   }, []);
 

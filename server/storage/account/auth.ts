@@ -75,18 +75,25 @@ export async function recoverWithCode(
   if (pwErr) throw new Error(pwErr);
 
   const newSalt = crypto.randomBytes(16).toString('hex');
-  const newHash = await scryptAsync(newPassword, newSalt);
-  store.stmt('UPDATE accounts SET password_hash = ?, password_salt = ?, last_seen_at = ? WHERE id = ?').run(
-    newHash,
-    newSalt,
-    Date.now(),
-    account.id,
-  );
+  const recoveryCode = generateRecoveryCode();
+  const recoverySalt = crypto.randomBytes(16).toString('hex');
+  // Run both scrypt derivations in parallel on the libuv threadpool (cuts recovery latency in half!)
+  const [newHash, recoveryHash] = await Promise.all([
+    scryptAsync(newPassword, newSalt),
+    scryptAsync(normalizeRecoveryCode(recoveryCode), recoverySalt),
+  ]);
+  const now = Date.now();
+  store.stmt(
+    'UPDATE accounts SET password_hash = ?, password_salt = ?, recovery_hash = ?, recovery_salt = ?, last_seen_at = ? WHERE id = ?',
+  ).run(newHash, newSalt, recoveryHash, recoverySalt, now, account.id);
   logoutAllSessions(store, account.id);
-  const recoveryCode = await issueRecoveryCode(store, account.id);
   const token = createSession(store, account.id);
   securityLogger.log('PASSWORD_RECOVERED', 'info', {}, { userId: account.id, ip });
-  return { token, account: store.toPublicProfile(store.getAccountRowById(account.id)!), recoveryCode };
+  return {
+    token,
+    account: store.toPublicProfile({ ...account, last_seen_at: now }),
+    recoveryCode,
+  };
 }
 
 export function generateFriendCode(store: AccountStore): string {
@@ -122,6 +129,8 @@ export function createSession(store: AccountStore, userId: string): string {
        )`,
     ).run(userId, MAX_SESSIONS_PER_ACCOUNT - 1);
 
+    // Evict oldest sessions from in-memory cache as well when enforcing max sessions
+    store.invalidateUserSessions(userId);
     store.stmt(
       'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
     ).run(tokenHash, userId, now, expiresAt);
@@ -183,7 +192,13 @@ export async function register(
 
   const id = `acc_${crypto.randomBytes(8).toString('hex')}`;
   const salt = crypto.randomBytes(16).toString('hex');
-  const passwordHash = await scryptAsync(password, salt);
+  const recoveryCode = generateRecoveryCode();
+  const recoverySalt = crypto.randomBytes(16).toString('hex');
+  // Run both scrypt hashes concurrently (cuts registration latency ~2x!)
+  const [passwordHash, recoveryHash] = await Promise.all([
+    scryptAsync(password, salt),
+    scryptAsync(normalizeRecoveryCode(recoveryCode), recoverySalt),
+  ]);
   const cleanSkin = sanitizeSkin(skinId);
   const now = Date.now();
 
@@ -191,10 +206,11 @@ export async function register(
     store.stmt(
       `INSERT INTO accounts (
           id, username, display_name, friend_code, skin_id, password_hash, password_salt,
+          recovery_hash, recovery_salt,
           elo_1v1, wins_1v1, losses_1v1, draws_1v1,
           elo_4v4, wins_4v4, losses_4v4, draws_4v4,
           total_damage, total_kos, matches_played, created_at, last_seen_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1000, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1000, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, ?, ?)`,
     ).run(
       id,
       username,
@@ -203,6 +219,8 @@ export async function register(
       cleanSkin,
       passwordHash,
       salt,
+      recoveryHash,
+      recoverySalt,
       now,
       now,
     );
@@ -211,12 +229,28 @@ export async function register(
   }
 
   const token = createSession(store, id);
-  const recoveryCode = await issueRecoveryCode(store, id);
   store.leaderboardVersion++;
-  const row = store.getAccountRowById(id)!;
+  const profile: AccountPublicProfile = {
+    id,
+    username,
+    displayName,
+    friendCode,
+    skinId: cleanSkin,
+    stats1v1: { elo: 1000, wins: 0, losses: 0, draws: 0 },
+    stats4v4: { elo: 1000, wins: 0, losses: 0, draws: 0 },
+    totalDamage: 0,
+    totalKos: 0,
+    matchesPlayed: 0,
+    createdAt: now,
+  };
+  store.setCachedSession(sha256Hex(token), {
+    profile,
+    expiresAt: now + SESSION_TTL_MS,
+    lastSeenAt: now,
+  });
   return {
     token,
-    account: store.toPublicProfile(row),
+    account: profile,
     recoveryCode,
   };
 }
@@ -267,9 +301,15 @@ export async function login(
   store.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, account.id);
 
   const token = createSession(store, account.id);
+  const profile = store.toPublicProfile({ ...account, last_seen_at: now });
+  store.setCachedSession(sha256Hex(token), {
+    profile,
+    expiresAt: now + SESSION_TTL_MS,
+    lastSeenAt: now,
+  });
   return {
     token,
-    account: store.toPublicProfile({ ...account, last_seen_at: now }),
+    account: profile,
   };
 }
 
@@ -311,19 +351,26 @@ export async function changePassword(
   const freshToken = createSession(store, userId);
   securityLogger.log('PASSWORD_CHANGED', 'info', {}, { userId });
 
-  const updated = store.getAccountRowById(userId)!;
+  const profile = store.toPublicProfile({ ...account, last_seen_at: now });
+  store.setCachedSession(sha256Hex(freshToken), {
+    profile,
+    expiresAt: now + SESSION_TTL_MS,
+    lastSeenAt: now,
+  });
   return {
     token: freshToken,
-    account: store.toPublicProfile(updated),
+    account: profile,
   };
 }
 
 export function logout(store: AccountStore, rawToken: string): void {
   const tokenHash = sha256Hex(rawToken);
+  store.sessionCache.delete(tokenHash);
   store.stmt('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
 }
 
 export function logoutAllSessions(store: AccountStore, userId: string): void {
+  store.invalidateUserSessions(userId);
   store.stmt('DELETE FROM sessions WHERE user_id = ?').run(userId);
   roomRegistry.kickPlayerEverywhere(userId, 'Se han cerrado todas tus sesiones.');
 }
@@ -351,7 +398,11 @@ export async function deleteAccount(
     store.stmt('DELETE FROM pair_daily_matches WHERE user_a = ? OR user_b = ?').run(userId, userId);
     store.stmt('DELETE FROM accounts WHERE id = ?').run(userId);
   });
+  store.invalidateUserSessions(userId);
+  store.recentMatchesCache.delete(userId);
+  store.friendsStaticCache.clear();
   store.leaderboardVersion++;
+  store.dailyLeaderboardVersion++;
   roomRegistry.kickPlayerEverywhere(userId, 'Tu cuenta ha sido eliminada.');
 }
 
@@ -377,21 +428,38 @@ export function authenticateToken(
   if (!rawToken || typeof rawToken !== 'string') return null;
   const tokenHash = sha256Hex(rawToken);
   const now = Date.now();
-  // Hot path (every authenticated request, hub poll and room join): session, account and
-  // active-ban check resolved in ONE indexed query instead of three round trips.
+
+  // Fast path: O(1) in-memory session cache + O(1) active account ban check (0 SQLite queries!)
+  const cached = store.sessionCache.get(tokenHash);
+  if (cached) {
+    if (now > cached.expiresAt) {
+      store.sessionCache.delete(tokenHash);
+      store.stmt('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+    if (moderationSys.getActiveBan(store, cached.profile.id, null)) {
+      store.sessionCache.delete(tokenHash);
+      return null;
+    }
+    if (now - cached.lastSeenAt > 5 * 60_000) {
+      cached.lastSeenAt = now;
+      store.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, cached.profile.id);
+    }
+    return cached.profile;
+  }
+
+  // Cold path: select ONLY public columns (never deserialize password/recovery hashes)
   const row = store.stmt(
     `SELECT s.expires_at AS session_expires_at,
-            EXISTS (
-              SELECT 1 FROM bans b
-               WHERE b.target_type = 'account' AND b.target_value = s.user_id
-                 AND (b.expires_at IS NULL OR b.expires_at > ?)
-            ) AS banned,
-            a.*
+            a.id, a.username, a.display_name, a.friend_code, a.skin_id,
+            a.elo_1v1, a.wins_1v1, a.losses_1v1, a.draws_1v1,
+            a.elo_4v4, a.wins_4v4, a.losses_4v4, a.draws_4v4,
+            a.total_damage, a.total_kos, a.matches_played, a.created_at, a.last_seen_at
        FROM sessions s
        LEFT JOIN accounts a ON a.id = s.user_id
       WHERE s.token_hash = ?`,
-  ).get(now, tokenHash) as
-    | (Partial<AccountRow> & { session_expires_at: number; banned: number })
+  ).get(tokenHash) as
+    | (Omit<AccountRow, 'password_hash' | 'password_salt'> & { session_expires_at: number })
     | undefined;
   if (!row) return null;
 
@@ -399,15 +467,22 @@ export function authenticateToken(
     store.stmt('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
     return null;
   }
-  if (row.banned) return null;
   if (!row.id) return null;
-  const acc = row as AccountRow;
+  if (moderationSys.getActiveBan(store, row.id, null)) return null;
 
+  let lastSeenAt = row.last_seen_at;
   // Throttle SQLite write: only refresh last_seen_at every 5 minutes (avoids DB write on every 10s hub poll)
-  if (now - acc.last_seen_at > 5 * 60_000) {
-    store.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, acc.id);
+  if (now - lastSeenAt > 5 * 60_000) {
+    lastSeenAt = now;
+    store.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, row.id);
   }
-  return store.toPublicProfile(acc);
+  const profile = store.toPublicProfile(row);
+  store.setCachedSession(tokenHash, {
+    profile,
+    expiresAt: row.session_expires_at,
+    lastSeenAt,
+  });
+  return profile;
 }
 
 export function authenticateAnyToken(

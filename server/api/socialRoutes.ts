@@ -13,6 +13,7 @@ import {
   extractBearerToken,
   resolveAnyAuthenticatedPlayerId,
   sendCompressedJson,
+  sendCachedCompressedJson,
   getCachedLeaderboard,
   publicErrorMessage,
 } from './apiHelpers';
@@ -39,7 +40,7 @@ export function mountSocialRoutes(app: Application): void {
       (uid) => presenceRegistry.getStatus(uid),
       invites,
     );
-    res.json(overview);
+    sendCompressedJson(req, res, overview, false, true);
   });
 
   app.post('/api/friends/request', (req, res) => {
@@ -241,7 +242,15 @@ export function mountSocialRoutes(app: Application): void {
     const mode: OnlineGameMode = req.query.mode === '4v4' ? '4v4' : '1v1';
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
     const viewer = accountStore.authenticateToken(extractBearerToken(req));
-    const entries = getCachedLeaderboard(mode, limit, viewer?.id);
-    sendCompressedJson(req, res, { mode, entries }, !viewer, Boolean(viewer));
+    if (!viewer) {
+      const etagHint = `lb-${mode}-${limit}-${accountStore.leaderboardVersion}`;
+      sendCachedCompressedJson(req, res, `lb:${mode}:${limit}`, etagHint, () => ({
+        mode,
+        entries: getCachedLeaderboard(mode, limit),
+      }));
+      return;
+    }
+    const entries = getCachedLeaderboard(mode, limit, viewer.id);
+    sendCompressedJson(req, res, { mode, entries }, false, true);
   });
 }

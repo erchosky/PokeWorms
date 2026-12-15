@@ -16,6 +16,8 @@ import { createInitialAmmo } from '../../src/data/weapons';
 import { useGameStore } from '../../src/store/useGameStore';
 import { MatchIntroOverlay } from '../../src/ui/MatchIntroOverlay';
 import { attachMatchInputHandlers, matchInputPatch } from '../../src/ui/match/matchInputHandlers';
+import { preloadMenuDestinations, preloadStoryDestination } from '../../src/ui/lazyMenuScreens';
+import { loadStoryLevels, storyLevelsLoaded } from '../../src/data/story/storyCampaign';
 
 // React 19 testing flag for act()
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -383,5 +385,22 @@ describe('UI Components (jsdom)', () => {
     });
     expect(el.textContent).toContain('Modo Foto');
     expect(el.textContent).toContain('Capturar PNG');
+  });
+
+  it('preloads menu destinations and transitions synchronously into Story once levels are loaded', async () => {
+    preloadMenuDestinations();
+    preloadStoryDestination();
+    await loadStoryLevels();
+    expect(storyLevelsLoaded()).toBe(true);
+
+    const prevScreen = useGameStore.getState().screen;
+    try {
+      useGameStore.setState({ screen: 'menu' });
+      // Synchronous transition: screen updates immediately without waiting a microtask
+      useGameStore.getState().openStory();
+      expect(useGameStore.getState().screen).toBe('story');
+    } finally {
+      useGameStore.setState({ screen: prevScreen });
+    }
   });
 });

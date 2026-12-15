@@ -26,7 +26,10 @@ dialog.modal-box, .arsenal.comic-border {
   box-shadow: inset 0 0 0 1px #759cd58c, inset 0 3px 0 #ffffff17, 0 4px var(--ink), 0 9px 22px #04072052;
 }
 dialog.modal-box {
-  contain: layout style;
+  contain: layout style paint;
+}
+dialog.modal-box .modal-body {
+  contain: layout style paint;
 }
 dialog.modal-box::backdrop {
   background: radial-gradient(ellipse, #07143661, #020822d9);
@@ -340,7 +343,41 @@ dialog.modal-box .modal-header {
 .draft-room:has(#setup-issues) { scroll-padding-block-start: 11rem; }
 
 .dex-list { min-height: min(60dvh, 32rem); align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
-.dex-entry { container-type: inline-size; }
+.dex-entry {
+  container-type: inline-size;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 15rem;
+}
+.draft-skin {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 7.5rem;
+}
+.ach-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4.75rem;
+}
+.skin-pick-tile {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4.25rem;
+}
+@supports not (content-visibility: auto) {
+  .dex-entry, .draft-skin, .ach-row, .skin-pick-tile {
+    contain: layout style paint;
+  }
+}
+/* Instant tab switching: keeps visited heavy tab panels warm while skipping layout/paint */
+.tab-panel-hidden {
+  display: none;
+}
+@supports (content-visibility: hidden) {
+  .tab-panel-hidden {
+    display: block;
+    content-visibility: hidden;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+}
 dialog.modal-box .arcade-tabs label:focus-within { outline: 3px solid #80f6ff; }
 dialog.modal-box .arcade-tabs label input:focus-visible { outline: none; }
 .dex-portrait {

@@ -30,11 +30,17 @@ export function getAllowedOrigins(): Set<string> {
   );
 }
 
+const reqIpCache = new WeakMap<Request, string>();
+
 export function getClientIp(req: Request): string {
-  return connectionGuard.resolveTrustedIp(
+  const cached = reqIpCache.get(req);
+  if (cached !== undefined) return cached;
+  const ip = connectionGuard.resolveTrustedIp(
     req.headers['x-forwarded-for'],
     req.socket?.remoteAddress ?? req.ip,
   );
+  reqIpCache.set(req, ip);
+  return ip;
 }
 
 export function isAuthorizedAdmin(req: Request, rateLimitKey?: string): boolean {
@@ -151,10 +157,116 @@ export function sendCompressedJson(
   res.type('application/json').send(body);
 }
 
-// Short 5-second server-side cache for public leaderboard (works for BOTH anonymous & logged-in viewers!)
+interface SerializedResponseEntry {
+  etag: string;
+  body: string;
+  gzip?: Buffer;
+}
+
+const MAX_RESPONSE_CACHE = 64;
+const responseCache = new Map<string, SerializedResponseEntry>();
+
+function getOrBuildCachedResponse(
+  cacheKey: string,
+  etagHint: string,
+  buildPayload: () => unknown,
+): SerializedResponseEntry {
+  const existing = responseCache.get(cacheKey);
+  if (existing && existing.etag === `"${etagHint}"`) {
+    return existing;
+  }
+  const body = JSON.stringify(buildPayload());
+  const entry: SerializedResponseEntry = {
+    etag: `"${etagHint}"`,
+    body,
+    gzip:
+      process.env.TRUST_PROXY !== 'true' && body.length >= 1024
+        ? zlib.gzipSync(body, { level: 1 })
+        : undefined,
+  };
+  responseCache.delete(cacheKey);
+  responseCache.set(cacheKey, entry);
+  if (responseCache.size > MAX_RESPONSE_CACHE) {
+    const oldest = responseCache.keys().next().value;
+    if (oldest !== undefined) responseCache.delete(oldest);
+  }
+  return entry;
+}
+
+/**
+ * Serves a versioned public JSON payload with ETag short-circuit BEFORE serialization and
+ * pre-serialized/pre-gzipped buffers on cache hits (zero JSON.stringify / sha1 / zlib on hot polls).
+ */
+export function sendCachedCompressedJson(
+  req: Request,
+  res: Response,
+  cacheKey: string,
+  etagHint: string,
+  buildPayload: () => unknown,
+): void {
+  const etag = `"${etagHint}"`;
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'no-cache');
+  if (req.headers['if-none-match'] === etag) {
+    res.status(304).end();
+    return;
+  }
+  const entry = getOrBuildCachedResponse(cacheKey, etagHint, buildPayload);
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (entry.gzip && accept.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.type('application/json').send(entry.gzip);
+    return;
+  }
+  res.type('application/json').send(entry.body);
+}
+
+/**
+ * Sends an already-serialized JSON string (e.g., cloud save envelope) with optional ETag short-circuit
+ * and gzip compression, avoiding redundant JSON.parse -> JSON.stringify round trips on 200 KB saves.
+ */
+export function sendRawJsonCompressed(
+  req: Request,
+  res: Response,
+  body: string,
+  etagHint?: string,
+  cacheControl: string = 'private, no-cache',
+): void {
+  res.setHeader('Cache-Control', cacheControl);
+  if (etagHint) {
+    const etag = `"${etagHint}"`;
+    res.setHeader('ETag', etag);
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+  }
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (process.env.TRUST_PROXY !== 'true' && body.length >= 1024 && accept.includes('gzip')) {
+    zlib.gzip(body, { level: 1 }, (err, compressed) => {
+      if (err) {
+        res.type('application/json').send(body);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.type('application/json').send(compressed);
+    });
+    return;
+  }
+  res.type('application/json').send(body);
+}
+
+// Version-invalidated server-side cache for public leaderboard (works for BOTH anonymous & logged-in viewers!)
 export const publicLeaderboardCache = new Map<
   OnlineGameMode,
-  { ts: number; ver: number; rows: ReturnType<typeof accountStore.getLeaderboardCacheRows> }
+  {
+    ts: number;
+    ver: number;
+    rows: ReturnType<typeof accountStore.getLeaderboardCacheRows>;
+    anonByLimit: Map<number, ReturnType<typeof accountStore.getLeaderboard>>;
+  }
 >();
 
 export function getCachedLeaderboard(
@@ -165,13 +277,20 @@ export function getCachedLeaderboard(
   const now = Date.now();
   const ver = accountStore.leaderboardVersion;
   let cached = publicLeaderboardCache.get(mode);
-  if (!cached || cached.ver !== ver || now - cached.ts >= 5000) {
+  if (!cached || cached.ver !== ver || now - cached.ts >= 60_000) {
     const rows = accountStore.getLeaderboardCacheRows(mode, 100);
-    cached = { ts: now, ver, rows };
+    cached = { ts: now, ver, rows, anonByLimit: new Map() };
     publicLeaderboardCache.set(mode, cached);
   }
+  if (!viewerId) {
+    let anon = cached.anonByLimit.get(limit);
+    if (!anon) {
+      anon = cached.rows.slice(0, limit).map((r) => r.entry);
+      cached.anonByLimit.set(limit, anon);
+    }
+    return anon;
+  }
   const slice = cached.rows.slice(0, limit);
-  if (!viewerId) return slice.map((r) => r.entry);
   return slice.map((r) =>
     r.userId === viewerId ? { ...r.entry, isMe: true } : r.entry,
   );

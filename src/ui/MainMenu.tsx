@@ -1,4 +1,4 @@
-import { ReactNode, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, ReactNode, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -57,9 +57,15 @@ import { autoFullscreenOnTouch } from './fullscreen';
 import { FullscreenTip } from './FullscreenTip';
 import { JoinByCodeOption } from './JoinByCodeOption';
 import { AccountNavButton } from './profile/AccountMenuChip';
-import { lazyWithPreload } from './lazyWithPreload';
-
-const ProfileModal = lazyWithPreload(() => import('./profile/ProfileModal'));
+import {
+  AchievementsModal,
+  MatchSetup,
+  PauseModal,
+  preloadOnlineDestination,
+  preloadStoryDestination,
+  ProfileModal,
+  TypeChartModal,
+} from './lazyMenuScreens';
 import { useMenuGamepadNav } from './useMenuGamepadNav';
 import { SummitLight } from './SummitLight';
 import { MenuCharacters } from './MenuCharacters';
@@ -87,27 +93,42 @@ export function MainMenu() {
   const storyTotals = useMemo(() => storyOverview(storyProgress), [storyProgress]);
   const storyStars = { got: storyTotals.stars, max: storyTotals.maxStars };
   const storyNext = useMemo(() => storyContinuePoint(storyProgress), [storyProgress]);
-  // The level titles live in the story chunk: fetch it while the menu idles (also speeds up opening it)
+  // The level titles live in the story chunk: fetch it while the menu idles (speeds up opening Historia for everyone)
   const [storyReady, setStoryReady] = useState(storyLevelsLoaded);
   useEffect(() => {
-    if (storyReady || !storyNext?.started) return undefined;
+    if (storyReady) return undefined;
     let alive = true;
-    const idle = (cb: () => void) =>
-      typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(cb) : window.setTimeout(cb, 600);
-    idle(() => {
+    const run = () => {
       void loadStoryLevels().then(() => alive && setStoryReady(true), () => undefined);
-    });
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(run, { timeout: 1200 });
+      return () => {
+        alive = false;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const tid = window.setTimeout(run, 450);
     return () => {
       alive = false;
+      window.clearTimeout(tid);
     };
-  }, [storyReady, storyNext?.started]);
+  }, [storyReady]);
   const storyNextLevel = storyReady && storyNext?.levelId ? findStoryLevel(storyNext.levelId) : undefined;
   const storyNextChapter = storyNext ? getStoryChapter(storyNext.chapterId) : undefined;
   const storyNextAct = storyNext ? storyActForChapter(storyNext.chapterId) : undefined;
   const storyNextBossSkin = storyNext ? chapterBossSkin(storyNext.chapterId) : undefined;
-  const storyNextBossName = storyNextBossSkin
-    ? POKEMON_SKINS.find((sk) => sk.id === storyNextBossSkin)?.name ?? storyNextBossSkin
-    : null;
+  const storyNextBossName = useMemo(
+    () =>
+      storyNextBossSkin
+        ? POKEMON_SKINS.find((sk) => sk.id === storyNextBossSkin)?.name ?? storyNextBossSkin
+        : null,
+    [storyNextBossSkin],
+  );
   const storySeasonMedal = useMemo(() => hasSeasonMedal(storyProgress), [storyProgress]);
   const [view, setView] = useState<'home' | 'multiplayer'>('home');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -138,26 +159,14 @@ export function MainMenu() {
     return loadMissionProgress();
   }, [saveRevision]);
 
-  const lvInfo = computeLevelFromXp(trainerProfile.xp);
-  const unlockedOfflineCount = getUnlockedOfflineSkins(trainerProfile).size;
-  const nextUnlock = getNextSkinUnlock(trainerProfile);
+  const lvInfo = useMemo(() => computeLevelFromXp(trainerProfile.xp), [trainerProfile.xp]);
+  const unlockedOfflineCount = useMemo(() => getUnlockedOfflineSkins(trainerProfile).size, [trainerProfile]);
+  const nextUnlock = useMemo(() => getNextSkinUnlock(trainerProfile), [trainerProfile]);
   // New players (nothing played, tutorial not done) see the tutorial gently highlighted, never forced
   const newcomer = trainerProfile.matchesPlayed === 0 && !tutorialDone;
 
   // One shared open/closed state for the mission pass (it moves column on landscape phones)
   const isShort = useIsShortViewport();
-  const [missionsOpen, setMissionsOpen] = useState(loadMissionsOpen);
-  const toggleMissions = () => {
-    setMissionsOpen((prev) => {
-      const next = !prev;
-      try {
-        globalThis.localStorage?.setItem(MISSIONS_OPEN_KEY, next ? '1' : '0');
-      } catch {
-        // Private mode / quota: the toggle still works for this visit
-      }
-      return next;
-    });
-  };
 
   // The click sound comes from the global listener (uiClickFeedback), like every other button
   const click = (fn: () => void) => () => {
@@ -168,30 +177,29 @@ export function MainMenu() {
     autoFullscreenOnTouch();
     fn();
   };
+  const handlePlayDaily = useCallback(() => {
+    autoFullscreenOnTouch();
+    startDailyChallenge();
+  }, [startDailyChallenge]);
 
-  const achievementCount = trainerProfile.unlockedAchievements.filter((id) =>
-    ACHIEVEMENTS.some((a) => a.id === id),
-  ).length;
+  const achievementCount = useMemo(() => {
+    const unlockedSet = new Set(trainerProfile.unlockedAchievements);
+    let n = 0;
+    for (const a of ACHIEVEMENTS) if (unlockedSet.has(a.id)) n++;
+    return n;
+  }, [trainerProfile.unlockedAchievements]);
 
   const missionsPass = (
-    <MissionsPass
+    <MissionsPassSection
       missions={missions}
       missionProgress={missionProgress}
-      open={missionsOpen}
-      onToggle={toggleMissions}
-      onClaim={(id) => {
-        claimMission(id);
-      }}
+      onClaim={claimMission}
       language={language}
-      daily={
-        <DailyBoard
-          todayKey={todayKey}
-          mutator={dailyMutator}
-          streak={dailyStreak}
-          record={dailyRecord}
-          onPlay={launch(startDailyChallenge)}
-        />
-      }
+      todayKey={todayKey}
+      dailyMutator={dailyMutator}
+      dailyStreak={dailyStreak}
+      dailyRecord={dailyRecord}
+      onPlayDaily={handlePlayDaily}
     />
   );
 
@@ -240,6 +248,8 @@ export function MainMenu() {
 
             <button
               type="button"
+              onPointerEnter={() => void AchievementsModal.preload()}
+              onFocus={() => void AchievementsModal.preload()}
               onClick={click(() => setAchievementsOpen(true))}
               className="trainer w-full flex flex-col gap-1 px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900/95 border border-white/10 hover:border-white/20 cursor-pointer transition-colors text-left"
               title={tr('menu.profileTitle', language)}
@@ -371,6 +381,7 @@ export function MainMenu() {
                           : language === 'en' ? "Gloomworm's game · Act I" : 'El juego de Gloomworm · Acto I'
                     }
                     portrait={storyNext?.started && storyNextBossSkin ? storyNextBossSkin : 'gloomworm'}
+                    onIntent={preloadStoryDestination}
                     onClick={click(openStory)}
                   />
                   <ModeCard
@@ -379,7 +390,14 @@ export function MainMenu() {
                     title={tr('menu.online', language)}
                     subtitle={tr('menu.onlineSub', language)}
                     portrait="blastworm"
-                    onClick={click(() => setView('multiplayer'))}
+                    onIntent={() => {
+                      preloadOnlineDestination();
+                      void MatchSetup.preload();
+                    }}
+                    onClick={click(() => {
+                      preloadOnlineDestination();
+                      setView('multiplayer');
+                    })}
                   />
                   <ModeCard
                     className="lobby-daily"
@@ -401,6 +419,7 @@ export function MainMenu() {
                     subtitle={tr('menu.customSub', language)}
                     tooltip={tr('menu.customMatch', language)}
                     portrait="venuworm"
+                    onIntent={() => void MatchSetup.preload()}
                     onClick={click(() => setScreen('setup'))}
                   />
                 </div>
@@ -429,11 +448,13 @@ export function MainMenu() {
                   <NavButton
                     icon={<BookOpen className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />}
                     label="Pokédex"
+                    onIntent={() => void TypeChartModal.preload()}
                     onClick={click(() => setTypeChartOpen(true))}
                     title={tr('menu.pokedex', language)}
                   />
                   <AccountNavButton
                     language={language}
+                    onIntent={() => void ProfileModal.preload()}
                     onOpen={click(() => {
                       void ProfileModal.preload();
                       setProfileOpen(true);
@@ -442,6 +463,7 @@ export function MainMenu() {
                   <NavButton
                     icon={<Settings className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />}
                     label={tr('menu.settings', language)}
+                    onIntent={() => void PauseModal.preload()}
                     onClick={click(() => setSettingsOpen(true))}
                   />
                 </div>
@@ -472,6 +494,7 @@ export function MainMenu() {
                   title={tr('menu.mpOfflineTitle', language)}
                   subtitle={tr('menu.mpOfflineSub', language)}
                   className="from-amber-200 to-orange-500"
+                  onIntent={() => void MatchSetup.preload()}
                   onClick={click(openLocalMultiplayerSetup)}
                 />
                 <MultiplayerOption
@@ -479,6 +502,7 @@ export function MainMenu() {
                   title={tr('menu.mpOnlineTitle', language)}
                   subtitle={tr('menu.mpOnlineSub', language)}
                   className="from-sky-300 to-indigo-500"
+                  onIntent={preloadOnlineDestination}
                   onClick={click(() => setScreen('online'))}
                 />
                 <JoinByCodeOption language={language} />
@@ -497,13 +521,14 @@ const EDGE = 'border-2 border-[#141416] shadow-[inset_0_2px_0_rgba(255,255,255,0
 const TACTILE =
   'cursor-pointer transition-[transform,filter] duration-150 hover:brightness-110 hover:-translate-y-px active:translate-y-0.5 active:brightness-95 motion-reduce:transform-none';
 
-function ModeCard({
+const ModeCard = memo(function ModeCard({
   icon,
   title,
   subtitle,
   tooltip,
   portrait,
   className = '',
+  onIntent,
   onClick,
 }: {
   icon: ReactNode;
@@ -512,12 +537,15 @@ function ModeCard({
   tooltip?: string;
   portrait: string;
   className?: string;
+  onIntent?: () => void;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       title={tooltip}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onMouseEnter={() => soundEngine.playUiHover()}
       onClick={onClick}
       className={`lobby-mode rounded-xl font-black min-w-0 ${className} ${TACTILE}`}
@@ -530,15 +558,16 @@ function ModeCard({
       <img alt="" src={`${import.meta.env.BASE_URL}sprites/worms/${portrait}.webp`} />
     </button>
   );
-}
+});
 
-function NavButton({
+const NavButton = memo(function NavButton({
   icon,
   label,
   sub,
   badge,
   title,
   highlight = false,
+  onIntent,
   onClick,
 }: {
   icon: ReactNode;
@@ -548,11 +577,14 @@ function NavButton({
   title?: string;
   /** Soft glow for the newcomer's tutorial (an invitation, never a prompt). */
   highlight?: boolean;
+  onIntent?: () => void;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onClick={onClick}
       title={title}
       className={`relative flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg bg-slate-950/85 hover:bg-slate-800/95 border text-white font-extrabold text-[0.6875rem] cursor-pointer transition-colors min-w-0 ${
@@ -576,14 +608,15 @@ function NavButton({
       )}
     </button>
   );
-}
+});
 
-function MultiplayerOption({
+const MultiplayerOption = memo(function MultiplayerOption({
   icon,
   title,
   subtitle,
   className,
   autoFocus,
+  onIntent,
   onClick,
 }: {
   icon: ReactNode;
@@ -591,12 +624,15 @@ function MultiplayerOption({
   subtitle: string;
   className: string;
   autoFocus?: boolean;
+  onIntent?: () => void;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       autoFocus={autoFocus}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onMouseEnter={() => soundEngine.playUiHover()}
       onClick={onClick}
       className={`lobby-multiplayer w-full flex items-center gap-3 p-2.5 rounded-xl bg-gradient-to-b text-slate-950 text-left ${TACTILE} ${EDGE} ${className}`}
@@ -608,7 +644,7 @@ function MultiplayerOption({
       </span>
     </button>
   );
-}
+});
 
 const MISSIONS_OPEN_KEY = 'pokeworms_menu_missions_open_v1';
 
@@ -637,7 +673,63 @@ function useIsShortViewport(): boolean {
   );
 }
 
-function MissionsPass({
+/** Self-contained toggle state so expanding/collapsing missions never re-renders the entire MainMenu. */
+const MissionsPassSection = memo(function MissionsPassSection({
+  missions,
+  missionProgress,
+  onClaim,
+  language,
+  todayKey,
+  dailyMutator,
+  dailyStreak,
+  dailyRecord,
+  onPlayDaily,
+}: {
+  missions: ReturnType<typeof buildDailyMissions>;
+  missionProgress: ReturnType<typeof loadMissionProgress>;
+  onClaim: (id: string) => void;
+  language: Parameters<typeof tr>[1];
+  todayKey: string;
+  dailyMutator: ReturnType<typeof getDailyMutator>;
+  dailyStreak: ReturnType<typeof getActiveDailyStreak>;
+  dailyRecord: ReturnType<typeof getTodayDailyRecord>;
+  onPlayDaily: () => void;
+}) {
+  const [open, setOpen] = useState(loadMissionsOpen);
+  const toggle = useCallback(() => {
+    setOpen((prev) => {
+      const next = !prev;
+      try {
+        globalThis.localStorage?.setItem(MISSIONS_OPEN_KEY, next ? '1' : '0');
+      } catch {
+        // Private mode / quota: the toggle still works for this visit
+      }
+      return next;
+    });
+  }, []);
+
+  return (
+    <MissionsPass
+      missions={missions}
+      missionProgress={missionProgress}
+      open={open}
+      onToggle={toggle}
+      onClaim={onClaim}
+      language={language}
+      daily={
+        <DailyBoard
+          todayKey={todayKey}
+          mutator={dailyMutator}
+          streak={dailyStreak}
+          record={dailyRecord}
+          onPlay={onPlayDaily}
+        />
+      }
+    />
+  );
+});
+
+const MissionsPass = memo(function MissionsPass({
   missions,
   missionProgress,
   open,
@@ -737,4 +829,4 @@ function MissionsPass({
       )}
     </div>
   );
-}
+});

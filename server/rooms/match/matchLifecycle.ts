@@ -1,6 +1,6 @@
 import { Client } from '@colyseus/core';
 import { GameEngine } from '../../../src/engine/GameEngine';
-import { warmUpTerrainCode } from '../../../src/engine/terrain/warmUpTerrain';
+import { ensureTopographyWarmed } from '../../warmup';
 import { MatchConfig } from '../../../src/engine/types';
 import { MatchInitPayload } from '../../../src/net/protocol';
 import { balanceTelemetryStore } from '../../balanceTelemetryStore';
@@ -153,9 +153,8 @@ export function launchAuthoritativeMatch(matchRoom: PokeMatchRoom): void {
   }
 
   matchRoom.engine = new GameEngine(config, matchRoom.net.engineListeners());
-  // Compile the terrain-breaking code for this exact map now (a few ms, once per match) rather
-  // than inside the tick of its first blast, which every room on the process would feel.
-  warmUpTerrainCode(matchRoom.engine.terrain);
+  // Compile the terrain-breaking code for this topography at most ONCE per server process
+  ensureTopographyWarmed(config.topography, matchRoom.engine.terrain);
 
   for (const p of matchRoom.players.values()) {
     if (!matchRoom.participatingPlayerIds.has(p.playerId)) continue;

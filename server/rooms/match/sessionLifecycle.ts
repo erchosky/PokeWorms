@@ -122,7 +122,10 @@ export function onAuth(
     }
   }
 
-  const elo = accountStore.getPlayerElo(playerId, eloModeFor(matchRoom.settings.mode));
+  const eloMode = eloModeFor(matchRoom.settings.mode);
+  const elo = resolved.isAccount
+    ? (eloMode === '1v1' ? resolved.elo1v1 : resolved.elo4v4) ?? accountStore.getPlayerElo(playerId, eloMode)
+    : 1000;
   return {
     playerId,
     isAccount: resolved.isAccount,

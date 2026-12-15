@@ -58,6 +58,20 @@ const CONTROLLER_OPTIONS: { value: ControllerType; label: string }[] = [
   { value: 'ai_lv5', label: 'CPU Nv.5 Campeón' },
 ];
 
+const CONTROLLER_OPTION_NODES = CONTROLLER_OPTIONS.map((opt) => (
+  <option key={opt.value} value={opt.value}>
+    {opt.label}
+  </option>
+));
+
+const ROLE_COUNTS: Record<PokemonRole, number> = ALL_ROLES.reduce(
+  (acc, r) => {
+    acc[r] = POKEMON_SKINS.filter((s) => s.role === r).length;
+    return acc;
+  },
+  {} as Record<PokemonRole, number>,
+);
+
 export function MatchSetup() {
   const setupConfig = useGameStore((s) => s.setupConfig);
   const setScreen = useGameStore((s) => s.setScreen);
@@ -107,8 +121,17 @@ export function MatchSetup() {
   };
 
   const allCpu = setupConfig.teams.every((t) => t.controller !== 'human');
-  const setupIssues = getSetupIssues(setupConfig, unlockedOffline);
+  const setupIssues = useMemo(() => getSetupIssues(setupConfig, unlockedOffline), [setupConfig, unlockedOffline]);
   const canStart = setupIssues.length === 0;
+  const heldItemOptionNodes = useMemo(
+    () =>
+      HELD_ITEMS.map((item) => (
+        <option key={item.id} value={item.id} title={heldItemEffectsText(item, language)}>
+          {item.shortName}
+        </option>
+      )),
+    [language],
+  );
 
   // A preset or a smaller team can remove the slot being edited. The preview,
   // preset actions and the actual assignment must all use the same surviving slot.
@@ -328,11 +351,7 @@ export function MatchSetup() {
                       aria-label={`Controlador del equipo ${team.name}`}
                       className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs font-extrabold text-sky-300 cursor-pointer"
                     >
-                      {CONTROLLER_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
+                      {CONTROLLER_OPTION_NODES}
                     </select>
                   </div>
 
@@ -354,9 +373,7 @@ export function MatchSetup() {
                       const isSel =
                         teamIdx === tIdx &&
                         memberIdx === mIdx;
-                      const skin = POKEMON_SKINS.find(
-                        (s) => s.id === member.skinId,
-                      )!;
+                      const skin = getSkinById(member.skinId);
                       const tMeta = TYPE_META[skin.type];
                       return (
                         <div
@@ -419,11 +436,7 @@ export function MatchSetup() {
                               title={`${getHeldItemById(member.heldItem).name}: ${heldItemEffectsText(getHeldItemById(member.heldItem), language)}`}
                               className="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-[0.625rem] font-bold text-amber-200 cursor-pointer max-w-[5.125rem]"
                             >
-                              {HELD_ITEMS.map((item) => (
-                                <option key={item.id} value={item.id} title={heldItemEffectsText(item, language)}>
-                                  {item.shortName}
-                                </option>
-                              ))}
+                              {heldItemOptionNodes}
                             </select>
                           </div>
                         </div>
@@ -616,7 +629,7 @@ export function MatchSetup() {
                 </button>
                 {ALL_ROLES.map((r) => {
                   const rm = ROLE_META[r];
-                  const cnt = POKEMON_SKINS.filter((s) => s.role === r).length;
+                  const cnt = ROLE_COUNTS[r];
                   return (
                     <button
                       key={r}

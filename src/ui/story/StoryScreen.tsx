@@ -144,18 +144,28 @@ export function StoryScreen() {
   const nextMilestone = STORY_STAR_MILESTONES.find((m) => overview.stars < m.stars);
   const seasonMedal = hasSeasonMedal(progress);
 
-  const chapter = STORY_CHAPTERS.find((c) => c.id === chapterId) ?? STORY_CHAPTERS[0];
-  const activeAct = storyActForChapter(chapter.id);
-  const actChapters = STORY_CHAPTERS.filter((c) => c.id >= activeAct.from && c.id <= activeAct.to);
-  const beatenBossChapters = STORY_CHAPTERS.filter((c) => c.playable && isChapterBeaten(progress, c.id));
-  const run = getChapterRun(progress, chapter.id);
-  const states = chapterNodeStates(chapter.steps, run);
-  const layout = layoutChapter(chapter);
-  const stars = chapterStarTotal(progress, chapter.id);
+  const chapter = useMemo(
+    () => STORY_CHAPTERS.find((c) => c.id === chapterId) ?? STORY_CHAPTERS[0],
+    [chapterId],
+  );
+  const activeAct = useMemo(() => storyActForChapter(chapter.id), [chapter.id]);
+  const actChapters = useMemo(
+    () => STORY_CHAPTERS.filter((c) => c.id >= activeAct.from && c.id <= activeAct.to),
+    [activeAct.from, activeAct.to],
+  );
+  const beatenBossChapters = useMemo(
+    () => STORY_CHAPTERS.filter((c) => c.playable && isChapterBeaten(progress, c.id)),
+    [progress],
+  );
+  const run = useMemo(() => getChapterRun(progress, chapter.id), [progress, chapter.id]);
+  const states = useMemo(() => chapterNodeStates(chapter.steps, run), [chapter.steps, run]);
+  const layout = useMemo(() => layoutChapter(chapter), [chapter]);
+  const stars = useMemo(() => chapterStarTotal(progress, chapter.id), [progress, chapter.id]);
   const unlocked = chapter.playable && isChapterUnlocked(progress, chapter.id);
-  const available = unlocked
-    ? layout.nodes.filter(({ id }) => states[id] === 'available').map(({ id }) => getStoryLevel(id))
-    : [];
+  const available = useMemo(
+    () => (unlocked ? layout.nodes.filter(({ id }) => states[id] === 'available').map(({ id }) => getStoryLevel(id)) : []),
+    [unlocked, layout.nodes, states],
+  );
   const firstLevel = chapter.playable ? getStoryLevel(chapterLevelIds(chapter)[0]) : null;
   const art = getPublicAssetUrl(panoramaPath(firstLevel?.biome ?? 'kanto_meadow'));
 
@@ -165,11 +175,14 @@ export function StoryScreen() {
 
   const chapterTabs = useRef<HTMLElement>(null);
   useEffect(() => {
-    const row = chapterTabs.current;
-    const active = row?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!row || !active) return;
-    row.scrollLeft += active.getBoundingClientRect().left - row.getBoundingClientRect().left
-      - (row.clientWidth - active.offsetWidth) / 2;
+    const id = requestAnimationFrame(() => {
+      const row = chapterTabs.current;
+      const active = row?.querySelector<HTMLElement>('[aria-current="true"]');
+      if (!row || !active) return;
+      row.scrollLeft += active.getBoundingClientRect().left - row.getBoundingClientRect().left
+        - (row.clientWidth - active.offsetWidth) / 2;
+    });
+    return () => cancelAnimationFrame(id);
   }, [chapter.id]);
 
   const selectAct = (actId: (typeof STORY_ACTS)[number]['id']) => {

@@ -38,15 +38,64 @@ import type { ActiveBanRow, PlayerReportRow } from './account/moderation';
 export type { RankedParticipantInput, RankedMatchOptions } from './account/accountShared';
 export { getDynamicEloKFactor, applySeasonSoftReset, applyInactivityDecay } from './account/accountShared';
 
+export interface CachedSessionEntry {
+  profile: AccountPublicProfile;
+  expiresAt: number;
+  lastSeenAt: number;
+}
+
+export interface CachedBanEntry {
+  reason: string;
+  expiresAt: number | null;
+}
+
+export interface CachedFriendsStatic {
+  friends: Array<{
+    id: string;
+    displayName: string;
+    friendCode: string;
+    skinId: PokemonSkinId;
+    elo1v1: number;
+    elo4v4: number;
+  }>;
+  incomingRequests: Array<{
+    userId: string;
+    username: string;
+    displayName: string;
+    skinId: PokemonSkinId;
+    createdAt: number;
+  }>;
+  outgoingRequests: Array<{
+    userId: string;
+    username: string;
+    displayName: string;
+    skinId: PokemonSkinId;
+    createdAt: number;
+  }>;
+}
+
+const MAX_SESSION_CACHE = 2000;
+const MAX_USER_CACHE = 1000;
+
 export class AccountStore {
   dbPath: string | null;
   db: DatabaseSync;
+  private prepareRaw: (sql: string) => StatementSync;
   private stmts = new Map<string, StatementSync>();
   private sessionCleanupTimer: ReturnType<typeof setInterval>;
   private backupTimer: ReturnType<typeof setInterval> | null = null;
   lastBackupAt: number = 0;
   backupInProgress: boolean = false;
   leaderboardVersion: number = 1;
+  dailyLeaderboardVersion: number = 1;
+
+  // Exact write-through in-memory caches (single-process SQLite: zero staleness, zero SQLite on hot reads)
+  activeIpBans = new Map<string, CachedBanEntry>();
+  activeAccountBans = new Map<string, CachedBanEntry>();
+  sessionCache = new Map<string, CachedSessionEntry>();
+  recentMatchesCache = new Map<string, MatchHistoryRecord[]>();
+  friendsStaticCache = new Map<string, CachedFriendsStatic>();
+  progressEpochCache: number | null = null;
 
   constructor(dbPath?: string) {
     const resolved =
@@ -62,9 +111,12 @@ export class AccountStore {
     }
 
     this.db = new DatabaseSync(this.dbPath ?? ':memory:');
+    this.prepareRaw = this.db.prepare.bind(this.db);
     schemaSys.initSchema(this);
     schemaSys.migrateSchema(this);
     rankedSys.ensureCurrentSeason(this);
+    this.hydrateBanCache();
+    this.installDirectDbHook();
 
     // Periodic cleanup of expired sessions & daily inactivity decay sweep
     this.sessionCleanupTimer = setInterval(() => {
@@ -72,6 +124,7 @@ export class AccountStore {
         authSys.cleanupExpiredSessions(this);
         rankedSys.applyInactivityDecaySweep(this);
         rankedSys.pruneDailyPairCounts(this);
+        dailySys.pruneOldDailyScores(this);
         // Keeps query-planner statistics fresh as tables grow (cheap no-op when nothing changed)
         this.db.exec('PRAGMA optimize');
       } catch (err) {
@@ -97,10 +150,101 @@ export class AccountStore {
   stmt(sql: string): StatementSync {
     let s = this.stmts.get(sql);
     if (!s) {
-      s = this.instrumentStatement(sql, this.db.prepare(sql));
+      s = this.instrumentStatement(sql, this.prepareRaw(sql));
       this.stmts.set(sql, s);
     }
     return s;
+  }
+
+  /**
+   * Keeps in-memory caches coherent if external code (e.g., tests) mutates SQLite directly via
+   * `store.db.prepare(...).run(...)` bypassing AccountStore methods. Zero cost on normal `stmt()` calls.
+   */
+  private installDirectDbHook(): void {
+    const rawPrepare = this.prepareRaw;
+    this.db.prepare = ((sql: string) => {
+      const statement = rawPrepare(sql);
+      if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) {
+        const lower = sql.toLowerCase();
+        const origRun = statement.run.bind(statement);
+        statement.run = ((...args: Parameters<StatementSync['run']>) => {
+          const res = origRun(...args);
+          if (lower.includes('bans')) this.hydrateBanCache();
+          if (lower.includes('sessions') || lower.includes('accounts')) this.sessionCache.clear();
+          if (lower.includes('accounts')) {
+            this.leaderboardVersion++;
+            this.friendsStaticCache.clear();
+          }
+          if (lower.includes('friends') || lower.includes('friend_requests')) this.friendsStaticCache.clear();
+          if (lower.includes('match_history')) this.recentMatchesCache.clear();
+          if (lower.includes('daily_scores')) this.dailyLeaderboardVersion++;
+          if (lower.includes('server_meta')) this.progressEpochCache = null;
+          return res;
+        }) as StatementSync['run'];
+      }
+      return statement;
+    }) as DatabaseSync['prepare'];
+  }
+
+  hydrateBanCache(): void {
+    this.activeIpBans.clear();
+    this.activeAccountBans.clear();
+    const now = Date.now();
+    const rows = this.stmt(
+      'SELECT target_type, target_value, reason, expires_at FROM bans WHERE expires_at IS NULL OR expires_at > ? ORDER BY created_at DESC',
+    ).all(now) as Array<{ target_type: string; target_value: string; reason: string; expires_at: number | null }>;
+    for (const r of rows) {
+      const targetMap = r.target_type === 'ip' ? this.activeIpBans : r.target_type === 'account' ? this.activeAccountBans : null;
+      if (!targetMap) continue;
+      // Keep the most permanent / latest expiry when multiple ban rows exist for the same target
+      const prev = targetMap.get(r.target_value);
+      if (!prev || (prev.expiresAt !== null && (r.expires_at === null || r.expires_at > prev.expiresAt))) {
+        targetMap.set(r.target_value, { reason: r.reason, expiresAt: r.expires_at });
+      }
+    }
+  }
+
+  setCachedSession(tokenHash: string, entry: CachedSessionEntry): void {
+    this.sessionCache.delete(tokenHash);
+    this.sessionCache.set(tokenHash, entry);
+    if (this.sessionCache.size > MAX_SESSION_CACHE) {
+      const oldest = this.sessionCache.keys().next().value;
+      if (oldest !== undefined) this.sessionCache.delete(oldest);
+    }
+  }
+
+  invalidateUserSessions(userId: string): void {
+    for (const [hash, entry] of this.sessionCache) {
+      if (entry.profile.id === userId) this.sessionCache.delete(hash);
+    }
+  }
+
+  setCachedRecentMatches(userId: string, rows: MatchHistoryRecord[]): void {
+    this.recentMatchesCache.delete(userId);
+    this.recentMatchesCache.set(userId, rows);
+    if (this.recentMatchesCache.size > MAX_USER_CACHE) {
+      const oldest = this.recentMatchesCache.keys().next().value;
+      if (oldest !== undefined) this.recentMatchesCache.delete(oldest);
+    }
+  }
+
+  setCachedFriendsStatic(userId: string, data: CachedFriendsStatic): void {
+    this.friendsStaticCache.delete(userId);
+    this.friendsStaticCache.set(userId, data);
+    if (this.friendsStaticCache.size > MAX_USER_CACHE) {
+      const oldest = this.friendsStaticCache.keys().next().value;
+      if (oldest !== undefined) this.friendsStaticCache.delete(oldest);
+    }
+  }
+
+  invalidateAllCaches(): void {
+    this.activeIpBans.clear();
+    this.activeAccountBans.clear();
+    this.sessionCache.clear();
+    this.recentMatchesCache.clear();
+    this.friendsStaticCache.clear();
+    this.progressEpochCache = null;
+    this.dailyLeaderboardVersion++;
   }
 
   /**
@@ -138,15 +282,29 @@ export class AccountStore {
    */
   private instrumentStatement(sql: string, statement: StatementSync): StatementSync {
     const timed = statement as unknown as Record<'run' | 'get' | 'all', (...a: unknown[]) => unknown>;
+    const record = (ms: number) => {
+      if (ms >= SLOW_QUERY_MS) this.recordSlowQuery(sql, ms);
+    };
     for (const method of ['run', 'get', 'all'] as const) {
       const original = timed[method];
-      timed[method] = (...args: unknown[]) => {
+      timed[method] = function (a?: unknown, b?: unknown, c?: unknown) {
         const t0 = performance.now();
         try {
-          return original.apply(statement, args);
+          switch (arguments.length) {
+            case 0:
+              return original.call(statement);
+            case 1:
+              return original.call(statement, a);
+            case 2:
+              return original.call(statement, a, b);
+            case 3:
+              return original.call(statement, a, b, c);
+            default:
+              // eslint-disable-next-line prefer-rest-params
+              return original.apply(statement, arguments as unknown as unknown[]);
+          }
         } finally {
-          const ms = performance.now() - t0;
-          if (ms >= SLOW_QUERY_MS) this.recordSlowQuery(sql, ms);
+          record(performance.now() - t0);
         }
       };
     }
@@ -223,7 +381,7 @@ export class AccountStore {
     return moderationSys.listPlayerReports(this, limit);
   }
 
-  toPublicProfile(row: AccountRow): AccountPublicProfile {
+  toPublicProfile(row: Omit<AccountRow, 'password_hash' | 'password_salt'>): AccountPublicProfile {
     return {
       id: row.id,
       username: row.username,
@@ -468,6 +626,10 @@ export class AccountStore {
     return progressSys.getProgress(this, userId);
   }
 
+  getProgressRaw(userId: string): progressSys.StoredProgressRaw | null {
+    return progressSys.getProgressRaw(this, userId);
+  }
+
   saveProgress(userId: string, data: unknown, baseRevision: number): progressSys.SaveProgressResult {
     return progressSys.saveProgress(this, userId, data, baseRevision);
   }
@@ -498,7 +660,10 @@ export class AccountStore {
 
   /** Last full account wipe (ms), published to clients so they reset their local progress too. 0 = never. */
   getProgressEpoch(): number {
-    return wipeSys.readProgressEpoch(this);
+    if (this.progressEpochCache === null) {
+      this.progressEpochCache = wipeSys.readProgressEpoch(this);
+    }
+    return this.progressEpochCache;
   }
 
   /** Backs up, deletes every account and publishes a new progress epoch. See account/wipe.ts. */
