@@ -5,6 +5,7 @@ import { TERRAIN_ROCK, TERRAIN_WOOD, type TerrainMask } from '../../engine/Terra
 import { TimeOfDay, WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
 import { assetLoader } from '../AssetLoader';
 import type { GraphicsQuality } from '../graphicsQuality';
+import { drawContactShadow, drawGroundDressing, gradedSprite } from './sceneryGrounding';
 
 interface PropSpec {
   id: string;
@@ -14,6 +15,16 @@ interface PropSpec {
   halfFootprint: number;
   /** Organic vegetation never sprouts out of indestructible rock slabs. */
   organic?: boolean;
+  /**
+   * Solid ground the prop needs beneath its base (px). Plants need real soil, so no trees on thin
+   * slabs, bridges or overhangs. Default: 26 for organic props, 12 otherwise.
+   */
+  soilDepth?: number;
+  /**
+   * Walkable ground that must continue past each side of the footprint (px), so tall props never
+   * teeter on a pinnacle or a cliff lip. Default 4.
+   */
+  perch?: number;
   ceiling?: boolean;
   /** Wind/blast sway flexibility (0 = rigid stone, 1 = tall flexible foliage). */
   sway?: number;
@@ -61,8 +72,8 @@ export interface PropLightEmitter {
 
 const PROP_SPECS: Partial<Record<BiomeId, readonly PropSpec[]>> = {
   kanto_meadow: [
-    { id: 'tree', height: 84, weight: 2, halfFootprint: 14, organic: true, sway: 0.72 },
-    { id: 'bush', height: 28, weight: 3, halfFootprint: 18, organic: true, sway: 0.55 },
+    { id: 'tree', height: 84, weight: 2, halfFootprint: 14, organic: true, sway: 0.72, soilDepth: 40, perch: 18 },
+    { id: 'bush', height: 28, weight: 3, halfFootprint: 18, organic: true, sway: 0.55, perch: 8 },
     { id: 'flowers', height: 24, weight: 3, halfFootprint: 14, organic: true, sway: 0.95 },
     { id: 'fence', height: 30, weight: 2, halfFootprint: 22, sway: 0.08 },
     { id: 'signpost', height: 44, weight: 1, halfFootprint: 10, sway: 0.14 },
@@ -74,29 +85,29 @@ const PROP_SPECS: Partial<Record<BiomeId, readonly PropSpec[]>> = {
     { id: 'warning_sign', height: 44, weight: 1, halfFootprint: 10, sway: 0.16 },
   ],
   seafoam_islands: [
-    { id: 'pine_snow', height: 78, weight: 3, halfFootprint: 16, organic: true, sway: 0.65 },
+    { id: 'pine_snow', height: 78, weight: 3, halfFootprint: 16, organic: true, sway: 0.65, soilDepth: 40, perch: 18 },
     { id: 'ice_crystal', height: 36, weight: 3, halfFootprint: 14, sway: 0.04, emissiveColor: '#7DD3FC', emissiveRadius: 105, emissiveHeightRatio: 0.55 },
     { id: 'snowman', height: 38, weight: 1, halfFootprint: 14, sway: 0.12 },
-    { id: 'igloo', height: 42, weight: 1, halfFootprint: 26, sway: 0.02, emissiveColor: '#FDE68A', emissiveRadius: 90, emissiveHeightRatio: 0.35 },
+    { id: 'igloo', height: 42, weight: 1, halfFootprint: 26, sway: 0.02, perch: 12, emissiveColor: '#FDE68A', emissiveRadius: 90, emissiveHeightRatio: 0.35 },
     { id: 'frozen_rock', height: 30, weight: 3, halfFootprint: 18, sway: 0.02 },
   ],
   lavender_tower: [
     { id: 'tombstone_a', height: 34, weight: 3, halfFootprint: 14, sway: 0.04 },
     { id: 'tombstone_b', height: 46, weight: 2, halfFootprint: 12, sway: 0.05 },
     { id: 'candles', height: 26, weight: 3, halfFootprint: 12, sway: 0.08, emissiveColor: '#FBBF24', emissiveRadius: 110, emissiveHeightRatio: 0.72 },
-    { id: 'twisted_tree', height: 82, weight: 2, halfFootprint: 16, organic: true, sway: 0.58 },
-    { id: 'lantern', height: 68, weight: 2, halfFootprint: 10, sway: 0.24, emissiveColor: '#C084FC', emissiveRadius: 155, emissiveHeightRatio: 0.78 },
+    { id: 'twisted_tree', height: 82, weight: 2, halfFootprint: 16, organic: true, sway: 0.58, soilDepth: 40, perch: 16 },
+    { id: 'lantern', height: 68, weight: 2, halfFootprint: 10, sway: 0.24, perch: 8, emissiveColor: '#C084FC', emissiveRadius: 155, emissiveHeightRatio: 0.78 },
   ],
   viridian_ruins: [
-    { id: 'column', height: 72, weight: 2, halfFootprint: 14, sway: 0.02 },
-    { id: 'statue', height: 54, weight: 1, halfFootprint: 16, sway: 0.02, emissiveColor: '#4ADE80', emissiveRadius: 95, emissiveHeightRatio: 0.65 },
-    { id: 'jungle_plant', height: 34, weight: 3, halfFootprint: 18, organic: true, sway: 0.88 },
+    { id: 'column', height: 72, weight: 2, halfFootprint: 14, sway: 0.02, soilDepth: 20, perch: 10 },
+    { id: 'statue', height: 54, weight: 1, halfFootprint: 16, sway: 0.02, soilDepth: 20, perch: 10, emissiveColor: '#4ADE80', emissiveRadius: 95, emissiveHeightRatio: 0.65 },
+    { id: 'jungle_plant', height: 34, weight: 3, halfFootprint: 18, organic: true, sway: 0.88, perch: 6 },
     { id: 'ruin_block', height: 34, weight: 2, halfFootprint: 18, sway: 0.02 },
     { id: 'mushrooms', height: 28, weight: 3, halfFootprint: 14, organic: true, sway: 0.35, emissiveColor: '#34D399', emissiveRadius: 88, emissiveHeightRatio: 0.58 },
   ],
   cerulean_caverns: [
     { id: 'crystal_cluster', height: 36, weight: 3, halfFootprint: 16, sway: 0.03, emissiveColor: '#22D3EE', emissiveRadius: 145, emissiveHeightRatio: 0.52 },
-    { id: 'stalagmite', height: 48, weight: 3, halfFootprint: 18, sway: 0.02 },
+    { id: 'stalagmite', height: 48, weight: 3, halfFootprint: 18, sway: 0.02, perch: 8 },
     { id: 'glow_mushroom', height: 28, weight: 3, halfFootprint: 12, organic: true, sway: 0.32, emissiveColor: '#38BDF8', emissiveRadius: 125, emissiveHeightRatio: 0.6 },
     { id: 'minecart', height: 36, weight: 1, halfFootprint: 16, sway: 0.08 },
     { id: 'stalactite', height: 58, weight: 3, halfFootprint: 12, ceiling: true, sway: 0.02 },
@@ -126,6 +137,27 @@ function hasFlatFootprint(
   if (Math.abs(yL - y) > 7 || Math.abs(yR - y) > 7) return false;
   if (mask.get(x - halfW, yL) === TERRAIN_WOOD || mask.get(x + halfW, yR) === TERRAIN_WOOD) return false;
   return mask.isSolid(x, y + 8) && mask.isSolid(x - halfW, y + 8) && mask.isSolid(x + halfW, y + 8);
+}
+
+/**
+ * Habitat check beyond a flat footprint: plants keep off the waterline and need real soil under
+ * them, and nothing perches on a pinnacle or the very lip of a cliff.
+ */
+function hasHabitat(mask: TerrainMask, x: number, y: number, spec: PropSpec, waterLevel: number): boolean {
+  if (spec.organic && y > waterLevel - 48) return false;
+  const depth = spec.soilDepth ?? (spec.organic ? 26 : 12);
+  const half = Math.round(spec.halfFootprint * 0.6);
+  for (let d = 10; d <= depth; d += 6) {
+    if (!mask.isSolid(x, y + d) || !mask.isSolid(x - half, y + d) || !mask.isSolid(x + half, y + d)) {
+      return false;
+    }
+  }
+  const perch = spec.perch ?? 4;
+  for (let side = -1; side <= 1; side += 2) {
+    const sx = x + side * (spec.halfFootprint + perch);
+    if (mask.findSurfaceY(sx, y - 14, y + 12) === null) return false;
+  }
+  return true;
 }
 
 function pickWeighted(rng: PRNG, items: readonly PropSpec[]): PropSpec {
@@ -200,7 +232,9 @@ export function buildBiomeProps(
           const candidates = groundSpecs.filter((s) => {
             if (s.organic && surfMat === TERRAIN_ROCK) return false;
             const drawH = Math.round(s.height * scale);
-            return hasFlatFootprint(mask, x, y, s.halfFootprint, waterLevel) && hasHeadroom(mask, x, y, drawH + 4);
+            return hasFlatFootprint(mask, x, y, s.halfFootprint, waterLevel)
+              && hasHabitat(mask, x, y, s, waterLevel)
+              && hasHeadroom(mask, x, y, drawH + 4);
           });
           if (candidates.length > 0) {
             const spec = pickWeighted(rng, candidates);
@@ -388,7 +422,8 @@ export function drawBiomeProps(
   const biomeId = engine.config.biome;
   const step = quality === 'low' ? 2 : 1;
   const t = engine.elapsedTime;
-  const baseAlpha = timeOfDay === 'night' ? 0.86 : 0.95;
+  // Props are solid objects: night comes from the scene's ambient grade, never from see-through
+  // sprites (a translucent prop read as a photo laid over the map).
 
   ctx.save();
   for (let i = 0; i < props.length; i += step) {
@@ -419,14 +454,15 @@ export function drawBiomeProps(
     const tilt = propSwayAngle(p, engine.wind, t);
 
     ctx.save();
-    ctx.globalAlpha = baseAlpha * (p.falling ? Math.max(0, p.fallAlpha) : 1);
+    ctx.globalAlpha = p.falling ? Math.max(0, p.fallAlpha) : 1;
     ctx.translate(px, py);
     if (tilt !== 0) ctx.rotate(tilt);
     if (p.flipX) ctx.scale(-1, 1);
+    const sprite = gradedSprite(img, `prop:${p.id}`, biomeId, p.ceiling);
     if (p.ceiling) {
-      ctx.drawImage(img, -drawW * 0.5, 0, drawW, drawH);
+      ctx.drawImage(sprite, -drawW * 0.5, 0, drawW, drawH);
     } else {
-      ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+      ctx.drawImage(sprite, -drawW * 0.5, -drawH, drawW, drawH);
     }
     // Emissive halo on lanterns, glow mushrooms, crystals & lava vents
     if (!p.falling && p.emissiveColor && p.emissiveRadius && quality !== 'low') {
@@ -444,4 +480,38 @@ export function drawBiomeProps(
     ctx.restore();
   }
   ctx.restore();
+}
+
+/**
+ * Seats standing props into the ground once the terrain has been drawn over their buried base:
+ * a contact shadow on the soil and biome ground dressing (grass, moss, snow, ash, pebbles) that
+ * grows over the seam. Ceiling props get a soft occlusion where they hang from the rock.
+ */
+export function drawBiomePropGrounding(
+  ctx: CanvasRenderingContext2D,
+  engine: GameEngine,
+  props: readonly PlacedBiomeProp[],
+  viewMinX: number,
+  viewMaxX: number,
+  quality: GraphicsQuality,
+): void {
+  if (props.length === 0) return;
+  const biomeId = engine.config.biome;
+  const step = quality === 'low' ? 2 : 1;
+  const t = engine.elapsedTime;
+  for (let i = 0; i < props.length; i += step) {
+    const p = props[i];
+    if (p.destroyed || p.falling) continue;
+    if (p.x + p.height < viewMinX || p.x - p.height > viewMaxX) continue;
+    if (p.ceiling) {
+      drawContactShadow(ctx, biomeId, p.x, p.y + 2, p.halfFootprint * 1.5, 4, 0.7);
+      continue;
+    }
+    const reach = p.halfFootprint * 1.3 + 4;
+    drawContactShadow(ctx, biomeId, p.x, p.y + 2, reach, 3 + p.height * 0.045);
+    if (quality !== 'low') {
+      const sway = propSwayAngle(p, engine.wind, t);
+      drawGroundDressing(ctx, biomeId, engine.terrain, p.x, p.y, p.halfFootprint, Math.round(p.phase * 1000), sway);
+    }
+  }
 }

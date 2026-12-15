@@ -16,6 +16,7 @@ import {
 } from 'three/webgpu';
 import {
   clamp,
+  color,
   cos,
   float,
   Fn,
@@ -35,6 +36,7 @@ import type { BiomeId } from '../../data/biomes';
 import type { GameEngine } from '../../engine/GameEngine';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../../engine/types';
 import { assetLoader } from '../AssetLoader';
+import { biomeHabitat } from '../biomeHabitat';
 import { propSwayAngle, updateBiomeProps, type PlacedBiomeProp } from '../canvas/biomeProps';
 import type { BiomeGpuConfig } from './BiomeAtmosphere';
 
@@ -68,6 +70,17 @@ export class BackgroundGpuLayer {
   private readonly propTextures = new Map<string, Texture>();
   private readonly propPool: Mesh[] = [];
   private readonly propGlowPool: Mesh[] = [];
+  /** Contact shadows drawn over the terrain (props themselves stand behind it, base buried). */
+  private readonly propShadowGroup = new Group();
+  private readonly propShadowPool: Mesh[] = [];
+  private readonly propShadowMat: MeshBasicNodeMaterial;
+  // Biome grade shared by every prop: multiply tint, base occlusion and night dimming
+  private readonly uPropGrade = uniform(new Color(0xffffff));
+  private readonly uPropGradeAmount = uniform(0.0);
+  private readonly uPropOcclusion = uniform(0.3);
+  private readonly uPropShadowColor = uniform(new Color(0x000000));
+  private readonly uPropShadowAlpha = uniform(0.4);
+  private readonly uPropNight = uniform(1.0);
   private readonly propGeo = new PlaneGeometry(1, 1);
 
   // Uniforms shared across sky/parallax/foreground TSL shaders
@@ -240,9 +253,18 @@ export class BackgroundGpuLayer {
     this.midMesh.frustumCulled = false;
     this.group.add(this.midMesh);
 
-    // 4. Living Biome Props Group (Z = -12)
+    // 4. Living Biome Props Group (Z = -12) + their contact shadows over the terrain (Z = +1)
     this.propGroup.position.z = -12;
     this.group.add(this.propGroup);
+    this.propShadowMat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    this.propShadowMat.colorNode = this.uPropShadowColor;
+    this.propShadowMat.opacityNode = Fn(() => {
+      const d = uv().sub(vec2(0.5)).length().mul(2.0);
+      return pow(max(float(0.0001), float(1.0).sub(clamp(d, float(0.0), float(1.0)))), float(1.6))
+        .mul(this.uPropShadowAlpha);
+    })();
+    this.propShadowGroup.position.z = 1;
+    this.group.add(this.propShadowGroup);
 
     // 5. Out-of-Focus Foreground Parallax Framing Elements (Z = +42, parallax > 1.0 at viewport margins!)
     const fgFrag = Fn(() => {
@@ -291,9 +313,46 @@ export class BackgroundGpuLayer {
     return tex;
   }
 
+  private ensurePropShadow(index: number): Mesh {
+    while (this.propShadowPool.length <= index) {
+      const m = new Mesh(this.propGeo, this.propShadowMat);
+      m.visible = false;
+      // After the terrain (10), before zones and characters (12+)
+      m.renderOrder = 11;
+      m.frustumCulled = false;
+      this.propShadowGroup.add(m);
+      this.propShadowPool.push(m);
+    }
+    return this.propShadowPool[index];
+  }
+
+  /**
+   * Prop material: the illustrated sprite graded into the biome light (multiply tint), darker
+   * where it meets the ground, dimmed at night and fully opaque, so it reads as part of the scene.
+   */
+  private makePropMaterial(): MeshBasicNodeMaterial {
+    const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    const map = texture(this.blankTex);
+    const uAlpha = uniform(1.0);
+    const uCeiling = uniform(0.0);
+    const sample = map.sample(uv());
+    mat.colorNode = Fn(() => {
+      const graded = mix(color(1, 1, 1), this.uPropGrade, this.uPropGradeAmount);
+      const h = mix(uv().y, float(1.0).sub(uv().y), uCeiling);
+      const ground = smoothstep(float(0.5), float(0.0), h).mul(this.uPropOcclusion);
+      const occl = mix(color(1, 1, 1), this.uPropShadowColor, ground);
+      return sample.rgb.mul(graded).mul(occl).mul(this.uPropNight);
+    })();
+    mat.opacityNode = sample.a.mul(uAlpha);
+    mat.userData.map = map;
+    mat.userData.uAlpha = uAlpha;
+    mat.userData.uCeiling = uCeiling;
+    return mat;
+  }
+
   private ensurePropSlot(index: number): { mesh: Mesh; glow: Mesh } {
     while (this.propPool.length <= index) {
-      const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+      const mat = this.makePropMaterial();
       const mesh = new Mesh(this.propGeo, mat);
       mesh.visible = false;
       mesh.renderOrder = 3;
@@ -407,6 +466,14 @@ export class BackgroundGpuLayer {
 
     // Advance & render living biome props in GPU world space
     if (dt > 0) updateBiomeProps(props, engine.terrain, engine.waterLevel, dt);
+    const habitat = biomeHabitat(biomeId);
+    this.uPropGrade.value.setRGB(habitat.grade.r / 255, habitat.grade.g / 255, habitat.grade.b / 255, SRGBColorSpace);
+    this.uPropGradeAmount.value = habitat.grade.amount;
+    this.uPropOcclusion.value = habitat.baseOcclusion;
+    this.uPropShadowColor.value.setRGB(habitat.shadow.r / 255, habitat.shadow.g / 255, habitat.shadow.b / 255, SRGBColorSpace);
+    this.uPropShadowAlpha.value = habitat.shadow.alpha;
+    this.uPropNight.value = engine.timeOfDay === 'night' ? 0.74 : engine.timeOfDay === 'dawn' ? 0.92 : 1.0;
+    let shadowsUsed = 0;
     const minX = viewCenterX - viewW * 0.65;
     const maxX = viewCenterX + viewW * 0.65;
     let used = 0;
@@ -426,12 +493,19 @@ export class BackgroundGpuLayer {
 
       const { mesh, glow } = this.ensurePropSlot(used++);
       const mat = mesh.material as MeshBasicNodeMaterial;
-      if (mat.map !== tex) {
-        mat.map = tex;
-        mat.needsUpdate = true;
-      }
-      mat.opacity = (engine.timeOfDay === 'night' ? 0.86 : 0.96) * (p.falling ? Math.max(0, p.fallAlpha) : 1);
+      const mapNode = mat.userData.map as { value: Texture };
+      if (mapNode.value !== tex) mapNode.value = tex;
+      (mat.userData.uAlpha as UniformNode<'float'>).value = p.falling ? Math.max(0, p.fallAlpha) : 1;
+      (mat.userData.uCeiling as UniformNode<'float'>).value = p.ceiling ? 1 : 0;
       mesh.visible = true;
+      if (!p.falling) {
+        const shadow = this.ensurePropShadow(shadowsUsed++);
+        const rx = p.ceiling ? p.halfFootprint * 1.5 : p.halfFootprint * 1.3 + 4;
+        const ry = p.ceiling ? 4 : 3 + p.height * 0.045;
+        shadow.visible = true;
+        shadow.position.set(p.x, -(p.y + 2), 0);
+        shadow.scale.set(rx * 2, ry * 2, 1);
+      }
       // Anchor at base/ceiling with rotation pivot
       const cy = p.ceiling ? py + drawH * 0.5 : py - drawH * 0.5;
       const offX = Math.sin(tilt) * (p.ceiling ? -drawH * 0.5 : drawH * 0.5);
@@ -457,6 +531,9 @@ export class BackgroundGpuLayer {
       this.propPool[i].visible = false;
       this.propGlowPool[i].visible = false;
     }
+    for (let i = shadowsUsed; i < this.propShadowPool.length; i++) {
+      this.propShadowPool[i].visible = false;
+    }
   }
 
   dispose(): void {
@@ -471,6 +548,7 @@ export class BackgroundGpuLayer {
     this.propGeo.dispose();
     for (const m of this.propPool) (m.material as MeshBasicNodeMaterial).dispose();
     for (const g of this.propGlowPool) (g.material as MeshBasicNodeMaterial).dispose();
+    this.propShadowMat.dispose();
     for (const t of this.propTextures.values()) t.dispose();
     this.propTextures.clear();
     this.panoramaTex?.dispose();

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  CanvasTexture,
   ClampToEdgeWrapping,
   Color,
   DataTexture,
@@ -45,6 +46,8 @@ import { getSkinById, type PokemonSkinId } from '../../data/pokemonSkins';
 import { TYPE_META } from '../../data/typeChart';
 import { getWeaponById } from '../../data/weapons';
 import type { GameEngine } from '../../engine/GameEngine';
+import type { SurfaceZoneEntity } from '../../engine/types';
+import { drawSurfaceZone } from '../canvas/worldDrawing';
 import { assetLoader, type CrateSpriteId, type ProjectileSpriteId, type SurfaceZoneSpriteId } from '../AssetLoader';
 import { spriteLoader } from '../SpriteLoader';
 import { articulate, characterMotion, RIG_CELLS, RIG_ROW } from '../characterRig';
@@ -114,6 +117,25 @@ function makeNormalDummyTex(): DataTexture {
  *   4) Per-Pokémon HDR emissive rims, charge buildup glow, and hurt flashes (no 8-bit clamping!)
  * - Renders surface zones, crates, tombstones, falling chunks, and HDR glowing projectiles in Z-depth order!
  */
+/**
+ * Zones that sit on the ground (fire, cursed flames, bushes, puddles) are painted with the same
+ * Canvas art as the 2D path — flames sliced along the real terrain profile, shrubs rooted with
+ * contact shadow and dressing, puddles lying on the slope — then uploaded as a texture. A single
+ * flat billboard read as a sticker pasted over the map.
+ */
+interface ZoneBake {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  tex: CanvasTexture;
+  drawnAt: number;
+}
+
+const ZONE_BAKE_SCALE = 1.5;
+const ZONE_BAKE_INTERVAL = 1 / 30;
+const BAKED_ZONE_KINDS: ReadonlySet<SurfaceZoneEntity['kind']> = new Set([
+  'fire', 'cursed', 'bush', 'water', 'ice', 'toxic', 'mud',
+]);
+
 export class ActorGpuLayer {
   readonly midGroup = new Group();       // Z = +4 (zones, tombstones, crates, falling chunks)
   readonly characterGroup = new Group(); // Z = +10 (TSL multi-lit Poké-Worms)
@@ -127,6 +149,9 @@ export class ActorGpuLayer {
   private readonly spriteTextures = new Map<string, Texture>();
   private readonly wormSlots: WormGpuSlot[] = [];
   private readonly midSlots: Mesh[] = [];
+  /** Ground-bound zones painted by the shared Canvas zone art, one small texture per zone. */
+  private readonly zoneBakes = new Map<string, ZoneBake>();
+  private readonly liveZoneIds = new Set<string>();
   private readonly projSlots: Mesh[] = [];
   private readonly projGlowSlots: Mesh[] = [];
 
@@ -395,6 +420,50 @@ export class ActorGpuLayer {
     return tex;
   }
 
+  /** World rect a ground zone's Canvas art can cover: flames/shrub above, shadow and lip below. */
+  private static zoneBakeRect(z: SurfaceZoneEntity): { x0: number; y0: number; w: number; h: number } {
+    const halfW = z.radius * (z.kind === 'bush' ? 1.05 : 1.3) + 16;
+    const up = z.kind === 'bush' ? z.radius * 1.25 + 24 : z.kind === 'fire' || z.kind === 'cursed' ? z.radius * 1.25 + 34 : 40;
+    const down = 34;
+    return { x0: z.x - halfW, y0: z.y - up, w: halfW * 2, h: up + down };
+  }
+
+  private bakeZone(engine: GameEngine, z: SurfaceZoneEntity, t: number): { tex: CanvasTexture; x0: number; y0: number; w: number; h: number } | null {
+    if (typeof document === 'undefined') return null;
+    const rect = ActorGpuLayer.zoneBakeRect(z);
+    const pw = Math.ceil((rect.w * ZONE_BAKE_SCALE) / 32) * 32;
+    const ph = Math.ceil((rect.h * ZONE_BAKE_SCALE) / 32) * 32;
+    let bake = this.zoneBakes.get(z.id);
+    if (!bake || bake.canvas.width !== pw || bake.canvas.height !== ph) {
+      bake?.tex.dispose();
+      const canvas = document.createElement('canvas');
+      canvas.width = pw;
+      canvas.height = ph;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      const tex = new CanvasTexture(canvas);
+      tex.colorSpace = SRGBColorSpace;
+      tex.minFilter = LinearFilter;
+      tex.magFilter = LinearFilter;
+      tex.wrapS = ClampToEdgeWrapping;
+      tex.wrapT = ClampToEdgeWrapping;
+      bake = { canvas, ctx, tex, drawnAt: -Infinity };
+      this.zoneBakes.set(z.id, bake);
+    }
+    const w = pw / ZONE_BAKE_SCALE;
+    const h = ph / ZONE_BAKE_SCALE;
+    if (t - bake.drawnAt >= ZONE_BAKE_INTERVAL || t < bake.drawnAt) {
+      const ctx = bake.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      ctx.setTransform(ZONE_BAKE_SCALE, 0, 0, ZONE_BAKE_SCALE, -rect.x0 * ZONE_BAKE_SCALE, -rect.y0 * ZONE_BAKE_SCALE);
+      drawSurfaceZone(ctx, z, t, engine.terrain, engine.config.biome);
+      bake.tex.needsUpdate = true;
+      bake.drawnAt = t;
+    }
+    return { tex: bake.tex, x0: rect.x0, y0: rect.y0, w, h };
+  }
+
   private ensureMidSlot(index: number): Mesh {
     while (this.midSlots.length <= index) {
       const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
@@ -464,9 +533,25 @@ export class ActorGpuLayer {
 
     // 1. Mid-layer world props: Surface Zones, Tombstones, Crates (Z = +4)
     let midUsed = 0;
+    this.liveZoneIds.clear();
     for (let i = 0; i < engine.surfaceZones.zones.length; i++) {
       const z = engine.surfaceZones.zones[i];
       if (z.x + z.radius < viewMinX || z.x - z.radius > viewMaxX || z.y + z.radius < viewMinY || z.y - z.radius > viewMaxY) continue;
+      if (BAKED_ZONE_KINDS.has(z.kind)) {
+        const baked = this.bakeZone(engine, z, t);
+        if (baked) {
+          this.liveZoneIds.add(z.id);
+          const m = this.ensureMidSlot(midUsed++);
+          const mat = m.material as MeshBasicNodeMaterial;
+          if (mat.map !== baked.tex) { mat.map = baked.tex; mat.needsUpdate = true; }
+          mat.opacity = 1;
+          m.visible = true;
+          m.position.set(baked.x0 + baked.w * 0.5, -(baked.y0 + baked.h * 0.5), 0);
+          m.rotation.z = 0;
+          m.scale.set(baked.w, baked.h, 1);
+          continue;
+        }
+      }
       const sprId: SurfaceZoneSpriteId = z.kind === 'bush' ? (z.grown ? 'bush_grown' : 'bush_small') : z.kind;
       const img = assetLoader.getSurfaceZone(sprId);
       const tex = this.getSpriteTex(`zone:${sprId}`, img);
@@ -526,6 +611,13 @@ export class ActorGpuLayer {
 
     for (let i = midUsed; i < this.midSlots.length; i++) {
       this.midSlots[i].visible = false;
+    }
+    // Free the textures of zones that burned out, were washed away or left the view
+    for (const [id, bake] of this.zoneBakes) {
+      if (!this.liveZoneIds.has(id)) {
+        bake.tex.dispose();
+        this.zoneBakes.delete(id);
+      }
     }
 
     // 2. TSL Deformed & Multi-Lit Poké-Worms (Z = +10)
@@ -746,6 +838,8 @@ export class ActorGpuLayer {
     this.skinMaps.clear();
     for (const t of this.spriteTextures.values()) t.dispose();
     this.spriteTextures.clear();
+    for (const b of this.zoneBakes.values()) b.tex.dispose();
+    this.zoneBakes.clear();
     for (const s of this.wormSlots) {
       (s.mesh.material as MeshBasicNodeMaterial).dispose();
       (s.shadowMesh.material as MeshBasicNodeMaterial).dispose();

@@ -24,7 +24,9 @@ import {
   uniformArray,
   uv,
 } from 'three/tsl';
-import { TERRAIN_WOOD, type DirtyRect, type TerrainMask } from '../../engine/TerrainMask';
+import type { BiomeId } from '../../data/biomes';
+import { TERRAIN_ICE, TERRAIN_ROCK, TERRAIN_WOOD, type DirtyRect, type TerrainMask } from '../../engine/TerrainMask';
+import { biomeHabitat, groundPatchNoise } from '../biomeHabitat';
 import type { GameEngine } from '../../engine/GameEngine';
 import type { BiomeGpuConfig } from './BiomeAtmosphere';
 
@@ -62,6 +64,11 @@ export class VegetationGpuLayer {
   private readonly frontPhases: Float32Array;
   private readonly backAnchors: BladeAnchor[] = [];
   private readonly frontAnchors: BladeAnchor[] = [];
+  /** Habitat the anchors were grown for; a biome or seed change regrows them on the next update. */
+  private biome: BiomeId = 'kanto_meadow';
+  private seed = 0;
+  private lastMask: TerrainMask | null = null;
+  private lastDensity = 0;
 
   private readonly uBaseColor = uniform(new Color(0x2f6e22));
   private readonly uTipColor = uniform(new Color(0xbef264));
@@ -164,21 +171,40 @@ export class VegetationGpuLayer {
     this.frontGroup.add(this.frontMesh);
   }
 
-  /** Populate double-layer terrain surface vegetation anchors from TerrainMask. */
+  /**
+   * Populate double-layer terrain surface vegetation anchors from TerrainMask.
+   * Grass only grows where the biome supports it (none on lava rock, snow or cavern stone), never
+   * on indestructible rock, ice, wood or steep faces, and in clumps with bare ground between them.
+   */
   rebuildFromMask(mask: TerrainMask, waterLevel: number, density: number): void {
+    this.lastMask = mask;
+    this.lastDensity = density;
     this.backAnchors.length = 0;
     this.frontAnchors.length = 0;
-    if (density <= 0) {
+    const habitat = biomeHabitat(this.biome).grass;
+    const growth = density * habitat.density;
+    if (growth <= 0) {
       this.backMesh.count = 0;
       this.frontMesh.count = 0;
       return;
     }
 
-    const stride = Math.max(8, Math.round(11 / Math.max(0.25, density)));
+    const stride = Math.max(8, Math.round(11 / Math.max(0.25, growth)));
     for (let x = 18; x < mask.width - 18; x += stride + (x % 7)) {
-      const y = mask.findSurfaceY(x, 20, waterLevel - 8);
-      if (y === null || mask.get(x, y) === TERRAIN_WOOD) continue;
+      const y = mask.findSurfaceY(x, 20, waterLevel - 14);
+      if (y === null) continue;
+      const mat = mask.get(x, y);
+      if (mat === TERRAIN_WOOD || mat === TERRAIN_ROCK || mat === TERRAIN_ICE) continue;
       if (!mask.isSolid(x - 3, y + 4) || !mask.isSolid(x + 3, y + 4)) continue;
+      // Steep faces and cliff lips stay bare: blades only stand on walkable ground.
+      const yl = mask.findSurfaceY(x - 6, y - 14, y + 14);
+      const yr = mask.findSurfaceY(x + 6, y - 14, y + 14);
+      if (yl === null || yr === null || Math.abs(yl - yr) > 9) continue;
+      // Clumps: skip bare stretches and shorten blades towards the edge of each patch.
+      const patch = groundPatchNoise(x, this.seed);
+      if (patch < habitat.bareness) continue;
+      const edge = Math.min(1, (patch - habitat.bareness) / 0.18);
+      const grow = habitat.height * (0.45 + 0.55 * edge);
 
       const hash = ((x * 2654435761) >>> 0) % 1000 / 1000;
       // Back tuft (2 blades)
@@ -186,7 +212,7 @@ export class VegetationGpuLayer {
         this.backAnchors.push({
           x: x + (b === 0 ? -3 : 3),
           y: y + 2,
-          height: 11 + ((x * 13 + b * 7) % 12),
+          height: (11 + ((x * 13 + b * 7) % 12)) * grow,
           width: 4.2 + (b * 0.8),
           lean: (b === 0 ? -0.18 : 0.16) + (hash - 0.5) * 0.14,
           phase: (x * 0.07 + b * 1.9) % 6.283,
@@ -194,11 +220,11 @@ export class VegetationGpuLayer {
         });
       }
       // Front overlapping tuft (1-2 slightly shorter blades over characters' feet)
-      if ((x % 2 === 0 || density >= 0.9) && this.frontAnchors.length < MAX_BLADES_PER_LAYER) {
+      if ((x % 2 === 0 || growth >= 0.9) && this.frontAnchors.length < MAX_BLADES_PER_LAYER) {
         this.frontAnchors.push({
           x: x + ((x % 5) - 2),
           y: y + 3,
-          height: 7 + ((x * 17) % 8),
+          height: (7 + ((x * 17) % 8)) * grow,
           width: 3.4,
           lean: (hash - 0.5) * 0.28,
           phase: (x * 0.11 + 2.4) % 6.283,
@@ -262,6 +288,11 @@ export class VegetationGpuLayer {
   }
 
   update(engine: GameEngine, config: BiomeGpuConfig, dt: number): void {
+    if (engine.config.biome !== this.biome || engine.config.seed !== this.seed) {
+      this.biome = engine.config.biome;
+      this.seed = engine.config.seed;
+      if (this.lastMask) this.rebuildFromMask(engine.terrain, engine.waterLevel, this.lastDensity);
+    }
     this.uBaseColor.value.copy(config.vegBaseColor);
     this.uTipColor.value.copy(config.vegTipColor);
     this.uSunColor.value.copy(config.sunColor);

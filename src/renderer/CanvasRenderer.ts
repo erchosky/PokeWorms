@@ -5,7 +5,7 @@ import { sharedSpritePixels } from './characterRig';
 import { drawChargeGauge } from './canvas/chargeGauge';
 import { drawAimAssistArc, drawPracticeArc } from './canvas/practiceArc';
 import { isArmed } from '../engine/game/signatures';
-import { buildBiomeProps, disturbBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
+import { buildBiomeProps, disturbBiomeProps, drawBiomeProps, drawBiomePropGrounding, type PlacedBiomeProp } from './canvas/biomeProps';
 import { drawStoryDarkness, drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
@@ -466,6 +466,8 @@ export class CanvasRenderer {
       ctx.drawImage(terrain, sx * k, sy * k, sw * k, sh * k, sx, sy, sw, sh);
       ctx.imageSmoothingQuality = smoothing;
     }
+    // Seat the props into the ground the terrain just covered: contact shadow + ground dressing
+    drawBiomePropGrounding(ctx, engine, this.biomeProps, viewMinX, viewMaxX, this.particles.graphicsQuality);
 
     const visibleBottom = cam.y + (vh * .5 - cam.shakeOffsetY) / cam.zoom;
     // The thin strip between the calm crest and the maximum splash used to
@@ -503,7 +505,7 @@ export class CanvasRenderer {
       ) {
         continue;
       }
-      worldDraw.drawSurfaceZone(ctx, z, t, engine.terrain);
+      worldDraw.drawSurfaceZone(ctx, z, t, engine.terrain, biome.id);
     }
 
     // 3c. Collapsing floating terrain chunks (tumbling & falling — fallback vector slab if synced remotely!)
