@@ -339,20 +339,23 @@ export class TerrainVisuals {
       px[pIdx + 3] = 255;
       return;
     } else if (mat === TERRAIN_WOOD) {
-      const plankX = x & 31;
+      const plankRow = (y >> 3) & 1;
       const edge = x % 20;
       const nail = (edge === 4 || edge === 5 || edge === 15 || edge === 16) && (d === 6 || d === 7);
-      const grain = ((plankX + 7 * y) & 7) < 3 ? 9 : 0;
-      const wood = edge < 2 ? 52 : edge === 2 || d === 4 ? 198 : 159 + grain - Math.min(60, d * 3);
-      r = nail ? 228 : wood;
-      g = nail ? 213 : wood * 0.57;
-      b = nail ? 170 : wood * 0.27;
+      const grain = Math.sin(x * 0.14 + Math.sin(y * 0.32) * 1.8) * 11 + Math.sin(x * 0.04 + plankRow * 2.1) * 6;
+      const seam = (y & 7) === 0;
+      const wood = edge < 2 || seam ? 64 : edge === 2 || d === 4 ? 196 : 162 + grain - Math.min(54, d * 2.5);
+      r = Math.max(0, Math.min(255, nail ? 228 : wood));
+      g = Math.max(0, Math.min(255, nail ? 213 : wood * 0.6));
+      b = Math.max(0, Math.min(255, nail ? 170 : wood * 0.3));
     } else if (mat === TERRAIN_ICE) {
+      const facetA = Math.sin(x * 0.075 + y * 0.11) * Math.cos(x * 0.05 - y * 0.085);
       const sheen = ((x + y * 2) & 31) < 5;
-      const glint = ((x * 11 - y * 7) & 63) < 2;
-      r = glint ? 240 : sheen ? 186 : 125;
-      g = glint ? 250 : sheen ? 230 : 211;
-      b = glint ? 255 : sheen ? 253 : 248;
+      const glint = ((x * 11 - y * 7) & 63) < 2 || facetA > 0.76;
+      const subsurface = Math.min(1, d / 38);
+      r = glint ? 242 : sheen ? 196 : Math.round(138 - subsurface * 34 + facetA * 20);
+      g = glint ? 252 : sheen ? 238 : Math.round(218 - subsurface * 24 + facetA * 18);
+      b = glint ? 255 : sheen ? 255 : Math.round(252 - subsurface * 8 + facetA * 8);
     } else if (mat === TERRAIN_SOFT) {
       const softTile = pack.soft;
       if (softTile) {

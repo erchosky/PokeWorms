@@ -10,19 +10,101 @@
  */
 export type GraphicsQuality = 'ultra' | 'high' | 'medium' | 'low';
 
-interface QualityProfile {
+export interface QualityProfile {
   /** Upper bound for the canvas device-pixel-ratio. */
   maxDpr: number;
   /** Hard cap on backing-store pixels (4K for high). */
   maxPixels: number;
+  /** Whether the unified Three.js WebGPU/WebGL2 2.5D pipeline is enabled (low stays Canvas 2D). */
+  gpuCompositor: boolean;
+  /** Resolution multiplier for HDR bloom & occluded god-rays post passes (0 = off). */
+  postScale: number;
+  /** Selective HDR bloom (threshold > 1.05 on HalfFloatType framebuffer). */
+  bloomEnabled: boolean;
+  /** Terrain-occluded volumetric god-rays in TSL post pass. */
+  godRaysEnabled: boolean;
+  /** Optical impact shockwave, heat haze, DoF, and impact frames. */
+  opticalImpactEnabled: boolean;
+  /** 2D raymarch steps for terrain shadow/occlusion lighting (0 = off). */
+  shadowSamples: number;
+  /** Maximum dynamic point lights evaluated on terrain and characters. */
+  maxDynamicLights: number;
+  /** GPU instanced particle pool budget. */
+  maxGpuParticles: number;
+  /** Density multiplier for double-layer instanced GPU vegetation (0..1). */
+  vegetationDensity: number;
+  /** Water shader fidelity: 2 = full refraction + caustics + reflection, 1 = fast reflection + foam, 0 = 2D. */
+  waterQuality: 0 | 1 | 2;
+  /** Out-of-focus foreground parallax framing elements (parallax > 1.0). */
+  foregroundParallax: boolean;
 }
 
 const PROFILES: Record<GraphicsQuality, QualityProfile> = {
-  ultra: { maxDpr: 3, maxPixels: 3840 * 2160 },
-  high: { maxDpr: 3, maxPixels: 3840 * 2160 },
-  medium: { maxDpr: 1.5, maxPixels: 2560 * 1440 },
-  low: { maxDpr: 1, maxPixels: 1366 * 768 },
+  ultra: {
+    maxDpr: 3,
+    maxPixels: 3840 * 2160,
+    gpuCompositor: true,
+    postScale: 0.5,
+    bloomEnabled: true,
+    godRaysEnabled: true,
+    opticalImpactEnabled: true,
+    shadowSamples: 6,
+    maxDynamicLights: 8,
+    maxGpuParticles: 4000,
+    vegetationDensity: 1.0,
+    waterQuality: 2,
+    foregroundParallax: true,
+  },
+  high: {
+    maxDpr: 3,
+    maxPixels: 3840 * 2160,
+    gpuCompositor: true,
+    postScale: 0.38,
+    bloomEnabled: true,
+    godRaysEnabled: true,
+    opticalImpactEnabled: true,
+    shadowSamples: 4,
+    maxDynamicLights: 6,
+    maxGpuParticles: 2600,
+    vegetationDensity: 0.7,
+    waterQuality: 2,
+    foregroundParallax: true,
+  },
+  medium: {
+    maxDpr: 1.5,
+    maxPixels: 2560 * 1440,
+    gpuCompositor: true,
+    postScale: 0.38,
+    bloomEnabled: true,
+    godRaysEnabled: false,
+    opticalImpactEnabled: false,
+    shadowSamples: 2,
+    maxDynamicLights: 4,
+    maxGpuParticles: 1400,
+    vegetationDensity: 0.4,
+    waterQuality: 1,
+    foregroundParallax: false,
+  },
+  low: {
+    maxDpr: 1,
+    maxPixels: 1366 * 768,
+    gpuCompositor: false,
+    postScale: 0,
+    bloomEnabled: false,
+    godRaysEnabled: false,
+    opticalImpactEnabled: false,
+    shadowSamples: 0,
+    maxDynamicLights: 0,
+    maxGpuParticles: 0,
+    vegetationDensity: 0,
+    waterQuality: 0,
+    foregroundParallax: false,
+  },
 };
+
+export function usesGpuCompositor(q: GraphicsQuality): boolean {
+  return qualityProfile(q).gpuCompositor;
+}
 
 export function qualityProfile(q: GraphicsQuality): QualityProfile {
   return PROFILES[q] ?? PROFILES.high;

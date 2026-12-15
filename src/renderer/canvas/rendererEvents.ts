@@ -43,6 +43,7 @@ export function handleEngineEvent(canvasRenderer: CanvasRenderer, event: EngineE
           getMaterialDebrisPalette(canvasRenderer, event.material),
           sheet,
         );
+        canvasRenderer.disturbProps?.(event.x, event.y, r);
         canvasRenderer.lightFlashes.push({
           x: event.x,
           y: event.y,

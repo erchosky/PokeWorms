@@ -38,9 +38,11 @@ function cspPlugin(): Plugin {
 const CHUNK_NAMES = [
   'vendor-icons',
   'vendor-react',
+  'vendor-three',
   'game-engine',
   'story-levels',
   'game-audio',
+  'gpu-renderer',
   'terrain-relief',
   'game-renderer',
 ] as const;
@@ -48,6 +50,7 @@ const CHUNK_NAMES = [
 function chunkFor(id: string): (typeof CHUNK_NAMES)[number] | undefined {
   if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
   if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor-react';
+  if (id.includes('node_modules/three')) return 'vendor-three';
   // The main menu's demo battle needs the engine at first paint, so these load eagerly anyway:
   // split them so they download in parallel and stay cached when only the UI changes.
   // engine <-> data import each other at runtime, so they share one chunk (no circular chunks)
@@ -56,6 +59,7 @@ function chunkFor(id: string): (typeof CHUNK_NAMES)[number] | undefined {
     return 'story-levels';
   }
   if (id.includes('/src/engine/') || id.includes('/src/data/')) return 'game-engine';
+  if (id.includes('/src/renderer/gpu/')) return 'gpu-renderer';
   // The optional WebGL passes stay behind TerrainFinish's successful context probe.
   if (id.includes('/src/renderer/gl/')) return 'terrain-relief';
   if (id.includes('/src/renderer/')) return 'game-renderer';

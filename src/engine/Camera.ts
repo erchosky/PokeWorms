@@ -16,7 +16,28 @@ export class Camera {
   shakePhase: number = 0;
   shakeOffsetX: number = 0;
   shakeOffsetY: number = 0;
+  /** Subtle rotational shake in radians (trauma-squared organic noise). */
+  shakeRoll: number = 0;
   shakeScale: number = 1.0;
+
+  /** Organic trauma accumulator (0..1); squared for crisp exponential decay. */
+  trauma: number = 0;
+  private traumaSeed: number = 0;
+
+  /** Presentation-only micro visual slow-mo timer on heavy impacts / KOs (never alters simulation dt). */
+  impactSlowTimer: number = 0;
+  impactSlowScale: number = 1.0;
+
+  /** Cinematic framing directives (story intros, bosses, signature ultimates, KOs). */
+  letterbox: number = 0;
+  letterboxTarget: number = 0;
+  dofStrength: number = 0;
+  dofTarget: number = 0;
+  spotlightStrength: number = 0;
+  spotlightTarget: number = 0;
+  focusWorldX: number = WORLD_WIDTH * 0.5;
+  focusWorldY: number = WORLD_HEIGHT * 0.5;
+  private accentTimer: number = 0;
 
   /**
    * Cinematic multiplier on top of the player's own zoom (targetZoom): close-up when a turn starts,
@@ -198,6 +219,57 @@ export class Camera {
       this.shakeIntensity = scaled;
       this.shakeTimer = Math.max(this.shakeTimer, duration);
     }
+    // Feed organic trauma (18px blast -> ~0.75 trauma) so shake includes multi-octave noise & roll.
+    const addedTrauma = Math.min(1, scaled / 20);
+    this.trauma = Math.min(1, Math.max(this.trauma, addedTrauma) + addedTrauma * 0.25);
+    this.traumaSeed = (this.traumaSeed + 1.37) % 100;
+  }
+
+  /**
+   * Short cinematic framing accent for signature abilities (Hyper Beam, Draco Meteor, Thunder,
+   * Super Pokéball) and decisive KOs: slight letterbox, subtle spotlight & optional impact hit-slow.
+   */
+  triggerCinematicAccent(
+    worldX: number,
+    worldY: number,
+    options?: {
+      duration?: number;
+      letterbox?: number;
+      dof?: number;
+      spotlight?: number;
+      zoomPunch?: number;
+      impactSlow?: number;
+    },
+  ): void {
+    const scale = Math.max(0, Math.min(1, this.shakeScale));
+    this.focusWorldX = worldX;
+    this.focusWorldY = worldY;
+    this.accentTimer = Math.max(this.accentTimer, options?.duration ?? 0.65);
+    if (scale > 0.05) {
+      this.letterboxTarget = Math.max(this.letterboxTarget, (options?.letterbox ?? 0.45) * scale);
+      this.dofTarget = Math.max(this.dofTarget, (options?.dof ?? 0.35) * scale);
+      this.spotlightTarget = Math.max(this.spotlightTarget, (options?.spotlight ?? 0.42) * scale);
+      if (options?.zoomPunch) this.punchZoom(options.zoomPunch, worldX, worldY);
+      if (options?.impactSlow && options.impactSlow > 0) {
+        this.impactSlowTimer = Math.max(this.impactSlowTimer, options.impactSlow);
+        this.impactSlowScale = 0.22;
+      }
+    }
+  }
+
+  /** Set persistent cinematic framing (used by StoryCinematicPlayer during intros & boss reveals). */
+  setCinematicFraming(
+    letterbox: number,
+    dof: number,
+    spotlight: number,
+    focusX?: number,
+    focusY?: number,
+  ): void {
+    this.letterboxTarget = Math.max(0, Math.min(1, letterbox));
+    this.dofTarget = Math.max(0, Math.min(1, dof));
+    this.spotlightTarget = Math.max(0, Math.min(1, spotlight));
+    if (focusX !== undefined) this.focusWorldX = focusX;
+    if (focusY !== undefined) this.focusWorldY = focusY;
   }
 
   /** World px/s cap for the follow pan: long jumps read as a pan, never as a cut. */
@@ -254,21 +326,52 @@ export class Camera {
     this.zoom += (goalZoom - this.zoom) * (1 - Math.exp((this.punch > 0 ? -22 : -8) * dt));
     this.clampPosition();
 
-    if (this.shakeTimer > 0) {
+    if (this.accentTimer > 0) {
+      this.accentTimer = Math.max(0, this.accentTimer - dt);
+      if (this.accentTimer === 0) {
+        this.letterboxTarget = 0;
+        this.dofTarget = 0;
+        this.spotlightTarget = 0;
+      }
+    }
+    if (this.impactSlowTimer > 0) {
+      this.impactSlowTimer = Math.max(0, this.impactSlowTimer - dt);
+      if (this.impactSlowTimer === 0) this.impactSlowScale = 1.0;
+    }
+    const cinEase = 1 - Math.exp(-7.5 * dt);
+    this.letterbox += (this.letterboxTarget - this.letterbox) * cinEase;
+    this.dofStrength += (this.dofTarget - this.dofStrength) * cinEase;
+    this.spotlightStrength += (this.spotlightTarget - this.spotlightStrength) * cinEase;
+    if (this.letterbox < 0.002 && this.letterboxTarget === 0) this.letterbox = 0;
+    if (this.dofStrength < 0.002 && this.dofTarget === 0) this.dofStrength = 0;
+    if (this.spotlightStrength < 0.002 && this.spotlightTarget === 0) this.spotlightStrength = 0;
+
+    if (this.shakeTimer > 0 || this.trauma > 0.001) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-      this.shakePhase += dt * 78;
-      const decay = this.shakeTimer > 0 ? this.shakeIntensity * (this.shakeTimer / 0.35) : 0;
-      const clamped = Math.min(this.shakeIntensity, decay);
-      this.shakeOffsetX = Math.sin(this.shakePhase * 1.37) * clamped;
-      this.shakeOffsetY = Math.cos(this.shakePhase * 1.91) * clamped;
-      if (this.shakeTimer <= 0) {
+      this.trauma = Math.max(0, this.trauma - dt * 1.9);
+      this.shakePhase += dt * 42;
+      const t2 = this.trauma * this.trauma;
+      const linearDecay = this.shakeTimer > 0 ? Math.min(this.shakeIntensity, this.shakeIntensity * (this.shakeTimer / 0.35)) : 0;
+      const amp = Math.max(linearDecay, t2 * 18 * Math.max(0, Math.min(1, this.shakeScale)));
+      // Multi-octave pseudo-Perlin organic noise (non-repeating ratios) + subtle roll.
+      const p = this.shakePhase + this.traumaSeed;
+      const nx = Math.sin(p * 1.0) * 0.55 + Math.sin(p * 2.31 + 1.7) * 0.3 + Math.sin(p * 4.73 + 3.1) * 0.15;
+      const ny = Math.cos(p * 1.19 + 0.8) * 0.55 + Math.cos(p * 2.67 + 2.4) * 0.3 + Math.sin(p * 5.13 + 0.5) * 0.15;
+      const nr = Math.sin(p * 0.87 + 4.2) * 0.65 + Math.cos(p * 2.11 + 1.1) * 0.35;
+      this.shakeOffsetX = nx * amp;
+      this.shakeOffsetY = ny * amp;
+      this.shakeRoll = nr * t2 * 0.022 * Math.max(0, Math.min(1, this.shakeScale));
+      if (this.shakeTimer <= 0 && this.trauma <= 0.001) {
         this.shakeIntensity = 0;
+        this.trauma = 0;
         this.shakeOffsetX = 0;
         this.shakeOffsetY = 0;
+        this.shakeRoll = 0;
       }
     } else {
       this.shakeOffsetX = 0;
       this.shakeOffsetY = 0;
+      this.shakeRoll = 0;
     }
   }
 
