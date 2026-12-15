@@ -332,3 +332,58 @@ Ejecutado el 15 de diciembre en Chrome del panel (escritorio 1600×900 y horizon
 - Navegador: menú con mutador «Blitz», racha y pase abierto; Partida Rápida con Banda Focus/Globo/Botas en ambos equipos; consejo de turno 1 y 2 (ventaja Hidrobomba ×1,75 contra Onixworm); F activa «Evolución Instantánea» (Adaptación); M muestra el mapa completo con discos de equipo y HP; en 740×360 la barra de equipo cabe tras compactar el botón de firma; Reto Diario «Blitz» (18 s, MS R6) hasta la victoria: puntuación, racha 1, misión «Campeón del Día» reclamada en la pantalla, +4 tickets y «A punto de caer».
 
 Sin verificar: vibración real en Android y en mando (solo API y guardas), ranking diario contra el servidor real en el navegador (sí probado en `AccountStore`), música de tensión a oído, desglose de daño y punch en un disparo real (cubiertos por pruebas, no capturados).
+
+## Arquitectura GPU unificada WebGPU / TSL (Los 12 Ejes)
+
+Ejecutado el 15 de diciembre en la rama `gpu_rendering_architecture_upgrade` sobre macOS (navegador Chromium integrado con aceleración GPU, vistas `1280×800` escritorio y `844×390` móvil horizontal, servidor Vite local `http://127.0.0.1:5188/`). Sin generación externa ni servicios de pago.
+
+### Verificación automática (tras la última edición)
+
+- `npm run lint`: 0 errores, 0 avisos (`eslint src tests server scripts`).
+- `npm run build` (`tsc -b && vite build`): compilación limpia. Chunks diferidos GPU: `gpu-renderer` 147,12 kB (47,58 kB gzip), `vendor-three` 832,77 kB (224,65 kB gzip).
+- `npm run typecheck:server` (`tsc -p tsconfig.server.json`): sin errores.
+- `npm test` (`vitest run`): **68 archivos, 729 pruebas en verde** (7 pruebas nuevas en `tests/renderer/gpuArchitecture.test.ts` + 7/7 huellas deterministas intactas en `tests/engine/engineFingerprint.test.ts`).
+
+### Verificación en navegador en vivo
+
+Recorrido real con teclado y UI sobre `http://127.0.0.1:5188/`: inicio de partida rápida (Torre Lavanda), disparo cargado con Lanzallamas e impacto/cráter con `+15% ¡DISPARO PERFECTO!`, cambio de calidad en caliente **Alta → ULTRA → Baja (Canvas 2D) → Alta**, selección de biomas **Islas Espuma** y **Volcán Canela**, y cambio de resolución a móvil horizontal `844×390`.
+
+| Escenario capturado | Resolución | Calidad / Ruta | FPS observados | Errores consola/página | Observación visual verificada |
+| --- | --- | --- | ---: | ---: | --- |
+| Torre Lavanda (reposo) | 1280×800 | Alta (GPU) | 104 FPS | 0 | Terreno 512×512 opaco, luna circular, farol emisivo iluminando suelo, hierba vertical sin artefactos |
+| Torre Lavanda (impacto Lanzallamas) | 1280×800 | Alta (GPU) | 92 FPS | 0 | Cráter excavado, llamas y rescoldos HDR, rótulos 1:1 nítidos sobre capa 2D transparente |
+| Torre Lavanda (ULTRA) | 1280×800 | ULTRA (GPU) | 93 FPS | 0 | Relieve 2.5D profundo, iluminación multi-luz local y bloom selectivo sin quemar cielo |
+| Torre Lavanda (Baja fallback) | 1280×800 | Baja (Canvas 2D) | 120 FPS | 0 | `[data-gpu-canvas]` oculto, fallback 2D intacto y transición en caliente limpia |
+| Islas Espuma (vista alta y orilla) | 1280×800 | Alta (GPU) | 104–120 FPS | 0 | Aurora GPU verde-cian, hielo/nieve 2.5D, granizo instanciado, agua azul profunda con espuma fina en orilla |
+| Volcán Canela (final tras ajuste `ActorGpuLayer`) | 1280×800 | Alta (GPU) | 89 FPS | 0 | Charizorm (izq.) y Onixworm (der.) con tintas y color calibrados (`DoubleSide`), basalto con vetas de magma y lava |
+| Islas Espuma (móvil horizontal) | 844×390 | Alta (GPU) | 120 FPS | 0 | D-pad, Saltar, FUEGO, viento y barra de arma accesibles sin recortes inferiores |
+
+### Valoración visual (rúbrica de 10 categorías · `visual-scorecard.md`)
+
+Evaluación sobre las capturas de Torre Lavanda, Islas Espuma y Volcán Canela frente a la línea base anterior (media 2,5/3):
+
+| Categoría | Antes | Ahora | Evidencia en capturas |
+| --- | ---: | ---: | --- |
+| Dirección artística | 3 | 3 | Estilo ilustrado preservado y reforzado con atmósfera propia por bioma (aurora, lava, niebla/faroles) |
+| Protagonista | 3 | 3 | Deformación por arquetipo, normales por material, sombreado lineal calibrado (`DoubleSide`) y armas/manos iluminadas |
+| Rivales y obstáculos | 2 | 3 | Siluetas, visores emisivos, barras de vida y props vivos con luz propia bien separados del terreno |
+| Interacciones y premios | 3 | 3 | Disparo cargado, cráter, fuego y `+15% ¡DISPARO PERFECTO!` legibles en tiempo real |
+| Entorno y profundidad 2.5D | 3 | 3 | Estratificación Z (cielo/aurora, paralaje far/mid, props, terreno 2.5D, agua, primer plano) |
+| Materiales | 2 | 3 | Texturas nativas 512×512 en GPU, hielo/madera PBR, grietas, corteza superior y respaldo excavado |
+| Iluminación y post | 2 | 3 | Hasta 8 luces dinámicas, oclusión 2D, bloom selectivo HDR (`> 1.15`), AgX y rayos ocluidos |
+| Efectos y movimiento | 2 | 3 | Partículas GPU instanciadas, ribbons con erosión, coreografía de impacto y cámara con trauma/roll |
+| Interfaz | 2 | 2 | HUD Retina 1:1 limpio sobre la escena; en móvil `844×390` la píldora superior derecha roza el contador FPS |
+| Rendimiento | 3 | 3 | 89–120 FPS en escritorio Alta/ULTRA/Baja y 120 FPS en `844×390`; 0 copias WebGL2→2D en modo GPU |
+
+Media visual verificada: **2,9 / 3,0** (mínimo 2 en todas las categorías).
+
+### Skills y referencias leídas
+
+`threejs-game-director/SKILL.md`, `threejs-aaa-graphics-builder/SKILL.md` (+ `technical-art.md`, `shader-cookbook.md`, `visual-scorecard.md`), `threejs-aaa-vfx-builder/SKILL.md` (+ `vfx-architecture.md`) y `threejs-qa-release/SKILL.md`.
+
+### Límites y elementos sin verificar
+
+- **Backend exacto (`webgpu` vs `webgl2`) en el navegador de QA:** El sandbox del subagente de navegador bloquea `page.evaluate`, por lo que no se pudo leer por JS `window.__POKEWORMS_DEBUG__.getGpuDiagnostics()` para certificar en texto si esa instancia de Chromium eligió WebGPU o el fallback automático WebGL2 de `WebGPURenderer` (ambas rutas compilan del mismo grafo TSL y el lienzo GPU `[data-gpu-canvas]` estuvo activo y verificado visualmente).
+- **Otros 3 biomas y cinemáticas en vivo:** Se verificaron visualmente 3 biomas (Torre Lavanda, Islas Espuma, Volcán Canela); Kanto, Viridian, Cerulean y una cinemática de Historia completa con DoF/letterbox quedan cubiertos por pruebas unitarias (`gpuArchitecture.test.ts`), no capturados en vídeo.
+- **Hardware físico móvil / Safari:** No probado en iPhone/Android físicos ni en Safari/WebKit real; queda pendiente en dispositivo.
+- **Detalle menor de HUD en `844×390`:** La píldora superior de energía del gusano activo sigue rozando ligeramente el badge de FPS en pantallas muy bajas (`844×390`).

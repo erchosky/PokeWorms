@@ -1,10 +1,10 @@
-import type { CharacterFlash } from './characterLight';
+import { characterLight, type CharacterFlash } from './characterLight';
 import { usesCharacterLight, usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { sharedSpritePixels } from './characterRig';
 import { drawAimAssistArc, drawPracticeArc } from './canvas/practiceArc';
 import { isArmed } from '../engine/game/signatures';
-import { buildBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
+import { buildBiomeProps, disturbBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
 import { drawStoryDarkness, drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
 import { UltraScene } from './canvas/ultraScene';
@@ -102,6 +102,14 @@ export class CanvasRenderer {
   private mutedPlayerIds = new Set<string>();
   chunkSprites = new Map<string, HTMLCanvasElement>();
   private biomeProps: PlacedBiomeProp[] = [];
+
+  getBiomeProps(): readonly PlacedBiomeProp[] {
+    return this.biomeProps;
+  }
+
+  disturbProps(x: number, y: number, radius: number): void {
+    disturbBiomeProps(this.biomeProps, x, y, radius);
+  }
 
   setMutedPlayerIds(ids: readonly string[]): void {
     this.mutedPlayerIds.clear();
@@ -398,14 +406,12 @@ export class CanvasRenderer {
         vw * (1.064 + push), vh * (1.04 + push));
       ctx.imageSmoothingQuality = smoothing;
     }
-    if (biome.celestialType === 'aurora' && !this.bgHasSkySprite) {
+    if (biome.celestialType === 'aurora') {
       skySys.drawAurora(ctx, vw, vh, t);
     }
-    if (!this.bgHasSkySprite) {
-      const hillTopY = vh - this.hillBandH;
-      skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, vh - (this.farHillCanvas?.height ?? 0), cam.x * 0.12);
-      skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26);
-    }
+    const hillTopY = vh - this.hillBandH;
+    skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, vh - (this.farHillCanvas?.height ?? 0), cam.x * 0.12);
+    skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26);
 
     // 2. Enter Camera World Transform
     ctx.save();
@@ -413,6 +419,7 @@ export class CanvasRenderer {
       vw * 0.5 + cam.shakeOffsetX,
       vh * 0.5 + cam.shakeOffsetY,
     );
+    if (cam.shakeRoll !== 0) ctx.rotate(cam.shakeRoll);
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -cam.y);
 
@@ -432,6 +439,7 @@ export class CanvasRenderer {
       viewMaxX,
       this.particles.graphicsQuality,
       engine.timeOfDay,
+      dt,
     );
     const sx = Math.max(0, Math.floor(viewMinX));
     const sy = Math.max(0, Math.floor(viewMinY));
@@ -718,6 +726,18 @@ export class CanvasRenderer {
         worm.dyingPhase !== 'countdown' &&
         (showAim || engine.turnMachine.phase === 'ACTION_ACTIVE')
       ) {
+        const weaponLight = lit
+          ? characterLight(
+            biome.id,
+            engine.timeOfDay,
+            drawX,
+            drawY,
+            worm.facing,
+            worm.slopeAngle,
+            this.lightFlashes,
+            worm.isCharging ? worm.chargeRatio : 0,
+          )
+          : undefined;
         WeaponRenderer.drawEquippedWeaponAndAim(
           ctx,
           worm,
@@ -726,6 +746,7 @@ export class CanvasRenderer {
           t,
           drawX,
           drawY,
+          weaponLight,
         );
         // Blast radius preview along aim ray for straight/low-gravity weapons!
         if (
@@ -873,6 +894,281 @@ export class CanvasRenderer {
               : 'sepia(0.38) saturate(1.5) hue-rotate(-14deg)';
       ctx.drawImage(ctx.canvas, 0, 0);
       ctx.restore();
+    }
+  }
+
+  /**
+   * Transparent 1:1 Retina 2D overlay pass used when MatchGpuRenderer owns the 2.5D world scene.
+   * Zero sky/terrain/water/reflection/2D-particle work — draws ONLY crisp HUD-world markers,
+   * eyes/visors, held weapons, aim guides, tombstones, ropes, story props, floating numbers & speech bubbles!
+   */
+  renderOverlay(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    dt: number,
+    logicalWidth?: number,
+    logicalHeight?: number,
+  ): void {
+    this.ensureTerrain();
+    // Release legacy 2D UltraScene/WebGL2 passes so we never keep duplicate offscreen backing stores
+    if (this.ultraScene) this.releaseUltra();
+
+    const vw = logicalWidth ?? ctx.canvas.width;
+    const vh = logicalHeight ?? ctx.canvas.height;
+    ctx.clearRect(0, 0, vw, vh);
+
+    const biome = getBiomeById(engine.config.biome);
+    const cam = engine.camera;
+    const t = engine.elapsedTime;
+    const alpha = engine.renderAlpha;
+    const uiScale = getUiPixelScale();
+    const bubbleScale = this.speechBubbleScale * uiScale;
+    const overheadScale = Math.min(
+      1.8,
+      Math.max(1, uiScale / Math.max(0.01, cam.viewScale)) * this.speechBubbleScale,
+    );
+
+    // Age flash lights (shared with GpuLightManager) and floating damage numbers
+    for (let i = this.lightFlashes.length - 1; i >= 0; i--) {
+      this.lightFlashes[i].life -= dt;
+      if (this.lightFlashes[i].life <= 0) this.lightFlashes.splice(i, 1);
+    }
+    const halfW = (vw * 0.5) / cam.zoom + 80;
+    const halfH = (vh * 0.5) / cam.zoom + 80;
+    const viewMinX = cam.x - halfW;
+    const viewMaxX = cam.x + halfW;
+    const viewMinY = cam.y - halfH;
+    const viewMaxY = cam.y + halfH;
+    this.particles.update(dt, engine.wind, viewMinX, viewMaxX);
+
+    ctx.save();
+    ctx.translate(vw * 0.5 + cam.shakeOffsetX, vh * 0.5 + cam.shakeOffsetY);
+    if (cam.shakeRoll !== 0) ctx.rotate(cam.shakeRoll);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.x, -cam.y);
+
+    // Falling terrain chunks (rendered with crisp cut chunk sprites)
+    for (let i = 0; i < engine.fallingChunks.length; i++) {
+      const c = engine.fallingChunks[i];
+      if (!c.alive) continue;
+      const drawX = c.prevX + (c.x - c.prevX) * Math.min(1, alpha);
+      const drawY = c.prevY + (c.y - c.prevY) * Math.min(1, alpha);
+      if (drawX + c.width < viewMinX || drawX - c.width > viewMaxX || drawY + c.height < viewMinY || drawY - c.height > viewMaxY) continue;
+      const sprite = this.chunkSprites.get(c.id);
+      ctx.save();
+      ctx.translate(drawX, drawY);
+      ctx.rotate(c.angle);
+      if (sprite) {
+        ctx.drawImage(sprite, -sprite.width * 0.5, -sprite.height * 0.5);
+      } else {
+        const pal = eventSys.getMaterialDebrisPalette(this, c.dominantMaterial);
+        ctx.fillStyle = pal ? pal[0] : biome.soilBase;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-c.width * 0.44, -c.height * 0.44, c.width * 0.88, c.height * 0.88, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Physical Tombstones
+    for (let i = 0; i < engine.worms.length; i++) {
+      const worm = engine.worms[i];
+      if (!worm.alive && !worm.drowned && worm.tombstoneX !== undefined && worm.tombstoneY !== undefined) {
+        if (worm.tombstoneX < viewMinX || worm.tombstoneX > viewMaxX || worm.tombstoneY < viewMinY || worm.tombstoneY > viewMaxY) continue;
+        WormRenderer.drawTombstone(ctx, worm.tombstoneX, worm.tombstoneY, worm.name, worm.tombstoneAngle ?? 0, this.tombstoneStyle);
+      }
+    }
+
+    // Active Vine Whip ropes
+    for (let i = 0; i < engine.worms.length; i++) {
+      const worm = engine.worms[i];
+      if (worm.alive && worm.rope.active) {
+        const wx = worm.prevX + (worm.x - worm.prevX) * alpha;
+        const wy = worm.prevY + (worm.y - worm.prevY) * alpha;
+        WeaponRenderer.drawVineRope(ctx, worm, wx, wy);
+      }
+    }
+
+    // Aim trajectory guides & Ghost Shot
+    const activeTeam = engine.getActiveTeam();
+    const activeWorm = engine.getActiveWorm();
+    const showAim = !this.cleanFrame && (
+      engine.turnMachine.phase === 'PLAYER_CONTROL' || engine.turnMachine.phase === 'CHARGING'
+    );
+    const selectedWeaponDef = activeTeam ? getWeaponById(activeTeam.selectedWeapon) : null;
+    const weatherDef = getWeatherById(engine.weather);
+    const hawkEye = isArmed(activeWorm, 'hawk_eye');
+    const fogHidesGuide = weatherDef.hidesTrajectory && activeWorm?.type !== 'ghost' && !hawkEye;
+
+    if (showAim && activeTeam && activeTeam.controller === 'human' && !fogHidesGuide) {
+      const charging = Boolean(activeWorm?.isCharging && selectedWeaponDef?.chargeable);
+      const preview = (engine.config.practice || hawkEye) && charging;
+      if (preview) drawPracticeArc(ctx, engine, activeWorm!, activeTeam);
+      else if (engine.config.aimAssistArc && charging && !engine.config.normalizeStats && engine.canPlayerControl(engine.localPlayerId)) {
+        drawAimAssistArc(ctx, engine, activeWorm!, activeTeam);
+      }
+      const ghost = preview ? null : activeWorm?.lastShot ?? activeTeam.lastShot;
+      if (ghost && ghost.points.length >= 2) worldDraw.drawGhostShot(ctx, ghost);
+    }
+
+    // Crisp worm overlays (eyes/visors, overhead HP/nameplates, held items, shields, active weapon + aim)
+    const opts = this.wormDrawOpts;
+    opts.skipBody = true;
+    opts.shader = undefined;
+    opts.hdSprite = undefined;
+    opts.biome = biome.id;
+    opts.daylight = engine.timeOfDay;
+    opts.flashes = this.lightFlashes;
+    for (let i = 0; i < engine.worms.length; i++) {
+      const worm = engine.worms[i];
+      if (!worm.alive) continue;
+      const drawX = worm.prevX + (worm.x - worm.prevX) * alpha;
+      const drawY = worm.prevY + (worm.y - worm.prevY) * alpha;
+      if (drawX < viewMinX || drawX > viewMaxX || drawY < viewMinY || drawY > viewMaxY) continue;
+
+      const isActive = worm.id === activeWorm?.id;
+      let effHint: WormDrawOptions['effectivenessHint'] = null;
+      if (
+        showAim && !engine.config.demoMode && !engine.hideMatchupHints && activeWorm && activeTeam &&
+        activeTeam.controller === 'human' && selectedWeaponDef && selectedWeaponDef.baseDamage > 0 &&
+        worm.teamId !== activeWorm.teamId
+      ) {
+        const eff = getTypeEffectiveness(selectedWeaponDef.type, worm.type);
+        const hi = Boolean(worm.aimedAt);
+        if (eff.category === 'super') effHint = hi ? EFF_HINTS.superOn : EFF_HINTS.superOff;
+        else if (eff.category === 'weak') effHint = hi ? EFF_HINTS.weakOn : EFF_HINTS.weakOff;
+        else if (eff.category === 'immune') effHint = hi ? EFF_HINTS.immuneOn : EFF_HINTS.immuneOff;
+      }
+
+      const storyScale = engine.story ? engine.story.visualScale(worm.id) : 1;
+      opts.x = drawX;
+      opts.y = storyScale !== 1 ? drawY - (storyScale - 1) * 16 : drawY;
+      opts.scale = storyScale;
+      opts.facing = worm.facing;
+      opts.aimAngle = worm.aimAngle;
+      opts.skinId = worm.skinId;
+      opts.animState = worm.animState;
+      opts.walkCycle = worm.walkCycle;
+      opts.slopeAngle = worm.slopeAngle;
+      opts.hp = worm.hp;
+      opts.maxHp = worm.maxHp;
+      opts.displayHp = worm.displayHp ?? worm.hp;
+      opts.recentDamageTaken = worm.recentDamageTaken ?? 0;
+      opts.shieldActive = Boolean(worm.shieldActive);
+      opts.isCharging = worm.isCharging;
+      opts.chargeRatio = worm.chargeRatio;
+      opts.wormId = worm.id;
+      opts.grounded = worm.grounded;
+      opts.vx = worm.vx;
+      opts.vy = worm.vy;
+      opts.airSpinAngle = worm.airSpinAngle;
+      opts.hurtTimer = worm.hurtTimer;
+      opts.skidding = worm.skidding;
+      opts.tumbling = worm.tumbling;
+      opts.dyingPhase = worm.dyingPhase;
+      opts.dyingTimer = worm.dyingTimer;
+      opts.status = worm.status;
+      opts.time = t;
+      opts.teamColor = this.teamColorMap.get(worm.teamId) ?? '#FACC15';
+      opts.teamShape = this.colorblindMode ? this.teamShapeMap.get(worm.teamId) : undefined;
+      const isOwnWorm = engine.localPlayerId
+        ? worm.ownerPlayerId === engine.localPlayerId
+        : engine.teamById.get(worm.teamId)?.controller === 'human';
+      opts.shiny = isOwnWorm && this.shinySkins.has(worm.skinId);
+      opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
+      if (!isOwnWorm && this.nemesisWormIds.has(worm.id)) opts.name = `💢 ${opts.name}`;
+      if (worm.signatureGuard) opts.name = `🛡️ ${opts.name}`;
+      if (engine.config.practice && !isOwnWorm) opts.name = TYPE_META[worm.type].label;
+      opts.ownerName = worm.ownerName;
+      opts.rankColor = worm.ownerPlayerId ? rankColorFor(engine.config, worm.ownerPlayerId) : undefined;
+      opts.botControlled = Boolean(worm.botControlled);
+      opts.disconnected = Boolean(worm.disconnected);
+      opts.showOverhead = !this.cleanFrame && !engine.config.demoMode && !cam.overview &&
+        (this.overheadMode === 'always' || isActive || Boolean(worm.aimedAt) || worm.hurtTimer > 0);
+      opts.isActive = isActive && !engine.config.demoMode;
+      opts.evolved = Boolean(worm.evolved);
+      opts.stamina = worm.stamina;
+      opts.maxStamina = worm.maxStamina;
+      opts.heldItem = worm.heldItem;
+      opts.heldItemUsed = Boolean(worm.heldItemUsed);
+      opts.hasGrudge = Boolean(worm.grudgeTargetWormId || (activeWorm?.grudgeTargetWormId && activeWorm.grudgeTargetWormId === worm.id));
+      opts.aimedAt = Boolean(worm.aimedAt);
+      opts.overheadScale = overheadScale;
+      opts.effectivenessHint = effHint && engine.config.practice ? { ...effHint, label: effHint.label.split(' ')[0] } : effHint;
+
+      WormRenderer.drawWorm(ctx, opts);
+
+      if (isActive && activeTeam && worm.dyingPhase !== 'countdown' && (showAim || engine.turnMachine.phase === 'ACTION_ACTIVE')) {
+        const weaponLight = characterLight(
+          biome.id, engine.timeOfDay, drawX, drawY, worm.facing, worm.slopeAngle,
+          this.lightFlashes, worm.isCharging ? worm.chargeRatio : 0,
+        );
+        WeaponRenderer.drawEquippedWeaponAndAim(
+          ctx, worm, activeTeam.selectedWeapon,
+          showAim && activeTeam.controller === 'human' && !fogHidesGuide,
+          t, drawX, drawY, weaponLight,
+        );
+        if (
+          showAim && activeTeam.controller === 'human' && !fogHidesGuide && selectedWeaponDef &&
+          !(engine.config.practice && worm.isCharging) && selectedWeaponDef.blastRadius >= 24 &&
+          !selectedWeaponDef.requiresTargetClick && (selectedWeaponDef.gravityScale ?? 1) <= 0.35
+        ) {
+          overlayDraw.drawAimBlastPreview(ctx, engine, worm, selectedWeaponDef.blastRadius, t);
+        }
+      }
+    }
+    opts.skipBody = false;
+
+    if (engine.story) drawStoryLayer(ctx, engine, t, alpha, viewMinX, viewMaxX, viewMaxY);
+    if (engine.hyperBeam?.active) WeaponRenderer.drawHyperBeam(ctx, engine.hyperBeam, t);
+
+    if (showAim && activeTeam && activeTeam.controller === 'human') {
+      const wDef = getWeaponById(activeTeam.selectedWeapon);
+      if (wDef.requiresTargetClick) {
+        const tx = engine.usingKeyboardTarget ? engine.targetCursorX : this.hoverWorldX;
+        const ty = engine.usingKeyboardTarget ? engine.targetCursorY : this.hoverWorldY;
+        if (tx !== null && ty !== null) overlayDraw.drawTargetOverlay(ctx, wDef.id, tx, ty, engine, t);
+      }
+    }
+
+    if (engine.story && engine.story.darkness > 0) {
+      drawStoryDarkness(ctx, engine, viewMinX, viewMinY, viewMaxX, viewMaxY);
+    }
+
+    if (!this.cleanFrame) this.particles.renderFloatingTexts(ctx, overheadScale);
+    ctx.restore();
+
+    // Screen-space 1:1 Retina Speech Bubbles
+    const clampedAlpha = Math.min(1, alpha);
+    const showSpeechLod = cam.zoom >= 0.48 * cam.viewScale;
+    if (!this.cleanFrame && showSpeechLod && engine.turnMachine.phase !== 'TURN_INTRO' && engine.speechBubbles.length > 0) {
+      const hideBanter = vh <= 520 || engine.config.practice;
+      const placed: { b: (typeof engine.speechBubbles)[number]; x: number; y: number; w: number; h: number }[] = [];
+      for (let i = 0; i < engine.speechBubbles.length; i++) {
+        const b = engine.speechBubbles[i];
+        if (hideBanter && !b.playerEmote) continue;
+        if (b.ownerPlayerId && this.mutedPlayerIds.has(b.ownerPlayerId)) continue;
+        if (WormRenderer.speechBubbleAlpha(b) <= 0.02) continue;
+        const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * clampedAlpha : b.x;
+        const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * clampedAlpha : b.y;
+        if (bx < viewMinX - 120 || bx > viewMaxX + 120) continue;
+        const sxScreen = vw * 0.5 + cam.shakeOffsetX + (bx - cam.x) * cam.zoom;
+        const syScreen = vh * 0.5 + cam.shakeOffsetY + (by - 75 - cam.y) * cam.zoom;
+        const rect = WormRenderer.layoutSpeechBubble(b, sxScreen, syScreen, bubbleScale, vw, vh, uiScale);
+        if (rect) placed.push({ b, ...rect });
+      }
+      resolveSpeechBubbleOverlaps(placed, vh, uiScale);
+      for (const p of placed) WormRenderer.drawSpeechBubble(ctx, p.b, p.x, p.y, bubbleScale);
+    }
+
+    if (!this.cleanFrame && !engine.config.demoMode && !cam.overview) {
+      overlayDraw.drawOffscreenWormArrows(this, ctx, engine, vw, vh, cam);
+    }
+    if (cam.overview && !this.cleanFrame) {
+      drawTacticalOverlay(ctx, engine, vw, vh, this.teamColorMap, this.nemesisWormIds, t);
     }
   }
 
