@@ -1,5 +1,6 @@
 import { sameLighting, type CharacterLight, type CharacterPass } from './characterLight';
 import type { PokemonSkinDef, PokemonSkinId } from '../data/pokemonSkins';
+import { ARCHETYPE_MOTION, getPokemonVisualProfile, type VisorSpec } from './pokemonProfiles';
 import type { WormDrawOptions } from './WormRenderer';
 
 // Artist coordinates on a 200 x 200 reference square. The first eye also anchors the head.
@@ -117,27 +118,34 @@ function smooth(n: number) {
 
 export function articulate(points: Float32Array, id: PokemonSkinId, pose: CharacterMotion) {
   const [[cx, cy]] = faces[id];
+  const profile = getPokemonVisualProfile(id);
+  const tune = ARCHETYPE_MOTION[profile.archetype];
+  const hoverY = tune.hoverAmp > 0 && !pose.staticFrame
+    ? Math.sin(pose.time * tune.hoverFreq + pose.phase * 6.283) * tune.hoverAmp
+    : 0;
   const cos = Math.cos(pose.nod), sin = Math.sin(pose.nod);
   for (let col = 0; col < ROW; col++) {
     const x = (col - 1) * UNIT;
     const tail = smooth((88 - x) / 70);
-    const lag = x * .036 - 1.6;
-    const wave = pose.archSin * Math.cos(lag) + pose.archCos * Math.sin(lag);
+    const lag = x * (.036 * tune.waveFreq) - 1.6;
+    const wave = (pose.archSin * Math.cos(lag) + pose.archCos * Math.sin(lag)) * tune.waveAmp;
     const mid = smooth((x - 18) / 50) * smooth((154 - x) / 60);
     const faceSide = smooth((x - cx + 67) / 43);
     for (let row = 0; row < ROW; row++) {
       const y = (row - 1) * UNIT;
       const i = (row * ROW + col) * 2;
       const head = smooth((cy + 83 - y) / 57) * faceSide;
-      const dx = x - cx - pose.headX, dy = y - cy - pose.headY;
-      // The leading contact patch stays planted. Motion propagates back along the belly.
+      const dx = x - cx - pose.headX * tune.headBob;
+      const dy = y - cy - pose.headY * tune.headBob - hoverY;
+      // The leading contact patch stays planted (except floating archetypes that hover cleanly).
       const tip = tail * smooth((182 - y) / 49);
       const flex = mid * (1 - head);
       const ear = smooth((cy - 22 - y) / 49) * faceSide;
       points[i] = x + (cx + cos * dx + sin * dy - x) * head
-        - pose.stretch * (tail + flex * .46) - pose.flick * (ear + tip * .54);
-      points[i + 1] = y + (cy - sin * dx + cos * dy - y) * head
-        - pose.tail * tip - wave * flex * smooth((204 - y) / 42) - pose.flick * flex * smooth((115 - y) / 65);
+        - pose.stretch * (tail + flex * .46) - pose.flick * tune.flickAmp * (ear + tip * .54);
+      points[i + 1] = y + (cy - sin * dx + cos * dy - y) * head - hoverY * (1 - head) * 0.72
+        - pose.tail * tune.tailAmp * tip - wave * flex * smooth((204 - y) / 42)
+        - pose.flick * tune.flickAmp * flex * smooth((115 - y) / 65);
     }
   }
 }
@@ -471,12 +479,95 @@ function tintFallback(ctx: CanvasRenderingContext2D, light: CharacterLight) {
   ctx.restore();
 }
 
+function drawVisorReaction(
+  g: CanvasRenderingContext2D,
+  visor: VisorSpec,
+  pose: CharacterMotion,
+) {
+  const t = pose.time;
+  const expr = pose.expression;
+  const isHurt = expr === 'hurt';
+  const isFocus = expr === 'focus';
+  const isJoy = expr === 'joy';
+  const isWorry = expr === 'worry';
+  const flicker = isHurt ? (Math.sin(t * 52) > 0 ? 0.25 : 1.0)
+    : isWorry ? 0.55 + Math.sin(t * 18) * 0.4
+    : isFocus ? 0.92 + Math.sin(t * 22) * 0.08
+    : isJoy ? 1.0
+    : 0.42 + Math.sin(t * 3.4 + pose.phase * 6.28) * 0.16;
+  const glowColor = isFocus || isHurt ? visor.peakColor : visor.color;
+  const drawSingle = (vx: number, vy: number, scale: number) => {
+    const rx = visor.rx * scale * (isFocus ? 1.18 : 1);
+    const ry = visor.ry * scale * (isHurt ? 0.45 : isFocus ? 0.72 : isJoy ? 1.2 : 1);
+    g.save();
+    g.translate(vx, vy);
+    // Soft emissive halo
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = Math.min(1, flicker * (isFocus ? 0.95 : 0.72));
+    const rad = Math.max(rx, ry) * (isFocus ? 2.8 : 2.1);
+    const halo = g.createRadialGradient(0, 0, 1, 0, 0, rad);
+    halo.addColorStop(0, glowColor);
+    halo.addColorStop(0.45, visor.color + '88');
+    halo.addColorStop(1, visor.color + '00');
+    g.fillStyle = halo;
+    g.fillRect(-rad, -rad, rad * 2, rad * 2);
+
+    // Core visor shape
+    g.fillStyle = isFocus || isJoy ? '#FFFFFF' : glowColor;
+    g.beginPath();
+    if (visor.style === 'slit') {
+      // Sharp knight-helmet eye slit with flare
+      const slant = isFocus ? -0.18 : isWorry ? 0.16 : 0;
+      g.rotate(slant);
+      g.moveTo(-rx * 1.2, 0);
+      g.quadraticCurveTo(0, -ry * 1.15, rx * 1.2, 0);
+      g.quadraticCurveTo(0, ry * 0.9, -rx * 1.2, 0);
+    } else if (visor.style === 'lantern_flame') {
+      // Pulsing candle-flame lens inside Chandelworm's glass dome
+      const wob = Math.sin(t * 14) * 1.2;
+      g.moveTo(0, -ry * 1.35);
+      g.quadraticCurveTo(rx * 1.1, -ry * 0.2, 0, ry * 1.0);
+      g.quadraticCurveTo(-rx * 1.1, -ry * 0.2 + wob, 0, -ry * 1.35);
+    } else if (visor.style === 'peephole') {
+      // Glowing eyes peeking from Mimiworm's disguise shadow
+      g.ellipse(0, 0, rx * 0.85, ry * 0.85, 0, 0, Math.PI * 2);
+    } else {
+      // Dual-gem faceted lens (Metaworm / Flygaworm)
+      g.moveTo(-rx, 0);
+      g.lineTo(0, -ry);
+      g.lineTo(rx, 0);
+      g.lineTo(0, ry);
+      g.closePath();
+    }
+    g.fill();
+    if (isJoy) {
+      // Gleam cross sparkle on victory
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(-rx * 1.4, 0);
+      g.lineTo(rx * 1.4, 0);
+      g.moveTo(0, -ry * 1.4);
+      g.lineTo(0, ry * 1.4);
+      g.stroke();
+    }
+    g.restore();
+  };
+
+  drawSingle(visor.x, visor.y, 1);
+  if (visor.secondOffset) {
+    drawSingle(visor.x + visor.secondOffset[0], visor.y + visor.secondOffset[1], 0.72);
+  }
+}
+
 export function drawCharacterEyes(
   g: CanvasRenderingContext2D, skin: PokemonSkinDef, pose: CharacterMotion,
   x: number, y: number, size: number, lidColor: string,
 ) {
-  if (pose.lids <= .06 && pose.expression === 'idle') return;
   const [eye, far] = faces[skin.id];
+  const profile = getPokemonVisualProfile(skin.id);
+  const hasVisor = Boolean(profile.visor && eye[2] === 0);
+  if (!hasVisor && pose.lids <= .06 && pose.expression === 'idle') return;
   const [cx, cy] = eye;
   g.save();
   g.translate(x, y);
@@ -484,8 +575,12 @@ export function drawCharacterEyes(
   g.translate(cx + pose.headX, cy + pose.headY);
   g.rotate(pose.nod);
   g.translate(-cx, -cy);
-  drawExpression(g, eye, false, pose, lidColor);
-  if (far) drawExpression(g, far, true, pose, lidColor);
+  if (hasVisor && profile.visor) {
+    drawVisorReaction(g, profile.visor, pose);
+  } else {
+    drawExpression(g, eye, false, pose, lidColor);
+    if (far) drawExpression(g, far, true, pose, lidColor);
+  }
   g.restore();
 }
 
@@ -543,64 +638,151 @@ export function paintCharacter(
   }
   const pad = size / CELLS;
   g.drawImage(rig.ctx.canvas, x - pad, y - pad, size + pad * 2, size + pad * 2);
-  if (pose.lids > .06 || pose.expression !== 'idle') {
-    const [eye] = faces[skin.id];
+  const [eye] = faces[skin.id];
+  const hasVisor = eye[2] === 0 && Boolean(getPokemonVisualProfile(skin.id).visor);
+  if (hasVisor || pose.lids > .06 || pose.expression !== 'idle') {
     data.lidColor ??= templeColor(data.levels[0]!, eye, skin.visuals.bodyColor);
     drawCharacterEyes(g, skin, pose, x, y, size, data.lidColor);
   }
 }
 
-// Stylised accents attached to the moving tip, drawn in the same local space as the body.
+// Stylised per-Pokémon visual signatures attached to the moving rig anchor (covers all 42 skins!).
 export function drawSignature(
   g: CanvasRenderingContext2D, id: PokemonSkinId, p: CharacterMotion,
   x: number, y: number, size: number,
 ) {
-  const fire = id === 'charizorm' || id === 'blaziworm';
-  const electric = id === 'pikaworm' || id === 'amphaworm';
-  if (!fire && !electric) return;
+  const profile = getPokemonVisualProfile(id);
   const t = p.time;
+  const fx = profile.signatureFx;
   g.save();
   g.translate(x, y);
   g.scale(size / 200, size / 200);
-  const tipX = (id === 'amphaworm' ? 26 : id === 'pikaworm' ? 22 : 28) + p.stretch + p.flick * .5;
-  const tipY = (id === 'pikaworm' ? 112 : 109) + p.tail;
-  const pulse = fire ? .8 + Math.sin(t * 15) * .16 : Math.max(0, Math.sin(t * 3.6)) ** 6;
+  const [ax, ay] = profile.fxAnchor;
+  const isTailAnchored = ax < 65;
+  const tipX = ax + (isTailAnchored ? p.stretch + p.flick * .5 : p.headX * .35);
+  const tipY = ay + (isTailAnchored ? p.tail : p.headY * .35);
   g.translate(tipX, tipY);
-  if (pulse > .04) {
-    const glow = g.createRadialGradient(0, 0, 2, 0, 0, 31);
-    glow.addColorStop(0, fire ? '#ffeb5ebd' : '#fffbc9');
-    glow.addColorStop(1, fire ? '#ff4a0000' : '#4feaff00');
+
+  if (fx === 'flame_tail' || fx === 'dragon_embers') {
+    const pulse = .8 + Math.sin(t * 15 + p.phase * 6) * .16;
+    const glow = g.createRadialGradient(0, 0, 2, 0, 0, fx === 'flame_tail' ? 31 : 24);
+    glow.addColorStop(0, profile.emissiveColor + 'bd');
+    glow.addColorStop(1, profile.emissiveColor + '00');
     g.globalAlpha = pulse;
     g.fillStyle = glow;
     g.fillRect(-32, -32, 64, 64);
-  }
-  if (fire) {
-    for (let i = 0; i < 4; i++) {
-      const age = (t * 1.25 + .25 * i) % 1;
-      g.fillStyle = i % 2 ? '#ffee83' : '#ff8b23';
-      g.globalAlpha = Math.sin(age * Math.PI);
+    const count = fx === 'flame_tail' ? 4 : 3;
+    for (let i = 0; i < count; i++) {
+      const age = (t * 1.25 + (1 / count) * i + p.phase) % 1;
+      g.fillStyle = i % 2 ? '#ffee83' : profile.emissiveColor;
+      g.globalAlpha = Math.sin(age * Math.PI) * 0.92;
       g.beginPath();
-      g.ellipse(12 * Math.sin(i * 5 + t * 7) - 7 * age, -17 - age * 45, 1.7, 3.6, age * 1.4, 0, Math.PI * 2);
+      g.ellipse(12 * Math.sin(i * 5 + t * 7) - 7 * age, -14 - age * 42, 1.7, 3.6, age * 1.4, 0, Math.PI * 2);
       g.fill();
     }
-  } else if (pulse > .18) {
-    g.globalAlpha = pulse;
-    g.lineJoin = 'round';
-    g.beginPath();
-    for (let i = 0; i < 3; i++) {
-      g.rotate(2.094);
-      const jitter = Math.sin(Math.floor(t * 20) * 7 + i) * 4;
-      g.moveTo(6, 0);
-      g.lineTo(17, -4 + jitter);
-      g.lineTo(16, 2 + jitter);
-      g.lineTo(28 + jitter, -3);
+  } else if (fx === 'electric_arc') {
+    const pulse = Math.max(0, Math.sin(t * 3.6 + p.phase * 6)) ** 6;
+    if (pulse > .04) {
+      const glow = g.createRadialGradient(0, 0, 2, 0, 0, 31);
+      glow.addColorStop(0, '#fffbc9');
+      glow.addColorStop(1, '#4feaff00');
+      g.globalAlpha = pulse;
+      g.fillStyle = glow;
+      g.fillRect(-32, -32, 64, 64);
     }
-    g.strokeStyle = '#14bffc';
-    g.lineWidth = 4;
+    if (pulse > .18) {
+      g.globalAlpha = pulse;
+      g.lineJoin = 'round';
+      g.beginPath();
+      for (let i = 0; i < 3; i++) {
+        g.rotate(2.094);
+        const jitter = Math.sin(Math.floor(t * 20) * 7 + i) * 4;
+        g.moveTo(6, 0);
+        g.lineTo(17, -4 + jitter);
+        g.lineTo(16, 2 + jitter);
+        g.lineTo(28 + jitter, -3);
+      }
+      g.strokeStyle = '#14bffc';
+      g.lineWidth = 4;
+      g.stroke();
+      g.strokeStyle = '#faffc4';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+  } else if (fx === 'spectral_wisp') {
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i++) {
+      const age = (t * 0.72 + i * 0.33 + p.phase) % 1;
+      const wx = Math.sin(t * 3.1 + i * 2.4) * 22;
+      const wy = -age * 38;
+      const r = (1 - age) * 6.5 + 2;
+      g.globalAlpha = Math.sin(age * Math.PI) * 0.75;
+      g.fillStyle = i % 2 ? profile.rimTint : profile.emissiveColor;
+      g.beginPath();
+      g.arc(wx, wy, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (fx === 'psychic_rings') {
+    g.globalCompositeOperation = 'lighter';
+    const pulse = (t * 0.85 + p.phase) % 1;
+    g.globalAlpha = Math.sin(pulse * Math.PI) * 0.55;
+    g.strokeStyle = profile.rimTint;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.ellipse(0, 0, 14 + pulse * 26, 7 + pulse * 12, Math.sin(t * 1.4) * 0.2, 0, Math.PI * 2);
     g.stroke();
-    g.strokeStyle = '#faffc4';
-    g.lineWidth = 2;
-    g.stroke();
+  } else if (fx === 'leaf_spores' || fx === 'fairy_sparkles') {
+    for (let i = 0; i < 3; i++) {
+      const age = (t * 0.65 + i * 0.33 + p.phase) % 1;
+      const sx = Math.sin(t * 2.2 + i * 2.1) * 24;
+      const sy = -10 - age * 30;
+      const a = Math.sin(age * Math.PI);
+      g.globalAlpha = a * 0.82;
+      g.fillStyle = i % 2 ? '#FFFBEB' : profile.rimTint;
+      const r = 2.2 + a * 2.0;
+      g.beginPath();
+      g.moveTo(sx, sy - r * 1.5);
+      g.lineTo(sx + r * 0.6, sy);
+      g.lineTo(sx, sy + r * 1.5);
+      g.lineTo(sx - r * 0.6, sy);
+      g.closePath();
+      g.fill();
+    }
+  } else if (fx === 'metal_glint') {
+    const sheen = Math.max(0, Math.sin(t * 2.4 + p.phase * 6)) ** 8;
+    if (sheen > 0.1) {
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = sheen * 0.85;
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 2.5;
+      const len = 8 + sheen * 10;
+      g.beginPath();
+      g.moveTo(-len, 0);
+      g.lineTo(len, 0);
+      g.moveTo(0, -len);
+      g.lineTo(0, len);
+      g.stroke();
+    }
+  } else if (fx === 'water_mist' || fx === 'fighting_steam' || fx === 'frost_shards') {
+    for (let i = 0; i < 2; i++) {
+      const age = (t * 0.8 + i * 0.5 + p.phase) % 1;
+      const mx = (i === 0 ? -10 : 10) + Math.sin(t * 3 + i) * 7;
+      const my = -age * 28;
+      g.globalAlpha = Math.sin(age * Math.PI) * 0.55;
+      g.fillStyle = profile.rimTint;
+      g.beginPath();
+      g.arc(mx, my, 2.5 + age * 3.2, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (fx === 'rock_dust' && p.run > 0.25) {
+    for (let i = 0; i < 2; i++) {
+      const age = (t * 1.8 + i * 0.5) % 1;
+      g.globalAlpha = (1 - age) * 0.45 * p.run;
+      g.fillStyle = '#CBD5E1';
+      g.beginPath();
+      g.arc(-14 - age * 18, 12 - age * 8, 2.8 + age * 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
   }
   g.restore();
 }

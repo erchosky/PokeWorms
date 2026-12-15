@@ -267,14 +267,9 @@ export function ensureCachedSkyAndHills(
     }
   }
 
-  // Keep the procedural bands for missing or still decoding artwork only.
-  if (skyImg) {
-    // Drop both temporary bands as soon as the full panorama has decoded.
-    if (canvasRenderer.farHillCanvas) canvasRenderer.farHillCanvas.width = 0;
-    if (canvasRenderer.midHillCanvas) canvasRenderer.midHillCanvas.width = 0;
-    canvasRenderer.farHillCanvas = canvasRenderer.midHillCanvas = null;
-    return;
-  }
+  // Keep atmospheric depth parallax bands even when a panorama skyImg is present,
+  // so every biome preserves genuine multi-speed parallax depth instead of a single flat image.
+  const panoramaMode = Boolean(skyImg);
 
   // Parallax hill bands (~48% of screen height, bucketed to 64px)
   const targetBandH = Math.max(224, Math.ceil((rh * 0.48) / 64) * 64);
@@ -370,12 +365,12 @@ export function ensureCachedSkyAndHills(
     };
 
     canvasRenderer.farHillCanvas = farImg
-      ? bakeSpriteHill(farImg, 0.88, Math.round(targetBandH * 0.08))
-      : bakeProceduralHill(targetBandH * 0.32, 58, 2, biome.farHillsColor, 0.55);
+      ? bakeSpriteHill(farImg, panoramaMode ? 0.44 : 0.88, Math.round(targetBandH * 0.08))
+      : bakeProceduralHill(targetBandH * 0.36, 54, 2, biome.farHillsColor, panoramaMode ? 0.32 : 0.55);
 
     canvasRenderer.midHillCanvas = midImg
-      ? bakeSpriteHill(midImg, 0.96, 0)
-      : bakeProceduralHill(targetBandH * 0.56, 44, 3, biome.midHillsColor, 0.72);
+      ? bakeSpriteHill(midImg, panoramaMode ? 0.56 : 0.96, 0)
+      : bakeProceduralHill(targetBandH * 0.62, 40, 3, biome.midHillsColor, panoramaMode ? 0.42 : 0.72);
   }
 }
 

@@ -1,7 +1,7 @@
 import { characterLight, type CharacterFlash, type CharacterPass } from './characterLight';
 import type { BiomeId } from '../data/biomes';
 import type { TimeOfDay } from '../engine/types';
-import { characterMotion, drawSignature, paintCharacter, paintFlash } from './characterRig';
+import { characterMotion, drawCharacterEyes, drawSignature, paintCharacter, paintFlash } from './characterRig';
 import { finishedObject } from './spriteFinish';
 import { getHeldItemById, HeldItemId } from '../data/heldItems';
 import { getSkinById, PokemonSkinId } from '../data/pokemonSkins';
@@ -81,6 +81,8 @@ export interface WormDrawOptions {
   daylight?: TimeOfDay;
   flashes?: readonly CharacterFlash[];
   shader?: CharacterPass;
+  /** When true, the unified GPU scene already rendered the body/shadow/aura; draw only crisp overlays & eyes/visors. */
+  skipBody?: boolean;
 }
 
 const OUTLINE = '#141416';
@@ -203,16 +205,18 @@ export class WormRenderer {
       ctx.save();
       ctx.scale(scale, scale);
       ctx.rotate(opts.slopeAngle);
-      // A hard contact core and a cast penumbra parallel to the slope.
-      // The key moves toward the horizon at dawn, lengthening the cast.
-      if (opts.biome) {
-        const dawn = opts.daylight === 'dawn';
-        const opacity = ctx.globalAlpha;
-        ctx.globalAlpha = opacity * (opts.daylight === 'night' ? .48 : .62);
-        drawContactShadow(ctx, dawn ? 13 : 7, 18, dawn ? 31 : 27, 6);
-        ctx.globalAlpha = opacity;
+      if (!opts.skipBody) {
+        // A hard contact core and a cast penumbra parallel to the slope.
+        // The key moves toward the horizon at dawn, lengthening the cast.
+        if (opts.biome) {
+          const dawn = opts.daylight === 'dawn';
+          const opacity = ctx.globalAlpha;
+          ctx.globalAlpha = opacity * (opts.daylight === 'night' ? .48 : .62);
+          drawContactShadow(ctx, dawn ? 13 : 7, 18, dawn ? 31 : 27, 6);
+          ctx.globalAlpha = opacity;
+        }
+        drawContactShadow(ctx, 0, 16, 23 * pose.scaleX, 4);
       }
-      drawContactShadow(ctx, 0, 16, 23 * pose.scaleX, 4);
       drawFootDust(ctx, opts, pose);
       if (opts.isActive && opts.showOverhead) {
         const pulse = (Math.sin(t * 4) + 1) / 2;
@@ -229,7 +233,7 @@ export class WormRenderer {
       ctx.restore();
     }
 
-    if (opts.evolved) {
+    if (opts.evolved && !opts.skipBody) {
       const pulse = 1 + Math.sin(t * 8) * 0.12;
       ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
       ctx.beginPath();
@@ -242,7 +246,7 @@ export class WormRenderer {
       ctx.stroke();
     }
 
-    if (skin.visuals.backFeature === 'psychic_aura') {
+    if (skin.visuals.backFeature === 'psychic_aura' && !opts.skipBody) {
       const pulse = 1 + Math.sin(t * 6) * 0.1;
       const r = 30 * pulse * scale;
       const aura = ctx.createRadialGradient(0, -6 * scale, 0, 0, -6 * scale, r);
@@ -514,20 +518,25 @@ export class WormRenderer {
     if (sprite) {
       const drawX = -drawSize * 0.5;
       const drawY = opts.wormId ? 16 - drawSize * (footLine[opts.skinId] ?? 123 / 128) : 17 - drawSize;
-      const angle = isFlying || opts.skidding ? opts.airSpinAngle
-        : (pose.flip ?? 0) + opts.slopeAngle * .8 + extraTilt;
-      const light = opts.biome && opts.daylight && opts.flashes
-        ? characterLight(opts.biome, opts.daylight, opts.x, opts.y, opts.facing, angle,
-          opts.flashes, opts.isCharging ? opts.chargeRatio ?? 0 : 0) : undefined;
-      paintCharacter(ctx, sprite, skin, motion, drawX, drawY, drawSize, light, opts.shader);
+      if (opts.skipBody) {
+        drawCharacterEyes(ctx, skin, motion, drawX, drawY, drawSize, skin.visuals.bodyColor);
+        if (!opts.shiny && !isDying) drawSignature(ctx, opts.skinId, motion, drawX, drawY, drawSize);
+      } else {
+        const angle = isFlying || opts.skidding ? opts.airSpinAngle
+          : (pose.flip ?? 0) + opts.slopeAngle * .8 + extraTilt;
+        const light = opts.biome && opts.daylight && opts.flashes
+          ? characterLight(opts.biome, opts.daylight, opts.x, opts.y, opts.facing, angle,
+            opts.flashes, opts.isCharging ? opts.chargeRatio ?? 0 : 0) : undefined;
+        paintCharacter(ctx, sprite, skin, motion, drawX, drawY, drawSize, light, opts.shader);
 
-      if (!opts.shiny && !isDying) drawSignature(ctx, opts.skinId, motion, drawX, drawY, drawSize);
-      const showFlash = hurtTimer > 0 || (isDying && Math.sin(t * 36) > 0);
-      if (showFlash) {
-        paintFlash(ctx, sprite, drawX, drawY, drawSize,
-          isDying ? .75 : Math.min(.85, hurtTimer * 1.8) * (1 - .6 * (light?.power ?? 0)), opts.wormId);
+        if (!opts.shiny && !isDying) drawSignature(ctx, opts.skinId, motion, drawX, drawY, drawSize);
+        const showFlash = hurtTimer > 0 || (isDying && Math.sin(t * 36) > 0);
+        if (showFlash) {
+          paintFlash(ctx, sprite, drawX, drawY, drawSize,
+            isDying ? .75 : Math.min(.85, hurtTimer * 1.8) * (1 - .6 * (light?.power ?? 0)), opts.wormId);
+        }
       }
-    } else {
+    } else if (!opts.skipBody) {
       WormRenderer.drawFallbackSilhouette(ctx, skin.visuals.bodyColor, skin.visuals.bellyColor);
     }
 

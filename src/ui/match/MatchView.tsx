@@ -14,9 +14,10 @@ import { reportClientError } from '../../net/errorReporter';
 import { getLoadedOnlineClient } from '../../net/onlineRuntime';
 import { MapPingPayload } from '../../net/protocol';
 import { CanvasRenderer } from '../../renderer/CanvasRenderer';
+import type { MatchGpuRenderer } from '../../renderer/gpu/MatchGpuRenderer';
 import { assetLoader } from '../../renderer/AssetLoader';
 import { spriteLoader } from '../../renderer/SpriteLoader';
-import { adaptiveDprFloor, qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
+import { adaptiveDprFloor, browserHasWebGpu, qualityProfile, targetDprFor, usesGpuCompositor } from '../../renderer/graphicsQuality';
 import { AdaptiveResolution } from '../../renderer/adaptiveResolution';
 import { createMatchFeedback, type MatchFeedback } from './matchFeedback';
 import { musicSequencer } from '../../audio/MusicSequencer';
@@ -39,11 +40,13 @@ import { PauseModal, TutorialOverlay, preloadMatchPanels } from './lazyMatchPane
 import { MatchHudLayer } from './MatchHudLayer';
 
 export function MatchView() {
+  const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const fpsRef = useRef<HTMLSpanElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
+  const gpuRendererRef = useRef<MatchGpuRenderer | null>(null);
   const victoryTimeoutRef = useRef<number | null>(null);
   const pingsRef = useRef<MapPingPayload[]>([]);
   const [pauseReplay, setPauseReplay] = useState<ShotReplayRecord | null>(null);
@@ -150,8 +153,88 @@ export function MatchView() {
 
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
+    const gpuCanvas = gpuCanvasRef.current;
+    let gpu: MatchGpuRenderer | null = null;
+    let gpuInitPending = false;
+    let gpuFailed = false;
+    let gpuGen = 0;
+
+    const releaseGpu = () => {
+      gpuGen++;
+      gpuInitPending = false;
+      if (gpu) {
+        gpu.dispose();
+        gpu = null;
+        gpuRendererRef.current = null;
+      }
+      if (gpuCanvas) gpuCanvas.style.opacity = '0';
+    };
+
+    const ensureGpuForQuality = (qual: typeof initStore.particleQuality, eng: GameEngine) => {
+      if (!usesGpuCompositor(qual) || !browserHasWebGpu() || !gpuCanvas || gpuFailed || eng.config.demoMode) {
+        releaseGpu();
+        return;
+      }
+      if (gpu || gpuInitPending) return;
+      const token = ++gpuGen;
+      gpuInitPending = true;
+      void import('../../renderer/gpu/MatchGpuRenderer')
+        .then(async ({ MatchGpuRenderer }) => {
+          if (token !== gpuGen) return;
+          const created = await MatchGpuRenderer.create(gpuCanvas);
+          if (token !== gpuGen) {
+            created?.dispose();
+            return;
+          }
+          gpuInitPending = false;
+          if (!created) {
+            gpuFailed = true;
+            return;
+          }
+          gpu = created;
+          gpuRendererRef.current = created;
+          gpu.resize(logicalW, logicalH, dpr, useGameStore.getState().particleQuality);
+          gpu.syncTerrain(eng, useGameStore.getState().particleQuality);
+          gpuCanvas.style.opacity = '1';
+          schedulePausedRepaint();
+        })
+        .catch(() => {
+          if (token === gpuGen) {
+            gpuInitPending = false;
+            gpuFailed = true;
+          }
+        });
+    };
+
+    const renderFrameVisuals = (dtSec: number) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const curQual = useGameStore.getState().particleQuality;
+      if (gpu && usesGpuCompositor(curQual)) {
+        try {
+          gpu.render(
+            engine,
+            dtSec,
+            logicalW,
+            logicalH,
+            curQual,
+            renderer.lightFlashes,
+            renderer.getBiomeProps(),
+            renderer.shinySkins,
+            renderer.shotTrailStyle,
+            renderer.photoFilter,
+          );
+          renderer.renderOverlay(ctx, engine, dtSec, logicalW, logicalH);
+          return;
+        } catch (gpuErr) {
+          console.warn('GPU compositor fallback to Canvas 2D:', gpuErr);
+          gpuFailed = true;
+          releaseGpu();
+        }
+      }
+      renderer.render(ctx, engine, dtSec, logicalW, logicalH);
+    };
 
     let victoryScheduled = false;
     let lastSavedTurn = -1;
@@ -221,6 +304,7 @@ export function MatchView() {
       },
       onEvent: (ev) => {
         renderer.handleEngineEvent(ev);
+        gpu?.handleEngineEvent(ev, engine);
         soundEngine.handleEngineEvent(ev);
         feedback?.onEvent(ev);
         tutorialDirector?.onEvent(ev);
@@ -260,6 +344,7 @@ export function MatchView() {
           }
         } else {
           renderer.handleTerrainRegionDirty(engine.terrain, rect, Boolean(applyScorch));
+          gpu?.handleTerrainRegionDirty(engine.terrain, rect, Boolean(applyScorch));
         }
       },
       onTerrainChunkDetached: (chunk) => {
@@ -429,11 +514,13 @@ export function MatchView() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
+      gpu?.resize(logicalW, logicalH, dpr, qual);
       if (renderNow && !warmingUp) {
-        renderer.render(ctx, engine, 0, logicalW, logicalH);
+        renderFrameVisuals(0);
       }
     };
     resize(true);
+    ensureGpuForQuality(initStore.particleQuality, engine);
 
     let resizeRaf = 0;
     let pausedRepaintRaf = 0;
@@ -447,8 +534,7 @@ export function MatchView() {
           ? document.hidden
           : st.pauseOpen || st.typeChartOpen || st.photoMode || document.hidden || isPhonePortrait();
         if (!isPaused) return;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        renderer.render(ctx, engine, 0, logicalW, logicalH);
+        renderFrameVisuals(0);
       });
     };
     renderer.onAsyncVisualReady = schedulePausedRepaint;
@@ -486,6 +572,7 @@ export function MatchView() {
       if (st.particleQuality === prev.particleQuality) return;
       renderer.particles.setQuality(st.particleQuality);
       engine.camera.ultraCinematics = st.particleQuality === 'ultra';
+      ensureGpuForQuality(st.particleQuality, engine);
       fpsFrames = fpsRawAccum = 0;
       adaptive.reset(performance.now());
       scheduleResize();
@@ -504,6 +591,7 @@ export function MatchView() {
           hiddenTerrain.needsFullRebuild = false;
           hiddenTerrain.dirtyRects = [];
           renderer.syncTerrain(engine);
+          gpu?.syncTerrain(engine, useGameStore.getState().particleQuality);
         }
         // Flush HUD once on tab return (while hidden, React HUD updates were paused!)
         setHud(engine.getHudSnapshot());
@@ -571,7 +659,7 @@ export function MatchView() {
         if (warmingUp) {
           warmingUp = introVisible.current && !pausedNow && now < warmupDeadline
             && renderer.warmUp(logicalW, logicalH, dpr);
-          if (pausedNow && !store.photoMode) renderer.render(ctx, engine, 0, logicalW, logicalH);
+          if (pausedNow && !store.photoMode) renderFrameVisuals(0);
         }
 
         // Photo mode: keep camera pan/zoom & filter rendering alive while physics stays frozen
@@ -581,8 +669,7 @@ export function MatchView() {
             store.setPhotoMode(false);
           }
           engine.camera.update(dt);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderer.render(ctx, engine, 0, logicalW, logicalH);
+          renderFrameVisuals(0);
           rafId = requestAnimationFrame(frame);
           return;
         }
@@ -612,8 +699,7 @@ export function MatchView() {
           engine.paused = true;
           if (!document.hidden) {
             if (!pausedNow) storyCinematic.step(dt, engine.camera);
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            renderer.render(ctx, engine, 0, logicalW, logicalH);
+            renderFrameVisuals(0);
           }
           rafId = requestAnimationFrame(frame);
           return;
@@ -685,6 +771,7 @@ export function MatchView() {
             for (let i = 0; i < batch; i++) {
               const item = hiddenTerrain.dirtyRects.shift()!;
               renderer.handleTerrainRegionDirty(engine.terrain, item.rect, item.scorch);
+              gpu?.handleTerrainRegionDirty(engine.terrain, item.rect, item.scorch);
             }
           }
           engine.tick(dt);
@@ -713,8 +800,7 @@ export function MatchView() {
           // Changing the backing size clears every pixel. Commit it right before
           // drawing, never at the end of the frame or while paused.
           if (pendingDprChange && !warmingUp) resize(false);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          if (!warmingUp) renderer.render(ctx, engine, dt, logicalW, logicalH);
+          if (!warmingUp) renderFrameVisuals(dt);
 
           // Render teammate tactical pings on top of world canvas (uses local clock!)
           if (isOnline && pingsRef.current.length > 0) {
@@ -826,7 +912,14 @@ export function MatchView() {
       advanceTime?: (ms: number) => void;
       __POKEWORMS_DEBUG__?: unknown;
     };
-    if (import.meta.env.DEV) debugWindow.__POKEWORMS_DEBUG__ = { renderer, engine };
+    if (import.meta.env.DEV) {
+      debugWindow.__POKEWORMS_DEBUG__ = {
+        renderer,
+        engine,
+        getGpuDiagnostics: () => gpu?.getDiagnostics() ?? { backend: 'canvas2d' },
+        getGpuRenderer: () => gpu,
+      };
+    }
     if (import.meta.env.DEV && !isOnline) {
       debugWindow.render_game_to_text = () => JSON.stringify({
         phase: engine.turnMachine.phase, paused: engine.paused, timer: engine.turnMachine.turnTimer,
@@ -865,6 +958,7 @@ export function MatchView() {
       soundEngine.stopBiomeAmbient();
       musicSequencer.setUrgency(false);
       feedback?.dispose();
+      releaseGpu();
       renderer.dispose();
       if (isOnline && onlineClient) {
         onlineClient.setPlayoutModeProvider(null);
@@ -921,7 +1015,22 @@ export function MatchView() {
     if (!canvas) return;
     soundEngine.playUi('photo_shutter');
     const link = document.createElement('a');
-    link.href = canvas.toDataURL('image/png');
+    const gpuCanvas = gpuCanvasRef.current;
+    if (gpuRendererRef.current && gpuCanvas && gpuCanvas.width > 0 && gpuCanvas.height > 0) {
+      const merged = document.createElement('canvas');
+      merged.width = canvas.width;
+      merged.height = canvas.height;
+      const mctx = merged.getContext('2d');
+      if (mctx) {
+        mctx.drawImage(gpuCanvas, 0, 0, merged.width, merged.height);
+        mctx.drawImage(canvas, 0, 0, merged.width, merged.height);
+        link.href = merged.toDataURL('image/png');
+      } else {
+        link.href = canvas.toDataURL('image/png');
+      }
+    } else {
+      link.href = canvas.toDataURL('image/png');
+    }
     link.download = `pokeworms-foto-${Date.now()}.png`;
     link.click();
   }, []);
@@ -995,7 +1104,13 @@ export function MatchView() {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">
-      <canvas ref={canvasRef} data-game-canvas="" className="w-full h-full block touch-none" />
+      <canvas
+        ref={gpuCanvasRef}
+        data-gpu-canvas=""
+        className="absolute inset-0 w-full h-full block pointer-events-none"
+        style={{ opacity: 0 }}
+      />
+      <canvas ref={canvasRef} data-game-canvas="" className="relative z-1 w-full h-full block touch-none" />
 
       <MatchHudLayer
         minimapRef={minimapRef}

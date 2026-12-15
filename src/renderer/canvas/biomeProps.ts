@@ -15,6 +15,12 @@ interface PropSpec {
   /** Organic vegetation never sprouts out of indestructible rock slabs. */
   organic?: boolean;
   ceiling?: boolean;
+  /** Wind/blast sway flexibility (0 = rigid stone, 1 = tall flexible foliage). */
+  sway?: number;
+  /** Emissive light signature for lanterns, crystals, glow mushrooms, and lava vents. */
+  emissiveColor?: string;
+  emissiveRadius?: number;
+  emissiveHeightRatio?: number;
 }
 
 export interface PlacedBiomeProp {
@@ -26,49 +32,74 @@ export interface PlacedBiomeProp {
   height: number;
   flipX: boolean;
   ceiling: boolean;
+  sway: number;
+  phase: number;
+  emissiveColor?: string;
+  emissiveRadius?: number;
+  emissiveHeightRatio?: number;
+  /** Live presentation state (wind impulse wobble & animated destruction fall). */
+  wobble: number;
+  wobbleVel: number;
+  falling: boolean;
+  fallX: number;
+  fallY: number;
+  fallVx: number;
+  fallVy: number;
+  fallAngle: number;
+  fallAngularVel: number;
+  fallAlpha: number;
+  destroyed: boolean;
+}
+
+export interface PropLightEmitter {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  intensity: number;
 }
 
 const PROP_SPECS: Partial<Record<BiomeId, readonly PropSpec[]>> = {
   kanto_meadow: [
-    { id: 'tree', height: 84, weight: 2, halfFootprint: 14, organic: true },
-    { id: 'bush', height: 28, weight: 3, halfFootprint: 18, organic: true },
-    { id: 'flowers', height: 24, weight: 3, halfFootprint: 14, organic: true },
-    { id: 'fence', height: 30, weight: 2, halfFootprint: 22 },
-    { id: 'signpost', height: 44, weight: 1, halfFootprint: 10 },
+    { id: 'tree', height: 84, weight: 2, halfFootprint: 14, organic: true, sway: 0.72 },
+    { id: 'bush', height: 28, weight: 3, halfFootprint: 18, organic: true, sway: 0.55 },
+    { id: 'flowers', height: 24, weight: 3, halfFootprint: 14, organic: true, sway: 0.95 },
+    { id: 'fence', height: 30, weight: 2, halfFootprint: 22, sway: 0.08 },
+    { id: 'signpost', height: 44, weight: 1, halfFootprint: 10, sway: 0.14 },
   ],
   cinnabar_volcano: [
-    { id: 'obsidian_rock', height: 36, weight: 3, halfFootprint: 18 },
-    { id: 'lava_vent', height: 34, weight: 3, halfFootprint: 18 },
-    { id: 'bones', height: 24, weight: 2, halfFootprint: 18 },
-    { id: 'warning_sign', height: 44, weight: 1, halfFootprint: 10 },
+    { id: 'obsidian_rock', height: 36, weight: 3, halfFootprint: 18, sway: 0.04 },
+    { id: 'lava_vent', height: 34, weight: 3, halfFootprint: 18, sway: 0.05, emissiveColor: '#FF6B1A', emissiveRadius: 125, emissiveHeightRatio: 0.58 },
+    { id: 'bones', height: 24, weight: 2, halfFootprint: 18, sway: 0.06 },
+    { id: 'warning_sign', height: 44, weight: 1, halfFootprint: 10, sway: 0.16 },
   ],
   seafoam_islands: [
-    { id: 'pine_snow', height: 78, weight: 3, halfFootprint: 16, organic: true },
-    { id: 'ice_crystal', height: 36, weight: 3, halfFootprint: 14 },
-    { id: 'snowman', height: 38, weight: 1, halfFootprint: 14 },
-    { id: 'igloo', height: 42, weight: 1, halfFootprint: 26 },
-    { id: 'frozen_rock', height: 30, weight: 3, halfFootprint: 18 },
+    { id: 'pine_snow', height: 78, weight: 3, halfFootprint: 16, organic: true, sway: 0.65 },
+    { id: 'ice_crystal', height: 36, weight: 3, halfFootprint: 14, sway: 0.04, emissiveColor: '#7DD3FC', emissiveRadius: 105, emissiveHeightRatio: 0.55 },
+    { id: 'snowman', height: 38, weight: 1, halfFootprint: 14, sway: 0.12 },
+    { id: 'igloo', height: 42, weight: 1, halfFootprint: 26, sway: 0.02, emissiveColor: '#FDE68A', emissiveRadius: 90, emissiveHeightRatio: 0.35 },
+    { id: 'frozen_rock', height: 30, weight: 3, halfFootprint: 18, sway: 0.02 },
   ],
   lavender_tower: [
-    { id: 'tombstone_a', height: 34, weight: 3, halfFootprint: 14 },
-    { id: 'tombstone_b', height: 46, weight: 2, halfFootprint: 12 },
-    { id: 'candles', height: 26, weight: 3, halfFootprint: 12 },
-    { id: 'twisted_tree', height: 82, weight: 2, halfFootprint: 16, organic: true },
-    { id: 'lantern', height: 68, weight: 2, halfFootprint: 10 },
+    { id: 'tombstone_a', height: 34, weight: 3, halfFootprint: 14, sway: 0.04 },
+    { id: 'tombstone_b', height: 46, weight: 2, halfFootprint: 12, sway: 0.05 },
+    { id: 'candles', height: 26, weight: 3, halfFootprint: 12, sway: 0.08, emissiveColor: '#FBBF24', emissiveRadius: 110, emissiveHeightRatio: 0.72 },
+    { id: 'twisted_tree', height: 82, weight: 2, halfFootprint: 16, organic: true, sway: 0.58 },
+    { id: 'lantern', height: 68, weight: 2, halfFootprint: 10, sway: 0.24, emissiveColor: '#C084FC', emissiveRadius: 155, emissiveHeightRatio: 0.78 },
   ],
   viridian_ruins: [
-    { id: 'column', height: 72, weight: 2, halfFootprint: 14 },
-    { id: 'statue', height: 54, weight: 1, halfFootprint: 16 },
-    { id: 'jungle_plant', height: 34, weight: 3, halfFootprint: 18, organic: true },
-    { id: 'ruin_block', height: 34, weight: 2, halfFootprint: 18 },
-    { id: 'mushrooms', height: 28, weight: 3, halfFootprint: 14, organic: true },
+    { id: 'column', height: 72, weight: 2, halfFootprint: 14, sway: 0.02 },
+    { id: 'statue', height: 54, weight: 1, halfFootprint: 16, sway: 0.02, emissiveColor: '#4ADE80', emissiveRadius: 95, emissiveHeightRatio: 0.65 },
+    { id: 'jungle_plant', height: 34, weight: 3, halfFootprint: 18, organic: true, sway: 0.88 },
+    { id: 'ruin_block', height: 34, weight: 2, halfFootprint: 18, sway: 0.02 },
+    { id: 'mushrooms', height: 28, weight: 3, halfFootprint: 14, organic: true, sway: 0.35, emissiveColor: '#34D399', emissiveRadius: 88, emissiveHeightRatio: 0.58 },
   ],
   cerulean_caverns: [
-    { id: 'crystal_cluster', height: 36, weight: 3, halfFootprint: 16 },
-    { id: 'stalagmite', height: 48, weight: 3, halfFootprint: 18 },
-    { id: 'glow_mushroom', height: 28, weight: 3, halfFootprint: 12, organic: true },
-    { id: 'minecart', height: 36, weight: 1, halfFootprint: 16 },
-    { id: 'stalactite', height: 58, weight: 3, halfFootprint: 12, ceiling: true },
+    { id: 'crystal_cluster', height: 36, weight: 3, halfFootprint: 16, sway: 0.03, emissiveColor: '#22D3EE', emissiveRadius: 145, emissiveHeightRatio: 0.52 },
+    { id: 'stalagmite', height: 48, weight: 3, halfFootprint: 18, sway: 0.02 },
+    { id: 'glow_mushroom', height: 28, weight: 3, halfFootprint: 12, organic: true, sway: 0.32, emissiveColor: '#38BDF8', emissiveRadius: 125, emissiveHeightRatio: 0.6 },
+    { id: 'minecart', height: 36, weight: 1, halfFootprint: 16, sway: 0.08 },
+    { id: 'stalactite', height: 58, weight: 3, halfFootprint: 12, ceiling: true, sway: 0.02 },
   ],
 };
 
@@ -108,10 +139,39 @@ function pickWeighted(rng: PRNG, items: readonly PropSpec[]): PropSpec {
   return items[items.length - 1];
 }
 
+function makeProp(spec: PropSpec, x: number, y: number, anchorY: number, height: number, flipX: boolean, phase: number): PlacedBiomeProp {
+  return {
+    id: spec.id,
+    x,
+    y,
+    anchorY,
+    halfFootprint: spec.halfFootprint,
+    height,
+    flipX,
+    ceiling: Boolean(spec.ceiling),
+    sway: spec.sway ?? (spec.organic ? 0.5 : 0.04),
+    phase,
+    emissiveColor: spec.emissiveColor,
+    emissiveRadius: spec.emissiveRadius,
+    emissiveHeightRatio: spec.emissiveHeightRatio,
+    wobble: 0,
+    wobbleVel: 0,
+    falling: false,
+    fallX: x,
+    fallY: y,
+    fallVx: 0,
+    fallVy: 0,
+    fallAngle: 0,
+    fallAngularVel: 0,
+    fallAlpha: 1,
+    destroyed: false,
+  };
+}
+
 /**
  * Purely presentational, seed-deterministic terrain props. Placed once per match on intact flat
- * terrain spots (and cavern ceilings for stalactites), drawn behind the terrain silhouette so bases
- * tuck naturally behind the crust while worms, crates and projectiles always read crisply in front.
+ * terrain spots (and cavern ceilings for stalactites), with live wind sway, blast shockwave
+ * wobble, emissive lights, and animated collapse when their base is carved away.
  */
 export function buildBiomeProps(
   mask: TerrainMask,
@@ -144,16 +204,15 @@ export function buildBiomeProps(
           });
           if (candidates.length > 0) {
             const spec = pickWeighted(rng, candidates);
-            placed.push({
-              id: spec.id,
+            placed.push(makeProp(
+              spec,
               x,
               y,
-              anchorY: y + 7,
-              halfFootprint: spec.halfFootprint,
-              height: Math.round(spec.height * scale),
-              flipX: rng.next() < 0.5,
-              ceiling: false,
-            });
+              y + 7,
+              Math.round(spec.height * scale),
+              rng.next() < 0.5,
+              ((x * 0.037 + y * 0.019) % 6.283),
+            ));
           }
         }
       }
@@ -165,7 +224,6 @@ export function buildBiomeProps(
     let x = 170 + Math.floor(rng.next() * 90);
     let ceilingCount = 0;
     while (x < WORLD_WIDTH - 170 && ceilingCount < 6) {
-      // Scan downward for a solid overhang with open air beneath it
       let foundY: number | null = null;
       for (let y = 40; y < Math.min(waterLevel - 140, WORLD_HEIGHT - 220); y += 6) {
         if (
@@ -186,16 +244,15 @@ export function buildBiomeProps(
       if (foundY !== null) {
         const spec = pickWeighted(rng, ceilingSpecs);
         const scale = 0.86 + rng.next() * 0.28;
-        placed.push({
-          id: spec.id,
+        placed.push(makeProp(
+          spec,
           x,
-          y: foundY,
-          anchorY: Math.max(0, foundY - 4),
-          halfFootprint: spec.halfFootprint,
-          height: Math.round(spec.height * scale),
-          flipX: rng.next() < 0.5,
-          ceiling: true,
-        });
+          foundY,
+          Math.max(0, foundY - 4),
+          Math.round(spec.height * scale),
+          rng.next() < 0.5,
+          ((x * 0.053 + foundY * 0.023) % 6.283),
+        ));
         ceilingCount++;
       }
       x += 240 + Math.floor(rng.next() * 140);
@@ -203,6 +260,117 @@ export function buildBiomeProps(
   }
 
   return placed;
+}
+
+/** Apply blast shockwave impulse to nearby props so foliage whips and loose props tumble! */
+export function disturbBiomeProps(
+  props: readonly PlacedBiomeProp[],
+  blastX: number,
+  blastY: number,
+  radius: number,
+): void {
+  const reach = Math.max(140, radius * 3.8);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (p.destroyed) continue;
+    const dx = p.x - blastX;
+    const dy = (p.y - p.height * 0.4) - blastY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > reach) continue;
+    const falloff = 1 - dist / reach;
+    const dir = dx >= 0 ? 1 : -1;
+    p.wobbleVel += dir * falloff * (2.6 + p.sway * 4.5);
+    if (p.falling) {
+      p.fallVx += dir * falloff * 140;
+      p.fallVy -= falloff * 120;
+      p.fallAngularVel += dir * falloff * 4.5;
+    }
+  }
+}
+
+/** Check terrain support, advance spring wobble & falling collapse animations (purely visual). */
+export function updateBiomeProps(
+  props: readonly PlacedBiomeProp[],
+  terrain: TerrainMask,
+  waterLevel: number,
+  dt: number,
+): void {
+  if (dt <= 0) return;
+  const clampedDt = Math.min(0.05, dt);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (p.destroyed) continue;
+    if (!p.falling) {
+      const edge = Math.round(p.halfFootprint * 0.65);
+      const supported =
+        terrain.isSolid(p.x, p.anchorY) &&
+        (p.ceiling ||
+          (terrain.isSolid(p.x - edge, p.anchorY) &&
+            terrain.isSolid(p.x + edge, p.anchorY)));
+      if (!supported) {
+        p.falling = true;
+        p.fallX = p.x;
+        p.fallY = p.ceiling ? p.y - 4 : p.y + 5;
+        const kickDir = p.wobbleVel !== 0 ? Math.sign(p.wobbleVel) : (p.flipX ? -1 : 1);
+        p.fallVx = kickDir * (35 + Math.abs(p.wobbleVel) * 18);
+        p.fallVy = p.ceiling ? 20 : -55;
+        p.fallAngle = p.wobble;
+        p.fallAngularVel = kickDir * (2.4 + p.sway * 1.6);
+        p.fallAlpha = 1;
+      } else {
+        // Damped spring oscillator for shockwave wobble
+        const springK = 34;
+        const damping = 5.4;
+        const acc = -springK * p.wobble - damping * p.wobbleVel;
+        p.wobbleVel += acc * clampedDt;
+        p.wobble += p.wobbleVel * clampedDt;
+        if (Math.abs(p.wobble) < 0.0005 && Math.abs(p.wobbleVel) < 0.001) {
+          p.wobble = 0;
+          p.wobbleVel = 0;
+        }
+      }
+    } else {
+      p.fallVy += 520 * clampedDt;
+      p.fallX += p.fallVx * clampedDt;
+      p.fallY += p.fallVy * clampedDt;
+      p.fallAngle += p.fallAngularVel * clampedDt;
+      p.fallAlpha -= clampedDt * 1.15;
+      if (p.fallAlpha <= 0 || p.fallY > waterLevel + 90) {
+        p.destroyed = true;
+      }
+    }
+  }
+}
+
+/** Compute instantaneous prop tilt angle from wind, ambient breeze, and shockwave wobble. */
+export function propSwayAngle(p: PlacedBiomeProp, wind: number, time: number): number {
+  if (p.falling) return p.fallAngle;
+  const gust = Math.sin(time * (1.8 + p.sway * 0.9) + p.phase) * 0.065
+    + Math.sin(time * 3.7 + p.phase * 1.9) * 0.025;
+  const windLean = (wind / 100) * 0.16;
+  return (gust + windLean) * p.sway + p.wobble;
+}
+
+/** Collect emissive light emitters from standing biome props (lanterns, crystals, mushrooms, vents). */
+export function collectPropLights(
+  props: readonly PlacedBiomeProp[],
+  time: number,
+  out: PropLightEmitter[],
+): void {
+  out.length = 0;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (p.destroyed || p.falling || !p.emissiveColor || !p.emissiveRadius) continue;
+    const flicker = 0.84 + Math.sin(time * 5.2 + p.phase * 3) * 0.1 + Math.sin(time * 13.7 + p.phase) * 0.06;
+    const hRatio = p.emissiveHeightRatio ?? 0.6;
+    out.push({
+      x: p.x,
+      y: p.ceiling ? p.y + p.height * hRatio : p.y - p.height * hRatio,
+      radius: p.emissiveRadius * (0.94 + flicker * 0.08),
+      color: p.emissiveColor,
+      intensity: flicker,
+    });
+  }
 }
 
 export function drawBiomeProps(
@@ -213,25 +381,32 @@ export function drawBiomeProps(
   viewMaxX: number,
   quality: GraphicsQuality,
   timeOfDay: TimeOfDay,
+  dt: number = 0,
 ): void {
   if (props.length === 0) return;
+  if (dt > 0) updateBiomeProps(props, engine.terrain, engine.waterLevel, dt);
   const biomeId = engine.config.biome;
   const step = quality === 'low' ? 2 : 1;
+  const t = engine.elapsedTime;
+  const baseAlpha = timeOfDay === 'night' ? 0.86 : 0.95;
 
   ctx.save();
-  ctx.globalAlpha = timeOfDay === 'night' ? 0.84 : 0.94;
   for (let i = 0; i < props.length; i += step) {
     const p = props[i];
-    if (p.x + p.height < viewMinX || p.x - p.height > viewMaxX) continue;
-    // Automatically vanish if an explosion carved away the supporting ground or ceiling
-    const edge = Math.round(p.halfFootprint * 0.65);
-    if (
-      !engine.terrain.isSolid(p.x, p.anchorY) ||
-      (!p.ceiling &&
-        (!engine.terrain.isSolid(p.x - edge, p.anchorY) ||
-          !engine.terrain.isSolid(p.x + edge, p.anchorY)))
-    ) {
-      continue;
+    if (p.destroyed) continue;
+    const px = p.falling ? p.fallX : p.x;
+    if (px + p.height < viewMinX || px - p.height > viewMaxX) continue;
+    if (!p.falling && dt === 0) {
+      // Static frame (paused / tests): verify base is still intact
+      const edge = Math.round(p.halfFootprint * 0.65);
+      if (
+        !engine.terrain.isSolid(p.x, p.anchorY) ||
+        (!p.ceiling &&
+          (!engine.terrain.isSolid(p.x - edge, p.anchorY) ||
+            !engine.terrain.isSolid(p.x + edge, p.anchorY)))
+      ) {
+        continue;
+      }
     }
 
     const img = assetLoader.getBiomeProp(biomeId, p.id);
@@ -240,15 +415,31 @@ export function drawBiomeProps(
     const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
     const drawH = p.height;
     const drawW = drawH * aspect;
+    const py = p.falling ? p.fallY : (p.ceiling ? p.y - 4 : p.y + 5);
+    const tilt = propSwayAngle(p, engine.wind, t);
 
     ctx.save();
-    // Embed base 5px into terrain so it tucks cleanly behind the top crust (or top edge for stalactites)
-    ctx.translate(p.x, p.ceiling ? p.y - 4 : p.y + 5);
+    ctx.globalAlpha = baseAlpha * (p.falling ? Math.max(0, p.fallAlpha) : 1);
+    ctx.translate(px, py);
+    if (tilt !== 0) ctx.rotate(tilt);
     if (p.flipX) ctx.scale(-1, 1);
     if (p.ceiling) {
       ctx.drawImage(img, -drawW * 0.5, 0, drawW, drawH);
     } else {
       ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+    }
+    // Emissive halo on lanterns, glow mushrooms, crystals & lava vents
+    if (!p.falling && p.emissiveColor && p.emissiveRadius && quality !== 'low') {
+      const flicker = 0.72 + Math.sin(t * 5.2 + p.phase * 3) * 0.18;
+      const ly = p.ceiling ? drawH * (p.emissiveHeightRatio ?? 0.5) : -drawH * (p.emissiveHeightRatio ?? 0.6);
+      const rad = p.emissiveRadius * 0.42;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (timeOfDay === 'night' ? 0.45 : 0.25) * flicker;
+      const grad = ctx.createRadialGradient(0, ly, 1, 0, ly, rad);
+      grad.addColorStop(0, p.emissiveColor);
+      grad.addColorStop(1, p.emissiveColor + '00');
+      ctx.fillStyle = grad;
+      ctx.fillRect(-rad, ly - rad, rad * 2, rad * 2);
     }
     ctx.restore();
   }
