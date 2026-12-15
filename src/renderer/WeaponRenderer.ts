@@ -1,3 +1,4 @@
+import type { CharacterLight } from './characterLight';
 import { finishedObject } from './spriteFinish';
 import { getSkinById } from '../data/pokemonSkins';
 import { TYPE_META } from '../data/typeChart';
@@ -243,8 +244,36 @@ function getHyperBeamChargeSprite(): HTMLCanvasElement | null {
 }
 
 export class WeaponRenderer {
+  /** Compute world-space muzzle position of the active weapon for VFX anticipation & flash anchoring. */
+  static getWeaponMuzzleWorldPos(
+    worm: WormEntity,
+    weaponId: WeaponId,
+    drawX: number = worm.x,
+    drawY: number = worm.y,
+  ): { x: number; y: number; color: string } {
+    const rig = HELD_WEAPON_RIG[weaponId];
+    const weapon = getWeaponById(weaponId);
+    const pivotX = drawX + worm.facing * 8;
+    const pivotY = drawY - 1;
+    const mx = rig.muzzleX ?? rig.offsetX + rig.w * 0.35;
+    const my = rig.muzzleY ?? rig.offsetY;
+    const color = rig.muzzleColor ?? TYPE_META[weapon.type].color;
+    if (rig.keepUpright) {
+      return { x: pivotX + mx * worm.facing, y: pivotY + my, color };
+    }
+    const worldAngle = worm.facing === 1 ? -worm.aimAngle : Math.PI + worm.aimAngle;
+    const cos = Math.cos(worldAngle);
+    const sin = Math.sin(worldAngle);
+    const ly = worm.facing === -1 ? -my : my;
+    return {
+      x: pivotX + mx * cos - ly * sin,
+      y: pivotY + mx * sin + ly * cos,
+      color,
+    };
+  }
+
   /**
-   * Draws floating hands holding the equipped weapon, directional aiming reticle,
+   * Draws shaded floating hands holding the equipped weapon, directional aiming reticle,
    * and curved charge bar when holding Space.
    */
   static drawEquippedWeaponAndAim(
@@ -255,6 +284,7 @@ export class WeaponRenderer {
     time: number,
     drawX: number = worm.x,
     drawY: number = worm.y,
+    light?: CharacterLight,
   ): void {
     const weapon = getWeaponById(weaponId);
     const skin = getSkinById(worm.skinId);
@@ -347,13 +377,24 @@ export class WeaponRenderer {
     }
 
     const handColor = skin.visuals.bodyColor;
+    const handShade = skin.visuals.bodyShade;
     const drawHand = (hx: number, hy: number) => {
-      ctx.fillStyle = handColor;
+      // Shaded 3D spherical hand with key highlight, ground bounce & flash response (no flat circles)
+      const grad = ctx.createRadialGradient(hx - 1.3, hy - 1.4, 0.5, hx, hy, 4.0);
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.28, handColor);
+      grad.addColorStop(1, handShade);
+      ctx.fillStyle = grad;
       ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 3.6, 0, Math.PI * 2);
       ctx.fill();
+      if (light && light.power > 0.05) {
+        const [fr, fg, fb] = light.flash;
+        ctx.fillStyle = `rgba(${Math.round(fr * 255)},${Math.round(fg * 255)},${Math.round(fb * 255)},${(light.power * 0.55).toFixed(2)})`;
+        ctx.fill();
+      }
       ctx.stroke();
     };
 
@@ -411,6 +452,27 @@ export class WeaponRenderer {
       }
 
       ctx.drawImage(finishedObject(heldImg), -rig.w * 0.5, -rig.h * 0.5, rig.w, rig.h);
+      // Apply dynamic flash/charge highlight to the held weapon so it shares lighting with the character!
+      if (light && (light.power > 0.05 || charge > 0.15)) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (light.power > 0.05) {
+          const [fr, fg, fb] = light.flash;
+          ctx.globalAlpha = Math.min(0.45, light.power * 0.42);
+          ctx.fillStyle = `rgb(${Math.round(fr * 255)},${Math.round(fg * 255)},${Math.round(fb * 255)})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rig.w * 0.44, rig.h * 0.42, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (charge > 0.15) {
+          ctx.globalAlpha = charge * 0.25;
+          ctx.fillStyle = rig.muzzleColor ?? '#FDE047';
+          ctx.beginPath();
+          ctx.ellipse(rig.w * 0.18, 0, rig.w * 0.34, rig.h * 0.34, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
       ctx.restore();
 
       // Dynamic barrel muzzle energy/flame build-up while charging launchers!

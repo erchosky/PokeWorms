@@ -46,6 +46,55 @@ export function characterLight(biome: BiomeId, time: TimeOfDay, x: number, y: nu
 }
 export type CharacterLight = ReturnType<typeof characterLight>;
 
+export interface MultiPointLightSample {
+  dx: number;
+  dy: number;
+  power: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+/**
+ * Accumulates up to 4 active nearby point lights (explosions, projectiles, emissive props, zones)
+ * in the character's local sprite space for the unified GPU renderer and weapon shading.
+ */
+export function characterMultiLight(
+  x: number,
+  y: number,
+  facing: number,
+  angle: number,
+  flashes: readonly CharacterFlash[],
+  maxLights = 4,
+): MultiPointLightSample[] {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const scored: MultiPointLightSample[] = [];
+  for (let i = 0; i < flashes.length; i++) {
+    const f = flashes[i];
+    if (f.life <= 0 || f.maxLife <= 0 || f.r <= 0) continue;
+    const dist = Math.hypot(f.x - x, f.y - y);
+    if (dist >= f.r) continue;
+    const falloff = 1 - dist / f.r;
+    const power = falloff * falloff * (f.life / f.maxLife);
+    if (power <= 0.015) continue;
+    const wx = (f.x - x) / 22;
+    const wy = (f.y - y) / 22;
+    const hex = parseInt(f.color.replace('#', ''), 16) || 0xffffff;
+    scored.push({
+      dx: facing * (c * wx + s * wy),
+      dy: c * wy - s * wx,
+      power: Math.min(1.8, power),
+      r: ((hex >> 16) & 255) / 255,
+      g: ((hex >> 8) & 255) / 255,
+      b: (hex & 255) / 255,
+    });
+  }
+  scored.sort((a, b) => b.power - a.power);
+  if (scored.length > maxLights) scored.length = maxLights;
+  return scored;
+}
+
 /** Bucket tiny variations during a flash to avoid synchronous GPU transfers on every tick. */
 export function sameLighting(a: CharacterLight | undefined, b: CharacterLight | undefined) {
   if (!a || !b) return a === b;

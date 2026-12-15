@@ -27,6 +27,10 @@ interface CinematicShot {
   /** Seconds held on it. */
   hold: number;
   caption: CinematicCaption | null;
+  /** Optional cinematic framing: letterbox bars (0..1), radial DoF (0..1), boss/focus spotlight (0..1). */
+  letterbox?: number;
+  dof?: number;
+  spotlight?: number;
 }
 
 export interface CinematicPlan {
@@ -106,13 +110,36 @@ export function buildStoryCinematic(engine: GameEngine): CinematicPlan | null {
         biome: chapter?.biomeLabel ?? '',
         line: chapterIntroLine(level.chapter),
       },
+      letterbox: 0.72,
+      dof: 0.25,
+      spotlight: 0.2,
     });
-    shots.push({ x: goal.x, y: goal.y - 40, zoom: normal * 1.1, travel: 1.6, hold: 1.8, caption: { kind: 'gloom', line: level.intro[0] ?? level.tagline } });
-    shots.push({ x: home.x, y: home.y, zoom: close, travel: 1.5, hold: 1.1, caption: null });
+    shots.push({
+      x: goal.x,
+      y: goal.y - 40,
+      zoom: normal * 1.1,
+      travel: 1.6,
+      hold: 1.8,
+      caption: { kind: 'gloom', line: level.intro[0] ?? level.tagline },
+      letterbox: 0.78,
+      dof: 0.42,
+      spotlight: 0.55,
+    });
+    shots.push({ x: home.x, y: home.y, zoom: close, travel: 1.5, hold: 1.1, caption: null, letterbox: 0.25, dof: 0.15, spotlight: 0.15 });
   } else {
     const boss = theirs.find((w) => engine.story?.isBoss(w.id)) ?? theirs[0];
     if (!boss) return null;
-    shots.push({ x: avgX, y: avgY - 60, zoom: wide, travel: 0, hold: 1.4, caption: { kind: 'gloom', line: CHAPTER_LINES[level.chapter]?.boss ?? level.intro[0] ?? '' } });
+    shots.push({
+      x: avgX,
+      y: avgY - 60,
+      zoom: wide,
+      travel: 0,
+      hold: 1.4,
+      caption: { kind: 'gloom', line: CHAPTER_LINES[level.chapter]?.boss ?? level.intro[0] ?? '' },
+      letterbox: 0.75,
+      dof: 0.28,
+      spotlight: 0.25,
+    });
     shots.push({
       x: boss.x,
       y: boss.y - 40,
@@ -126,8 +153,11 @@ export function buildStoryCinematic(engine: GameEngine): CinematicPlan | null {
         hint: level.boss?.shieldLabel ?? '',
         line: level.intro[0] ?? '',
       },
+      letterbox: 0.92,
+      dof: 0.65,
+      spotlight: 0.85,
     });
-    shots.push({ x: home.x, y: home.y, zoom: normal * 1.15, travel: 1.4, hold: 0.7, caption: null });
+    shots.push({ x: home.x, y: home.y, zoom: normal * 1.15, travel: 1.4, hold: 0.7, caption: null, letterbox: 0.2, dof: 0.1, spotlight: 0.1 });
   }
   return { shots, restore: { x: home.x, y: home.y, zoom: normal } };
 }
@@ -192,11 +222,20 @@ class StoryCinematicPlayer {
     const k = shot.travel > 0 ? ease(Math.min(1, this.t / shot.travel)) : 1;
     // A slow drift while holding keeps the shot alive
     const drift = shot.travel + shot.hold > 0 ? Math.max(0, this.t - shot.travel) * 6 : 0;
+    const fx = this.from.x + (shot.x - this.from.x) * k + drift;
+    const fy = this.from.y + (shot.y - this.from.y) * k;
     this.place(
       camera,
-      this.from.x + (shot.x - this.from.x) * k + drift,
-      this.from.y + (shot.y - this.from.y) * k,
+      fx,
+      fy,
       this.from.zoom + (shot.zoom - this.from.zoom) * k,
+    );
+    camera.setCinematicFraming(
+      shot.letterbox ?? 0.65,
+      shot.dof ?? 0.3,
+      shot.spotlight ?? 0.35,
+      shot.x,
+      shot.y,
     );
     return true;
   }
@@ -215,6 +254,7 @@ class StoryCinematicPlayer {
     this.plan = null;
     this.shotIndex = -1;
     if (restore) {
+      camera.setCinematicFraming(0, 0, 0);
       camera.targetZoom = restore.zoom;
       camera.zoom = restore.zoom;
       camera.snapTo(restore.x, restore.y);

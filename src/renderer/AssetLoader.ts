@@ -180,6 +180,14 @@ export interface BiomeTexturePack {
   crust: DecodedPixelTile | null;
 }
 
+export interface BiomeTerrainImages {
+  soil: HTMLImageElement | null;
+  rock: HTMLImageElement | null;
+  soft: HTMLImageElement | null;
+  hard: HTMLImageElement | null;
+  crust: HTMLImageElement | null;
+}
+
 type AssetLoadListener = () => void;
 type BiomeLoadListener = (biomeId: BiomeId) => void;
 
@@ -608,6 +616,26 @@ class AssetLoaderImpl {
     const pick = (slot: keyof BiomeTexturePack) => this.images.get(`terrain:${packKey}:${slot}`);
     const soil = pick('soil'), rock = pick('rock'), soft = pick('soft'), hard = pick('hard'), crust = pick('crust');
     return soil && rock && soft && hard && crust ? { soil, rock, soft, hard, crust } : null;
+  }
+
+  /**
+   * Returns the native full-resolution (512×512) HTMLImageElements for GPU terrain sampling
+   * without CPU downscaling to 256×256. Triggers loading via getBiomeTextures if needed.
+   */
+  getBiomeTerrainImages(biomeId: BiomeId): BiomeTerrainImages {
+    this.getBiomeTextures(biomeId);
+    const packKey = texturePackKey(biomeId);
+    const pick = (slot: keyof BiomeTerrainImages): HTMLImageElement | null => {
+      const img = this.images.get(`terrain:${packKey}:${slot}`);
+      return img && img.complete && img.naturalWidth > 0 ? img : null;
+    };
+    return {
+      soil: pick('soil'),
+      rock: pick('rock'),
+      soft: pick('soft'),
+      hard: pick('hard'),
+      crust: pick('crust'),
+    };
   }
 
   preloadMatchAssets(biomeId: BiomeId): void {

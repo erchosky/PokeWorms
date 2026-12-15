@@ -204,6 +204,37 @@ Decisiones:
 - El lienzo doble ocupa 42 MB. Se omite con 4 GB de RAM o menos y, si el navegador no puede crearlo, la partida sigue a 1×.
 - Niebla, arena y sol se dibujan con suavizado `low`, y las bandas de agua con `medium`. Eran manchas difuminadas ampliadas con bicúbico.
 - La sombra de Ultra tras las islas se suaviza al crearla. La franja lisa en lo alto de la corteza se rellena con el propio dibujo.
-- Existe un rediseño WebGPU/Three sin integrar en el worktree `gpu_rendering_architecture_upgrade`. Toca los mismos archivos del renderizado: hay que elegir uno antes de integrarlo.
+- Existía un rediseño WebGPU/Three sin integrar en el worktree `gpu_rendering_architecture_upgrade`. Integrado después por calidades (ver «Integración WebGPU por calidades»).
 
 Resultados en [final-evidence.md](final-evidence.md#terreno-a-doble-resolución-y-clima-barato).
+
+## Arquitectura GPU unificada WebGPU / TSL (Los 12 Ejes) · 15 de diciembre
+
+Petición: resolver las 12 limitaciones estructurales de renderizado en `gpu_rendering_architecture_upgrade` sin alterar la simulación determinista (`src/engine`), manteniendo el estilo ilustrado, el selector persistido de calidad y la ruta Canvas 2D intacta en `low` / fallback sin WebGPU/WebGL2. Skills leídas: `threejs-game-director`, `threejs-aaa-graphics-builder` (con `technical-art.md`, `shader-cookbook.md`, `visual-scorecard.md`), `threejs-aaa-vfx-builder` (con `vfx-architecture.md`) y `threejs-qa-release`.
+
+Decisiones:
+
+- **Compositor 2.5D GPU unificado (Ejes 1, 2, 11, 12):** Se incorpora `three@0.187.0` (`three/webgpu` + `three/tsl` + `BloomNode`) en carga diferida (`gpu-renderer` 47,6 kB gzip, `vendor-three` 224,7 kB gzip). `MatchGpuRenderer` levanta `WebGPURenderer` (WebGPU nativo con fallback automático a WebGL2) y `RenderPipeline` HDR lineal (`HalfFloatType`, `AgXToneMapping`) para `medium`/`high`/`ultra`, con `[data-gpu-canvas]` debajo de `[data-game-canvas]` transparente (`CanvasRenderer.renderOverlay` para etiquetas, burbujas, armas, ojos/visores y HUD crisp Retina 1:1). `low` y cualquier fallo de inicialización vuelven sin cortes a `CanvasRenderer` 2D.
+- **Iluminación multi-luz, materiales PBR y terreno 2.5D destructible (Ejes 3, 6):** `GpuLightManager` gestiona hasta 8 luces dinámicas simultáneas que iluminan terreno y personajes. `TerrainGpuLayer` muestrea en GPU las texturas nativas `512×512` del bioma (sin downscale CPU a 256 px), sube solo `DirtyRect` de la máscara R8 (`2400×1100`, ~2,6 MB) y una textura de daño/temperatura/grietas (`600×275`) que aporta relieve 2.5D, oclusión de caverna, sombras 2D proyectadas, pared trasera excavada en cráteres, grietas radiales, borde térmico incandescente con enfriamiento, hielo/madera PBR procedimentales, brillo húmedo bajo lluvia y cáusticas submarinas.
+- **Personajes, normales por material y firma individual (Ejes 4, 10):** `pokemonProfiles.ts` asigna clase de material (`metal`, `crystal`, `flame`, `fur`, `shell`, `spectral`, `electric`, `organic`), arquetipo motriz (`serpentine`, `heavy_armored`, `floating_spectral`, `winged_electric`, `agile_striker`, `classic_worm`), emisión y firma visual a las 42 especies, además de visores emisivos animados en `characterRig.ts` para las 6 especies con `rx = 0`. `characterNormals.ts` genera normales según material, `WeaponRenderer.ts` añade manos sombreadas e iluminación dinámica al arma, y `ActorGpuLayer.ts` renderiza los cuerpos deformados y multi-iluminados en GPU (`DoubleSide` + espacio lineal calibrado para conservar tintas negras y saturación).
+- **Profundidad 2.5D, agua, vegetación, clima, VFX AAA y cámara orgánica (Ejes 5, 7, 8, 9):** `BackgroundGpuLayer` restaura paralaje multi-velocidad incluso con panorama `.webp`, añade estratificación Z en 5 capas (cielo/nubes/aurora GPU de Seafoam, crestas lejana/media, props vivos con viento/onda expansiva/caída y emisión, y marco en primer plano desenfocado `Z = +42`). `WaterGpuLayer` sustituye las ~70 tiras 2D de reflejo por un único pase shader con reflejos, cáusticas, espuma de orilla y lava HDR. `VegetationGpuLayer` (doble capa `Z = -6 / +14`) y `WeatherGpuLayer` usan `InstancedMesh`. `GpuVfxSystem` escala hasta 4.000 partículas GPU sin asignaciones, ribbons continuos con flowmap/erosión, rayos fractales/Hyper Beam, ondas refractivas e impact-frame. `Camera.ts` y `storyCinematic.ts` incorporan trauma orgánico con `shakeRoll`, punch de zoom, micro-cámara lenta visual y encuadre cinematográfico (letterbox, DoF, foco) sin alterar `engineFingerprint.test.ts`.
+- **Correcciones tras primera captura en navegador:** Se resolvieron 6 defectos visuales detectados en las primeras pruebas vivas: (1) briznas estiradas hacia `X=0` por modificar `positionLocal` tras `instancedMesh` (tapering horneado en geometría), (2) opacidad y `renderOrder` explícitos en materiales TSL + UV de corteza superior, (3) oscurecimiento nocturno lineal y relación de aspecto real `uAspect` para sol/luna circulares, (4) espuma de orilla filtrada a transiciones aire-sólido y umbral de bloom a `1.15`, (5) `postScale` ajustado a `0.5` (Ultra) / `0.38` (Alto/Medio) subiendo Ultra de 24 a 93 FPS, y (6) calibración lineal + `DoubleSide` en `ActorGpuLayer` para siluetas y colores nítidos mirando a izquierda y derecha.
+
+Resultados y rúbrica visual de 10 categorías en [final-evidence.md](final-evidence.md#arquitectura-gpu-unificada-webgpu--tsl-los-12-ejes).
+
+## Integración WebGPU por calidades · 15 de diciembre, noche
+
+Petición: juntar el motor WebGPU de `gpu_rendering_architecture_upgrade` con el trabajo de main, repartido en Bajo, Medio, Alto y Ultra. Skill leída: threejs-game-director.
+
+Decisiones:
+
+- Reparto: Bajo = Canvas 2D sin WebGL. Medio = Canvas 2D + pase WebGL2 de personajes. Alto = Canvas 2D + relieve WebGL2 con terreno 2x. Ultra = compositor Three.js WebGPU (bloom, rayos, luces, partículas GPU).
+- Ultra solo usa el compositor con WebGPU real: sin `navigator.gpu` ni siquiera descarga Three.js, y si Three cae a su WebGL2 interno se descarta. En esos casos, o si el compositor falla, Ultra sigue en la ruta 2D + WebGL2. Medio y Alto conservan sus valores del compositor en `graphicsQuality.ts` por si se promocionan.
+- Trabajo guardado: main en e206c29 (combate y terreno juntos: estaban mezclados en los mismos archivos) y la rama WebGPU en 333047d. Integración con merge.
+- `renderOverlay` (capa 2D sobre el compositor) copiaba el 2D antiguo: se le añadieron vista táctica, medidor de carga, bordes de vista para rótulos y diálogos que ceden ante vida y daño.
+- `vite.config.ts`: el bloque `gpu-renderer` iba antes que `game-renderer`, se quedaba con módulos compartidos y el menú precargaba Three.js (225 kB gzip) para todos. Ahora va el último y no se precarga.
+- Arreglos visuales del compositor: estrellas nocturnas como puntos (eran celdas cuadradas grises) y lava con superficie incandescente y corteza oscura (AgX la convertía en arena).
+- La cámara con trauma y giro de la rama WebGPU es común a todas las calidades (respeta el ajuste de vibración).
+
+Resultados en [final-evidence.md](final-evidence.md#integración-webgpu-por-calidades).
+
