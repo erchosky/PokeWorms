@@ -82,6 +82,7 @@ export function defaultSettings(): PersistedSettings {
     touchOffsetY: 0,
     favoriteWeapons: [...DEFAULT_FAVORITE_WEAPONS],
     adaptiveAi: true,
+    quickTurnFlow: true,
     language: 'es',
     keyBindings: { ...DEFAULT_KEY_BINDINGS },
   };
@@ -143,6 +144,7 @@ export function loadSettings(): PersistedSettings {
         touchOffsetY: settingValue('touchOffsetY', parsed.touchOffsetY, defaults.touchOffsetY),
         favoriteWeapons: sanitizeFavorites(parsed.favoriteWeapons, defaults.favoriteWeapons),
         adaptiveAi: typeof parsed.adaptiveAi === 'boolean' ? parsed.adaptiveAi : true,
+        quickTurnFlow: typeof parsed.quickTurnFlow === 'boolean' ? parsed.quickTurnFlow : defaults.quickTurnFlow,
         language: parsed.language === 'en' ? 'en' : 'es',
         keyBindings: sanitizeKeyBindings(parsed.keyBindings),
       };
@@ -206,6 +208,7 @@ export function extractSettings(s: GameStoreState): PersistedSettings {
     touchOffsetY: s.touchOffsetY,
     favoriteWeapons: s.favoriteWeapons,
     adaptiveAi: s.adaptiveAi,
+    quickTurnFlow: s.quickTurnFlow,
     language: s.language,
     keyBindings: s.keyBindings,
   };

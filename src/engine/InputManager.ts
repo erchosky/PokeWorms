@@ -47,6 +47,9 @@ const FORBIDDEN_REBIND_CODES = new Set([
   'Tab',
   'Backspace',
   'KeyQ',
+  // Fixed: F = signature move, M = tactical view
+  'KeyF',
+  'KeyM',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -219,6 +222,10 @@ export interface GamepadInputFrame {
   repeatShot: boolean;
   centerCamera: boolean;
   pausePressed: boolean;
+  /** LT (button 6): signature move. */
+  signature?: boolean;
+  /** Back/Select (button 8): tactical view. */
+  tacticalView?: boolean;
 }
 
 /**
@@ -235,6 +242,8 @@ export class GamepadPoller {
   private prevRepeat = false;
   private prevCenter = false;
   private prevPause = false;
+  private prevSignature = false;
+  private prevTactical = false;
   private prevLeft = false;
   private prevRight = false;
   private prevUp = false;
@@ -371,6 +380,8 @@ export class GamepadPoller {
     const repeatNow = btn(5);
     const centerNow = btn(4);
     const pauseNow = btn(9);
+    const signatureNow = btn(6);
+    const tacticalNow = btn(8);
 
     const frame: GamepadInputFrame = {
       left,
@@ -392,7 +403,11 @@ export class GamepadPoller {
       repeatShot: repeatNow && !this.prevRepeat,
       centerCamera: centerNow && !this.prevCenter,
       pausePressed: pauseNow && !this.prevPause,
+      signature: signatureNow && !this.prevSignature,
+      tacticalView: tacticalNow && !this.prevTactical,
     };
+    this.prevSignature = signatureNow;
+    this.prevTactical = tacticalNow;
 
     this.prevFire = fireHeld;
     this.prevJump = jumpNow;

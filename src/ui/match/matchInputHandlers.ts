@@ -75,6 +75,20 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     }
   };
 
+  /** Signature move of the active worm (online: the server validates and applies it). */
+  const triggerSignature = () => {
+    if (!canControlNow() || engine.turnMachine.phase !== 'PLAYER_CONTROL') return;
+    if (isOnline && onlineClient) onlineClient.sendUseSignature();
+    else engine.useSignature(false);
+  };
+  /** Tactical view: the whole map with big icons (camera only, works on any turn). */
+  const toggleTactical = () => {
+    const on = engine.camera.toggleOverview();
+    if (!on) engine.centerCameraOnActiveWorm();
+  };
+  const onSignatureRequest = () => triggerSignature();
+  const onTacticalRequest = () => toggleTactical();
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (presenting()) return;
     if (isEditableEventTarget(e.target)) {
@@ -166,6 +180,12 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
       engine.centerCameraOnActiveWorm();
     } else if (matchesActionKey(code, 'repeatShot', bindings) && !isOnline) {
       if (!e.repeat) engine.repeatLastShot();
+    } else if (code === 'KeyF' && !e.repeat) {
+      e.preventDefault();
+      triggerSignature();
+    } else if (code === 'KeyM' && !e.repeat) {
+      e.preventDefault();
+      toggleTactical();
     } else if (code === 'KeyQ' && canEquip() && !e.repeat) {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent('pokeworms:toggle-favorites'));
@@ -434,6 +454,8 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
   window.addEventListener('blur', cancelGesture);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('pokeworms:use-signature', onSignatureRequest);
+  window.addEventListener('pokeworms:toggle-tactical', onTacticalRequest);
   canvas.addEventListener('mousedown', onMouseDown);
   canvas.addEventListener('dblclick', onDblClick);
   window.addEventListener('mousemove', onMouseMove);
@@ -451,6 +473,8 @@ export function attachMatchInputHandlers(deps: MatchInputDeps): () => void {
     window.removeEventListener('blur', cancelGesture);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('pokeworms:use-signature', onSignatureRequest);
+    window.removeEventListener('pokeworms:toggle-tactical', onTacticalRequest);
     canvas.removeEventListener('mousedown', onMouseDown);
     canvas.removeEventListener('dblclick', onDblClick);
     window.removeEventListener('mousemove', onMouseMove);

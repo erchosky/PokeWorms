@@ -546,6 +546,10 @@ export class OnlineClientManager {
     this.matchRoom?.send('toggle_airstrike_dir');
   }
 
+  sendUseSignature(): void {
+    this.matchRoom?.send('use_signature');
+  }
+
   sendMapClick(wx: number, wy: number, angle?: number): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
     this.matchRoom?.send('map_click', {

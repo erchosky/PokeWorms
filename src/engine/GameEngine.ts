@@ -40,6 +40,7 @@ import {
 import { PendingLightningStrike, WeaponExecutor, WeaponHostContext } from './WeaponExecutor';
 import type { EngineDeltaSnapshot, EngineNetworkSnapshot, TerrainCarveOp, WireStateSync } from '../net/protocol';
 import * as netOut from './game/networkSnapshot';
+import * as sigSys from './game/signatures';
 import * as netIn from './game/networkApply';
 import * as combatSys from './game/combat';
 import * as turnSys from './game/turnFlow';
@@ -50,6 +51,7 @@ import * as envSys from './game/environment';
 import * as hudSys from './game/hud';
 import * as terrainSys from './game/terrainOps';
 import * as matchSys from './game/matchState';
+import { RETREAT_IDLE_END } from './game/engineConstants';
 
 export interface EngineListeners {
   onHudUpdate?: (snapshot: HudSnapshot) => void;
@@ -128,8 +130,9 @@ export class GameEngine {
   nextWeather: WeatherId = 'clear';
   weatherTurnsLeft: number = 3;
   combosTriggered: number = 0;
-  wormsEvolved: number = 0;
   hitstopTimer: number = 0;
+  /** CPU checked its signature move this turn (see signatures.aiMaybeUseSignature). */
+  aiSignatureChecked: boolean = false;
   lastBiomeEventRound: number = 0;
   seafoamTideOffset: number = 0;
   aimPanicCooldown: number = 0;
@@ -177,6 +180,12 @@ export class GameEngine {
   killCamTimer: number = 0;
   killCamPrevZoom: number = 0.92;
   killCamSubstepSkip: number = 0;
+  /**
+   * Offline-only pacing option (never set by the server): CPU turns run at ×2 and a retreat ends
+   * when the player fires again or stands still. Fixed-step simulation, so results stay identical.
+   */
+  quickTurnFlow: boolean = false;
+  private retreatIdleTimer: number = 0;
   private inTickLoop: boolean = false;
   activeDyingWormId: string | null = null;
   activeWormCache: WormEntity | undefined = undefined;
@@ -551,6 +560,16 @@ export class GameEngine {
     hudSys.emitHudSnapshot(this);
   }
 
+  /** Fires the active worm's signature move (1 charge per match). */
+  useSignature(fromAI: boolean = false): boolean {
+    if (!fromAI && this.isActiveWormAI()) return false;
+    return sigSys.activateSignature(this);
+  }
+
+  canUseSignature(): boolean {
+    return sigSys.canUseSignature(this);
+  }
+
   toggleAirstrikeDirection(fromAI: boolean = false): void {
     const team = this.getActiveTeam();
     if (!team) return;
@@ -808,6 +827,9 @@ export class GameEngine {
       }
     }
 
+    // Quick turn flow (offline option): CPU turns play at double speed. Kill-cam slow-mo still wins.
+    if (timeScale === 1 && this.shouldFastForwardCpuTurn()) timeScale = 2;
+
     this.accumulator += clampedRealDt * timeScale;
 
     // Cap to at most 4 sub-steps per frame and clamp (never zero!) remainder so slow devices keep normal speed
@@ -826,8 +848,42 @@ export class GameEngine {
       this.accumulator = FIXED_DT * 2.5;
     }
 
-    // Update smooth camera interpolation at display refresh rate
-    this.updateCameraFocus(clampedRealDt);
+    // Update smooth camera interpolation at display refresh rate (it keeps up with a fast-forward)
+    this.updateCameraFocus(clampedRealDt * Math.max(1, timeScale));
+  }
+
+  /** True while a CPU worm owns the turn and the offline quick turn flow is on. */
+  private shouldFastForwardCpuTurn(): boolean {
+    if (!this.quickTurnFlow || this.remoteControlled || this.config.demoMode) return false;
+    const phase = this.turnMachine.phase;
+    if (phase === 'MATCH_OVER' || phase === 'VICTORY_CHECK') return false;
+    return this.isActiveWormAI();
+  }
+
+  /**
+   * Quick turn flow: during a retreat, firing again ends the turn, and so does standing still on
+   * the ground for a moment (CPU included). Returns true when the retreat was cut short.
+   */
+  private maybeEndRetreatEarly(worm: WormEntity, input: InputState, dt: number): boolean {
+    if (this.turnMachine.phase !== 'RETREAT' || !this.quickTurnFlow || this.remoteControlled) {
+      this.retreatIdleTimer = 0;
+      return false;
+    }
+    if (input.fireJustPressed && !this.isActiveWormAI()) {
+      this.retreatIdleTimer = 0;
+      this.turnMachine.endRetreatEarly();
+      return true;
+    }
+    const busy =
+      input.left || input.right || input.jumpForward || input.jumpBack ||
+      !worm.grounded || worm.rope.active || worm.dig.active || Math.abs(worm.vx) > 8;
+    this.retreatIdleTimer = busy ? 0 : this.retreatIdleTimer + dt;
+    if (this.retreatIdleTimer >= RETREAT_IDLE_END) {
+      this.retreatIdleTimer = 0;
+      this.turnMachine.endRetreatEarly();
+      return true;
+    }
+    return false;
   }
 
   fixedStep(dt: number = FIXED_DT, skipCameraUpdate: boolean = false): void {
@@ -967,6 +1023,7 @@ export class GameEngine {
             this.stats.weaponUsesByTeam(shooter.teamId, lastEnemyWeaponId) >= 2
             ? getWeaponById(lastEnemyWeaponId).blastRadius : 0,
         });
+        if (this.turnMachine.phase === 'PLAYER_CONTROL') sigSys.aiMaybeUseSignature(this, effectiveAiController);
         if (aiCmd.selectWeapon) this.selectWeapon(aiCmd.selectWeapon, true);
         if (aiCmd.setGrenadeFuse) this.setGrenadeFuse(aiCmd.setGrenadeFuse, true);
         if (aiCmd.setAirstrikeDir) {
@@ -1008,7 +1065,9 @@ export class GameEngine {
         };
       }
 
-      wormSys.processWormControls(this, activeWorm, activeTeam, frameInput, dt);
+      if (!this.maybeEndRetreatEarly(activeWorm, frameInput, dt)) {
+        wormSys.processWormControls(this, activeWorm, activeTeam, frameInput, dt);
+      }
     }
 
     this.input.fireJustPressed = false;

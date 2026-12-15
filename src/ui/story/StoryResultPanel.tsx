@@ -20,6 +20,8 @@ const DEFEAT_TAUNTS = [
   'Si esto lo ve el Profesor Oak te cambia por un Magikarp cojo y aún sale ganando.',
 ];
 
+const TIER_LABEL = { bronze: 'Bronce', silver: 'Plata', gold: 'Oro', none: 'Novato' } as const;
+
 const ALLY_DEFEAT_TAUNTS = [
   '¡Joder, tronco, que ahora voy en tu equipo y me haces pasar esta vergüenza! Dale a reintentar.',
   '¡OH DIOS MÍO, NOS HAN REVENTADO EL EQUIPO! Venga, levántate que no hemos cobrado el finiquito.',
@@ -78,6 +80,11 @@ export function StoryResultPanel({
   const taunts = level.chapter >= 7 ? ALLY_DEFEAT_TAUNTS : DEFEAT_TAUNTS;
   const gloom = won ? level.outro : taunts[(streak - 1 + taunts.length) % taunts.length];
   const starCount = result.stars.filter(Boolean).length;
+  const masteryChips = (view.masteryUps ?? []).map((m) => (
+    <li key={`mastery-${m.skinId}`} className="story-chip text-orange-200">
+      Maestría: {getSkinById(m.skinId).name} → {TIER_LABEL[m.tier]}
+    </li>
+  ));
   const defeatMoods = ['cackle', 'laugh', 'skeptical', 'tired', 'smug'] as const;
   const resultMood = won
     ? starCount === 3
@@ -140,6 +147,22 @@ export function StoryResultPanel({
             ))}
             {view.asRunStep && level.reward === 'heal_team' && <li className="story-chip text-emerald-300">Equipo curado</li>}
             {!view.asRunStep && <li className="story-chip text-sky-300">Repetición: solo cuentan las estrellas</li>}
+            {masteryChips}
+          </ul>
+        )}
+
+        {!won && view.xpGained > 0 && (
+          <ul className="flex flex-wrap gap-2 text-xs font-black">
+            <li className="story-chip">+{view.xpGained} XP por el intento</li>
+            {view.leveledUp && (
+              <li className="story-chip text-amber-300">
+                ¡Nivel {view.newLevel} de Entrenador! · {getTrainerTitle(view.newLevel)}
+              </li>
+            )}
+            {view.levelRewards.map((r) => (
+              <li key={r} className="story-chip text-violet-200"><Gift className="w-3.5 h-3.5" aria-hidden="true" /> {r}</li>
+            ))}
+            {masteryChips}
           </ul>
         )}
 

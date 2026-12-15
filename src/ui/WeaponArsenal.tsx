@@ -8,6 +8,7 @@ import {
 } from '../data/typeChart';
 import { WEAPONS, WeaponCategory, WeaponDef, WeaponId } from '../data/weapons';
 import { tr } from '../i18n';
+import { recommendWeapons } from '../data/weaponAdvice';
 import { useGameStore } from '../store/useGameStore';
 import { TypeSpriteIcon, WeaponSpriteIcon } from './AssetIcons';
 
@@ -106,6 +107,7 @@ export const WeaponArsenal = memo(function WeaponArsenal({
       : null;
 
   const selectedWeaponDef = WEAPONS.find((w) => w.id === selectedWeapon);
+  const recommended = recommendWeapons(ammo, nearestEnemyType, turnCount, unlockAllTurn1, 4);
   const showFuseTimer = Boolean(
     inspectedWeapon.configurableFuse || selectedWeaponDef?.configurableFuse,
   );
@@ -151,6 +153,47 @@ export const WeaponArsenal = memo(function WeaponArsenal({
 
         {/* Categorized Weapon Grid with Full Category Names & Labeled Tiles */}
         <div ref={grid} className="p-3 short:p-2 short:pt-2.5 space-y-3 short:space-y-2.5 min-h-0 overflow-y-auto overscroll-contain custom-scroll">
+          {/* Shortcut row: the super-effective weapons with ammo against the nearest rival */}
+          {recommended.length > 0 && nearestEnemyType && (
+            <div className="space-y-1.5" aria-label="Recomendadas contra este rival">
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs short:text-[0.6875rem] font-black uppercase tracking-wider text-emerald-300 truncate">
+                  Recomendadas contra {nearestEnemyName ?? TYPE_META[nearestEnemyType].label}
+                </h3>
+                <TypeSpriteIcon type={nearestEnemyType} size={14} className="w-3.5 h-3.5 shrink-0" />
+                <div className="h-px flex-1 bg-emerald-900" />
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                {recommended.map(({ weapon: w, multiplier }) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    data-weapon={w.id}
+                    aria-disabled={false}
+                    data-own-sound
+                    onMouseEnter={() => setHoveredId(w.id)}
+                    onFocus={() => setHoveredId(w.id)}
+                    onClick={() => {
+                      onSelectWeapon(w.id);
+                      onClose();
+                    }}
+                    title={`${w.name}: ×${multiplier} contra ${TYPE_META[nearestEnemyType].label}`}
+                    className={`shrink-0 inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl border-2 cursor-pointer ${
+                      selectedWeapon === w.id ? 'bg-amber-400/20 border-amber-400' : 'bg-emerald-950/70 border-emerald-600 hover:border-emerald-300'
+                    }`}
+                  >
+                    <WeaponSpriteIcon weaponId={w.id} fallbackGlyph={w.iconGlyph} size={26} className="w-7 h-7" lowPriority />
+                    <span className="text-left leading-tight">
+                      <span className="block text-[0.6875rem] font-extrabold text-white whitespace-nowrap">{w.name}</span>
+                      <span className="block text-[0.625rem] font-black text-emerald-300">
+                        ↑×{multiplier} · {ammo[w.id] === Infinity ? '∞' : `×${ammo[w.id]}`}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {CATEGORY_SECTIONS.map((section) => {
             const items = WEAPONS.filter((w) => w.category === section.key);
             if (items.length === 0) return null;

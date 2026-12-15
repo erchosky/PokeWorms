@@ -1,3 +1,5 @@
+import { RANK_TIERS } from '../../../net/protocol';
+import { RANKED_TRAILS } from '../../../data/progression';
 import { Medal, Trophy } from 'lucide-react';
 import { useOnlineStore } from '../../../store/useOnlineStore';
 import { WormPreviewCanvas } from '../../WormPreviewCanvas';
@@ -44,16 +46,16 @@ export function RankingTabPanel() {
             🏆 Recompensas de Temporada Ranked
           </span>
           <span className="text-[0.6875rem] text-slate-400">
-            Basadas en tu liga máxima al cerrar la temporada
+            Exclusivas de Ranked (nunca por nivel): al alcanzar la liga son tuyas para siempre
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[0.7rem]">
-          {[
-            { tier: 'Bronce / Plata', elo: '1000+', reward: '🎨 Estela Ascuas', color: 'border-orange-500/40 text-orange-200' },
-            { tier: 'Oro', elo: '1250+', reward: '💎 Lápida Cristal', color: 'border-amber-400/50 text-amber-200' },
-            { tier: 'Platino / Maestro', elo: '1500+', reward: '⚡ Estela Plasma', color: 'border-cyan-400/50 text-cyan-200' },
-            { tier: 'Campeón', elo: '1800+', reward: '👑 Lápida Corona + Título', color: 'border-fuchsia-400/60 text-fuchsia-200' },
-          ].map((r) => (
+          {RANKED_TRAILS.map((t, i) => ({
+            tier: t.tierLabel,
+            elo: `${RANK_TIERS.find((rt) => rt.id === t.minTier)?.minElo ?? 0}+`,
+            reward: t.label,
+            color: ['border-sky-400/40 text-sky-200', 'border-amber-400/50 text-amber-200', 'border-indigo-400/50 text-indigo-200', 'border-rose-400/60 text-rose-200'][i] ?? 'border-slate-600 text-slate-200',
+          })).map((r) => (
             <div key={r.tier} className={`p-2 rounded-xl bg-slate-900/90 border ${r.color}`}>
               <div className="font-black">{r.tier}</div>
               <div className="text-[0.625rem] opacity-80">{r.elo} ELO</div>

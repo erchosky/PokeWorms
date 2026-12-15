@@ -18,6 +18,7 @@ import { assetLoader } from '../../renderer/AssetLoader';
 import { spriteLoader } from '../../renderer/SpriteLoader';
 import { adaptiveDprFloor, qualityProfile, targetDprFor } from '../../renderer/graphicsQuality';
 import { AdaptiveResolution } from '../../renderer/adaptiveResolution';
+import { createMatchFeedback, type MatchFeedback } from './matchFeedback';
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
@@ -66,6 +67,7 @@ export function MatchView() {
   const typeChartOpen = useGameStore((s) => s.typeChartOpen);
   const screenShake = useGameStore((s) => s.screenShake);
   const cinematicCamera = useGameStore((s) => s.cinematicCamera);
+  const quickTurnFlow = useGameStore((s) => s.quickTurnFlow);
   const colorblindMode = useGameStore((s) => s.colorblindMode);
   const textScale = useGameStore((s) => s.textScale);
   const overheadMode = useGameStore((s) => s.overheadMode);
@@ -91,6 +93,8 @@ export function MatchView() {
     if (engineRef.current) {
       engineRef.current.camera.shakeScale = screenShake;
       engineRef.current.camera.autoZoomEnabled = cinematicCamera;
+      // Offline only: online matches are simulated by the server at a fixed pace
+      engineRef.current.quickTurnFlow = quickTurnFlow && !inOnlineMatch;
     }
     if (rendererRef.current) {
       rendererRef.current.colorblindMode = colorblindMode;
@@ -107,6 +111,8 @@ export function MatchView() {
   }, [
     screenShake,
     cinematicCamera,
+    quickTurnFlow,
+    inOnlineMatch,
     colorblindMode,
     overheadMode,
     cosmetics.tombstoneStyle,
@@ -153,6 +159,8 @@ export function MatchView() {
     let tutorialDirector: TutorialDirector | null = null;
     narratorEngine.setSuppressed(isTutorial);
     const renderer = new CanvasRenderer();
+    // Music tension, haptics, Gloomworm's blunder lines and the Nemesis mark (presentation only)
+    let feedback: MatchFeedback | null = null;
     const onlineState = useOnlineStore.getState();
     const isOnline = onlineState.inOnlineMatch;
     const localPlayerId = isOnline ? onlineState.playerId : null;
@@ -214,6 +222,7 @@ export function MatchView() {
       onEvent: (ev) => {
         renderer.handleEngineEvent(ev);
         soundEngine.handleEngineEvent(ev);
+        feedback?.onEvent(ev);
         tutorialDirector?.onEvent(ev);
         if (ev.type === 'story_line' && ev.text) narratorEngine.showLine(ev.text);
         if (activeMatchConfig.practice && ev.type === 'damage' && (ev.value ?? 0) > 0) {
@@ -263,6 +272,7 @@ export function MatchView() {
 
     engine.camera.shakeScale = initStore.screenShake;
     engine.camera.autoZoomEnabled = initStore.cinematicCamera;
+    engine.quickTurnFlow = initStore.quickTurnFlow && !isOnline;
     engine.camera.ultraCinematics = initStore.particleQuality === 'ultra';
     const initCos = getEffectiveCosmetics(initStore.trainerProfile);
     const initLooks = computeMasteryLooks(initStore.trainerProfile);
@@ -272,6 +282,8 @@ export function MatchView() {
     renderer.tombstoneStyle = initCos.tombstoneStyle;
     renderer.shotTrailStyle = initCos.shotTrailStyle;
     engineRef.current = engine;
+    feedback = createMatchFeedback(engine, { localPlayerId });
+    renderer.nemesisWormIds = feedback.nemesisWormIds;
     preloadMatchPanels();
     const isFreshLocalMatch = localMatch && !initStore.pendingResumeSave;
     const manual = import.meta.env.DEV && !isOnline && new URLSearchParams(location.search).has('step');
@@ -324,7 +336,7 @@ export function MatchView() {
         renderer.syncTerrain(engine);
       }
 
-      attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef });
+      attachOnlineMatchHandlers({ engine, renderer, onlineClient, pingsRef, onEvent: (ev) => feedback?.onEvent(ev) });
     } else {
       renderer.syncTerrain(engine, isFreshLocalMatch);
       setHud(engine.getHudSnapshot());
@@ -678,6 +690,8 @@ export function MatchView() {
               }
               if (gp.centerCamera) engine.centerCameraOnActiveWorm();
               if (gp.repeatShot && !isOnline) engine.repeatLastShot();
+              if (gp.signature) window.dispatchEvent(new CustomEvent('pokeworms:use-signature'));
+              if (gp.tacticalView) window.dispatchEvent(new CustomEvent('pokeworms:toggle-tactical'));
             }
           }
         }
@@ -700,6 +714,7 @@ export function MatchView() {
             engine.turnMachine.turnTimer <= 5 &&
             engine.turnMachine.turnTimer > 0;
           musicSequencer.setUrgency(isUrgent);
+          feedback?.onFrame(now);
           const actW = engine.getActiveWorm();
           if (
             actW &&
@@ -867,6 +882,7 @@ export function MatchView() {
       storyCinematic.skip(null);
       soundEngine.stopBiomeAmbient();
       musicSequencer.setUrgency(false);
+      feedback?.dispose();
       renderer.dispose();
       if (isOnline && onlineClient) {
         onlineClient.setPlayoutModeProvider(null);

@@ -1,4 +1,5 @@
 import { recordMissionMatchResult } from '../../data/missions';
+import { recordNemesisMatch } from '../../data/nemesis';
 import { getSkinById } from '../../data/pokemonSkins';
 import { applyMatchProgression, loadTrainerProfile } from '../../data/progression';
 import { clearLocalMatch, usesLocalSave } from '../../engine/MatchPersistence';
@@ -39,8 +40,11 @@ export function createMatchResultActions(
         const enemyDrownings = summary.teamStats
           .filter((ts) => ts.teamId !== humanTeam.id)
           .reduce((acc, ts) => acc + ts.drownings, 0);
-        const humanDmg =
-          summary.teamStats.find((ts) => ts.teamId === humanTeam.id)?.totalDamageDealt ?? 0;
+        const humanStat = summary.teamStats.find((ts) => ts.teamId === humanTeam.id);
+        const humanDmg = humanStat?.totalDamageDealt ?? 0;
+        const humanWorms = (summary.wormStats ?? []).filter((w) =>
+          isOnlineSession ? w.ownerPlayerId === localPlayerId : w.teamId === humanTeam.id,
+        );
 
         const missionOutcome: ReturnType<typeof recordMissionMatchResult> = isFriendly
           ? { newlyCompleted: [] }
@@ -49,20 +53,40 @@ export function createMatchResultActions(
               playerTypes,
               combosTriggered: summary.combosTriggered ?? 0,
               enemiesDrowned: enemyDrownings,
-              wormsEvolved: summary.wormsEvolved ?? 0,
               isDailyChallenge: summary.isDailyChallenge ?? cfg?.isDailyChallenge,
               dailyDateKey: summary.dailyDateKey ?? cfg?.dailyDateKey,
               turnsPlayed: summary.totalTurns,
               totalDamage: humanDmg,
+              kos: humanStat?.kos ?? 0,
+              superEffectiveHits: humanStat?.superEffectiveHits ?? 0,
+              signaturesUsed: humanWorms.filter((w) => w.signatureUsed).length,
+              distinctWeapons: Object.values(summary.teamWeaponUses?.[humanTeam.id] ?? {}).filter((n) => (n ?? 0) > 0).length,
               biome: cfg?.biome,
               topography: cfg?.topography,
               seed: cfg?.seed,
+              mutatorId: cfg?.dailyMutatorId,
             });
 
         if (missionOutcome.dailyScore !== undefined) {
-          enrichedSummary = { ...summary, dailyScore: missionOutcome.dailyScore };
+          enrichedSummary = { ...summary, dailyScore: missionOutcome.dailyScore, dailyStreak: missionOutcome.dailyStreak };
+          // Signed-in players also post the score to today's server leaderboard (fire and forget)
+          const dateKey = summary.dailyDateKey ?? cfg?.dailyDateKey;
+          if (dateKey && !isOnlineSession) {
+            const score = missionOutcome.dailyScore;
+            void import('../../net/dailyLeaderboard').then((m) =>
+              m.submitDailyScore({ dateKey, score, won, turns: summary.totalTurns, mutatorId: cfg?.dailyMutatorId }),
+            );
+          }
         }
         newlyCompleted = missionOutcome.newlyCompleted;
+
+        // Nemesis: who knocked you out, and revenge on the one that stood before this match
+        if (!isFriendly && summary.koLog && summary.koLog.length > 0) {
+          const nem = recordNemesisMatch(summary.koLog, (teamId, owner) =>
+            isOnlineSession ? Boolean(owner && owner === localPlayerId) : teamId === humanTeam.id,
+          );
+          if (nem.revengeKos > 0) enrichedSummary = { ...enrichedSummary, nemesisRevenge: nem.revengeKos };
+        }
 
         progressionReward = applyMatchProgression({
           summary: enrichedSummary,
@@ -96,6 +120,7 @@ export function createMatchResultActions(
         lastProgressionReward: progressionReward,
         trainerProfile: progressionReward?.profile ?? loadTrainerProfile(),
         recentlyCompletedMissions: newlyCompleted,
+        localSaveRevision: get().localSaveRevision + 1,
         screen: 'victory',
         arsenalOpen: false,
         pauseOpen: false,

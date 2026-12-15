@@ -1,7 +1,7 @@
 import { recordStoryMissionProgress } from '../../data/missions';
+import { applyStoryCareer, storyDefeatXp } from '../../data/storyCareer';
 import { PokemonSkinId } from '../../data/pokemonSkins';
 import {
-  AchievementDef,
   evaluateProfileAchievements,
   getUnlockedOfflineSkins,
   grantTrainerXp,
@@ -155,30 +155,28 @@ export function createStoryActions(
       const next = milestones.progress;
       saveStoryProgress(next);
 
-      let xpGained = 0;
-      let trainerProfile = get().trainerProfile;
-      const prevLevel = trainerProfile.level;
-      const skinsBefore = getUnlockedOfflineSkins(trainerProfile);
+      const prevLevel = get().trainerProfile.level;
+      const skinsBefore = getUnlockedOfflineSkins(get().trainerProfile);
       const unlocked = new Set<PokemonSkinId>();
-      let newAchievements: AchievementDef[] = [];
-      let completedMissions: ReturnType<typeof recordStoryMissionProgress> = [];
-      if (won) {
-        const stars = result.stars.filter(Boolean).length;
-        xpGained =
-          LEVEL_XP +
-          stars * STAR_XP +
-          tokensWon * TOKEN_XP +
-          (firstClear ? FIRST_CLEAR_XP : 0) +
-          milestones.reached.reduce((sum, m) => sum + m.xp, 0);
-        const granted = grantTrainerXp(xpGained, trainerProfile);
-        granted.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
-        // Story totals feed the story achievements; their XP can unlock more Poké-Worms too
-        const evald = evaluateProfileAchievements(withStoryTotals(granted.profile, next));
-        evald.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
-        trainerProfile = evald.profile;
-        newAchievements = evald.newlyUnlocked;
-        completedMissions = recordStoryMissionProgress({ won, stars });
-      }
+      // Win or lose, the level counts for creature mastery and the career damage total
+      const career = applyStoryCareer(get().trainerProfile, summary, won);
+      const stars = won ? result.stars.filter(Boolean).length : 0;
+      const xpGained =
+        (won
+          ? LEVEL_XP +
+            stars * STAR_XP +
+            tokensWon * TOKEN_XP +
+            (firstClear ? FIRST_CLEAR_XP : 0) +
+            milestones.reached.reduce((sum, m) => sum + m.xp, 0)
+          : storyDefeatXp(career.damage)) + career.masteryXp;
+      const granted = grantTrainerXp(xpGained, career.profile);
+      granted.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
+      // Story totals feed the story achievements; their XP can unlock more Poké-Worms too
+      const evald = evaluateProfileAchievements(withStoryTotals(granted.profile, next));
+      evald.newlyUnlockedSkins.forEach((id) => unlocked.add(id));
+      const trainerProfile = evald.profile;
+      const newAchievements = evald.newlyUnlocked;
+      const completedMissions = recordStoryMissionProgress({ won, stars, damage: career.damage });
       const leveledUp = trainerProfile.level > prevLevel;
       const newlyUnlockedSkins = [...unlocked];
       soundEngine.playMatchOutcome(won ? 'victory' : 'defeat');
@@ -194,6 +192,7 @@ export function createStoryActions(
           result,
           tokensWon,
           xpGained,
+          masteryUps: career.masteryUps,
           leveledUp,
           newRecruits,
           firstClear,

@@ -65,13 +65,15 @@ interface TouchControlsProps {
   charging: boolean;
   chargeable: boolean;
   retreat: boolean;
+  /** Quick turn flow: during the retreat a button ends the turn (same as firing again). */
+  canEndRetreat?: boolean;
   onRotateGirder?: (deltaRad: number) => void;
   onTouchInput: (patch: Partial<InputState>) => void;
 }
 
 // Anchor each thumb independently so enlarged controls stay inside the safe area.
 // The gap between buttons must remain available for aiming and camera gestures.
-export const TouchControls = memo(function TouchControls({ girder, charging, chargeable, retreat, onRotateGirder, onTouchInput }: TouchControlsProps) {
+export const TouchControls = memo(function TouchControls({ girder, charging, chargeable, retreat, canEndRetreat, onRotateGirder, onTouchInput }: TouchControlsProps) {
   const touchScale = useGameStore((s) => s.touchScale);
   const touchOpacity = useGameStore((s) => s.touchOpacity);
   const touchOffsetY = useGameStore((s) => s.touchOffsetY);
@@ -158,6 +160,17 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
           </div>
         )}
         <TouchJumpButton onTouchInput={onTouchInput} />
+        {retreat && canEndRetreat && (
+          <button
+            type="button"
+            onClick={() => onTouchInput({ fireJustPressed: true })}
+            aria-label={english ? 'End turn' : 'Terminar turno'}
+            className="game-btn w-[4.25rem] h-[4.25rem] short:w-[3.875rem] short:h-[3.875rem] flex flex-col items-center justify-center rounded-full bg-amber-400 active:bg-amber-300 active:scale-95 text-slate-950 font-black text-[0.6875rem] leading-tight comic-border transition-transform"
+          >
+            <span aria-hidden="true" className="text-lg leading-none">⏭</span>
+            {english ? 'END' : 'FIN'}
+          </button>
+        )}
         {!retreat && <button
           type="button"
           data-charging={charging || undefined}

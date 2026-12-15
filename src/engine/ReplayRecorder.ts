@@ -1,5 +1,4 @@
 import { WeaponId } from '../data/weapons';
-import { BestShotRecord, MatchConfig } from './types';
 
 export interface ReplayInputFrame {
   tick: number;
@@ -13,25 +12,12 @@ export interface ReplayInputFrame {
   y?: number;
 }
 
-export interface MatchReplayData {
-  version: 1;
-  createdAt: number;
-  seed: number;
-  config: MatchConfig;
-  frames: ReplayInputFrame[];
-  bestShot: BestShotRecord | null;
-  finalKillShot: BestShotRecord | null;
-}
-
+/** Input log kept with the local match save (capped, so a long match stops recording). */
 export class ReplayRecorder {
-  private seed: number = 0;
-  private config: MatchConfig | null = null;
   private frames: ReplayInputFrame[] = [];
   private tickCount: number = 0;
 
-  start(config: MatchConfig): void {
-    this.seed = config.seed;
-    this.config = config;
+  start(): void {
     this.frames = [];
     this.tickCount = 0;
   }
@@ -58,21 +44,5 @@ export class ReplayRecorder {
     this.frames = Array.isArray(saved.frames)
       ? saved.frames.slice(0, 2500).map((f) => ({ ...f }))
       : [];
-  }
-
-  exportReplay(
-    bestShot: BestShotRecord | null,
-    finalKillShot: BestShotRecord | null,
-  ): MatchReplayData | null {
-    if (!this.config) return null;
-    return {
-      version: 1,
-      createdAt: Date.now(),
-      seed: this.seed,
-      config: this.config,
-      frames: this.frames.slice(),
-      bestShot,
-      finalKillShot,
-    };
   }
 }

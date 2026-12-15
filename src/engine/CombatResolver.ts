@@ -2,6 +2,7 @@ import { getHeldItemById } from '../data/heldItems';
 import { getSkinById } from '../data/pokemonSkins';
 import { ElementType, getTypeEffectiveness } from '../data/typeChart';
 import { getWeaponById, StatusEffectType, WeaponId } from '../data/weapons';
+import { getSignatureKindForSkin } from '../data/signatureMoves';
 import { getWeatherById, WeatherId } from '../data/weather';
 import { PRNG } from './PRNG';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
@@ -22,11 +23,41 @@ export interface BlastHitResult {
   tombstoneCover?: boolean;
   bushCover?: boolean;
   reflectedDamage?: number;
+  /** Readable multipliers behind this hit (e.g. "×1.75 Tipo", "+25% Vidasfera"), for the damage breakdown. */
+  factors?: string[];
 }
 
 export type MeleeHitResult = BlastHitResult;
 
 export const FALL_DAMAGE_THRESHOLD = 480; // px/s
+
+/** "+25% Vidasfera" / "-18% Chaleco Asalto" for a damage multiplier. */
+export function formatDamageFactor(mult: number, label: string): string {
+  const pct = Math.round((mult - 1) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}% ${label}`;
+}
+
+/**
+ * Type effectiveness of an attack, honouring Adaptación (hybrid signature): while armed, the
+ * attacker's own type is used instead of the weapon's when it is more effective on that target.
+ */
+export function effectivenessFor(
+  attackType: ElementType,
+  defender: WormEntity,
+  attacker: WormEntity | undefined,
+): ReturnType<typeof getTypeEffectiveness> & { adapted?: boolean } {
+  const eff = getTypeEffectiveness(attackType, defender.type);
+  if (
+    attacker &&
+    attacker.signatureArmed &&
+    attacker.type !== attackType &&
+    getSignatureKindForSkin(attacker.skinId) === 'adapt'
+  ) {
+    const own = getTypeEffectiveness(attacker.type, defender.type);
+    if (own.multiplier > eff.multiplier) return { ...own, adapted: true };
+  }
+  return eff;
+}
 export const FALL_DAMAGE_FACTOR = 0.045;
 
 export class CombatResolver {
@@ -79,28 +110,34 @@ export class CombatResolver {
     worms?: readonly WormEntity[],
     surfaceZones?: SurfaceZoneManager,
     weather?: WeatherId,
-  ): { damageMod: number; knockbackMod: number; passiveName: string | null } {
+  ): { damageMod: number; knockbackMod: number; passiveName: string | null; factors: string[] } {
+    const factors: string[] = [];
     if (!attacker || weaponId === 'mine' || attacker.normalized) {
-      return { damageMod: 1.0, knockbackMod: 1.0, passiveName: null };
+      return { damageMod: 1.0, knockbackMod: 1.0, passiveName: null, factors };
     }
     const weapon = getWeaponById(weaponId);
     const skin = getSkinById(attacker.skinId);
     let damageMod = 1.0;
     let knockbackMod = 1.0;
     let passiveName: string | null = null;
+    /** Multiplies the damage and remembers why. */
+    const mul = (m: number, label: string) => {
+      damageMod *= m;
+      if (m !== 1) factors.push(formatDamageFactor(m, label));
+    };
 
     // Low-HP damage passive (Mar Llamas, Aura Combativa, Jaqueca, Hoja Aguda...)
     if (
       skin.lowHpDamageBonus &&
       attacker.hp / Math.max(1, attacker.maxHp) <= skin.lowHpDamageBonus.thresholdRatio
     ) {
-      damageMod *= skin.lowHpDamageBonus.damageMod;
+      mul(skin.lowHpDamageBonus.damageMod, skin.passiveName);
       passiveName = skin.passiveName;
     }
 
     // Melee passive (Agallas, Espada Lamento, Experto Acero, Impulso Ígneo...)
     if (weapon.isMelee && skin.meleeDamageMod && skin.meleeDamageMod > 1.0) {
-      damageMod *= skin.meleeDamageMod;
+      mul(skin.meleeDamageMod, skin.passiveName);
       if (skin.meleeKnockbackMod) {
         knockbackMod *= skin.meleeKnockbackMod;
       }
@@ -114,26 +151,26 @@ export class CombatResolver {
         attacker.status.poisonTurns > 0 ||
         attacker.status.paralyzeTurns > 0;
       if (hasStatus) {
-        damageMod *= skin.statusAttackDamageMod;
+        mul(skin.statusAttackDamageMod, skin.passiveName);
         passiveName = skin.passiveName;
       }
     }
 
     // Special weapon damage bonus (Alakaworm, Chandelworm, Mewtworm, Rayquaworm, Zapworm...)
     if (weapon.isSpecialOrAir && skin.specialDamageMod && skin.specialDamageMod > 1.0) {
-      damageMod *= skin.specialDamageMod;
+      mul(skin.specialDamageMod, skin.passiveName);
       passiveName = skin.passiveName;
     }
 
     // STAB bonus for species with explicit STAB mastery
     if (skin.stabBonusMod && skin.stabBonusMod > 1.0 && weapon.type === attacker.type) {
-      damageMod *= skin.stabBonusMod;
+      mul(skin.stabBonusMod, skin.passiveName);
       passiveName = passiveName ?? skin.passiveName;
     }
 
     // Evolved worm bonus (+15% outgoing damage)
     if (attacker.evolved) {
-      damageMod *= 1.15;
+      mul(1.15, 'Evolución');
     }
 
     // Ghost synergy: near tombstone (+15%) or standing in Cursed Zone (+20%)
@@ -147,11 +184,11 @@ export class CombatResolver {
             Math.hypot(w.tombstoneX - attacker.x, w.tombstoneY - attacker.y) <= 95,
         ) ?? false;
       if (nearTombstone) {
-        damageMod *= 1.15;
+        mul(1.15, 'Alma Cargada');
         passiveName = passiveName ?? 'Alma Cargada';
       }
       if (surfaceZones?.isInCursedZone(attacker.x, attacker.y)) {
-        damageMod *= 1.2;
+        mul(1.2, 'Zona Maldita');
         passiveName = 'Zona Maldita';
       }
     }
@@ -159,7 +196,7 @@ export class CombatResolver {
     // Held item offensive modifier (Life Orb: +25% outgoing damage)
     const atkItem = getHeldItemById(attacker.heldItem);
     if (!attacker.heldItemUsed && atkItem.damageDealtMod && atkItem.damageDealtMod !== 1.0) {
-      damageMod *= atkItem.damageDealtMod;
+      mul(atkItem.damageDealtMod, atkItem.name);
       passiveName = passiveName ?? atkItem.name;
     }
 
@@ -168,11 +205,11 @@ export class CombatResolver {
       const wDef = getWeatherById(weather);
       const wMod = wDef.typeDamageMods[weapon.type];
       if (wMod) {
-        damageMod *= wMod;
+        mul(wMod, wDef.name);
       }
     }
 
-    return { damageMod, knockbackMod, passiveName };
+    return { damageMod, knockbackMod, passiveName, factors };
   }
 
   /**
@@ -268,8 +305,11 @@ export class CombatResolver {
               category: 'neutral' as const,
               label: null,
             }
-          : getTypeEffectiveness(attackType, worm.type);
+          : effectivenessFor(attackType, worm, attacker);
       const defenderSkin = getSkinById(worm.skinId);
+      const factors: string[] = [];
+      if (eff.multiplier !== 1) factors.push(`×${eff.multiplier} ${'adapted' in eff && eff.adapted ? 'Adaptación' : 'Tipo'}`);
+      factors.push(...atkPassive.factors);
 
       let defenderDamageMod = 1.0;
       let defenderKbMod = CombatResolver.getEffectiveKnockbackMod(worm);
@@ -280,6 +320,7 @@ export class CombatResolver {
 
       if (isExplosion && defenderSkin.explosionDamageTakenMod < 1.0) {
         defenderDamageMod *= defenderSkin.explosionDamageTakenMod;
+        factors.push(formatDamageFactor(defenderSkin.explosionDamageTakenMod, defenderSkin.passiveName));
         passiveTriggered = defenderSkin.passiveName;
       }
 
@@ -287,6 +328,7 @@ export class CombatResolver {
       const defItem = getHeldItemById(worm.heldItem);
       if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
         defenderDamageMod *= defItem.damageTakenMod;
+        factors.push(formatDamageFactor(defItem.damageTakenMod, defItem.name));
         passiveTriggered = passiveTriggered ?? defItem.name;
       }
 
@@ -298,12 +340,14 @@ export class CombatResolver {
         worm.hp >= worm.maxHp
       ) {
         defenderDamageMod *= defenderSkin.firstHitDamageMod;
+        factors.push(formatDamageFactor(defenderSkin.firstHitDamageMod, defenderSkin.passiveName));
         passiveTriggered = defenderSkin.passiveName;
       }
 
       // Grudge / Rencor (+18% damage against your nemesis!)
       if (attacker && attacker.grudgeTargetWormId && attacker.grudgeTargetWormId === worm.id) {
         defenderDamageMod *= 1.18;
+        factors.push(formatDamageFactor(1.18, 'Rencor'));
         grudgeTriggered = true;
       }
 
@@ -311,12 +355,14 @@ export class CombatResolver {
       if (isExplosion && CombatResolver.hasTombstoneCover(cx, cy, worm.x, worm.y, worms)) {
         defenderDamageMod *= 0.75;
         defenderKbMod *= 0.75;
+        factors.push(formatDamageFactor(0.75, 'Cobertura'));
         tombstoneCover = true;
       }
 
       // Bush cover (-20% explosion damage unless hit by Fire!)
       if (isExplosion && attackType !== 'fire' && surfaceZones?.hasBushCover(worm.x, worm.y)) {
         defenderDamageMod *= 0.8;
+        factors.push(formatDamageFactor(0.8, 'Arbusto'));
         bushCover = true;
       }
 
@@ -382,6 +428,7 @@ export class CombatResolver {
         tombstoneCover,
         bushCover,
         reflectedDamage,
+        factors,
       });
     }
 
@@ -438,8 +485,11 @@ export class CombatResolver {
         }
       }
 
-      const eff = getTypeEffectiveness(weapon.type, worm.type);
+      const eff = effectivenessFor(weapon.type, worm, attacker);
       const defenderSkin = getSkinById(worm.skinId);
+      const factors: string[] = [];
+      if (eff.multiplier !== 1) factors.push(`×${eff.multiplier} ${'adapted' in eff && eff.adapted ? 'Adaptación' : 'Tipo'}`);
+      factors.push(...atkPassive.factors);
 
       let defenderDamageMod = 1.0;
       let passiveTriggered = atkPassive.passiveName;
@@ -452,17 +502,20 @@ export class CombatResolver {
         worm.hp >= worm.maxHp
       ) {
         defenderDamageMod *= defenderSkin.firstHitDamageMod;
+        factors.push(formatDamageFactor(defenderSkin.firstHitDamageMod, defenderSkin.passiveName));
         passiveTriggered = defenderSkin.passiveName;
       }
 
       if (attacker.grudgeTargetWormId && attacker.grudgeTargetWormId === worm.id) {
         defenderDamageMod *= 1.18;
+        factors.push(formatDamageFactor(1.18, 'Rencor'));
         grudgeTriggered = true;
       }
 
       const defItem = getHeldItemById(worm.heldItem);
       if (!worm.heldItemUsed && defItem.damageTakenMod && defItem.damageTakenMod !== 1.0) {
         defenderDamageMod *= defItem.damageTakenMod;
+        factors.push(formatDamageFactor(defItem.damageTakenMod, defItem.name));
         passiveTriggered = passiveTriggered ?? defItem.name;
       }
 
@@ -506,6 +559,7 @@ export class CombatResolver {
         passiveTriggered,
         grudgeTriggered,
         reflectedDamage,
+        factors,
       });
     }
 

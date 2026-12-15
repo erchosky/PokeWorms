@@ -170,6 +170,9 @@ export function applyNetworkSnapshot(engine: GameEngine, snap: EngineNetworkSnap
       dst.evolved = sw.evolved;
       dst.heldItem = sw.heldItem;
       dst.heldItemUsed = sw.heldItemUsed;
+      dst.signatureUsed = sw.signatureUsed;
+      dst.signatureArmed = sw.signatureArmed;
+      dst.signatureGuard = sw.signatureGuard;
       dst.grudgeTargetWormId = sw.grudgeTargetWormId;
       dst.aimedAt = sw.aimedAt;
       dst.tombstoneX = sw.tombstoneX;
@@ -320,6 +323,11 @@ export function applyNetworkDelta(engine: GameEngine, delta: EngineDeltaSnapshot
       if (wd.ev !== undefined) dst.evolutionCharge = wd.ev;
       if (wd.evd !== undefined) dst.evolved = wd.evd;
       if (wd.hiu !== undefined) dst.heldItemUsed = wd.hiu;
+      if (wd.sg !== undefined) {
+        dst.signatureUsed = (wd.sg & 1) !== 0;
+        dst.signatureArmed = (wd.sg & 2) !== 0;
+        dst.signatureGuard = (wd.sg & 4) !== 0;
+      }
       if (wd.grg !== undefined) dst.grudgeTargetWormId = wd.grg || undefined;
       if (wd.aim !== undefined) dst.aimedAt = wd.aim;
       if (wd.al !== undefined) dst.alive = wd.al;

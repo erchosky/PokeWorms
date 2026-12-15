@@ -143,8 +143,10 @@ export const STARTER_UNLOCKED_SKINS: readonly PokemonSkinId[] = [
 ];
 
 /**
- * Poké-Worms unlocked by Trainer Level (offline), in order: 2 per level from Level 2 to LAST_SKIN_LEVEL.
- * The rest of the roster is earned through specific achievements (ACHIEVEMENT_SKIN_REWARDS).
+ * The Capture Catalogue: Poké-Worms the player picks with Capture Tickets, in any order (one ticket
+ * each). Tickets come from Trainer Levels, weekly missions and daily-challenge streaks (see
+ * getCaptureTickets). The rest of the roster is earned through specific achievements
+ * (ACHIEVEMENT_SKIN_REWARDS), which can also be bought early for ACHIEVEMENT_SKIN_TICKET_COST.
  */
 export const LEVEL_UNLOCK_SKINS: readonly PokemonSkinId[] = [
   'arcaworm',
@@ -306,6 +308,41 @@ export function getTrainerTitle(level: number, language: 'es' | 'en' = 'es'): st
   return language === 'en' ? best.en : best.es;
 }
 
+/** Days of a Daily Challenge streak that pay a Capture Ticket (mirrors missions.STREAK_TICKET_MILESTONES). */
+const STREAK_TICKET_DAYS: readonly number[] = [3, 7, 14, 21, 30];
+
+/** Level sentinel for cosmetics that only Ranked leagues give. */
+const RANKED_LOCKED = 999;
+
+/** Ranked league order (same ids as the server's RANK_TIERS). */
+const RANK_ORDER = ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'master'] as const;
+
+/**
+ * Trails only Ranked gives (never a Trainer Level): reaching a league unlocks its trail and every
+ * one below it, for good. Purely cosmetic.
+ */
+export const RANKED_TRAILS: readonly { id: 'aurora' | 'comet' | 'galaxy' | 'supernova'; label: string; minTier: (typeof RANK_ORDER)[number]; tierLabel: string }[] = [
+  { id: 'aurora', label: '🌌 Estela Aurora', minTier: 'silver', tierLabel: 'Plata' },
+  { id: 'comet', label: '☄️ Estela Cometa Dorado', minTier: 'gold', tierLabel: 'Oro' },
+  { id: 'galaxy', label: '🪐 Estela Galaxia', minTier: 'platinum', tierLabel: 'Platino / Diamante' },
+  { id: 'supernova', label: '💥 Estela Supernova', minTier: 'master', tierLabel: 'Maestro Liga' },
+];
+
+/** Ranked trails earned by reaching `tierId` (and every league below it). */
+export function rankedTrailsForTier(tierId: string): string[] {
+  const rank = RANK_ORDER.indexOf(tierId as (typeof RANK_ORDER)[number]);
+  if (rank < 0) return [];
+  return RANKED_TRAILS.filter((t) => RANK_ORDER.indexOf(t.minTier) <= rank).map((t) => t.id);
+}
+
+/** Adds the trails of a league to the profile. Returns the same object when nothing is new. */
+export function grantRankedRewards(profile: TrainerProfile, tierId: string): TrainerProfile {
+  const have = new Set(profile.rankedRewards ?? []);
+  const add = rankedTrailsForTier(tierId).filter((id) => !have.has(id));
+  if (add.length === 0) return profile;
+  return { ...profile, rankedRewards: [...have, ...add] };
+}
+
 /** Trainer Level needed for each cosmetic (level-1 options are always free). */
 export const COSMETIC_UNLOCK_LEVELS: {
   tombstoneStyle: Record<CosmeticPreferences['tombstoneStyle'], number>;
@@ -313,7 +350,8 @@ export const COSMETIC_UNLOCK_LEVELS: {
   trainerBanner: Record<CosmeticPreferences['trainerBanner'], number>;
 } = {
   tombstoneStyle: { pokeball: 1, crystal: 4, crown: 16, skull: 22 },
-  shotTrailStyle: { classic: 1, ember: 7, plasma: 13, rainbow: 26 },
+  // Ranked trails never unlock by level (RANKED_LOCKED): only by reaching their league
+  shotTrailStyle: { classic: 1, ember: 7, plasma: 13, rainbow: 26, aurora: RANKED_LOCKED, comet: RANKED_LOCKED, galaxy: RANKED_LOCKED, supernova: RANKED_LOCKED },
   trainerBanner: { kanto: 1, volcano: 10, glacier: 19, ghost: 33 },
 };
 
@@ -335,7 +373,10 @@ export function isCosmeticUnlocked<K extends keyof CosmeticPreferences>(
   value: CosmeticPreferences[K],
 ): boolean {
   const table = COSMETIC_UNLOCK_LEVELS[slot] as Record<string, number>;
-  return profile.unlockAllOfflineOverride || profile.level >= (table[value as string] ?? 1);
+  const need = table[value as string] ?? 1;
+  // Ranked trails are earned in Ranked only (not even the offline unlock-all override gives them)
+  if (need === RANKED_LOCKED) return (profile.rankedRewards ?? []).includes(String(value));
+  return profile.unlockAllOfflineOverride || profile.level >= need;
 }
 
 /** Saved cosmetics with any option above the profile's level swapped for the free default. */
@@ -357,10 +398,7 @@ export function getEffectiveCosmetics(profile: TrainerProfile): CosmeticPreferen
 /** Human-readable rewards for reaching exactly this Trainer Level (Spanish UI). */
 export function getLevelRewardLabels(level: number): string[] {
   const out: string[] = [];
-  const skins = LEVEL_UNLOCK_SKINS.filter((id) => getSkinUnlockLevel(id) === level);
-  if (skins.length > 0) {
-    out.push(`Poké-Worms: ${skins.map((id) => POKEMON_SKINS.find((s) => s.id === id)?.name ?? id).join(' y ')}`);
-  }
+  if (levelGivesTicket(level)) out.push('🎟️ Ticket de Captura');
   const title = TRAINER_TITLES.find((t) => t.level === level && level > 1);
   if (title) out.push(`Título «${title.es}»`);
   for (const slot of Object.keys(COSMETIC_UNLOCK_LEVELS) as (keyof CosmeticPreferences)[]) {
@@ -374,11 +412,11 @@ export function getLevelRewardLabels(level: number): string[] {
 }
 
 /** Every Trainer Level that grants something, in order (for the rewards track UI). */
-/** Titles, cosmetics and charms earned by crossing from one Trainer Level to another (Poké-Worms excluded). */
+/** Titles, cosmetics and charms earned by crossing from one Trainer Level to another (tickets excluded). */
 export function levelRewardsBetween(prevLevel: number, newLevel: number): string[] {
   const out: string[] = [];
   for (let lv = prevLevel + 1; lv <= newLevel; lv++) {
-    out.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('Poké-Worms:')));
+    out.push(...getLevelRewardLabels(lv).filter((label) => !label.startsWith('🎟️')));
   }
   return out;
 }
@@ -393,7 +431,7 @@ export function getRewardLevels(maxLevel: number = 50): number[] {
 
 export interface CosmeticPreferences {
   tombstoneStyle: 'pokeball' | 'crystal' | 'crown' | 'skull';
-  shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma';
+  shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma' | 'aurora' | 'comet' | 'galaxy' | 'supernova';
   trainerBanner: 'kanto' | 'volcano' | 'glacier' | 'ghost';
 }
 
@@ -436,7 +474,6 @@ export interface TrainerProfile {
   creatureMastery?: Record<string, CreatureMasteryEntry>;
   cosmetics?: CosmeticPreferences;
   savedTeamPresets?: SavedTeamPreset[];
-  claimedSeasonReward?: string;
   totalDamage?: number;
   totalCombos?: number;
   dailyWins?: number;
@@ -453,6 +490,18 @@ export interface TrainerProfile {
   storyStars?: number;
   storyChapters?: number;
   storyMastered?: number;
+  /** Poké-Worms bought with Capture Tickets (catalogue or achievement ones), in the order picked. */
+  pickedSkins?: string[];
+  /** Capture Tickets earned outside the level track (weekly missions, daily streaks, tutorial). */
+  bonusTickets?: number;
+  /** Tickets already "spent" by the old automatic level unlocks of a pre-v4 save. */
+  ticketOffset?: number;
+  /** Ranked-exclusive cosmetics earned by reaching a league (see RANKED_TRAILS). */
+  rankedRewards?: string[];
+  /** Saved team used by «Mi Equipo Titular» in Quick Match. */
+  starterPresetId?: string;
+  /** One-off rewards already paid (e.g. the tutorial welcome gift). */
+  oneOffRewards?: string[];
 }
 
 export const DEFAULT_COSMETICS: CosmeticPreferences = {
@@ -484,11 +533,19 @@ const DEFAULT_PROFILE: TrainerProfile = {
   weaponsUsed: [],
   legacyUnlockedSkins: [],
   shinyDisabled: [],
+  pickedSkins: [],
+  bonusTickets: 0,
+  ticketOffset: 0,
+  rankedRewards: [],
+  oneOffRewards: [],
 };
 
 const PROFILE_STORAGE_KEY = 'pokeworms_trainer_profile_v2';
-/** v3: unlock rebalance (level + achievement unlocks, legacy grandfathering, shinies). */
-const PROFILE_SCHEMA_VERSION = 3;
+/**
+ * v3: unlock rebalance (level + achievement unlocks, legacy grandfathering, shinies).
+ * v4: Capture Tickets (the level Poké-Worms are picked, not handed out in a fixed order).
+ */
+const PROFILE_SCHEMA_VERSION = 4;
 
 export function xpRequiredForLevel(level: number): number {
   const lv = Math.max(1, Math.floor(level));
@@ -549,17 +606,44 @@ export function loadTrainerProfile(): TrainerProfile {
         savedTeamPresets: Array.isArray(obj.savedTeamPresets) ? obj.savedTeamPresets : [],
         biomesPlayed: Array.isArray(obj.biomesPlayed) ? obj.biomesPlayed.filter((x) => typeof x === 'string') : [],
         weaponsUsed: Array.isArray(obj.weaponsUsed) ? obj.weaponsUsed.filter((x) => typeof x === 'string') : [],
-        // v3 rebalance: saves from before keep every Poké-Worm the old "2 per level" rule had given them
-        legacyUnlockedSkins:
-          fromVersion < 3
-            ? legacySkinsForLevel(computeLevelFromXp(xp).level)
-            : Array.isArray(obj.legacyUnlockedSkins)
-              ? obj.legacyUnlockedSkins.filter((x) => typeof x === 'string')
-              : [],
+        // v3/v4 rebalances (legacy unlocks + tickets) are folded in by migrateToTickets below
         shinyDisabled: Array.isArray(obj.shinyDisabled) ? obj.shinyDisabled.filter((x) => typeof x === 'string') : [],
+        pickedSkins: Array.isArray(obj.pickedSkins) ? obj.pickedSkins.filter((x) => typeof x === 'string') : [],
+        bonusTickets: Math.max(0, Math.floor(Number(obj.bonusTickets) || 0)),
+        rankedRewards: Array.isArray(obj.rankedRewards) ? obj.rankedRewards.filter((x) => typeof x === 'string') : [],
+        oneOffRewards: Array.isArray(obj.oneOffRewards) ? obj.oneOffRewards.filter((x) => typeof x === 'string') : [],
+        ...migrateToTickets(obj, fromVersion, computeLevelFromXp(xp).level),
       };
     },
   });
+}
+
+/**
+ * v4: the level Poké-Worms a pre-v4 save already had (2 per level, in the old order) stay unlocked,
+ * and the tickets those levels would have paid count as spent, so nobody gains or loses a creature.
+ */
+function migrateToTickets(
+  obj: Partial<TrainerProfile>,
+  fromVersion: number,
+  level: number,
+): Pick<TrainerProfile, 'legacyUnlockedSkins' | 'ticketOffset'> {
+  const legacy = new Set<string>(
+    fromVersion < 3
+      ? legacySkinsForLevel(level)
+      : Array.isArray(obj.legacyUnlockedSkins)
+        ? obj.legacyUnlockedSkins.filter((x) => typeof x === 'string')
+        : [],
+  );
+  if (fromVersion >= 4) {
+    return { legacyUnlockedSkins: [...legacy], ticketOffset: Math.max(0, Math.floor(Number(obj.ticketOffset) || 0)) };
+  }
+  const oldLevelSkins = LEVEL_UNLOCK_SKINS.slice(0, Math.max(0, level - 1) * SKINS_PER_LEVEL);
+  for (const id of oldLevelSkins) legacy.add(id);
+  const ownedCatalogue = LEVEL_UNLOCK_SKINS.filter((id) => legacy.has(id)).length;
+  return {
+    legacyUnlockedSkins: [...legacy],
+    ticketOffset: Math.min(ownedCatalogue, ticketsFromLevels(level)),
+  };
 }
 
 export function saveTrainerProfile(profile: TrainerProfile): void {
@@ -580,8 +664,9 @@ export function getUnlockedOfflineSkins(profile?: TrainerProfile): Set<PokemonSk
     return new Set(UNLOCK_ORDER);
   }
   const out = new Set<PokemonSkinId>(STARTER_UNLOCKED_SKINS);
-  for (const id of LEVEL_UNLOCK_SKINS) {
-    if (p.level >= getSkinUnlockLevel(id)) out.add(id);
+  const valid0 = new Set<string>(UNLOCK_ORDER);
+  for (const id of p.pickedSkins ?? []) {
+    if (valid0.has(id) && !STORY_EXCLUSIVE_SKINS.includes(id as PokemonSkinId)) out.add(id as PokemonSkinId);
   }
   const done = new Set(p.unlockedAchievements);
   for (const [achId, skinId] of Object.entries(ACHIEVEMENT_SKIN_REWARDS)) {
@@ -597,20 +682,94 @@ export function getUnlockedOfflineSkins(profile?: TrainerProfile): Set<PokemonSk
   return out;
 }
 
-/** Offline Poké-Worms unlocked per trainer level after the starters. */
+/** Old rule (pre-v4): Poké-Worms handed out per trainer level, in catalogue order. Migration only. */
 export const SKINS_PER_LEVEL = 2;
 
-/** Last Trainer Level that gives Poké-Worms (the level track ends here). */
-export const LAST_SKIN_LEVEL = 1 + Math.ceil(LEVEL_UNLOCK_SKINS.length / SKINS_PER_LEVEL);
+/** Last Trainer Level that pays one Capture Ticket per level (one per catalogue Poké-Worm). */
+export const LAST_SKIN_LEVEL = 1 + LEVEL_UNLOCK_SKINS.length;
+
+/** After LAST_SKIN_LEVEL a ticket arrives every this many levels (up to 50). */
+export const LATE_TICKET_EVERY = 3;
+
+/** Achievement Poké-Worms can be bought early, for this many tickets. */
+export const ACHIEVEMENT_SKIN_TICKET_COST = 2;
+
+/** Capture Tickets paid by Trainer Levels alone (1 per level from 2 to LAST_SKIN_LEVEL, then 1 every 3). */
+export function ticketsFromLevels(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  const early = Math.min(lv, LAST_SKIN_LEVEL) - 1;
+  const late = lv > LAST_SKIN_LEVEL ? Math.floor((lv - LAST_SKIN_LEVEL) / LATE_TICKET_EVERY) : 0;
+  return early + late;
+}
+
+/** True when reaching exactly this Trainer Level pays a Capture Ticket. */
+export function levelGivesTicket(level: number): boolean {
+  return level >= 2 && ticketsFromLevels(level) > ticketsFromLevels(level - 1);
+}
+
+/** Tickets cost of a Poké-Worm, or null when it cannot be bought (starters, story exclusives). */
+export function getTicketCost(skinId: PokemonSkinId): number | null {
+  if (LEVEL_UNLOCK_SKINS.includes(skinId)) return 1;
+  if (SKIN_TO_ACHIEVEMENT.has(skinId)) return ACHIEVEMENT_SKIN_TICKET_COST;
+  return null;
+}
+
+export interface CaptureTicketStatus {
+  earned: number;
+  spent: number;
+  available: number;
+  /** Level that pays the next ticket (null at level 50 with no more to earn). */
+  nextTicketLevel: number | null;
+}
+
+export function getCaptureTickets(profile?: TrainerProfile): CaptureTicketStatus {
+  const p = profile ?? loadTrainerProfile();
+  const earned = ticketsFromLevels(p.level) + Math.max(0, Math.floor(p.bonusTickets ?? 0));
+  let spent = Math.max(0, Math.floor(p.ticketOffset ?? 0));
+  for (const id of p.pickedSkins ?? []) spent += getTicketCost(id as PokemonSkinId) ?? 0;
+  let nextTicketLevel: number | null = null;
+  for (let lv = p.level + 1; lv <= 50; lv++) {
+    if (levelGivesTicket(lv)) {
+      nextTicketLevel = lv;
+      break;
+    }
+  }
+  return { earned, spent, available: Math.max(0, earned - spent), nextTicketLevel };
+}
+
+/** Poké-Worms this profile could buy right now (or later) with tickets, cheapest first. */
+export function getTicketShop(profile?: TrainerProfile): PokemonSkinId[] {
+  const p = profile ?? loadTrainerProfile();
+  const unlocked = getUnlockedOfflineSkins(p);
+  const catalogue = LEVEL_UNLOCK_SKINS.filter((id) => !unlocked.has(id));
+  const achievement = Object.values(ACHIEVEMENT_SKIN_REWARDS).filter((id) => !unlocked.has(id));
+  return [...catalogue, ...achievement];
+}
+
+/** Spends tickets on a Poké-Worm. Returns the new profile (not saved) or null when not possible. */
+export function redeemCaptureTicket(profile: TrainerProfile, skinId: PokemonSkinId): TrainerProfile | null {
+  const cost = getTicketCost(skinId);
+  if (cost === null) return null;
+  if (getUnlockedOfflineSkins(profile).has(skinId)) return null;
+  if (getCaptureTickets(profile).available < cost) return null;
+  return { ...profile, pickedSkins: [...(profile.pickedSkins ?? []), skinId] };
+}
+
+/** Adds bonus tickets (missions, streaks, gifts). Returns the new profile (not saved). */
+export function grantBonusTickets(profile: TrainerProfile, amount: number): TrainerProfile {
+  const n = Math.max(0, Math.floor(amount));
+  if (n === 0) return profile;
+  return { ...profile, bonusTickets: Math.max(0, Math.floor(profile.bonusTickets ?? 0)) + n };
+}
 
 /**
- * Trainer level at which a Poké-Worm becomes available offline (starters = level 1).
- * Achievement rewards return a level past the cap so they sort last; show getSkinUnlockLabel() instead.
+ * Trainer level at which a Poké-Worm becomes available offline (starters = level 1). Catalogue
+ * Poké-Worms can be picked from level 2 (with the first ticket). Achievement rewards return a level
+ * past the cap so they sort last; show getSkinUnlockLabel() instead.
  */
 export function getSkinUnlockLevel(skinId: PokemonSkinId): number {
   if (STARTER_UNLOCKED_SKINS.includes(skinId)) return 1;
-  const idx = LEVEL_UNLOCK_SKINS.indexOf(skinId);
-  if (idx >= 0) return 2 + Math.floor(idx / SKINS_PER_LEVEL);
+  if (LEVEL_UNLOCK_SKINS.includes(skinId)) return 2;
   return 99;
 }
 
@@ -620,10 +779,10 @@ export function getSkinUnlockAchievement(skinId: PokemonSkinId): AchievementDef 
   return achId ? (ACHIEVEMENTS.find((a) => a.id === achId) ?? null) : null;
 }
 
-/** Short lock badge text: "Nv 4" or "🏆 Logro". */
+/** Short lock badge text: "🎟️ Ticket", "🏆 Logro" or "📖 Historia". */
 export function getSkinUnlockLabel(skinId: PokemonSkinId): string {
   if (STORY_EXCLUSIVE_SKINS.includes(skinId)) return '📖 Historia';
-  return getSkinUnlockAchievement(skinId) ? '🏆 Logro' : `Nv ${getSkinUnlockLevel(skinId)}`;
+  return getSkinUnlockAchievement(skinId) ? '🏆 Logro' : '🎟️ Ticket';
 }
 
 /** Full sentence explaining how to unlock a Poké-Worm offline. */
@@ -633,22 +792,23 @@ export function getSkinUnlockHint(skinId: PokemonSkinId): string {
   if (STORY_EXCLUSIVE_SKINS.includes(skinId)) return `Solo en la historia: ${story}`;
   const ach = getSkinUnlockAchievement(skinId);
   const base = ach
-    ? `Se desbloquea con el logro «${ach.title}»: ${ach.description}`
-    : `Se desbloquea al llegar a Nivel ${getSkinUnlockLevel(skinId)} de Entrenador`;
+    ? `Se desbloquea con el logro «${ach.title}»: ${ach.description} (o canjéalo ya por ${ACHIEVEMENT_SKIN_TICKET_COST} Tickets de Captura)`
+    : 'Canjéalo con un Ticket de Captura cuando quieras: ganas uno por nivel de Entrenador, con las misiones semanales y con las rachas del Reto Diario';
   return story ? `${base}, o ${story}` : base;
 }
 
-/** The next batch of level-track unlocks for this profile (null once that track is complete). */
+/**
+ * What the menu shows about the next Poké-Worm: tickets ready to spend, or the level that pays the
+ * next one (null once nothing is left to buy).
+ */
 export function getNextSkinUnlock(
   profile?: TrainerProfile,
-): { level: number; skins: PokemonSkinId[] } | null {
+): { tickets: number; nextTicketLevel: number | null; shopSize: number } | null {
   const p = profile ?? loadTrainerProfile();
-  const unlocked = getUnlockedOfflineSkins(p);
-  const locked = LEVEL_UNLOCK_SKINS.filter((id) => !unlocked.has(id));
-  if (locked.length === 0) return null;
-  const level = getSkinUnlockLevel(locked[0]);
-  if (level > LAST_SKIN_LEVEL) return null;
-  return { level, skins: locked.filter((id) => getSkinUnlockLevel(id) === level) };
+  const shop = getTicketShop(p);
+  if (shop.length === 0) return null;
+  const t = getCaptureTickets(p);
+  return { tickets: t.available, nextTicketLevel: t.nextTicketLevel, shopSize: shop.length };
 }
 
 function newlyAdded(before: Set<PokemonSkinId>, after: Set<PokemonSkinId>): PokemonSkinId[] {
@@ -704,7 +864,31 @@ export interface MatchProgressionReward {
   newShinies?: PokemonSkinId[];
   /** Poké-Worms that reached a new mastery tier this match. */
   masteryUps?: { skinId: PokemonSkinId; tier: MasteryTier }[];
+  /** Capture Tickets earned this match (level-ups). */
+  ticketsGained?: number;
   profile: TrainerProfile;
+}
+
+/**
+ * The achievements closest to falling (cumulative ones with a progress bar, not yet unlocked),
+ * most advanced first. Used by the results screen to show "what is about to drop".
+ */
+export function getClosestAchievements(
+  profile: TrainerProfile,
+  count = 2,
+  minRatio = 0.5,
+): { def: AchievementDef; current: number; target: number; ratio: number; skinId?: PokemonSkinId }[] {
+  const have = new Set(profile.unlockedAchievements);
+  const out: { def: AchievementDef; current: number; target: number; ratio: number; skinId?: PokemonSkinId }[] = [];
+  for (const def of ACHIEVEMENTS) {
+    if (have.has(def.id) || !def.progress) continue;
+    const { current, target } = def.progress(profile);
+    if (target <= 0 || current >= target) continue;
+    const ratio = current / target;
+    if (ratio < minRatio) continue;
+    out.push({ def, current, target, ratio, skinId: ACHIEVEMENT_SKIN_REWARDS[def.id] });
+  }
+  return out.sort((a, b) => b.ratio - a.ratio).slice(0, count);
 }
 
 /** Achievements that only depend on the saved profile (totals, level, collection...). */
@@ -799,6 +983,7 @@ export function applyMatchProgression(params: {
   const { summary, humanTeamId, humanInitialWormCount, config, isOnline } = params;
   const profile = loadTrainerProfile();
   const skinsBefore = getUnlockedOfflineSkins(profile);
+  const ticketsBefore = ticketsFromLevels(profile.level);
   const tiersBefore = new Map<string, MasteryTier>(
     Object.entries(profile.creatureMastery ?? {}).map(([id, e]) => [id, getMasteryTier(e).tier]),
   );
@@ -864,6 +1049,7 @@ export function applyMatchProgression(params: {
     profile.creatureMastery = mastery;
   }
 
+  let streakTicket = 0;
   const xpBreakdown: MatchProgressionReward['xpBreakdown'] = [];
   const award = (label: string, xp: number) => {
     if (xp > 0) xpBreakdown.push({ label, xp });
@@ -875,6 +1061,17 @@ export function applyMatchProgression(params: {
     award('Combos de la partida', (summary.combosTriggered ?? 0) * 15);
     award('Jugadas de la partida', Math.min(250, summary.skillshotBonusXp ?? 0));
     if (summary.isDailyChallenge && won) award('Reto diario', 85);
+    // Daily streak: +10 XP per day of streak (max 70) and a Capture Ticket on milestone days
+    if (summary.isDailyChallenge && summary.dailyStreak && summary.dailyStreak > 0) {
+      award(`Racha diaria · día ${summary.dailyStreak}`, Math.min(70, summary.dailyStreak * 10));
+      if (STREAK_TICKET_DAYS.includes(summary.dailyStreak)) {
+        profile.bonusTickets = Math.max(0, Math.floor(profile.bonusTickets ?? 0)) + 1;
+        streakTicket = 1;
+      }
+    }
+    if (summary.nemesisRevenge && summary.nemesisRevenge > 0) {
+      award('Venganza contra tu Némesis', Math.min(2, summary.nemesisRevenge) * 40);
+    }
   }
   const masteryUps: NonNullable<MatchProgressionReward['masteryUps']> = [];
   for (const [id, entry] of Object.entries(profile.creatureMastery ?? {})) {
@@ -971,6 +1168,7 @@ export function applyMatchProgression(params: {
     levelRewards,
     newShinies,
     masteryUps,
+    ticketsGained: Math.max(0, ticketsFromLevels(finalProfile.level) - ticketsBefore) + streakTicket,
     profile: finalProfile,
   };
 }

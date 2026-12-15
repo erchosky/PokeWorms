@@ -76,6 +76,8 @@ export function createTutorialDirector(engine: GameEngine): TutorialDirector {
     if (step.id === 'finisher') {
       markTutorialCompleted();
       useGameStore.getState().triggerLiveAchievement('tutorial_done');
+      // Welcome gift: a Capture Ticket so the first reward is a choice of your own
+      useGameStore.getState().grantTutorialGift();
       later(() => store.getState().finish(), FINISH_DELAY_MS);
       return;
     }

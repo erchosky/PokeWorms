@@ -4,6 +4,7 @@ import {
   hasAnyProgress,
   isCloudSavePayload,
   mergeCloudSaves,
+  onLocalSaveDirty,
   readLocalSave,
   saveFingerprint,
   writeLocalSave,
@@ -86,7 +87,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** Re-reads the merged saves through their own loaders so the menus show them at once. */
 function refreshStores() {
-  useGameStore.setState({ trainerProfile: loadTrainerProfile(), storyProgress: loadStoryProgress() });
+  useGameStore.setState((st) => ({
+    trainerProfile: loadTrainerProfile(),
+    storyProgress: loadStoryProgress(),
+    localSaveRevision: st.localSaveRevision + 1,
+  }));
 }
 
 async function push(payload: CloudSavePayload, attempt = 0): Promise<void> {
@@ -139,7 +144,10 @@ function switchLocalOwner(accountId: string) {
 async function pullAndMerge(): Promise<void> {
   const res = await api<ProgressResponse>('/api/progress');
   revision = res.revision;
-  setStatus({ seasons: Array.isArray(res.seasons) ? res.seasons : [] });
+  const seasons = Array.isArray(res.seasons) ? res.seasons : [];
+  setStatus({ seasons });
+  // Past ranked seasons pay their league trails (kept for good, even after a reset)
+  for (const s of seasons) useGameStore.getState().grantRankedRewards(s.tierId);
   const remote = isCloudSavePayload(res.data) ? res.data : null;
   const local = readLocalSave();
   const merged = mergeCloudSaves(local, remote);
@@ -226,6 +234,8 @@ export function startCloudSync(): void {
   useGameStore.subscribe((s, prev) => {
     if (s.trainerProfile !== prev.trainerProfile || s.storyProgress !== prev.storyProgress) schedulePush();
   });
+  // Missions, daily records/streak and nemesis write their own keys: upload those changes too
+  onLocalSaveDirty(schedulePush);
 
   window.addEventListener('online', () => {
     if (status.state === 'error') void syncNow();

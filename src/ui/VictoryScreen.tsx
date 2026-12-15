@@ -1,8 +1,9 @@
 import { drawPodium } from '../renderer/podium';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Crosshair, FastForward, Film, Home, Play, RotateCcw, Sliders, Sparkles, TrendingDown, Trophy, UserPlus, Users } from 'lucide-react';
 import { getSkinById } from '../data/pokemonSkins';
-import { computeLevelFromXp, getLevelRewardLabels, getRewardLevels, type MatchProgressionReward } from '../data/progression';
+import { computeLevelFromXp, getClosestAchievements, getLevelRewardLabels, getRewardLevels, type MatchProgressionReward } from '../data/progression';
+import { getClaimableMissions, type MissionDef } from '../data/missions';
 import { getWeaponById } from '../data/weapons';
 import { MatchSummary } from '../engine/types';
 import { tr } from '../i18n';
@@ -49,6 +50,69 @@ function TrainerProgress({ reward }: { reward: MatchProgressionReward }) {
           ))}
         </ul>
       </details>
+    </div>
+  );
+}
+
+/** The achievements closest to unlocking (and the Poké-Worm they gift), so the next goal is visible. */
+function AboutToDrop({ profile }: { profile: MatchProgressionReward['profile'] }) {
+  const close = getClosestAchievements(profile, 2, 0.5);
+  if (close.length === 0) return null;
+  return (
+    <div className="space-y-1 pt-1">
+      <p className="text-[0.6875rem] font-black uppercase text-sky-300">A punto de caer</p>
+      {close.map(({ def, current, target, skinId }) => (
+        <div key={def.id} className="text-[0.6875rem] font-bold text-slate-200">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate">
+              🏆 {def.title}
+              {skinId ? <span className="text-sky-300"> · regala {getSkinById(skinId).name}</span> : ''}
+            </span>
+            <span className="tabular-nums text-slate-400 shrink-0">{current}/{target}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full bg-sky-400" style={{ width: `${Math.round((current / Math.max(1, target)) * 100)}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Missions completed by this match (and any other ready to claim) with a claim button right here,
+ * so the reward lands while the win still feels fresh.
+ */
+function MissionClaims({ recent }: { recent: readonly MissionDef[] }) {
+  const claimMission = useGameStore((s) => s.claimMission);
+  const revision = useGameStore((s) => s.localSaveRevision);
+  // Re-read on every claim (the claim bumps the revision) and when a cloud merge lands
+  const claimable = useMemo(() => {
+    void revision;
+    return getClaimableMissions();
+  }, [revision]);
+  const recentIds = new Set(recent.map((m) => m.id));
+  if (claimable.length === 0 && recent.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+      {claimable.length === 0 && recent.length > 0 && (
+        <span className="px-3 py-1 rounded-xl bg-emerald-950/90 border border-emerald-400 text-emerald-200 text-xs font-black">
+          🎉 Misiones completadas: {recent.map((m) => m.title).join(' · ')} (ya reclamadas)
+        </span>
+      )}
+      {claimable.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          onClick={() => claimMission(m.id)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border-2 border-black cursor-pointer ${
+            recentIds.has(m.id) ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 animate-pulse' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+          }`}
+          title={m.description}
+        >
+          🎁 {recentIds.has(m.id) ? '¡Completada!' : 'Pendiente'} · {m.title} · Reclamar {m.rewardLabel}
+        </button>
+      ))}
     </div>
   );
 }
@@ -122,6 +186,13 @@ export function VictoryScreen({ summary, captionRef }: VictoryScreenProps) {
     return () => window.clearTimeout(id);
   }, [myRankingDelta]);
 
+  // Reaching a league pays its Ranked-exclusive trail (and the ones below) for good
+  const grantRankedRewards = useGameStore((s) => s.grantRankedRewards);
+  const rankedTier = myRankingDelta?.tier.id;
+  useEffect(() => {
+    if (rankedTier) grantRankedRewards(rankedTier);
+  }, [rankedTier, grantRankedRewards]);
+
   const isOnlineHost = Boolean(
     lobby && lobby.hostSessionId === getLoadedOnlineClient()?.getMatchSessionId(),
   );
@@ -187,12 +258,17 @@ export function VictoryScreen({ summary, captionRef }: VictoryScreenProps) {
               </span>
             )}
           </div>
-          {recentlyCompletedMissions.length > 0 && (
-            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400 text-emerald-200 text-xs font-black">
-              🎉 Misiones completadas:{' '}
-              {recentlyCompletedMissions.map((m) => `${m.title} (${m.rewardLabel})`).join(' · ')}
+          {(summary.dailyStreak ?? 0) > 0 && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-600 text-white text-xs font-black comic-border-sm">
+              🔥 Racha diaria: {summary.dailyStreak} {summary.dailyStreak === 1 ? 'día' : 'días'} · vuelve mañana
             </div>
           )}
+          {(summary.nemesisRevenge ?? 0) > 0 && (
+            <div className="inline-flex items-center gap-1.5 ml-2 px-3 py-1 rounded-full bg-rose-700 text-white text-xs font-black comic-border-sm">
+              💢 ¡Venganza! KO a tu Némesis ×{summary.nemesisRevenge}
+            </div>
+          )}
+          <MissionClaims recent={recentlyCompletedMissions} />
         </div>
 
         {/* Animated Podium Canvas + Export Clip Button */}
@@ -250,6 +326,13 @@ export function VictoryScreen({ summary, captionRef }: VictoryScreenProps) {
                   )}
                 </p>
                 <TrainerProgress reward={lastProgressionReward} />
+                {(lastProgressionReward.ticketsGained ?? 0) > 0 && (
+                  <p className="text-xs font-black text-amber-300">
+                    🎟️ +{lastProgressionReward.ticketsGained} Ticket{(lastProgressionReward.ticketsGained ?? 0) > 1 ? 's' : ''} de Captura:
+                    <span className="font-bold text-amber-100"> elige tu Poké-Worm en Logros → Recompensas</span>
+                  </p>
+                )}
+                <AboutToDrop profile={lastProgressionReward.profile} />
                 {lastProgressionReward.newlyUnlockedSkins.length > 0 && (
                   <p className="text-xs font-bold text-sky-300">
                     Desbloqueados:{' '}

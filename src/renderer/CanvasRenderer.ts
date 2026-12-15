@@ -2,7 +2,8 @@ import type { CharacterFlash } from './characterLight';
 import { usesCharacterLight, usesRelief } from './graphicsQuality';
 import { HdSprites } from './hdSprites';
 import { sharedSpritePixels } from './characterRig';
-import { drawPracticeArc } from './canvas/practiceArc';
+import { drawAimAssistArc, drawPracticeArc } from './canvas/practiceArc';
+import { isArmed } from '../engine/game/signatures';
 import { buildBiomeProps, drawBiomeProps, type PlacedBiomeProp } from './canvas/biomeProps';
 import { drawStoryDarkness, drawStoryLayer } from './canvas/storyProps';
 import { WaterWaves } from './canvas/waterWaves';
@@ -21,6 +22,8 @@ import { TerrainVisuals } from './TerrainVisuals';
 import { WeaponRenderer } from './WeaponRenderer';
 import { getUiPixelScale } from './uiPixelScale';
 import { TombstoneStyle, WormDrawOptions, WormRenderer } from './WormRenderer';
+import type { CosmeticPreferences } from '../data/progression';
+import { drawTacticalOverlay } from './canvas/tactical';
 import { OUTLINE, TEAM_SHAPES, PhotoFilterId, EFF_HINTS } from './canvas/rendererShared';
 import * as skySys from './canvas/skyLayers';
 import { RANK_TIERS } from '../net/protocol';
@@ -83,7 +86,7 @@ export class CanvasRenderer {
   photoFilter: PhotoFilterId = 'none';
   overheadMode: 'always' | 'aiming' = 'always';
   tombstoneStyle: TombstoneStyle = 'pokeball';
-  shotTrailStyle: 'classic' | 'rainbow' | 'ember' | 'plasma' = 'classic';
+  shotTrailStyle: CosmeticPreferences['shotTrailStyle'] = 'classic';
   lightFlashes: CharacterFlash[] = [];
   bgTimeOfDay: TimeOfDay = 'day';
   private lastTrailEmit = new Map<string, number>();
@@ -92,6 +95,8 @@ export class CanvasRenderer {
   shinySkins: ReadonlySet<string> = new Set();
   /** Poké-Worms at Silver mastery or above: a ★ after the name on the local player's own worms. */
   masteryStarSkins: ReadonlySet<string> = new Set();
+  /** Enemy worms that are the player's Nemesis (marked 💢 over their name). */
+  nemesisWormIds: ReadonlySet<string> = new Set();
   private teamShapeMap = new Map<string, '▲' | '●' | '■' | '◆'>();
   skidEmitCooldown = new Map<string, number>();
   private mutedPlayerIds = new Set<string>();
@@ -333,6 +338,22 @@ export class CanvasRenderer {
           trailColor = (Math.floor(t * 20) % 2 === 0) ? '#F97316' : '#FDE047';
         } else if (this.shotTrailStyle === 'plasma') {
           trailColor = (Math.floor(t * 20) % 2 === 0) ? '#22D3EE' : '#C084FC';
+        } else if (this.shotTrailStyle === 'aurora') {
+          // Ranked (Plata+): slow green-to-violet aurora sweep
+          const hue = Math.round(150 + 120 * (0.5 + 0.5 * Math.sin(t * 3.1 + i)));
+          trailColor = `hsl(${hue}, 85%, 62%)`;
+        } else if (this.shotTrailStyle === 'comet') {
+          // Ranked (Oro+): white-hot head with gold sparks
+          const k = Math.floor(t * 28) % 3;
+          trailColor = k === 0 ? '#FFFBEB' : k === 1 ? '#FCD34D' : '#F59E0B';
+        } else if (this.shotTrailStyle === 'galaxy') {
+          // Ranked (Platino+): deep blue/magenta with star-white flecks
+          const k = Math.floor(t * 30 + i) % 4;
+          trailColor = k === 0 ? '#F8FAFC' : k === 1 ? '#6366F1' : k === 2 ? '#C026D3' : '#1E3A8A';
+        } else if (this.shotTrailStyle === 'supernova') {
+          // Ranked (Maestro Liga): pulsing white-crimson-gold
+          const k = Math.floor(t * 34) % 3;
+          trailColor = k === 0 ? '#FFFFFF' : k === 1 ? '#F43F5E' : '#FBBF24';
         }
         const pDrawX = proj.prevX !== undefined ? proj.prevX + (proj.x - proj.prevX) * alpha : proj.x;
         const pDrawY = proj.prevY !== undefined ? proj.prevY + (proj.y - proj.prevY) * alpha : proj.y;
@@ -554,13 +575,23 @@ export class CanvasRenderer {
     );
     const selectedWeaponDef = activeTeam ? getWeaponById(activeTeam.selectedWeapon) : null;
     const weatherDef = getWeatherById(engine.weather);
+    // «Ojo de Halcón» (signature move) sees through the fog and shows the full arc
+    const hawkEye = isArmed(activeWorm, 'hawk_eye');
     const fogHidesGuide =
-      weatherDef.hidesTrajectory && activeWorm?.type !== 'ghost';
+      weatherDef.hidesTrajectory && activeWorm?.type !== 'ghost' && !hawkEye;
 
     // 6b. Ghost Shot (Tiro Fantasma): draw previous shot trajectory in translucent grey!
     if (showAim && activeTeam && activeTeam.controller === 'human' && !fogHidesGuide) {
-      const preview = engine.config.practice && activeWorm?.isCharging && selectedWeaponDef?.chargeable;
-      if (preview) drawPracticeArc(ctx, engine, activeWorm, activeTeam);
+      const charging = Boolean(activeWorm?.isCharging && selectedWeaponDef?.chargeable);
+      const preview = (engine.config.practice || hawkEye) && charging;
+      if (preview) drawPracticeArc(ctx, engine, activeWorm!, activeTeam);
+      // Short launch guide (Quick match / Casual): only for the worm this screen controls
+      else if (
+        engine.config.aimAssistArc && charging && !engine.config.normalizeStats &&
+        engine.canPlayerControl(engine.localPlayerId)
+      ) {
+        drawAimAssistArc(ctx, engine, activeWorm!, activeTeam);
+      }
       const ghost = preview ? null : activeWorm?.lastShot ?? activeTeam.lastShot;
       if (ghost && ghost.points.length >= 2) {
         worldDraw.drawGhostShot(ctx, ghost);
@@ -653,13 +684,16 @@ export class CanvasRenderer {
       opts.hdSprite = ultra && (isActive || detail >= 1.65)
         ? this.hd.get(worm.skinId, opts.shiny, detail >= (isActive ? 2.1 : 3.8), this.hdUsable) : undefined;
       opts.name = isOwnWorm && this.masteryStarSkins.has(worm.skinId) ? `${worm.name} ★` : worm.name;
+      // Your Nemesis wears a vendetta mark; a Baluarte (tank signature) shows its shield
+      if (!isOwnWorm && this.nemesisWormIds.has(worm.id)) opts.name = `💢 ${opts.name}`;
+      if (worm.signatureGuard) opts.name = `🛡️ ${opts.name}`;
       if (engine.config.practice && !isOwnWorm) opts.name = TYPE_META[worm.type].label;
       opts.ownerName = worm.ownerName;
       opts.rankColor = worm.ownerPlayerId ? rankColorFor(engine.config, worm.ownerPlayerId) : undefined;
       opts.botControlled = Boolean(worm.botControlled);
       opts.disconnected = Boolean(worm.disconnected);
       opts.showOverhead =
-        !this.cleanFrame && !engine.config.demoMode &&
+        !this.cleanFrame && !engine.config.demoMode && !cam.overview &&
         (this.overheadMode === 'always' || isActive || Boolean(worm.aimedAt) || worm.hurtTimer > 0);
       opts.isActive = isActive && !engine.config.demoMode;
       opts.evolved = Boolean(worm.evolved);
@@ -813,8 +847,12 @@ export class CanvasRenderer {
     }
 
     // 11c. Off-screen worm edge arrows (team color + distance in meters!)
-    if (!this.cleanFrame && !engine.config.demoMode) {
+    if (!this.cleanFrame && !engine.config.demoMode && !cam.overview) {
       overlayDraw.drawOffscreenWormArrows(this, ctx, engine, vw, vh, cam);
+    }
+    // 11d. Tactical view: big icons for worms, mines, crates and elemental zones
+    if (cam.overview && !this.cleanFrame) {
+      drawTacticalOverlay(ctx, engine, vw, vh, this.teamColorMap, this.nemesisWormIds, t);
     }
 
     // 12. Screen-space Weather Visual Overlay (rain, hail, fog, sandstorm, gale, sun glow)

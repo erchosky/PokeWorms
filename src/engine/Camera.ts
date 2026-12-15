@@ -136,7 +136,48 @@ export class Camera {
       : { intro: 1.35, aim: 1.12, flight: 0.95, ko: 1.15 };
   }
 
+  /** Tactical view: the whole battlefield on screen with big icons (presentation only). */
+  overview: boolean = false;
+  private overviewPull: number = 0;
+  private preOverview: { zoom: number; x: number; y: number } | null = null;
+
+  /** Zoom that fits the whole world in the viewport (with a small margin for the HUD). */
+  get overviewZoom(): number {
+    return Math.min(this.viewportWidth / WORLD_WIDTH, (this.viewportHeight * 0.92) / WORLD_HEIGHT) * 0.97;
+  }
+
+  setOverview(on: boolean): void {
+    if (on === this.overview) return;
+    this.overview = on;
+    this.overviewPull = 0;
+    if (on) {
+      this.preOverview = { zoom: this.targetZoom, x: this.targetX, y: this.targetY };
+    } else if (this.preOverview) {
+      this.targetZoom = this.preOverview.zoom;
+      this.targetX = this.preOverview.x;
+      this.targetY = this.preOverview.y;
+      this.manualOverride = false;
+      this.preOverview = null;
+    }
+  }
+
+  toggleOverview(): boolean {
+    this.setOverview(!this.overview);
+    return this.overview;
+  }
+
   adjustZoom(delta: number): void {
+    // Tactical view: zooming in leaves it; pulling out past the minimum (wheel / pinch) enters it
+    if (this.overview) {
+      if (delta > 0) this.setOverview(false);
+      return;
+    }
+    if (delta < 0 && this.targetZoom <= this.minZoom + 0.001) {
+      this.overviewPull += -delta;
+      if (this.overviewPull >= 0.14) this.setOverview(true);
+      return;
+    }
+    this.overviewPull = 0;
     // Respect the player: freeze the cinematic factor where it is, folded into their own zoom
     if (!this.userZoomedThisTurn && this.autoZoom !== 1) {
       this.targetZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoom * this.autoZoom));
@@ -162,7 +203,31 @@ export class Camera {
   /** World px/s cap for the follow pan: long jumps read as a pan, never as a cut. */
   static readonly MAX_PAN_SPEED = 1900;
 
+  /** Short punch-in (critical impacts): extra zoom factor that springs back in ~0.35 s. */
+  punch: number = 0;
+  private punchX: number = 0;
+  private punchY: number = 0;
+
+  /**
+   * Micro-zoom towards a world point (KO, Focus Sash, ring-out). Presentation only, and scaled by
+   * the player's screen-shake setting, so "no shake" also means no punch.
+   */
+  punchZoom(amount: number, x: number, y: number): void {
+    const a = amount * Math.max(0, Math.min(1, this.shakeScale));
+    if (a <= this.punch) return;
+    this.punch = a;
+    this.punchX = x;
+    this.punchY = y;
+  }
+
   update(dt: number): void {
+    if (this.punch > 0) {
+      // Lean the view towards the impact while punched in, then decay back
+      const pull = this.punch * 2.4 * dt * 60 * 0.02;
+      this.x += (this.punchX - this.x) * Math.min(0.2, pull);
+      this.y += (this.punchY - this.y) * Math.min(0.2, pull);
+      this.punch = Math.max(0, this.punch - dt * 0.26);
+    }
     const smooth = 1 - Math.exp(-4.2 * dt);
     let stepX = (this.targetX - this.x) * smooth;
     let stepY = (this.targetY - this.y) * smooth;
@@ -177,8 +242,16 @@ export class Camera {
     if (!this.autoZoomEnabled) this.autoZoomTarget = 1;
     this.autoZoom += (this.autoZoomTarget - this.autoZoom) * (1 - Math.exp(-3.2 * dt));
     if (Math.abs(this.autoZoomTarget - this.autoZoom) < 0.0005) this.autoZoom = this.autoZoomTarget;
-    const goalZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoom * this.autoZoom));
-    this.zoom += (goalZoom - this.zoom) * (1 - Math.exp(-8 * dt));
+    if (this.overview) {
+      // Whole map, centred: every follow() request waits until the player leaves the view
+      this.targetX = WORLD_WIDTH * 0.5;
+      this.targetY = WORLD_HEIGHT * 0.5;
+    }
+    const goalZoom = this.overview
+      ? this.overviewZoom
+      : Math.max(this.minZoom, Math.min(this.maxZoom * (1 + this.punch), this.targetZoom * this.autoZoom * (1 + this.punch)));
+    // Punch-in snaps fast (reads as an impact), the release is the normal ease
+    this.zoom += (goalZoom - this.zoom) * (1 - Math.exp((this.punch > 0 ? -22 : -8) * dt));
     this.clampPosition();
 
     if (this.shakeTimer > 0) {

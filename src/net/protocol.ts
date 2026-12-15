@@ -168,7 +168,6 @@ export interface PartyQueueStatus {
   waitSeconds: number;
   estimatedWaitSeconds: number;
   eloRange: number;
-  canLaunchWithBots: boolean;
 }
 
 export interface PartySnapshot {
@@ -326,6 +325,8 @@ export interface CompactWormDelta {
   evd?: boolean;
   mhp?: number;
   hiu?: boolean;
+  /** Signature move bits: 1 used, 2 armed, 4 Baluarte guard. */
+  sg?: number;
   grg?: string;
   aim?: boolean;
   nm?: string;

@@ -42,6 +42,8 @@ export function buildMatchConfig(matchRoom: PokeMatchRoom): MatchConfig {
     chessClockSeconds: matchRoom.settings.chessClockSeconds ?? 180,
     chessClockIncrement: matchRoom.settings.chessClockIncrement ?? 8,
     legendaryEventEnabled: matchRoom.settings.legendaryEventEnabled !== false,
+    // Short launch guide while charging in Casual and private rooms, never in Ranked
+    aimAssistArc: !matchRoom.isRankedMatch,
   };
 }
 

@@ -51,7 +51,6 @@ describe('daily missions storage', () => {
         playerTypes: [],
         combosTriggered: 1,
         enemiesDrowned: 0,
-        wormsEvolved: 0,
       }),
     ).not.toThrow();
 
@@ -69,7 +68,6 @@ describe('daily missions storage', () => {
       playerTypes: [],
       combosTriggered: 0,
       enemiesDrowned: 0,
-      wormsEvolved: 0,
       isDailyChallenge: true,
       dailyDateKey,
     } as const;

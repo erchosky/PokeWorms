@@ -83,6 +83,12 @@ export function registerGameplayHandlers(matchRoom: PokeMatchRoom): void {
     engine.toggleAirstrikeDirection(false);
   }, { requireControl: true, noPayload: true });
 
+  // Signature move of the active worm (validated by the engine: 1 charge, PLAYER_CONTROL only)
+  onMatchMessage(matchRoom, 'use_signature', 'command', (_msg, { player, engine }) => {
+    matchRoom.afk.noteInput(player.playerId);
+    engine.useSignature(false);
+  }, { requireControl: true, noPayload: true });
+
   onMatchMessage<ClientMapClickMessage>(matchRoom, 'map_click', 'map_click', (msg, { player, engine, ip }) => {
     const coords = validateWorldCoords(msg.wx, msg.wy, { ip, userId: player.playerId, messageType: 'map_click' });
     if (!coords) return;

@@ -8,7 +8,7 @@ import {
 /** Persisted settings: audio, graphics, accessibility, touch controls, language and key bindings. */
 export function createSettingsActions(
   set: StoreSet,
-): Pick<GameStoreState, 'setSfxVolume' | 'setMusicVolume' | 'setMusicEnabled' | 'setNarratorEnabled' | 'setParticleQuality' | 'setShowFps' | 'setScreenShake' | 'setColorblindMode' | 'setCinematicCamera' | 'setTextScale' | 'setUiScale' | 'setChargeMode' | 'setOverheadMode' | 'setTouchScale' | 'setTouchOpacity' | 'setTouchOffsetY' | 'toggleFavoriteWeapon' | 'resetSettingsToDefaults' | 'setAdaptiveAi' | 'setLanguage' | 'setKeyBinding' | 'resetKeyBindings'> {
+): Pick<GameStoreState, 'setSfxVolume' | 'setMusicVolume' | 'setMusicEnabled' | 'setNarratorEnabled' | 'setParticleQuality' | 'setShowFps' | 'setScreenShake' | 'setColorblindMode' | 'setCinematicCamera' | 'setTextScale' | 'setUiScale' | 'setChargeMode' | 'setOverheadMode' | 'setTouchScale' | 'setTouchOpacity' | 'setTouchOffsetY' | 'toggleFavoriteWeapon' | 'resetSettingsToDefaults' | 'setAdaptiveAi' | 'setQuickTurnFlow' | 'setLanguage' | 'setKeyBinding' | 'resetKeyBindings'> {
   type Patch = Partial<PersistedSettings>;
   function update(change: Patch | ((state: PersistedSettings) => Patch)) {
     set(state => {
@@ -43,6 +43,7 @@ export function createSettingsActions(
     setTouchOpacity: (touchOpacity) => numeric('touchOpacity', touchOpacity),
     setTouchOffsetY: (touchOffsetY) => numeric('touchOffsetY', touchOffsetY),
     setAdaptiveAi: (adaptiveAi) => update({ adaptiveAi }),
+    setQuickTurnFlow: (quickTurnFlow) => update({ quickTurnFlow }),
     setLanguage: (language) => update({ language }),
     toggleFavoriteWeapon: (id) => update(({ favoriteWeapons }) => ({
       favoriteWeapons: favoriteWeapons.includes(id)

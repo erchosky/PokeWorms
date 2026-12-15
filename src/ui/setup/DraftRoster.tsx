@@ -1,3 +1,4 @@
+import { getSignatureForSkin } from '../../data/signatureMoves';
 import { memo } from 'react';
 import { Lock } from 'lucide-react';
 import { POKEMON_SKINS, PokemonRole, PokemonSkinId } from '../../data/pokemonSkins';
@@ -37,7 +38,7 @@ export const DraftRoster = memo(function DraftRoster({
               onClick={() => onAssign(skin.id)}
               title={
                 isUnlocked
-                  ? `${skin.passiveName}: ${skin.passiveDescription} · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
+                  ? `${skin.passiveName}: ${skin.passiveDescription} · Firma: ${getSignatureForSkin(skin.id).name} (${getSignatureForSkin(skin.id).verb}) · Peso ${skin.weight} · Estamina ${skin.maxStamina}`
                   : `Bloqueado. ${getSkinUnlockHint(skin.id)}`
               }
               style={{ backgroundImage: `radial-gradient(ellipse at 50% 34%, ${tMeta.color}52, transparent 68%)` }}

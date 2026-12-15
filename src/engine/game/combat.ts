@@ -18,7 +18,9 @@ import {
   TICKER_FRIENDLY_TEMPLATES,
   TICKER_SUPER_EFFECTIVE_TEMPLATES,
 } from '../../data/wormDialogues';
-import { BlastHitResult, CombatResolver } from '../CombatResolver';
+import { BlastHitResult, CombatResolver, formatDamageFactor } from '../CombatResolver';
+import { SIGNATURE_TUNING } from '../../data/signatureMoves';
+import * as sigSys from './signatures';
 import { Physics } from '../Physics';
 import { ProjectileEntity, WormEntity } from '../types';
 import type { GameEngine } from '../GameEngine';
@@ -97,6 +99,7 @@ export function detonateProjectile(engine: GameEngine, proj: ProjectileEntity): 
     attackerTeamId: proj.ownerTeamId,
     destroysTerrain: proj.destroysTerrain,
     statusEffect: proj.statusEffect,
+    extraFactors: proj.perfectShot ? ['+15% Perfecto'] : undefined,
   });
   // Award Skillshot XP & callouts if this projectile damaged an enemy!
   if (engine.turnDamageDealt > dmgBefore && !engine.config.demoMode) {
@@ -183,6 +186,8 @@ export function triggerExplosion(
     destroysTerrain: boolean;
     statusEffect?: ProjectileEntity['statusEffect'];
     excludeWormIds?: Set<string>;
+    /** Multipliers applied before the blast (e.g. the perfect-shot bonus), for the breakdown line. */
+    extraFactors?: string[];
   },
 ): void {
   const {
@@ -198,6 +203,7 @@ export function triggerExplosion(
     destroysTerrain,
     statusEffect,
     excludeWormIds,
+    extraFactors,
   } = params;
 
   let dominantMaterial: number | undefined;
@@ -243,7 +249,8 @@ export function triggerExplosion(
   });
 
   for (const hit of hits) {
-    applyHitToWorm(engine, hit, attacker, attackerTeamId, attackType, weaponId === 'mine' ? undefined : weaponId);
+    const withExtra = extraFactors ? { ...hit, factors: [...(hit.factors ?? []), ...extraFactors] } : hit;
+    applyHitToWorm(engine, withExtra, attacker, attackerTeamId, attackType, weaponId === 'mine' ? undefined : weaponId);
   }
   engine.story?.onBlast(cx, cy, blastRadius, baseDamage, attackType);
 
@@ -431,6 +438,25 @@ export function applyHitToWorm(
     return;
   }
 
+  // Baluarte (tank signature): -30% damage and no knockback until its next turn
+  if (target.signatureGuard && hit.damage > 0) {
+    hit = {
+      ...hit,
+      damage: Math.max(1, Math.round(hit.damage * SIGNATURE_TUNING.bulwarkDamageTaken)),
+      knockbackVx: 0,
+      knockbackVy: 0,
+      factors: [...(hit.factors ?? []), formatDamageFactor(SIGNATURE_TUNING.bulwarkDamageTaken, 'Baluarte')],
+    };
+  }
+  // Furia (brawler signature): this turn's attack launches ×1.8
+  if (attacker && attacker.id !== target.id && sigSys.isArmed(attacker, 'fury')) {
+    hit = {
+      ...hit,
+      knockbackVx: hit.knockbackVx * SIGNATURE_TUNING.furyKnockback,
+      knockbackVy: hit.knockbackVy * SIGNATURE_TUNING.furyKnockback,
+    };
+  }
+
   const prevHp = target.hp;
   let focusSashSaved = false;
   if (
@@ -485,6 +511,11 @@ export function applyHitToWorm(
           ? 0.032
           : 0;
     if (stopDur > engine.hitstopTimer) engine.hitstopTimer = stopDur;
+    // Critical impacts (a rival left at 0 HP, a Focus Sash popping): longer freeze + camera punch
+    const lethalOnRival = prevHp > 0 && target.hp <= 0 && attackerTeamId !== undefined && attackerTeamId !== target.teamId;
+    if (lethalOnRival || focusSashSaved) {
+      triggerCriticalImpact(engine, target.x, target.y, target.id, focusSashSaved ? 'focus_sash' : 'ko');
+    }
   }
 
   if (focusSashSaved) {
@@ -652,6 +683,9 @@ export function applyHitToWorm(
     dmgColor,
     hit.effectivenessCategory === 'super' ? 1.4 : 1.12,
   );
+  // Damage breakdown: when several systems stacked on a real hit, say which (teaches the deep game)
+  const breakdown = damageBreakdownText(hit);
+  if (breakdown) engine.emitFloatingText(target.x, target.y + 8, breakdown, '#E2E8F0', 0.66);
 
   if (hit.grudgeTriggered) {
     engine.emitFloatingText(target.x, target.y - 76, '💢 ¡VENGANZA!', '#EF4444', 1.0);
@@ -719,5 +753,35 @@ export function applyHitToWorm(
     wormId: target.id,
     skinId: target.skinId,
     effectiveness: hit.effectivenessCategory,
+    text: breakdown ?? undefined,
+    teamId: attackerTeamId,
   });
+}
+
+/**
+ * One short line listing the multipliers of a hit ("×1.75 Tipo · +25% Vidasfera · +15% Perfecto"),
+ * only when the hit is worth reading (≥12 HP) and more than one system stacked. Max 3 entries.
+ */
+export function damageBreakdownText(hit: BlastHitResult): string | null {
+  const factors = hit.factors ?? [];
+  if (hit.damage < 12 || factors.length < 2) return null;
+  return factors.slice(0, 3).join(' · ');
+}
+
+/**
+ * Critical impact: a 60–90 ms freeze plus a short camera punch-in on the spot. Presentation only
+ * (hitstop never advances the fixed-step simulation), so replays and online results are unchanged.
+ */
+export function triggerCriticalImpact(
+  engine: GameEngine,
+  x: number,
+  y: number,
+  wormId: string | undefined,
+  reason: 'ko' | 'focus_sash' | 'ring_out',
+): void {
+  if (engine.config.demoMode) return;
+  const dur = reason === 'focus_sash' ? 0.07 : 0.088;
+  if (dur > engine.hitstopTimer) engine.hitstopTimer = dur;
+  engine.camera.punchZoom(reason === 'focus_sash' ? 0.05 : 0.08, x, y);
+  engine.emitEvent({ type: 'critical_impact', x, y, wormId, text: reason });
 }

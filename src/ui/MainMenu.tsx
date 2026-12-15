@@ -21,10 +21,14 @@ import {
 } from 'lucide-react';
 import {
   buildDailyMissions,
+  getActiveDailyStreak,
+  getDailyMutator,
   getTodayDailyRecord,
   getTodayDateKey,
   loadMissionProgress,
 } from '../data/missions';
+import { DailyBoard } from './menu/DailyBoard';
+import { StarterTeamToggle } from './menu/StarterTeamToggle';
 import { POKEMON_SKINS } from '../data/pokemonSkins';
 import {
   ACHIEVEMENTS,
@@ -114,24 +118,31 @@ export function MainMenu() {
   const settingsOpen = useGameStore(s => s.settingsOpen);
   useMenuGamepadNav(!settingsOpen, view === 'multiplayer' ? () => setView('home') : undefined);
 
-  const [missionRefresh, setMissionRefresh] = useState(0);
+  // Missions, daily records and streak live in their own (account-synced) saves: re-read them when
+  // a claim, a finished match or a cloud merge bumps the revision
+  const saveRevision = useGameStore((s) => s.localSaveRevision);
   const savedMatch = useMemo(() => loadLocalMatch(), []);
   const todayKey = useMemo(() => getTodayDateKey(), []);
-  const dailyRecord = useMemo(() => getTodayDailyRecord(), []);
+  const dailyMutator = useMemo(() => getDailyMutator(), []);
+  const dailyRecord = useMemo(() => {
+    void saveRevision;
+    return getTodayDailyRecord();
+  }, [saveRevision]);
+  const dailyStreak = useMemo(() => {
+    void saveRevision;
+    return getActiveDailyStreak(todayKey);
+  }, [saveRevision, todayKey]);
   const missions = useMemo(() => buildDailyMissions(), []);
   const missionProgress = useMemo(() => {
-    void missionRefresh;
+    void saveRevision;
     return loadMissionProgress();
-  }, [missionRefresh]);
+  }, [saveRevision]);
 
   const lvInfo = computeLevelFromXp(trainerProfile.xp);
   const unlockedOfflineCount = getUnlockedOfflineSkins(trainerProfile).size;
   const nextUnlock = getNextSkinUnlock(trainerProfile);
-  const nextUnlockNames = nextUnlock
-    ? nextUnlock.skins
-        .map((id) => POKEMON_SKINS.find((sk) => sk.id === id)?.name ?? id)
-        .join(` ${tr('menu.and', language)} `)
-    : null;
+  // New players (nothing played, tutorial not done) see the tutorial gently highlighted, never forced
+  const newcomer = trainerProfile.matchesPlayed === 0 && !tutorialDone;
 
   // One shared open/closed state for the mission pass (it moves column on landscape phones)
   const isShort = useIsShortViewport();
@@ -170,9 +181,17 @@ export function MainMenu() {
       onToggle={toggleMissions}
       onClaim={(id) => {
         claimMission(id);
-        setMissionRefresh((v) => v + 1);
       }}
       language={language}
+      daily={
+        <DailyBoard
+          todayKey={todayKey}
+          mutator={dailyMutator}
+          streak={dailyStreak}
+          record={dailyRecord}
+          onPlay={launch(startDailyChallenge)}
+        />
+      }
     />
   );
 
@@ -249,11 +268,18 @@ export function MainMenu() {
               <span className="text-[0.625rem] font-bold text-slate-400 leading-snug">
                 <span className="text-amber-300 font-black">{getTrainerTitle(lvInfo.level, language)}</span>
                 <span className="text-slate-600"> · </span>
-                {nextUnlock ? (
+                {nextUnlock && nextUnlock.tickets > 0 ? (
+                  <>
+                    <span className="text-amber-300 font-black">
+                      🎟️ {nextUnlock.tickets} {nextUnlock.tickets === 1 ? 'ticket' : 'tickets'}:{' '}
+                      {language === 'en' ? 'pick your next Poké-Worm!' : '¡elige tu próximo Poké-Worm!'}
+                    </span>
+                    <span className="text-slate-500"> · {unlockedOfflineCount}/{POKEMON_SKINS.length}</span>
+                  </>
+                ) : nextUnlock && nextUnlock.nextTicketLevel ? (
                   <>
                     <Lock className="inline w-2.5 h-2.5 -mt-0.5 mr-1 text-amber-300" aria-hidden="true" />
-                    Nv {nextUnlock.level} {tr('menu.unlocks', language)}:{' '}
-                    <span className="text-amber-200">{nextUnlockNames}</span>
+                    Nv {nextUnlock.nextTicketLevel}: <span className="text-amber-200">+1 🎟️ {language === 'en' ? 'Capture Ticket' : 'Ticket de Captura'}</span>
                     <span className="text-slate-500"> · {unlockedOfflineCount}/{POKEMON_SKINS.length}</span>
                   </>
                 ) : unlockedOfflineCount < POKEMON_SKINS.length ? (
@@ -329,6 +355,7 @@ export function MainMenu() {
                     {tr('menu.quickMatch', language)} · {tr('menu.quickMatchSub', language)}
                   </span>
                 </button>
+                <StarterTeamToggle language={language} />
 
                 {/* Game modes */}
                 <div className="lobby-modes grid gap-1.5">
@@ -360,9 +387,10 @@ export function MainMenu() {
                     title={tr('menu.daily', language)}
                     subtitle={
                       dailyRecord?.completed
-                        ? `🏆 ${dailyRecord.bestScore} pts`
-                        : `${todayKey.slice(8)}/${todayKey.slice(5, 7)} · ${tr('menu.dailySub', language)}`
+                        ? `🏆 ${dailyRecord.bestScore} pts${dailyStreak.current > 0 ? ` · 🔥${dailyStreak.current}` : ''}`
+                        : `${dailyMutator.emoji} ${dailyMutator.name}${dailyStreak.current > 0 ? ` · 🔥${dailyStreak.current}` : ''}`
                     }
+                    tooltip={`${dailyMutator.name}: ${dailyMutator.description}`}
                     portrait="gengworm"
                     onClick={launch(startDailyChallenge)}
                   />
@@ -382,9 +410,14 @@ export function MainMenu() {
                   <NavButton
                     icon={<GraduationCap className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />}
                     label={tr('menu.tutorial', language)}
-                    badge={!tutorialDone ? '1 min' : undefined}
+                    badge={!tutorialDone ? '1 min · 🎁' : undefined}
+                    highlight={newcomer}
                     onClick={launch(startTutorial)}
-                    title="Tutorial jugable de 1 minuto"
+                    title={
+                      tutorialDone
+                        ? 'Tutorial jugable de 1 minuto'
+                        : 'Tutorial jugable de 1 minuto · Al terminarlo: 1 Ticket de Captura para elegir un Poké-Worm'
+                    }
                   />
                   <NavButton
                     icon={<Crosshair className="text-cyan-300" aria-hidden="true" />}
@@ -505,6 +538,7 @@ function NavButton({
   sub,
   badge,
   title,
+  highlight = false,
   onClick,
 }: {
   icon: ReactNode;
@@ -512,6 +546,8 @@ function NavButton({
   sub?: string;
   badge?: string;
   title?: string;
+  /** Soft glow for the newcomer's tutorial (an invitation, never a prompt). */
+  highlight?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -519,7 +555,11 @@ function NavButton({
       type="button"
       onClick={onClick}
       title={title}
-      className="relative flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg bg-slate-950/85 hover:bg-slate-800/95 border border-white/10 hover:border-white/25 text-white font-extrabold text-[0.6875rem] cursor-pointer transition-colors min-w-0"
+      className={`relative flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg bg-slate-950/85 hover:bg-slate-800/95 border text-white font-extrabold text-[0.6875rem] cursor-pointer transition-colors min-w-0 ${
+        highlight
+          ? 'border-emerald-300/80 shadow-[0_0_0_2px_rgba(52,211,153,0.35),0_0_16px_rgba(52,211,153,0.45)] motion-safe:animate-pulse'
+          : 'border-white/10 hover:border-white/25'
+      }`}
     >
       {icon}
       <span className="truncate">{label}</span>
@@ -572,11 +612,12 @@ function MultiplayerOption({
 
 const MISSIONS_OPEN_KEY = 'pokeworms_menu_missions_open_v1';
 
+/** Open by default (it is the daily hook); only a player who folded it keeps it folded. */
 function loadMissionsOpen(): boolean {
   try {
-    return globalThis.localStorage?.getItem(MISSIONS_OPEN_KEY) === '1';
+    return globalThis.localStorage?.getItem(MISSIONS_OPEN_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -603,6 +644,7 @@ function MissionsPass({
   onToggle,
   onClaim,
   language,
+  daily,
 }: {
   missions: ReturnType<typeof buildDailyMissions>;
   missionProgress: ReturnType<typeof loadMissionProgress>;
@@ -610,6 +652,8 @@ function MissionsPass({
   onToggle: () => void;
   onClaim: (id: string) => void;
   language: Parameters<typeof tr>[1];
+  /** Daily Challenge strip (mutator, streak, leaderboard) shown on top of the missions. */
+  daily?: ReactNode;
 }) {
   const doneCount = missions.filter((m) => missionProgress[m.id]?.completed).length;
   const claimable = missions.filter(
@@ -642,6 +686,7 @@ function MissionsPass({
           />
         </span>
       </button>
+      {open && daily}
       {open && (
         <div className="grid grid-cols-1 sm:grid-cols-2 short:grid-cols-1 gap-1 px-2 pb-2">
           {missions.map((m) => {
@@ -663,7 +708,10 @@ function MissionsPass({
                     {done && <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />}
                     <span className="truncate">{m.title}</span>
                   </div>
-                  <div className="text-[0.5625rem] text-slate-400 leading-snug">{m.description}</div>
+                  <div className="text-[0.5625rem] text-slate-400 leading-snug">
+                    {m.description}
+                    {m.cadence === 'weekly' && <span className="text-sky-300"> · semanal</span>}
+                  </div>
                 </div>
                 {done && !claimed ? (
                   <button

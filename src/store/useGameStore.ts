@@ -31,6 +31,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lastProgressionReward: null,
   recentlyCompletedMissions: [],
   trainerProfile: initialProfile,
+  localSaveRevision: 0,
 
   storyProgress: loadStoryProgress(),
   storyChapter: 1,

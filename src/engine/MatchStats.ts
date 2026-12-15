@@ -2,6 +2,7 @@ import { WeaponId } from '../data/weapons';
 import {
   AwardEntry,
   BestShotRecord,
+  KoLogEntry,
   MatchSummary,
   TeamState,
   WeaponTelemetryEntry,
@@ -130,6 +131,7 @@ export interface SerializedMatchStats {
   drownedThisTurn: number;
   tombstoneKills: number;
   focusSashSaves: number;
+  koLog?: KoLogEntry[];
   hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
 }
 
@@ -152,6 +154,7 @@ export class MatchStats {
   private drownedThisTurn: number = 0;
   tombstoneKills: number = 0;
   focusSashSaves: number = 0;
+  koLog: KoLogEntry[] = [];
   hpTimeline: { turn: number; teamHps: Record<string, number> }[] = [];
 
   initTeams(teams: readonly TeamState[]): void {
@@ -171,6 +174,7 @@ export class MatchStats {
     this.drownedThisTurn = 0;
     this.tombstoneKills = 0;
     this.focusSashSaves = 0;
+    this.koLog = [];
     this.hpTimeline = [];
 
     for (let i = 0; i < teams.length; i++) {
@@ -219,6 +223,7 @@ export class MatchStats {
       drownedThisTurn: this.drownedThisTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      koLog: this.koLog.map((e) => ({ ...e })),
       hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
   }
@@ -266,6 +271,7 @@ export class MatchStats {
     this.drownedThisTurn = Number(saved.drownedThisTurn) || 0;
     this.tombstoneKills = Number(saved.tombstoneKills) || 0;
     this.focusSashSaves = Number(saved.focusSashSaves) || 0;
+    this.koLog = Array.isArray(saved.koLog) ? saved.koLog.map((e) => ({ ...e })) : [];
     this.hpTimeline = Array.isArray(saved.hpTimeline)
       ? saved.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } }))
       : [];
@@ -386,6 +392,12 @@ export class MatchStats {
         (this.playerKos.get(killerOwnerPlayerId) ?? 0) + 1,
       );
     }
+  }
+
+  /** Who knocked out whom (enemy KOs only; capped so a save never grows without bound). */
+  recordKoEvent(entry: KoLogEntry): void {
+    if (entry.killerTeamId === entry.victimTeamId || this.koLog.length >= 64) return;
+    this.koLog.push({ ...entry });
   }
 
   recordDrowning(victimTeamId: string): void {
@@ -605,6 +617,9 @@ export class MatchStats {
       kos: this.wormKos.get(w.id) ?? 0,
       shots: this.wormShots.get(w.id) ?? 0,
       bestShot: Math.round(this.wormBestShot.get(w.id) ?? 0),
+      signatureUsed: Boolean(w.signatureUsed),
+      ownerPlayerId: w.ownerPlayerId,
+      ownerName: w.ownerName,
     }));
 
     return {
@@ -628,6 +643,7 @@ export class MatchStats {
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      koLog: this.koLog.map((e) => ({ ...e })),
       hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
   }

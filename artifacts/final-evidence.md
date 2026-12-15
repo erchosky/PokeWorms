@@ -322,3 +322,13 @@ En escritorio 2K, las ocho transiciones quedan entre 17 y 33 ms (antes, Bajo →
 - Sin capturas en horizontal táctil (740 × 360) ni a 2K: ningún cambio afecta a la maquetación.
 - No se probó una partida online completa con dos clientes. Los cambios de red (ping y sala) los cubren la prueba nueva y la suite online existente.
 - `StoryRuntime` sigue siendo un único archivo de 2.320 líneas.
+
+## Retención, firma y feedback de combate
+
+Ejecutado el 15 de diciembre en Chrome del panel (escritorio 1600×900 y horizontal táctil 740×360), sin servidor online (las llamadas al ranking fallan en silencio).
+
+- `npx vitest run`: 67 archivos, 722 pruebas en verde. Nuevas: `tests/engine/signatureMoves.test.ts` (11) y `tests/game/dailyRetention.test.ts` (10). Actualizadas: progresión (tickets), historia (subir de nivel da ticket), huella del motor (6 instantáneas regeneradas: la CPU usa su firma y se quitó `wormsEvolved`).
+- `npm run lint`, `npm run build`, `npm run typecheck:server`, `npm run build:server`: sin errores.
+- Navegador: menú con mutador «Blitz», racha y pase abierto; Partida Rápida con Banda Focus/Globo/Botas en ambos equipos; consejo de turno 1 y 2 (ventaja Hidrobomba ×1,75 contra Onixworm); F activa «Evolución Instantánea» (Adaptación); M muestra el mapa completo con discos de equipo y HP; en 740×360 la barra de equipo cabe tras compactar el botón de firma; Reto Diario «Blitz» (18 s, MS R6) hasta la victoria: puntuación, racha 1, misión «Campeón del Día» reclamada en la pantalla, +4 tickets y «A punto de caer».
+
+Sin verificar: vibración real en Android y en mando (solo API y guardas), ranking diario contra el servidor real en el navegador (sí probado en `AccountStore`), música de tensión a oído, desglose de daño y punch en un disparo real (cubiertos por pruebas, no capturados).

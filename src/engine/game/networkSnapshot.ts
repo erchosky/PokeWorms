@@ -365,6 +365,14 @@ export function getNetworkDeltaSnapshot(
     if (ev !== Math.round(base.evolutionCharge)) { wd.ev = ev; base.evolutionCharge = ev; wChanged = true; }
     if (cur.evolved !== base.evolved) { wd.evd = cur.evolved; base.evolved = cur.evolved; wChanged = true; }
     if (Boolean(cur.heldItemUsed) !== Boolean(base.heldItemUsed)) { wd.hiu = Boolean(cur.heldItemUsed); base.heldItemUsed = cur.heldItemUsed; wChanged = true; }
+    const sg = signatureBits(cur);
+    if (sg !== signatureBits(base)) {
+      wd.sg = sg;
+      base.signatureUsed = cur.signatureUsed;
+      base.signatureArmed = cur.signatureArmed;
+      base.signatureGuard = cur.signatureGuard;
+      wChanged = true;
+    }
     if (cur.grudgeTargetWormId !== base.grudgeTargetWormId) { wd.grg = cur.grudgeTargetWormId ?? ''; base.grudgeTargetWormId = cur.grudgeTargetWormId; wChanged = true; }
     if (Boolean(cur.aimedAt) !== Boolean(base.aimedAt)) { wd.aim = Boolean(cur.aimedAt); base.aimedAt = cur.aimedAt; wChanged = true; }
     if (cur.alive !== base.alive) { wd.al = cur.alive; base.alive = cur.alive; wChanged = true; }
@@ -629,4 +637,9 @@ export function getNetworkDeltaSnapshot(
   if (!changed) return null;
   prev.tick = tick;
   return delta;
+}
+
+/** Signature move state packed for the wire (1 used, 2 armed, 4 Baluarte guard). */
+export function signatureBits(w: { signatureUsed?: boolean; signatureArmed?: boolean; signatureGuard?: boolean }): number {
+  return (w.signatureUsed ? 1 : 0) | (w.signatureArmed ? 2 : 0) | (w.signatureGuard ? 4 : 0);
 }

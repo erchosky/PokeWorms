@@ -13,6 +13,7 @@ import { mountSocialRoutes } from './api/socialRoutes';
 import { mountAdminModerationRoutes, mountAdminInsightRoutes } from './api/adminRoutes';
 import { mountTelemetryRoutes } from './api/telemetryRoutes';
 import { mountProgressBodyParser, mountProgressRoutes } from './api/progressRoutes';
+import { mountDailyRoutes } from './api/dailyRoutes';
 export type { ClientErrorLog } from './api/apiHelpers';
 
 export function mountApiRoutes(app: Application, servesFrontend = false): void {
@@ -136,6 +137,7 @@ export function mountApiRoutes(app: Application, servesFrontend = false): void {
   mountAdminModerationRoutes(app);
   mountTelemetryRoutes(app, recentClientErrors);
   mountProgressRoutes(app);
+  mountDailyRoutes(app);
   mountAdminInsightRoutes(app, recentClientErrors);
 
   // Safe error handler: NEVER leak stack traces in HTTP 500 or CORS rejections!

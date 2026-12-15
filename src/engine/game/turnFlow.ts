@@ -33,6 +33,7 @@ import * as crateSys from './crates';
 import * as combatSys from './combat';
 import * as wormSys from './wormSystem';
 import * as hudSys from './hud';
+import * as sigSys from './signatures';
 
 // ==================== TURN PHASE LIFECYCLE ====================
 export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase: TurnPhase): void {
@@ -267,6 +268,8 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       }
 
     }
+    // Signature moves: armed ones last one turn; the new active worm's Baluarte ends
+    sigSys.onTurnIntro(engine);
     // Story: new rounds, Gloomworm's twists and the locked/wild wind (after the turn banner)
     engine.story?.onTurnIntro();
   } else if (phase === 'PLAYER_CONTROL') {
@@ -304,6 +307,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
   } else if (phase === 'RETREAT') {
     engine.bannerText = '¡RETIRADA!';
     engine.bannerColor = '#F59E0B';
+    sigSys.onRetreatEnter(engine, activeWorm);
     if (activeWorm && activeWorm.alive && activeWorm.hp > 0) {
       engine.camera.follow(activeWorm.x, activeWorm.y, true);
     }
@@ -489,7 +493,6 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
         engine.turnMachine.turnCount,
       ),
       combosTriggered: engine.combosTriggered,
-      wormsEvolved: engine.wormsEvolved,
       skillshotBonusXp: engine.skillshots.totalBonusXp,
       isDailyChallenge: engine.config.isDailyChallenge,
       dailyDateKey: engine.config.dailyDateKey,

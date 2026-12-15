@@ -60,7 +60,16 @@ export function createMatchFlowActions(
     startQuickMatch: () => {
       const { adaptiveAi, trainerProfile } = get();
       const delta = adaptiveAi ? trainerProfile.adaptiveAiDelta : 0;
-      launch(createQuickMatchConfig(delta, getUnlockedOfflineSkins(trainerProfile)));
+      const starter = trainerProfile.starterPresetId
+        ? (trainerProfile.savedTeamPresets ?? []).find((p) => p.id === trainerProfile.starterPresetId)
+        : undefined;
+      launch(
+        createQuickMatchConfig(delta, getUnlockedOfflineSkins(trainerProfile), {
+          starter,
+          // First two quick matches: the beginner item kit and the soft in-match hints
+          newcomer: trainerProfile.matchesPlayed < 2,
+        }),
+      );
     },
 
     openLocalMultiplayerSetup: () => {
@@ -87,8 +96,8 @@ export function createMatchFlowActions(
     clearPendingResumeSave: () => set({ pendingResumeSave: null }),
 
     startDailyChallenge: () => {
-      const { config } = buildDailyChallengeConfig();
-      launch({ ...config, humanFirst: true });
+      const { config, mutator } = buildDailyChallengeConfig();
+      launch({ ...config, humanFirst: true, dailyMutatorId: mutator.id });
     },
 
     startTutorial: () => launch(createTutorialConfig(tutorialCast())),

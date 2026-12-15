@@ -151,6 +151,19 @@ export function initSchema(store: AccountStore): void {
       );
       CREATE INDEX IF NOT EXISTS idx_player_activity_created ON player_activity(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_player_activity_user ON player_activity(user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS daily_scores (
+        date_key TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        score INTEGER NOT NULL,
+        won INTEGER NOT NULL DEFAULT 0,
+        turns INTEGER NOT NULL DEFAULT 0,
+        mutator_id TEXT,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (date_key, user_id),
+        FOREIGN KEY (user_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_daily_scores_rank ON daily_scores(date_key, score DESC, turns ASC);
     `);
 }
 
@@ -298,6 +311,7 @@ export function resetForTesting(store: AccountStore): void {
       DELETE FROM player_activity;
       DELETE FROM account_progress;
       DELETE FROM season_results;
+      DELETE FROM daily_scores;
       DELETE FROM accounts;
     `);
   store.leaderboardVersion++;

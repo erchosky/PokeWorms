@@ -1,5 +1,6 @@
 import { beamReach } from './beamPath';
 import { getWeaponById, WeaponId } from '../data/weapons';
+import { getSignatureKindForSkin } from '../data/signatureMoves';
 import { getWeatherById, WeatherId } from '../data/weather';
 import { CombatResolver, BlastHitResult } from './CombatResolver';
 import { Physics } from './Physics';
@@ -180,7 +181,8 @@ export class WeaponExecutor {
       age: 0,
       fuse,
       restitution: weapon.restitution ?? 0,
-      affectedByWind: weapon.affectedByWind,
+      // Ojo de Halcón (artillery signature): this turn's shot ignores the wind
+      affectedByWind: worm.signatureArmed && getSignatureKindForSkin(worm.skinId) === 'hawk_eye' ? 0 : weapon.affectedByWind,
       gravityScale: weapon.gravityScale ?? 1.0,
       baseDamage: isPerfectShot ? Math.round(weapon.baseDamage * 1.15) : weapon.baseDamage,
       blastRadius: effRadius,

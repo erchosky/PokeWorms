@@ -74,7 +74,6 @@ function engineStateHash(eng: GameEngine): number {
       eventLog: eng.eventLog,
       combatLog: eng.combatLog,
       combos: eng.combosTriggered,
-      evolved: eng.wormsEvolved,
       summary: eng.matchSummary,
       zones: eng.surfaceZones,
       girder: eng.girderAngle,

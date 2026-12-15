@@ -165,3 +165,19 @@ Decisiones:
 - No se parte `StoryRuntime` (2.320 líneas, unos 90 campos privados compartidos): separar objetivos, HUD y acciones exige reorganizar antes ese estado. Queda como trabajo propio.
 
 Resultados en [final-evidence.md](final-evidence.md#auditoría-y-refactor-de-todo-el-proyecto).
+
+## Retención, firma y feedback de combate · 15 de diciembre
+
+Petición: reto diario con mutador, racha y ranking en servidor guardado en la cuenta; misiones variadas que se reclaman en la victoria; progresión no lineal; Equipo Titular y objetos en Partida Rápida; recompensas exclusivas de Ranked; bienvenida sin forzar el tutorial; movimiento firma; hitstop y micro-zoom; desglose de daño; previsión de clima; vista táctica; armas recomendadas; Némesis; pifias de Gloomworm; música adaptativa y háptica. Skills leídas: threejs-game-director y threejs-gameplay-systems. Otra sesión («Auditoría de diseño y retención») trabajaba a la vez: reparto de archivos acordado por mensaje (ella: TurnMachine, engineConstants, settings*, PauseModal, TouchControls, practiceArc, storyActions).
+
+Decisiones:
+
+- Movimiento firma por rol (6 verbos) con nombre propio por especie (42): Baluarte (tanque: sin empuje y -30 % hasta su turno), Golpe y Fuga (ágil: 8 s de retirada con energía llena), Ojo de Halcón (artillero: tiro sin viento y arco completo), Furia (bruto: empuje ×1,8), Pulso Vital (soporte: +25 HP y cura en 220 px), Adaptación (híbrido: usa su tipo o el del arma, el más eficaz). Un uso por gusano y partida. Los instantáneos no gastan turno. Todo vive en el gusano (`signatureUsed/Armed/Guard`), se guarda, se repite y viaja online como 3 bits (`sg`); el servidor valida el mensaje `use_signature`. La CPU lo usa con reglas legibles según nivel.
+- Progresión: Tickets de Captura (1 por nivel del 2 al 16, luego 1 cada 3; +1 por semanal, rachas de 3/7/14/21/30 días y el tutorial). El jugador elige el orden; los de logro se pueden adelantar por 2. Las partidas anteriores conservan sus desbloqueos y esos tickets cuentan como gastados (esquema v4).
+- Ranked: 4 estelas exclusivas (Aurora, Cometa Dorado, Galaxia, Supernova) por liga alcanzada o temporada pasada; nunca por nivel.
+- Reto diario: 10 mutadores construidos con palancas ya probadas (esquemas, variantes de Muerte Súbita, noche, cajas, objetos, monotipo). Racha por días UTC consecutivos jugados. Ranking en SQLite (`daily_scores`), mejor puntuación por cuenta y día, solo hoy/ayer y con límites. La puntuación la calcula el cliente: es un ranking amistoso, no antitrampas.
+- Guardado en cuenta: misiones, récords diarios, racha y Némesis entran en la nube (`markLocalSaveDirty`); los equipos guardados también se sincronizan por id.
+- Hitstop 88 ms + punch de cámara en KO a un rival, Banda Focus y ring-out; solo presentación (no avanza la simulación) y escala con el ajuste de vibración de pantalla.
+- Tutorial: nunca se ofrece con ventanas; solo brillo suave y «🎁» en su botón para quien no ha jugado.
+
+Pendiente: interruptor de vibración y estelas Ranked en PauseModal (pedido a la otra sesión, su archivo). Resultados en [final-evidence.md](final-evidence.md#retención-firma-y-feedback-de-combate).

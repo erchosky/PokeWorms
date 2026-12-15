@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDailyMissions, loadMissionProgress, recordStoryMissionProgress } from '../../src/data/missions';
 import {
   evaluateProfileAchievements,
+  getCaptureTickets,
   getUnlockedOfflineSkins,
   loadTrainerProfile,
   saveTrainerProfile,
@@ -112,8 +113,8 @@ describe('Story counts for missions and achievements', () => {
     expect(ids).not.toContain('story_ch6');
   });
 
-  it('announces the Poké-Worms a story level-up unlocks', () => {
-    // One XP short of level 2, which unlocks new Poké-Worms
+  it('a story level-up pays a Capture Ticket (the player picks the Poké-Worm)', () => {
+    // One XP short of level 2, which pays the first Capture Ticket
     const profile = { ...loadTrainerProfile(), xp: xpRequiredForLevel(2) - 1, level: 1 };
     saveTrainerProfile(profile);
     const before = getUnlockedOfflineSkins(profile);
@@ -126,8 +127,9 @@ describe('Story counts for missions and achievements', () => {
     const view = useGameStore.getState().storyResult!;
     expect(view.leveledUp).toBe(true);
     expect(view.newLevel).toBeGreaterThanOrEqual(2);
-    expect(view.newlyUnlockedSkins.length).toBeGreaterThan(0);
+    // Level Poké-Worms are no longer handed out: a ticket arrives instead
     expect(view.newlyUnlockedSkins.every((id) => !before.has(id))).toBe(true);
+    expect(getCaptureTickets(loadTrainerProfile()).available).toBeGreaterThanOrEqual(1);
     expect(view.completedMissions.map((m) => m.kind)).toContain('story_level');
     // The profile mirrors the story totals for the achievements
     expect(loadTrainerProfile().storyStars).toBe(1);

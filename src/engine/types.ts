@@ -178,6 +178,12 @@ export interface WormEntity {
   id: string;
   teamId: string;
   name: string;
+  /** Signature move spent this match (1 charge). */
+  signatureUsed?: boolean;
+  /** Armed signature (Golpe y Fuga, Ojo de Halcón, Furia, Adaptación): lasts this turn. */
+  signatureArmed?: boolean;
+  /** Baluarte: no knockback and -30% damage until this worm's next turn. */
+  signatureGuard?: boolean;
   ownerPlayerId?: string;
   ownerName?: string;
   botControlled?: boolean;
@@ -411,6 +417,8 @@ export interface MatchConfig {
   demoMode?: boolean;
   isDailyChallenge?: boolean;
   dailyDateKey?: string;
+  /** Daily Challenge rule of the day (src/data/missions.ts DAILY_MUTATORS), for the HUD and records. */
+  dailyMutatorId?: string;
   legendaryEventEnabled?: boolean;
   weatherEnabled?: boolean;
   chessClockEnabled?: boolean;
@@ -420,6 +428,11 @@ export interface MatchConfig {
   tutorial?: boolean;
   /** Free practice (on top of `tutorial`): every weapon is infinite, dummies of several types heal each turn. */
   practice?: boolean;
+  /**
+   * Presentation only: while charging, draw the first ~0.45 s of the shot's flight (Quick match and
+   * online Casual; never Ranked). Never changes the simulation.
+   */
+  aimAssistArc?: boolean;
   /** Disable random status procs, random weather changes, and legendary RNG (Competitive mode). */
   disableRng?: boolean;
   /** Normalize skin HP & speed variance for ranked fairness. */
@@ -508,7 +521,9 @@ export interface EngineEvent {
     | 'miss_shot'
     | 'story_prop_break'
     | 'story_twist'
-    | 'story_line';
+    | 'story_line'
+    | 'signature'
+    | 'critical_impact';
   x?: number;
   y?: number;
   radius?: number;
@@ -572,6 +587,21 @@ export interface WormMatchStat {
   kos: number;
   shots: number;
   bestShot: number;
+  /** Signature move spent this match. */
+  signatureUsed?: boolean;
+  ownerPlayerId?: string;
+  ownerName?: string;
+}
+
+/** Who knocked out whom (KOs credited to an enemy only), for the Nemesis record. */
+export interface KoLogEntry {
+  killerSkinId: PokemonSkinId;
+  killerTeamId: string;
+  killerOwnerPlayerId?: string;
+  killerOwnerName?: string;
+  victimSkinId: PokemonSkinId;
+  victimTeamId: string;
+  victimOwnerPlayerId?: string;
 }
 
 export interface MatchSummary {
@@ -595,10 +625,13 @@ export interface MatchSummary {
   awards: AwardEntry[];
   playerStats?: Record<string, { damageDealt: number; kos: number }>;
   combosTriggered?: number;
-  wormsEvolved?: number;
   isDailyChallenge?: boolean;
   dailyDateKey?: string;
   dailyScore?: number;
+  /** Daily Challenge streak after this match (first finished Daily of the day only). */
+  dailyStreak?: number;
+  /** KOs you scored on your Nemesis this match (pays revenge XP). */
+  nemesisRevenge?: number;
   bestShot?: BestShotRecord | null;
   finalKillShot?: BestShotRecord | null;
   weaponTelemetry?: Partial<Record<WeaponId, WeaponTelemetryEntry>>;
@@ -613,6 +646,7 @@ export interface MatchSummary {
   maxDrownedInOneTurn?: number;
   tombstoneKills?: number;
   focusSashSaves?: number;
+  koLog?: KoLogEntry[];
   skillshotBonusXp?: number;
   /** Per-turn team HP history for the Victory Screen HP-over-time graph */
   hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
@@ -665,6 +699,8 @@ export interface HudSnapshot {
   activeWormEvolved: boolean;
   activeWormHeldItem: HeldItemId;
   activeWormHeldItemUsed: boolean;
+  /** Signature move of the active worm: 'ready', 'armed' (this turn), 'guard' (Baluarte up) or 'used'. */
+  activeWormSignature?: 'ready' | 'armed' | 'guard' | 'used';
   activeWormGrudgeTargetName?: string | null;
   activeWormPassiveName: string;
   activeWormPassiveDesc: string;
