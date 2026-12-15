@@ -1,4 +1,5 @@
 import { WeaponId } from '../../data/weapons';
+import type { ProjectileEntity } from '../types';
 
 /** Wire-format helpers for network snapshots (quantisation and Infinity-safe ammo encoding). */
 
@@ -28,3 +29,13 @@ export function decodeAmmoInPlace(
     target[k as WeaponId] = v === -1 || v === null || v === undefined ? Infinity : v;
   }
 }
+
+/**
+ * Projectile fields fixed at launch. Deltas send them once per projectile (and on keyframes);
+ * clients copy them over by id (networkApply.mergeProjectileLaunchData).
+ */
+export const PROJECTILE_LAUNCH_KEYS = [
+  'weaponId', 'kind', 'ownerWormId', 'ownerTeamId', 'type', 'radius', 'restitution',
+  'affectedByWind', 'gravityScale', 'baseDamage', 'blastRadius', 'knockback', 'destroysTerrain',
+  'statusEffect', 'originX', 'originY', 'perfectShot',
+] as const satisfies readonly (keyof ProjectileEntity)[];
