@@ -598,3 +598,7 @@ La sesión se cortó por el límite de uso antes de la fase final programada par
 - Auditoría: `npm test` 787/787, lint, `typecheck:server`, `build` y `build:server` limpios. Fuzz: 200/200 partidas online sincronizadas, 300/300 locales limpias y 500/500 con reanudación (`FUZZ_RESUME=1`, commit e6af909).
 - Navegador (build de producción en :2580): sala privada creada en escritorio (1600×815), entrada por enlace desde móvil horizontal (740×360), los dos listos, disparo sincronizado en ambos y consola sin errores.
 - Sin push al remoto.
+
+### Mejoras tras la noche · mediodía
+
+Commits 44077bf a 2d1c0b8. `npm test` 791/791, lint, tipos y build limpios. Fuzz online 150/150. `npm run chaostest` (10–12 salas, 30–36 jugadores caóticos): servidor vivo, 0 errores de sala y 0 excepciones; 27–35 reconexiones correctas; las rechazadas eran caídas en el lobby tras una revancha o salas cerradas. En el navegador: Ultra → Alta → Ultra con el búfer liberado y restaurado, y el nuevo texto de la pausa.

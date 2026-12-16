@@ -295,3 +295,12 @@ Segunda parte de la noche:
 - Historia: fuzz de los 100 niveles con jugador simulado (`tests/fuzz/storyFuzz.fuzz.ts`). En los puzles sin reloj, gastar mal las herramientas dejaba el turno sin final posible. Ahora aparece «Reiniciar nivel». No hay derrota forzada porque hay estrellas de 0 disparos.
 - Tutorial con reloj ∞ en vez de 16:39. Vibración sin errores de consola antes del primer toque. La contraseña se borra del formulario al iniciar sesión.
 - Anotado sin cambiar: en móvil, FUEGO y Saltar pueden tapar un objetivo en la esquina inferior derecha (se puede desplazar la cámara).
+
+## Mejoras tras la noche · 16 de diciembre, mediodía
+
+- Online: Gloomworm elige la misma frase para todos los jugadores (semilla de la partida + turno del motor + pista), también en los comentarios de pifias.
+- Logros: el servidor lista a quién cubrió la CPU por inactividad; esos jugadores conservan la XP pero no ganan hazañas («Torreta Humana», «Intocables»...).
+- `npm run chaostest`: jugadores caóticos contra el servidor real (datos basura, chat masivo, tipos inventados, rendiciones, caídas y vuelta). Servidor estable, 0 errores de sala, reconexiones correctas.
+- Pausa: «¿Volver al menú? Podrás reanudar la partida» en partidas que se guardan.
+- Ultra libera ~20 MB de búfer al bajar de calidad.
+- Revisión de código del rango de la noche: arreglados la semilla del narrador, «CUSTOM» → «Personalizada», la versión de las operaciones de terreno en cola y el orden del chat de la cola. Pendientes menores: el aviso de reconexión puede ofrecer una partida ya terminada (da un aviso de error), doble chamuscado al cortar una excavación, y el sesgo de cámara táctil solo se recalcula al redimensionar.
