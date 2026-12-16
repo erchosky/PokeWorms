@@ -16,6 +16,7 @@ import { ChatChannel, QUICK_EMOTES, QuickEmoteId } from '../net/protocol';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
 import { onlineTeamStyle, roomModeLabel } from '../net/teams';
+import { formatRoomCode } from './online/hub/hubFormat';
 
 export function PingBars({
   ms,
@@ -384,7 +385,7 @@ export const OnlineMatchOverlay = memo(function OnlineMatchOverlay({
             )}
           {lobby?.roomCode && (
             <span className="short:hidden px-1.5 py-0.5 rounded bg-slate-950/35 text-[0.625rem] font-mono">
-              {roomModeLabel(lobby.settings.mode)} · {lobby.roomCode}
+              {roomModeLabel(lobby.settings.mode)} · {formatRoomCode(lobby.roomCode)}
             </span>
           )}
           <PingBars ms={myPingMs} />
