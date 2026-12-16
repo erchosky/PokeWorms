@@ -310,7 +310,7 @@ describe('UI Components (jsdom)', () => {
       photoMode: false,
       arsenalOpen: false,
       restartSameSeed,
-      activeMatchConfig: { ...engine.config, practice: false, story: { levelId: '10-3B' } } as never,
+      activeMatchConfig: { ...engine.config, practice: false, tutorial: false, story: { levelId: '10-3B' } } as never,
     });
     const props = {
       canControlOverride: true,

@@ -285,7 +285,8 @@ export const GameHUD = memo(function GameHUD({
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
   const restartSameSeed = useGameStore((s) => s.restartSameSeed);
   // Story puzzles aim without a clock too (the engine never counts their turn down)
-  const untimedLevel = useGameStore((s) => practice || Boolean(findStoryLevel(s.activeMatchConfig?.story?.levelId)?.untimed));
+  // The tutorial's 999 s turns read as a "16:39" countdown: it has no real clock either
+  const untimedLevel = useGameStore((s) => practice || inTutorial || Boolean(findStoryLevel(s.activeMatchConfig?.story?.levelId)?.untimed));
 
   useEffect(() => {
     const onToggleFav = () => {
@@ -312,7 +313,7 @@ export const GameHUD = memo(function GameHUD({
       hud.phase === 'RETREAT');
   // Untimed story puzzles give a few tools and no clock: with every tool spent the turn can never
   // end, so a stuck player needs a way out (walking there is still allowed: no forced defeat).
-  const outOfTools = untimedLevel && !practice && isHumanTurn && hud.phase === 'PLAYER_CONTROL'
+  const outOfTools = untimedLevel && !practice && !inTutorial && isHumanTurn && hud.phase === 'PLAYER_CONTROL'
     && Object.values(hud.activeTeamAmmo).every((n) => !n);
 
   // Fullscreen toggle (hidden where unsupported, e.g. iPhone Safari or installed PWA)
