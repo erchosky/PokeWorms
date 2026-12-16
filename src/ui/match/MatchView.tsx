@@ -379,7 +379,10 @@ export function MatchView() {
     setShowIntro(introVisible.current);
     setIntroTimeOfDay(engine.timeOfDay);
     soundEngine.setBiomeAmbient(activeMatchConfig.biome, engine.weather, engine.timeOfDay);
-    if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave) {
+    // Rejoining an online match already under way (reload, reconnect): no start fanfare and no
+    // "welcome to my game" from Gloomworm in the middle of the fight.
+    const rejoiningOnline = isOnline && (onlineState.matchInit?.snapshot.elapsedTime ?? 0) > 6;
+    if (!activeMatchConfig.demoMode && !initStore.pendingResumeSave && !rejoiningOnline) {
       soundEngine.playMatchStart();
     }
     if (initStore.pendingResumeSave && localMatch) {
