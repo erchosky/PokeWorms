@@ -61,6 +61,8 @@ export function driveHuman(eng: GameEngine, rng: PRNG, step: number): void {
 const WITH_HUMAN = process.env.FUZZ_HUMAN === '1';
 /** FUZZ_BIG=1: crowded custom rooms (2-10 teams, up to 30 worms). */
 const BIG = process.env.FUZZ_BIG === '1';
+/** FUZZ_RESUME=1: mid-match local save → JSON → fresh engine restore ("Reanudar partida"), then play on. */
+const RESUME = process.env.FUZZ_RESUME === '1';
 
 const count = Number(process.argv[2] ?? 40);
 const startSeed = Number(process.argv[3] ?? 1000);
@@ -141,7 +143,30 @@ function runMatch(seed: number): Result {
     if (issues.length < 12 && !issues.includes(s)) issues.push(s);
   };
   let step = 0;
+  const resumeAfter = RESUME ? 600 + (seed % 23) * 400 : -1;
+  let resumed = false;
   for (; step < MAX_STEPS; step++) {
+    if (RESUME && !resumed && step >= resumeAfter && eng.turnMachine.phase === 'PLAYER_CONTROL') {
+      resumed = true;
+      try {
+        const saved = JSON.parse(JSON.stringify(eng.exportLocalSaveState()));
+        const next = new GameEngine(cfg, {});
+        next.restoreLocalSaveState(saved);
+        for (const w of eng.worms) {
+          const r = next.worms.find((x) => x.id === w.id);
+          if (!r) note(`resume: missing worm ${w.id}`);
+          else if (r.alive !== w.alive || Math.abs(r.hp - w.hp) > 0 || Math.hypot(r.x - w.x, r.y - w.y) > 2) note(`resume: worm ${w.id} differs (hp ${r.hp}/${w.hp}, alive ${r.alive}/${w.alive})`);
+        }
+        let diff = 0;
+        for (let i = 0; i < eng.terrain.data.length; i++) if ((eng.terrain.data[i] !== 0) !== (next.terrain.data[i] !== 0)) diff++;
+        if (diff) note(`resume: terrain differs by ${diff} px`);
+        if (next.turnMachine.turnCount !== eng.turnMachine.turnCount) note(`resume: turn ${next.turnMachine.turnCount}≠${eng.turnMachine.turnCount}`);
+        if (next.activeWormId !== eng.activeWormId) note(`resume: active ${next.activeWormId}≠${eng.activeWormId}`);
+        eng = next;
+      } catch (e) {
+        note(`resume threw: ${(e as Error).stack?.split('\n').slice(0, 3).join(' | ')}`);
+      }
+    }
     try {
       if (WITH_HUMAN) driveHuman(eng, humanRng, step);
       eng.tick(FIXED_DT);
