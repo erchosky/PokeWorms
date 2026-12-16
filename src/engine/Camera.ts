@@ -10,6 +10,12 @@ export class Camera {
   viewportWidth: number = 1280;
   viewportHeight: number = 720;
   manualOverride: boolean = false;
+  /**
+   * Presentation only: where the followed point sits, as a fraction of the viewport height below
+   * the centre (0 = centred). With touch controls along the bottom of the screen a small positive
+   * value keeps the worm a little higher, so ground-level targets near it stay clear of FUEGO.
+   */
+  followBiasY: number = 0;
 
   shakeIntensity: number = 0;
   shakeTimer: number = 0;
@@ -108,7 +114,7 @@ export class Camera {
     }
     if (!this.manualOverride) {
       this.targetX = x;
-      this.targetY = y;
+      this.targetY = y + (this.viewportHeight * this.followBiasY) / this.zoom;
     }
   }
 

@@ -24,6 +24,7 @@ import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { soundEngine } from '../../audio/SoundEngine';
 import { useGameStore } from '../../store/useGameStore';
+import { isTouchUi } from '../inputMode';
 import { useShotReplayStore } from '../../store/useShotReplayStore';
 import { useOnlineStore } from '../../store/useOnlineStore';
 import { MatchIntroOverlay } from '../MatchIntroOverlay';
@@ -521,6 +522,8 @@ export function MatchView() {
       canvasRect = m.rect;
       minimapVisible = computeMinimapVisible(logicalW, logicalH);
       engine.camera.setViewport(logicalW, logicalH);
+      // Touch controls cover the bottom ~30 % of the screen: keep the followed worm a bit higher
+      engine.camera.followBiasY = isTouchUi() ? 0.09 : 0;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
