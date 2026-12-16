@@ -1,6 +1,7 @@
 import { musicSequencer } from '../../audio/MusicSequencer';
 import { narratorEngine } from '../../audio/NarratorEngine';
 import { BLUNDER_CHANCE, BlunderKind, pickBlunderLine } from '../../data/gloomwormBlunders';
+import { sharedLineRng } from '../../data/gamemasterLines';
 import { getNemesis, nemesisTargetsInMatch, nemesisTaunt } from '../../data/nemesis';
 import { getSignatureForSkin } from '../../data/signatureMoves';
 import { getWeaponById, WeaponId } from '../../data/weapons';
@@ -67,9 +68,11 @@ export function createMatchFeedback(engine: GameEngine, opts: { localPlayerId: s
     if (!commentary) return;
     const now = Date.now();
     if (now - lastBlunderAt < BLUNDER_COOLDOWN_MS) return;
-    if (Math.random() > BLUNDER_CHANCE[kind]) return;
+    // Seeded by shared match state so every online player gets the same comment (or none)
+    const rng = sharedLineRng(cfg.seed, engine.turnMachine.turnCount, kind, name);
+    if (rng() > BLUNDER_CHANCE[kind]) return;
     lastBlunderAt = now;
-    narratorEngine.showLine(pickBlunderLine(kind, name));
+    narratorEngine.showLine(pickBlunderLine(kind, name, rng));
   };
 
   /** What went wrong in the turn that just ended (one line at most, the most epic first). */
