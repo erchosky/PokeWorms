@@ -311,13 +311,16 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
       engine.terrainVersion++;
       engine.surfaceZones.pruneUnsupportedZones(engine.terrain, engine.waterLevel);
       const pad = Math.ceil(r * 1.35) + 4;
+      // Dig ops cover every per-tick carve in `path`: repaint all of it, not only x0..x1
+      let minX = Math.min(x0, x1), minY = Math.min(y0, y1), maxX = Math.max(x0, x1), maxY = Math.max(y0, y1);
+      if (path) {
+        for (let i = 0; i + 1 < path.length; i += 2) {
+          minX = Math.min(minX, path[i]); maxX = Math.max(maxX, path[i]);
+          minY = Math.min(minY, path[i + 1]); maxY = Math.max(maxY, path[i + 1]);
+        }
+      }
       engine.listeners.onTerrainRegionDirty?.(
-        {
-          minX: Math.min(x0, x1) - pad,
-          minY: Math.min(y0, y1) - pad,
-          maxX: Math.max(x0, x1) + pad,
-          maxY: Math.max(y0, y1) + pad,
-        },
+        { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad },
         true,
       );
       engine.listeners.onTerrainBeamCarved?.(x0, y0, x1, y1, r, isFire, path);
