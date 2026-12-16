@@ -81,7 +81,11 @@ export function rumble(r: Rumble): void {
 
 export function stopHaptics(): void {
   try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(0);
+    const activation = typeof navigator === 'undefined' ? undefined
+      : (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && activation?.hasBeenActive !== false) {
+      navigator.vibrate(0);
+    }
   } catch {
     // ignore
   }

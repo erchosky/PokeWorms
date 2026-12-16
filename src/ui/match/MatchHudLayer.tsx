@@ -78,7 +78,9 @@ export const MatchHudLayer = memo(function MatchHudLayer({
     if (isNowMyTurn && !prevTurnActiveRef.current) {
       soundEngine.handleEngineEvent({ type: 'turn_start' });
       // Only vibrate on actual touch/mobile devices (skip desktop vibrate calls!)
-      if (window.matchMedia?.('(pointer: coarse)').matches) {
+      // Chrome refuses (and logs an error for) vibration before the first tap on the page
+      const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+      if (window.matchMedia?.('(pointer: coarse)').matches && activation?.hasBeenActive !== false) {
         try {
           navigator.vibrate?.([80, 40, 80]);
         } catch {
