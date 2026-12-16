@@ -170,7 +170,12 @@ export function MatchView() {
         gpu = null;
         gpuRendererRef.current = null;
       }
-      if (gpuCanvas) gpuCanvas.style.opacity = '0';
+      if (gpuCanvas) {
+        gpuCanvas.style.opacity = '0';
+        // Drop the hidden backing store too (~20 MB at 2K): resize() sizes it again on the next Ultra
+        gpuCanvas.width = 0;
+        gpuCanvas.height = 0;
+      }
     };
 
     const ensureGpuForQuality = (qual: typeof initStore.particleQuality, eng: GameEngine) => {
