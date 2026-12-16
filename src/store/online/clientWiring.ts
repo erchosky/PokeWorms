@@ -143,7 +143,8 @@ export function createEnsureClient(set: StoreSet, get: StoreGet): () => Promise<
             return;
           }
           soundEngine.unlock();
-          soundEngine.playOnline('match_found');
+          // A match already under way (reload / rejoin) is not a new rival found
+          if ((payload.snapshot.elapsedTime ?? 0) <= 6) soundEngine.playOnline('match_found');
           set({
             inOnlineMatch: true,
             matchInit: payload,
