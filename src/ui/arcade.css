@@ -479,6 +479,9 @@ dialog.modal-box .arcade-tabs label input:focus-visible { outline: none; }
 .room-portrait {
   position: relative;
   display: grid;
+  /* One row the size of the box: with a percentage canvas height the auto row took the canvas's
+     intrinsic backing size (2x on Retina/phones) and the worm dropped out below the card. */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   height: clamp(8.5rem, 19vh, 12rem);
   border-radius: .9rem;
