@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useRef, useState } from 'react';
 import { narratorEngine, NarratorLineEvent } from '../audio/NarratorEngine';
-import { GAMEMASTER_NAME, pickGamemasterLine } from '../data/gamemasterLines';
+import { GAMEMASTER_NAME, pickGamemasterLine, sharedLineRng } from '../data/gamemasterLines';
 import type { GloomwormMood } from '../renderer/AssetLoader';
 import { useGameStore } from '../store/useGameStore';
 import { useOnlineStore } from '../store/useOnlineStore';
@@ -43,9 +43,17 @@ export const GamemasterOverlay = memo(function GamemasterOverlay({ resultsCaptio
 
   useEffect(() => {
     let seq = 0;
+    // Same line for every player of an online match: seeded by the match, the turn and how many
+    // times this cue already spoke in that turn (all shared state), not by each client's Math.random
+    const spoken = new Map<string, number>();
     return narratorEngine.onLine((ev: NarratorLineEvent) => {
       if (!ev.text && Date.now() < storyUntil.current) return;
-      const text = ev.text ?? pickGamemasterLine(ev.cue, language === 'en' ? 'en' : 'es');
+      const game = useGameStore.getState();
+      const turnKey = `${game.activeMatchConfig?.seed ?? 0}:${game.hud?.turnCount ?? 0}:${ev.cue}`;
+      const nth = (spoken.get(turnKey) ?? 0) + 1;
+      spoken.set(turnKey, nth);
+      if (spoken.size > 64) spoken.delete(spoken.keys().next().value as string);
+      const text = ev.text ?? pickGamemasterLine(ev.cue, language === 'en' ? 'en' : 'es', sharedLineRng(turnKey, nth));
       if (!text) return;
       seq += 1;
       const duration = lineDurationMs(text) + (ev.text ? 900 : 0);
