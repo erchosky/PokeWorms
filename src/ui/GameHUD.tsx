@@ -283,6 +283,7 @@ export const GameHUD = memo(function GameHUD({
   // Tutorial: its own guide card replaces the turn portrait
   const practice = useGameStore(s => Boolean(s.activeMatchConfig?.practice));
   const inTutorial = useGameStore((s) => Boolean(s.activeMatchConfig?.tutorial));
+  const restartSameSeed = useGameStore((s) => s.restartSameSeed);
   // Story puzzles aim without a clock too (the engine never counts their turn down)
   const untimedLevel = useGameStore((s) => practice || Boolean(findStoryLevel(s.activeMatchConfig?.story?.levelId)?.untimed));
 
@@ -309,6 +310,10 @@ export const GameHUD = memo(function GameHUD({
     (hud.phase === 'PLAYER_CONTROL' ||
       hud.phase === 'CHARGING' ||
       hud.phase === 'RETREAT');
+  // Untimed story puzzles give a few tools and no clock: with every tool spent the turn can never
+  // end, so a stuck player needs a way out (walking there is still allowed: no forced defeat).
+  const outOfTools = untimedLevel && !practice && isHumanTurn && hud.phase === 'PLAYER_CONTROL'
+    && Object.values(hud.activeTeamAmmo).every((n) => !n);
 
   // Fullscreen toggle (hidden where unsupported, e.g. iPhone Safari or installed PWA)
   const [fullscreenSupported] = useState(() => isFullscreenSupported());
@@ -666,6 +671,22 @@ export const GameHUD = memo(function GameHUD({
           </div>
         )}
         {turnCard && hud.phase === 'TURN_INTRO' && !hud.killCamActive && !inTutorial && <TurnPortraitCard card={turnCard} />}
+        {outOfTools && (
+          <div className="pointer-events-auto animate-pop-in max-w-[92vw] mb-[24vh] short:mb-[14vh] px-4 py-2 short:px-3 short:py-1.5 rounded-xl bg-slate-950/95 comic-border flex items-center gap-3">
+            <p className="text-xs sm:text-sm font-black text-amber-200 leading-snug">
+              {language === 'en'
+                ? 'No tools left. If you cannot get there on foot, restart the level.'
+                : 'Sin herramientas. Si no llegas andando, reinicia el nivel.'}
+            </p>
+            <button
+              type="button"
+              onClick={restartSameSeed}
+              className="game-btn shrink-0 min-h-10 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer"
+            >
+              {language === 'en' ? 'Restart level' : 'Reiniciar nivel'}
+            </button>
+          </div>
+        )}
         {/* The portrait card replaces the engine's plain "Turno de X" banner */}
         {!practice && banner && !banner.text.startsWith('Turno de ') && (
           <div
