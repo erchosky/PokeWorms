@@ -19,6 +19,7 @@
     "test:watch": "vitest",
     "lint": "eslint src tests server scripts",
     "loadtest": "tsx scripts/loadTest.ts",
+    "chaostest": "tsx scripts/chaosTest.ts",
     "bench:server": "node --expose-gc --import tsx scripts/serverBench.ts"
   },
   "dependencies": {
