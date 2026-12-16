@@ -643,6 +643,8 @@ export interface MatchSummary {
   /** Per held item carried at match end (crate pickups included): picks / wins / KOs for balance. */
   heldItemTelemetry?: Record<string, { picks: number; wins: number; kos: number }>;
   humanMovedThisMatch?: boolean;
+  /** Online: players the CPU played at least one turn for (AFK / disconnect cover). */
+  cpuCoveredPlayerIds?: string[];
   maxDrownedInOneTurn?: number;
   tombstoneKills?: number;
   focusSashSaves?: number;

@@ -979,8 +979,13 @@ export function applyMatchProgression(params: {
   humanInitialWormCount: number;
   config?: MatchConfig | null;
   isOnline?: boolean;
+  /** Online: the local player, to tell their own play from turns the CPU played for them. */
+  localPlayerId?: string | null;
 }): MatchProgressionReward {
-  const { summary, humanTeamId, humanInitialWormCount, config, isOnline } = params;
+  const { summary, humanTeamId, humanInitialWormCount, config, isOnline, localPlayerId } = params;
+  // The CPU played some of your turns (you went AFK or dropped): XP and the match count stay, but
+  // the feats («Torreta Humana», «Intocables», «Francotirador»...) were not yours.
+  const cpuPlayedForYou = Boolean(isOnline && localPlayerId && summary.cpuCoveredPlayerIds?.includes(localPlayerId));
   const profile = loadTrainerProfile();
   const skinsBefore = getUnlockedOfflineSkins(profile);
   const ticketsBefore = ticketsFromLevels(profile.level);
@@ -1092,6 +1097,7 @@ export function applyMatchProgression(params: {
     if (!condition || unlockedSet.has(id)) return;
     // A friendly only earns its own achievement: every other one would credit one player's feat to the device
     if (friendly && id !== 'hotseat') return;
+    if (cpuPlayedForYou && id !== 'online_match') return;
     const def = ACHIEVEMENTS.find((a) => a.id === id);
     if (!def) return;
     unlockedSet.add(id);

@@ -94,6 +94,7 @@ export function createMatchResultActions(
           humanInitialWormCount: humanTeam.members.length,
           config: cfg,
           isOnline: isOnlineSession,
+          localPlayerId,
         });
 
         // Play tailored outcome sting + Spanish narrator + progression chimes!

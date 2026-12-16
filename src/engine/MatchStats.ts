@@ -150,6 +150,8 @@ export class MatchStats {
   bestShot: BestShotRecord | null = null;
   finalKillShot: BestShotRecord | null = null;
   humanMovedThisMatch: boolean = false;
+  /** Owners of human worms the CPU played a turn for (online AFK / disconnect cover). */
+  readonly cpuCoveredOwners = new Set<string>();
   maxDrownedInOneTurn: number = 0;
   private drownedThisTurn: number = 0;
   tombstoneKills: number = 0;
@@ -170,6 +172,7 @@ export class MatchStats {
     this.bestShot = null;
     this.finalKillShot = null;
     this.humanMovedThisMatch = false;
+    this.cpuCoveredOwners.clear();
     this.maxDrownedInOneTurn = 0;
     this.drownedThisTurn = 0;
     this.tombstoneKills = 0;
@@ -640,6 +643,7 @@ export class MatchStats {
       skinTelemetry,
       heldItemTelemetry,
       humanMovedThisMatch: this.humanMovedThisMatch,
+      ...(this.cpuCoveredOwners.size > 0 ? { cpuCoveredPlayerIds: [...this.cpuCoveredOwners] } : {}),
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,

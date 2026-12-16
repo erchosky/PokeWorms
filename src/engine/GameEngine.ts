@@ -1002,6 +1002,10 @@ export class GameEngine {
     ) {
       let frameInput = this.input;
       const isAI = this.isActiveWormAI();
+      // A human's worm played by the CPU (AFK / disconnect cover): their feats are not theirs
+      if (isAI && activeWorm?.botControlled && activeWorm.ownerPlayerId) {
+        this.stats.cpuCoveredOwners.add(activeWorm.ownerPlayerId);
+      }
       const effectiveAiController =
         activeTeam.controller !== 'human' ? activeTeam.controller : 'ai_trainer';
 
