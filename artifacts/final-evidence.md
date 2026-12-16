@@ -540,3 +540,42 @@ Apple M5, Node 22, proceso servidor real (`npm run loadtest`) y banco sin red (`
 - 781 pruebas, lint, build, typecheck:server y build:server superados.
 
 Sin verificar: Internet real, dos humanos a la vez y clientes de una versión anterior conectados a este servidor (el servidor drena partidas antes de reiniciar y el cliente se recarga).
+
+## Sesión nocturna de QA · 16 de diciembre
+
+Entorno: MacBook (Apple M5, Chrome del panel del navegador de Claude, WebGPU disponible). Servidor de QA en :2567 con base SQLite temporal y dos clientes Vite (:5199 y :5198, orígenes distintos = jugadores distintos). Producción probada con `npm run build && npm run build:server` y `node dist-server/index.mjs` en :2580 (el servidor sirve el SPA).
+
+### Pruebas automáticas
+
+| Comprobación | Resultado |
+| --- | --- |
+| `npm test` | 75 archivos, 786 pruebas en verde (5 nuevas de sincronización online) |
+| `npm run lint`, `npm run typecheck:server`, `npm run build`, `npm run build:server` | limpios |
+| Fuzz local CPU contra CPU (`tests/fuzz/matchFuzz.fuzz.ts`) | 3600 partidas: 0 excepciones, 0 fases atascadas, 0 partidas sin final |
+| Fuzz local con jugador simulado (`FUZZ_HUMAN=1`) | 1000 partidas limpias (todas las armas, cancelaciones durante la acción) |
+| Fuzz de salas grandes (`FUZZ_BIG=1`, hasta 10 equipos y 30 gusanos) | 400 partidas limpias |
+| Fuzz online (`onlineFuzz.fuzz.ts`, servidor real → dos espejos, uno entra y reconecta) | antes del arreglo 2/6; después 2000/2000, 500/500 con jugador simulado y 300/300 en salas grandes |
+| Carga (`npm run loadtest -- --players 100 --per-room 2 --worms 3 --seconds 60`) | CPU 13,5 % de un núcleo (pico 18,9 %), RAM 346 MB, tick p99 0,21 ms, retraso p99 18,2 ms, 0 tirones |
+
+Los avisos «vivo con 0 PS» del fuzz se revisaron uno a uno: son la cuenta atrás de KO intencionada o un KO que se resuelve en 1–2 s al caer el gusano.
+
+### Pruebas en el navegador
+
+- Escritorio 1600×815 y 2560×1305: menú → partida rápida → pausa → calidades Ultra (compositor WebGPU), Alta, Media y Baja (sin WebGL) → menú. Sin errores de consola. FPS en el panel: Ultra 62–95, Media 71, Baja 120.
+- Personalizada 2 contra 2 en «1 HP Caos» → derrota → «Otra igual» → nueva partida sin errores.
+- Online (dev y producción): crear sala privada, entrar por enlace `?sala=`, chat, listos, partida sincronizada, recarga de un jugador a mitad de partida → aviso «Partida online en curso» → vuelve a su asiento, rendición, pantalla de fin en ambos, revancha votada por los dos.
+- Móvil horizontal 740×360 (emulación táctil): aviso de volver, HUD, cruceta, Saltar y FUEGO; disparo táctil correcto.
+
+### Arreglos (commits)
+
+- 7981c1d · Online: terreno idéntico al servidor (versiones por operación, segmentos exactos de la excavación, último tramo al cortarla, zona de desprendimientos del servidor, sin operaciones duplicadas al entrar a mitad de partida).
+- c268b13 · Volver a la partida online tras recargar. Retrato de «Tu Poké-Worm» dentro de su tarjeta con DPR 2.
+- 11fb009 · Código de sala siempre como PKW·XXXXXX.
+- 882f4d1 · Ultra: mapeo tonal Khronos PBR Neutral y sol del volcán menos naranja (antes Ultra se veía más lavado que Alta).
+
+### Sin verificar o anotado
+
+- Recargas en caliente de Vite a mitad de partida online congelan la vista; solo ocurre en desarrollo.
+- Gloomworm elige su frase en cada cliente: dos jugadores pueden leer frases distintas para el mismo fallo.
+- Los logros del cliente cuentan también los turnos que jugó la CPU por inactividad (el ELO ya los excluye).
+- No se probó en un iPhone ni en un Android físicos, ni en Safari o Firefox.
