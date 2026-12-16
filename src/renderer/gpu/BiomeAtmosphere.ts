@@ -57,7 +57,7 @@ const BIOME_BASE: Record<BiomeId, {
   },
   cinnabar_volcano: {
     skyTop: 0x1e0b16, skyHorizon: 0x7c2d12, skyBottom: 0xea580c,
-    bounce: 0xc2410c, fog: 0x9a3412, fogDensity: 0.24,
+    bounce: 0x8a4a35, fog: 0x9a3412, fogDensity: 0.24,
     farHill: 0x3b1518, midHill: 0x270e12, backwall: 0x1c1214,
     waterShallow: 0xff8c24, waterDeep: 0x991b1b, waterFoam: 0xfef08a,
     fluidMode: 1,
@@ -122,7 +122,9 @@ export function getBiomeGpuConfig(biomeId: BiomeId, timeOfDay: TimeOfDay): Biome
     : isDawn
       ? new Color(0xff8e47)
       : biomeId === 'cinnabar_volcano'
-        ? new Color(0xffa04d)
+        // Warm but not orange: a saturated orange sun turned the blue-grey basalt bricks and the
+        // Poké-Worms into flat brown (Ultra looked worse than High). Lava and sky keep the heat.
+        ? new Color(0xffd2a6)
         : biomeId === 'lavender_tower'
           ? new Color(0xd8a8ff)
           : biomeId === 'cerulean_caverns'

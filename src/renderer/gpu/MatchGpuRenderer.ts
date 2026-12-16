@@ -1,5 +1,5 @@
 import {
-  AgXToneMapping,
+  NeutralToneMapping,
   Color,
   OrthographicCamera,
   RenderPipeline,
@@ -71,7 +71,7 @@ export interface GpuDiagnostics {
  *   -> Out-of-Focus Foreground Parallax (+42).
  * - Linear HDR RenderPipeline (HalfFloatType) with selective Bloom (threshold > 1.05),
  *   Terrain-Occluded God-Rays, Optical Impact Shockwave / Heat Haze / Impact-Frame,
- *   Story/Super-Move Letterbox + DoF + Spotlight, AgX Filmic Tone Mapping & Photo Filters!
+ *   Story/Super-Move Letterbox + DoF + Spotlight, Khronos PBR Neutral Tone Mapping & Photo Filters!
  */
 export class MatchGpuRenderer {
   private readonly renderer: WebGPURenderer;
@@ -135,7 +135,10 @@ export class MatchGpuRenderer {
         && new URLSearchParams(location.search).has('gputime'),
     });
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = AgXToneMapping;
+    // Khronos PBR Neutral keeps the painted albedo's hue and saturation and only rolls off the
+    // HDR highlights (fire, lava, bloom). AgX desaturated the illustrated terrain and characters:
+    // the volcano read as flat brown fog and Ultra looked worse than High.
+    this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.02;
 
     this.camera = new OrthographicCamera(-640, 640, 360, -360, 0.1, 300);
