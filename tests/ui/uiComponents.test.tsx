@@ -302,6 +302,39 @@ describe('UI Components (jsdom)', () => {
     expect(el.textContent).toContain('↓×0.6');
   });
 
+  it('offers to restart an untimed story puzzle once every tool is spent', async () => {
+    await loadStoryLevels();
+    const restartSameSeed = vi.fn();
+    const engine = new GameEngine(createPracticeConfig());
+    useGameStore.setState({
+      photoMode: false,
+      arsenalOpen: false,
+      restartSameSeed,
+      activeMatchConfig: { ...engine.config, practice: false, story: { levelId: '10-3B' } } as never,
+    });
+    const props = {
+      canControlOverride: true,
+      minimapRef: { current: null },
+      fpsRef: { current: null },
+      onMinimapClick: vi.fn(),
+      onCenterCamera: vi.fn(),
+      onSetFuse: vi.fn(),
+      onToggleAirstrikeDir: vi.fn(),
+      onTouchInput: vi.fn(),
+      onResetInputs: vi.fn(),
+    };
+    const base = { ...engine.getHudSnapshot(), phase: 'PLAYER_CONTROL' as const, activeTeamController: 'human' as const };
+    const empty = Object.fromEntries(Object.keys(base.activeTeamAmmo).map((k) => [k, 0]));
+    const stuck = mount(React.createElement(GameHUD, { ...props, hud: { ...base, activeTeamAmmo: empty } as never }));
+    const restart = [...stuck.querySelectorAll('button')].find((b) => b.textContent === 'Reiniciar nivel');
+    expect(restart).toBeTruthy();
+    act(() => restart!.click());
+    expect(restartSameSeed).toHaveBeenCalledTimes(1);
+
+    const armed = mount(React.createElement(GameHUD, { ...props, hud: { ...base, activeTeamAmmo: { ...empty, vine_whip: 1 } } as never }));
+    expect(armed.textContent).not.toContain('Reiniciar nivel');
+  });
+
   it('does not label a remote human as CPU or offer the arsenal during their shot', () => {
     useGameStore.setState({ photoMode: false });
     const engine = new GameEngine(createPracticeConfig());
