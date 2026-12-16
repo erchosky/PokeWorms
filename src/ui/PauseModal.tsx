@@ -44,6 +44,7 @@ import { useMenuGamepadNav } from './useMenuGamepadNav';
 import type { ShotReplayRecord } from '../engine/ShotReplay';
 import { getTombstoneIconUrl } from '../renderer/AssetLoader';
 import { getWeaponById } from '../data/weapons';
+import { usesLocalSave } from '../engine/MatchPersistence';
 import { GloomwormPortrait } from './GloomwormPortrait';
 
 const ShotReplayModal = lazy(() => import('./ShotReplayModal').then((m) => ({ default: m.ShotReplayModal })));
@@ -129,6 +130,8 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
   const voteSurrender = useOnlineStore((s) => s.voteSurrender);
   const leaveOnlineSession = useOnlineStore((s) => s.leaveOnlineSession);
   const isRankedOnline = Boolean(inOnlineMatch && onlineLobby?.isRankedMatch);
+  // Plain offline matches are saved: the menu then offers «Reanudar partida», so "abandon" was wrong
+  const savedOffline = useGameStore((s) => Boolean(s.activeMatchConfig && usesLocalSave(s.activeMatchConfig, inOnlineMatch)));
 
   const [showReplay, setShowReplay] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | 'reset' | 'surrender' | null>(null);
@@ -221,7 +224,9 @@ export const PauseModal = memo(function PauseModal({ replay, open, onClose, inMa
       ? english ? 'Leaving a ranked match counts as a loss and costs rating. Leave?' : 'Abandonar cuenta como derrota y penaliza tu ELO. ¿Salir?'
       : inOnlineMatch
         ? english ? 'The CPU will take over your turn. Leave?' : 'La CPU jugará en tu lugar. ¿Salir de la partida?'
-        : english ? 'Leave this match and return to the menu?' : '¿Abandonar el combate y volver al menú?',
+        : savedOffline
+          ? english ? 'Back to the menu? You can resume this match from there.' : '¿Volver al menú? Podrás reanudar la partida desde allí.'
+          : english ? 'Leave this match and return to the menu?' : '¿Abandonar el combate y volver al menú?',
   };
   const confirm = async () => {
     setConfirmAction(null);
