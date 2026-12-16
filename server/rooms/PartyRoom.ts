@@ -655,22 +655,24 @@ export class PartyRoom extends Room {
     void this.lock();
     presenceRegistry.revokeInvitesForCode(this.partyCode);
     this.startStatusPolling();
-    this.pushChat(
-      undefined,
-      'Sistema',
-      `Buscando partida ${this.queueType === 'ranked' ? 'RANKED' : 'CASUAL'} ${this.mode.toUpperCase()} para ${list.length} jugador${list.length > 1 ? 'es' : ''}...`,
-      true,
-    );
 
     try {
       matchmakerService.enqueue(entry);
+      this.pushChat(
+        undefined,
+        'Sistema',
+        `Buscando partida ${this.queueType === 'ranked' ? 'RANKED' : 'CASUAL'} ${this.mode.toUpperCase()} para ${list.length} jugador${list.length > 1 ? 'es' : ''}...`,
+        true,
+      );
     } catch (err) {
+      // Refused (e.g. the 30 s penalty after a missed ready check): say so in the chat too, never
+      // leave a "searching..." line while nobody is in the queue.
+      const message = err instanceof Error ? err.message : 'No se pudo entrar en cola.';
       this.stopStatusPolling();
       this.queueState = 'idle';
       void this.unlock();
-      this.broadcast('room_error', {
-        message: err instanceof Error ? err.message : 'No se pudo entrar en cola.',
-      });
+      this.pushChat(undefined, 'Sistema', message, true);
+      this.broadcast('room_error', { message });
     }
 
     this.broadcastPartyState();
