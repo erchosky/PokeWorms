@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
 import { loadSavedAuthToken, loadSavedGuest } from './net/client/clientCore';
 import { formatRoomCode } from './ui/online/hub/hubFormat';
+import { roomModeLabel } from './net/teams/roomModes';
 import { startCloudSync } from './net/cloudSync';
 import { startProgressEpochCheck } from './net/progressEpochSync';
 import { startStoryGuardianSync } from './store/storyGuardianSync';
@@ -203,7 +204,7 @@ export default function App() {
                 Partida online en curso
               </h2>
               <p className="text-sm text-slate-200">
-                Tienes una partida {activeMatchReconnect.mode.toUpperCase()} en marcha (sala{' '}
+                Tienes una partida {roomModeLabel(activeMatchReconnect.mode)} en marcha (sala{' '}
                 <span className="font-mono font-black text-sky-300">{formatRoomCode(activeMatchReconnect.roomCode)}</span>).{' '}
                 {activeMatchReconnect.aiCovering
                   ? 'La CPU está jugando por ti hasta que vuelvas.'
