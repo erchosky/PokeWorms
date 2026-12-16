@@ -573,9 +573,19 @@ Los avisos «vivo con 0 PS» del fuzz se revisaron uno a uno: son la cuenta atr�
 - 11fb009 · Código de sala siempre como PKW·XXXXXX.
 - 882f4d1 · Ultra: mapeo tonal Khronos PBR Neutral y sol del volcán menos naranja (antes Ultra se veía más lavado que Alta).
 
+- 215a349 · La cola no anuncia «Buscando partida» si el servidor la rechaza.
+- 9251d19 · Códigos de sala sin caracteres confundibles.
+- d22c632, a7199a4 · Volver a una partida online sin fanfarria ni frases de inicio.
+- b89d73f · Historia: «Reiniciar nivel» al quedarse sin herramientas en un puzle sin reloj.
+- 74edbc5 · Tutorial con reloj ∞. def2ac7 · vibración tras el primer toque. 79780f7 · contraseña borrada tras iniciar sesión.
+
+Pruebas añadidas en producción local: emparejamiento rápido 1 contra 1 (confirmación, caducidad y penalización), sala personalizada de tres bandos (dos humanos y CPU), crear cuenta, cerrar sesión e iniciar sesión. Fuzz de historia: 960 partidas sin excepciones; las únicas sin final son los puzles «3B» descritos arriba.
+
 ### Sin verificar o anotado
 
 - Recargas en caliente de Vite a mitad de partida online congelan la vista; solo ocurre en desarrollo.
 - Gloomworm elige su frase en cada cliente: dos jugadores pueden leer frases distintas para el mismo fallo.
 - Los logros del cliente cuentan también los turnos que jugó la CPU por inactividad (el ELO ya los excluye).
 - No se probó en un iPhone ni en un Android físicos, ni en Safari o Firefox.
+- En móvil, FUEGO y Saltar pueden tapar un objetivo situado en la esquina inferior derecha.
+- Hay que desplegar juntos el cliente y el servidor: los arreglos de red cambian los dos lados (los campos nuevos son opcionales, así que una mezcla no rompe, pero no corrige).

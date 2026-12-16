@@ -285,3 +285,13 @@ Decisiones:
 - Tras recargar la página a mitad de partida online, el menú principal ofrece volver. Antes solo se avisaba dentro de Multijugador → Online y la CPU seguía jugando por ti.
 - Sala de combate: el retrato «Tu Poké-Worm» se salía de su tarjeta en pantallas con DPR 2.
 - Sin cambiar (anotado): los logros se calculan en el cliente y también cuentan los turnos que jugó la CPU por inactividad. El ELO ya lo descarta en el servidor.
+
+Segunda parte de la noche:
+
+- Ultra se veía más lavado que Alta: AgX desaturaba el arte ilustrado y el sol naranja del volcán convertía el basalto en marrón plano. Se cambió a Khronos PBR Neutral tras compararlo en vivo en cuatro biomas, y se suavizó el sol del volcán.
+- Emparejamiento: tras no aceptar a tiempo hay 30 s de penalización y el chat anunciaba «Buscando partida…» sin estar en cola. Ahora explica la espera.
+- Códigos de sala sin B/8, S/5 ni Z/2: en la fuente del juego «M22B29» se leía «M22829».
+- Al volver a una partida online ya no suena la fanfarria ni Gloomworm dice «Bienvenidos» o «Rival encontrado».
+- Historia: fuzz de los 100 niveles con jugador simulado (`tests/fuzz/storyFuzz.fuzz.ts`). En los puzles sin reloj, gastar mal las herramientas dejaba el turno sin final posible. Ahora aparece «Reiniciar nivel». No hay derrota forzada porque hay estrellas de 0 disparos.
+- Tutorial con reloj ∞ en vez de 16:39. Vibración sin errores de consola antes del primer toque. La contraseña se borra del formulario al iniciar sesión.
+- Anotado sin cambiar: en móvil, FUEGO y Saltar pueden tapar un objetivo en la esquina inferior derecha (se puede desplazar la cámara).
