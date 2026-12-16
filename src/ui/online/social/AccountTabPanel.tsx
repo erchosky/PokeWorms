@@ -104,6 +104,9 @@ export function AccountTabPanel({ initialMode = 'register' }: { initialMode?: 'l
     } else {
       await loginAccount(username, password);
     }
+    // Signed in: forget the typed password. This panel stays mounted, and after «Cerrar sesión»
+    // the form showed it again to whoever used the device next.
+    if (useOnlineStore.getState().account) setPassword('');
     // A native dialog sits above the global toast stack, so show the failure here too.
     setSubmitError(useOnlineStore.getState().error);
   };
