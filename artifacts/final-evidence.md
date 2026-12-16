@@ -589,3 +589,12 @@ Pruebas añadidas en producción local: emparejamiento rápido 1 contra 1 (confi
 - No se probó en un iPhone ni en un Android físicos, ni en Safari o Firefox.
 - En móvil, FUEGO y Saltar pueden tapar un objetivo situado en la esquina inferior derecha.
 - Hay que desplegar juntos el cliente y el servidor: los arreglos de red cambian los dos lados (los campos nuevos son opcionales, así que una mezcla no rompe, pero no corrige).
+
+### Cierre y auditoría final de main · 9:20
+
+La sesión se cortó por el límite de uso antes de la fase final programada para las 8:12. Se hizo al retomarla.
+
+- Ramas y worktrees: los cinco worktrees (`game_retention_improvements`, `gpu_rendering_architecture_upgrade`, `merge_branches_into_main`, `optimize_menu_latency_server`, `pokeworms_massive_graphics_overhaul`) ya estaban contenidos en main y sin cambios sin commit. No hubo nada que fusionar. El trabajo de red del otro chat ya estaba commiteado en 4ffd408.
+- Auditoría: `npm test` 787/787, lint, `typecheck:server`, `build` y `build:server` limpios. Fuzz: 200/200 partidas online sincronizadas, 300/300 locales limpias y 500/500 con reanudación (`FUZZ_RESUME=1`, commit e6af909).
+- Navegador (build de producción en :2580): sala privada creada en escritorio (1600×815), entrada por enlace desde móvil horizontal (740×360), los dos listos, disparo sincronizado en ambos y consola sin errores.
+- Sin push al remoto.
