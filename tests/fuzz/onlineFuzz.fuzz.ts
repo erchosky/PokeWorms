@@ -8,7 +8,8 @@ import { MatchNetSync } from '../../server/rooms/match/netSync';
 import { deliverStateSync } from '../../src/net/client/matchConnection';
 import { GameEngine } from '../../src/engine/GameEngine';
 import { FIXED_DT, type MatchConfig } from '../../src/engine/types';
-import { makeConfig } from './matchFuzz.fuzz';
+import { PRNG } from '../../src/engine/PRNG';
+import { driveHuman, makeConfig } from './matchFuzz.fuzz';
 
 let nowMs = 1000;
 const isMain = process.argv[1]?.endsWith('onlineFuzz.fuzz.ts');
@@ -78,6 +79,7 @@ export function runOnlineSyncCheck(seed: number): string[] {
   const note = (s: string) => {
     if (issues.length < 10 && !issues.includes(s)) issues.push(s);
   };
+  const humanRng = new PRNG(seed ^ 0x55aa55aa);
   const net = new MatchNetSync();
   const server = new GameEngine(cfg, net.engineListeners());
   let tick = 0;
@@ -92,6 +94,7 @@ export function runOnlineSyncCheck(seed: number): string[] {
     nowMs += 1000 / 60;
     tick++;
     try {
+      driveHuman(server, humanRng, step);
       server.fixedStep(FIXED_DT, true);
     } catch (e) {
       note(`server tick: ${(e as Error).message}`);

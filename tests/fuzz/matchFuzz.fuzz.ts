@@ -7,7 +7,58 @@ import { HELD_ITEMS } from '../../src/data/heldItems';
 import { POKEMON_SKINS } from '../../src/data/pokemonSkins';
 import { GameEngine } from '../../src/engine/GameEngine';
 import { PRNG } from '../../src/engine/PRNG';
+import { WEAPONS } from '../../src/data/weapons';
 import { FIXED_DT, type MatchConfig, type MatchSchemeId } from '../../src/engine/types';
+
+const WEAPON_IDS = WEAPONS.map((w) => w.id);
+const NO_INPUT = {
+  left: false, right: false, up: false, down: false, fireHeld: false,
+  fireJustPressed: false, fireJustReleased: false, jumpForward: false, jumpBack: false,
+};
+
+/**
+ * Pseudo-human (like engineFingerprint's): walks, jumps, picks ANY weapon (girders, teleport,
+ * rope, airstrikes...), aims at an enemy, fires; during the action it sometimes presses fire
+ * again (detonate / stop digging) and steers.
+ */
+export function driveHuman(eng: GameEngine, rng: PRNG, step: number): void {
+  const team = eng.getActiveTeam();
+  const phase = eng.turnMachine.phase;
+  if (!team || team.controller !== 'human') return;
+  if (phase === 'ACTION_ACTIVE' || phase === 'RETREAT') {
+    const r = rng.next();
+    eng.setInput({ ...NO_INPUT, left: r < 0.1, right: r > 0.9, up: r > 0.45 && r < 0.5, fireJustPressed: r > 0.5 && r < 0.515 });
+    return;
+  }
+  if (phase !== 'PLAYER_CONTROL') {
+    eng.setInput(NO_INPUT);
+    return;
+  }
+  const t = step % 240;
+  if (t === 0) {
+    eng.selectWeapon(WEAPON_IDS[Math.floor(rng.next() * WEAPON_IDS.length)]);
+    eng.setGrenadeFuse(1 + Math.floor(rng.next() * 5));
+    if (rng.next() < 0.5) eng.toggleAirstrikeDirection();
+    eng.rotateGirder(rng.next() - 0.5);
+  }
+  const enemy = eng.worms.find((w) => w.alive && w.teamId !== team.id);
+  if (t === 5 && enemy) eng.aimTowardWorldPoint(enemy.x, enemy.y - 20);
+  eng.setInput({
+    left: t > 10 && t < 40 && step % 2 === 0,
+    right: t > 40 && t < 70,
+    up: t > 70 && t < 80,
+    down: t > 80 && t < 84,
+    jumpForward: t === 50,
+    jumpBack: t === 90,
+    fireJustPressed: t === 120,
+    fireHeld: t >= 120 && t < 120 + 10 + (step % 40),
+    fireJustReleased: t === 120 + 10 + (step % 40),
+  });
+  if (t === 125 && enemy) eng.handleMapClick(enemy.x, enemy.y - 30);
+}
+
+/** FUZZ_HUMAN=1: team 0 is played by driveHuman instead of the CPU (same map and teams). */
+const WITH_HUMAN = process.env.FUZZ_HUMAN === '1';
 
 const count = Number(process.argv[2] ?? 40);
 const startSeed = Number(process.argv[3] ?? 1000);
@@ -20,13 +71,13 @@ function pick<T>(rng: PRNG, arr: readonly T[]): T {
   return arr[Math.floor(rng.next() * arr.length)];
 }
 
-export function makeConfig(seed: number): MatchConfig {
+export function makeConfig(seed: number, withHuman: boolean = WITH_HUMAN): MatchConfig {
   const rng = new PRNG(seed * 7919 + 13);
   const nTeams = rng.next() < 0.7 ? 2 : rng.next() < 0.5 ? 3 : 4;
   const nMembers = 1 + Math.floor(rng.next() * 3);
   const skins = POKEMON_SKINS.map((s) => s.id);
   const items = HELD_ITEMS.map((h) => h.id);
-  return {
+  const cfg = {
     seed,
     biome: pick(rng, BIOMES).id,
     topography: pick(rng, TOPOGRAPHIES).id,
@@ -52,6 +103,8 @@ export function makeConfig(seed: number): MatchConfig {
       }),
     })),
   } as MatchConfig;
+  if (withHuman) cfg.teams[0].controller = 'human';
+  return cfg;
 }
 
 interface Result {
@@ -72,6 +125,7 @@ function runMatch(seed: number): Result {
   } catch (e) {
     return { seed, ok: false, steps: 0, issues: [`ctor: ${(e as Error).stack?.split('\n').slice(0, 4).join(' | ')}`], desc };
   }
+  const humanRng = new PRNG(seed ^ 0x55aa55aa);
   let phase = eng.turnMachine.phase;
   let phaseSince = 0;
   let lastTurn = eng.turnMachine.turnCount;
@@ -82,6 +136,7 @@ function runMatch(seed: number): Result {
   let step = 0;
   for (; step < MAX_STEPS; step++) {
     try {
+      if (WITH_HUMAN) driveHuman(eng, humanRng, step);
       eng.tick(FIXED_DT);
     } catch (e) {
       note(`tick@${step} phase=${eng.turnMachine.phase}: ${(e as Error).stack?.split('\n').slice(0, 5).join(' | ')}`);
@@ -134,7 +189,9 @@ if (process.env.FUZZ_TRACE) {
   const wid = process.env.FUZZ_WORM ?? 'worm_0';
   const eng = new GameEngine(makeConfig(seed), { onEvent: (e) => { if (JSON.stringify(e).includes(wid)) console.log('ev', eng.turnMachine.phase, JSON.stringify(e).slice(0, 200)); } });
   let last = '';
+  const hr = new PRNG(seed ^ 0x55aa55aa);
   for (let i = 0; i < Number(process.env.FUZZ_STEPS ?? 9000); i++) {
+    if (WITH_HUMAN) driveHuman(eng, hr, i);
     eng.tick(FIXED_DT);
     const w = eng.worms.find((x) => x.id === wid)!;
     const line = `turn ${eng.turnMachine.turnCount} ${eng.turnMachine.phase} active=${eng.activeWormId} hp=${w.hp} alive=${w.alive} y=${Math.round(w.y / 20) * 20}`;
