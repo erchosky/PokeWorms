@@ -270,3 +270,18 @@ Decisiones:
 - Revisado y descartado: optimizar el cálculo de deltas (30 % de una simulación que ya cuesta ~3,5 % de un núcleo) y el planificador de ticks (ya es uno compartido).
 
 Resultados en [final-evidence.md](final-evidence.md#servidor-tráfico-de-red-y-medición).
+
+## Sesión nocturna de QA · 16 de diciembre, 4:22–9:20
+
+Petición: dejar el juego listo para enseñarlo pasado mañana: sin incoherencias, gameplay sin fallos, buena calidad visual y online estable. Trabajo autónomo con commits pequeños en main. Skills leídas: threejs-game-director y threejs-qa-release.
+
+Punto de partida: repositorio limpio en 4ffd408 (el trabajo de red de la otra sesión ya estaba commiteado), ninguna sesión activa y todos los worktrees fusionados. Tests, lint, tipos del servidor y compilaciones en verde.
+
+Decisiones:
+
+- Medir con volumen en vez de jugar a ciegas: `tests/fuzz/matchFuzz.fuzz.ts` simula miles de partidas CPU contra CPU con configuración aleatoria (biomas, relieves, esquemas, equipos, objetos, clima, reloj) y busca excepciones, fases atascadas, valores no finitos y partidas sin final. `tests/fuzz/onlineFuzz.fuzz.ts` pasa cada partida por la cadencia real del servidor (`MatchNetSync`) y la entrega del cliente (`deliverStateSync`) a dos espejos, uno que entra y reconecta a mitad de partida, y compara gusanos, turno, cajas y bytes de terreno.
+- Gameplay: 3600 partidas sin cuelgues ni excepciones. Los gusanos «vivos con 0 PS» resultaron ser la cuenta atrás de KO intencionada o un KO que se resuelve al caer.
+- Online: cinco fallos de sincronización de terreno corregidos (ver commit 7981c1d). La simulación local no cambia: la huella del motor sigue idéntica.
+- Tras recargar la página a mitad de partida online, el menú principal ofrece volver. Antes solo se avisaba dentro de Multijugador → Online y la CPU seguía jugando por ti.
+- Sala de combate: el retrato «Tu Poké-Worm» se salía de su tarjeta en pantallas con DPR 2.
+- Sin cambiar (anotado): los logros se calculan en el cliente y también cuentan los turnos que jugó la CPU por inactividad. El ELO ya lo descarta en el servidor.
