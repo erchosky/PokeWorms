@@ -98,8 +98,11 @@ export default function App() {
   // still has an online session, ask the server whether a match is waiting for us and offer it.
   const activeMatchReconnect = useOnlineStore((s) => s.activeMatchReconnect);
   const [rejoinDismissed, setRejoinDismissed] = useState(false);
+  // Asked again every time the menu shows (not only at start-up): a match the CPU finished while
+  // the player was elsewhere must not be offered: drop the old answer, then ask the server.
   useEffect(() => {
-    if (!loadSavedGuest() && !loadSavedAuthToken()) return;
+    if (screen !== 'menu' || (!loadSavedGuest() && !loadSavedAuthToken())) return;
+    if (!useOnlineStore.getState().inOnlineMatch) useOnlineStore.setState({ activeMatchReconnect: null });
     const tid = window.setTimeout(() => {
       void (async () => {
         await getOnlineClient();
@@ -107,7 +110,7 @@ export default function App() {
       })();
     }, 500);
     return () => window.clearTimeout(tid);
-  }, []);
+  }, [screen]);
 
   // Clean invite query params from URL without auto-joining (user confirms in modal first!)
   useEffect(() => {
