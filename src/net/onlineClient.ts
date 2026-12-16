@@ -70,7 +70,8 @@ export class OnlineClientManager {
   statePlayout = new SnapshotPlayoutBuffer<WireStateSync>((sync) => matchConn.deliverStateSync(this, sync));
 
   // Buffer terrain carves arriving between match_init and MatchView mount (fixes terrain desync!)
-  pendingTerrainOps: TerrainCarveOp[] = [];
+  /** Terrain ops received before the match view mounted, with the version each one produces. */
+  pendingTerrainOps: { op: TerrainCarveOp; version?: number }[] = [];
   handlersMounted = false;
   /**
    * State frames received since the last match_init. A match view that mounts while this is
@@ -121,8 +122,8 @@ export class OnlineClientManager {
     if (this.handlersMounted && this.pendingTerrainOps.length > 0) {
       const queued = this.pendingTerrainOps;
       this.pendingTerrainOps = [];
-      for (const op of queued) {
-        this.matchHandlers.onTerrainOp?.(op);
+      for (const { op, version } of queued) {
+        this.matchHandlers.onTerrainOp?.(op, version);
       }
     }
   }

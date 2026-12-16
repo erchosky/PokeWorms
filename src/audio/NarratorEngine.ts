@@ -109,6 +109,20 @@ export class NarratorEngine {
   private lineListeners = new Set<NarratorLineListener>();
   private voiceChainInput: AudioNode | null = null;
 
+  private turnSource: (() => number) | null = null;
+
+  /**
+   * The live match's turn counter (set by the match view). Line picks are seeded with it so every
+   * online player reads the same line; the HUD snapshot lags differently on each client.
+   */
+  setTurnSource(source: (() => number) | null): void {
+    this.turnSource = source;
+  }
+
+  currentTurn(): number | null {
+    return this.turnSource ? this.turnSource() : null;
+  }
+
   /** Subscribe to narrator interventions (the HUD shows Gloomworm's line for each one). */
   onLine(listener: NarratorLineListener): () => void {
     this.lineListeners.add(listener);

@@ -22,7 +22,7 @@ function deliverTerrainOp(manager: OnlineClientManager, op: TerrainCarveOp, vers
   if (manager.handlersMounted && manager.matchHandlers.onTerrainOp) {
     manager.matchHandlers.onTerrainOp(op, version);
   } else {
-    manager.pendingTerrainOps.push(op);
+    manager.pendingTerrainOps.push({ op, version });
   }
 }
 

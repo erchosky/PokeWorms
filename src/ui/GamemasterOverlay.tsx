@@ -49,7 +49,7 @@ export const GamemasterOverlay = memo(function GamemasterOverlay({ resultsCaptio
     return narratorEngine.onLine((ev: NarratorLineEvent) => {
       if (!ev.text && Date.now() < storyUntil.current) return;
       const game = useGameStore.getState();
-      const turnKey = `${game.activeMatchConfig?.seed ?? 0}:${game.hud?.turnCount ?? 0}:${ev.cue}`;
+      const turnKey = `${game.activeMatchConfig?.seed ?? 0}:${narratorEngine.currentTurn() ?? game.hud?.turnCount ?? 0}:${ev.cue}`;
       const nth = (spoken.get(turnKey) ?? 0) + 1;
       spoken.set(turnKey, nth);
       if (spoken.size > 64) spoken.delete(spoken.keys().next().value as string);

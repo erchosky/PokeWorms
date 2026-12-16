@@ -313,7 +313,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
           <div className="animate-fade-in-up p-3 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-slate-950 comic-border flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="font-black text-sm leading-tight">
-                Tienes una partida {activeMatchReconnect.mode.toUpperCase()} en curso (sala{' '}
+                Tienes una partida {roomModeLabel(activeMatchReconnect.mode)} en curso (sala{' '}
                 {formatRoomCode(activeMatchReconnect.roomCode)})
               </p>
               <p className="text-xs font-extrabold opacity-90">

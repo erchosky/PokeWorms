@@ -247,6 +247,7 @@ export function MatchView() {
     const isTutorial = Boolean(activeMatchConfig.tutorial);
     let tutorialDirector: TutorialDirector | null = null;
     narratorEngine.setSuppressed(isTutorial);
+    narratorEngine.setTurnSource(() => engine.turnMachine.turnCount);
     const renderer = new CanvasRenderer();
     // Music tension, haptics, Gloomworm's blunder lines and the Nemesis mark (presentation only)
     let feedback: MatchFeedback | null = null;
@@ -989,6 +990,7 @@ export function MatchView() {
       detachAllListeners();
       tutorialDirector?.dispose();
       if (isTutorial) narratorEngine.setSuppressed(false);
+      narratorEngine.setTurnSource(null);
     };
   }, [activeMatchConfig, matchRunId, setHud, finishMatch, closeIntro]);
 
