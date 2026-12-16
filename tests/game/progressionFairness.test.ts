@@ -87,6 +87,24 @@ describe('Progression only credits matches the player really played', () => {
     expect(ids).not.toContain('super_effective_3');
   });
 
+  it('online, turns the CPU played for you (AFK) earn no feats', () => {
+    const online = (cpuCoveredPlayerIds?: string[]) => applyMatchProgression({
+      summary: { ...summary('team_1'), humanMovedThisMatch: false, ...(cpuCoveredPlayerIds ? { cpuCoveredPlayerIds } : {}) },
+      humanTeamId: 'team_1',
+      humanInitialWormCount: 1,
+      config: config(['human', 'human']),
+      isOnline: true,
+      localPlayerId: 'p_me',
+    }).newlyUnlockedAchievements.map((a) => a.id);
+    const covered = online(['p_me']);
+    expect(covered).toContain('online_match');
+    expect(covered).not.toContain('win_no_move');
+    expect(covered).not.toContain('flawless_team');
+    installMemoryStorage();
+    // Someone else's cover does not take your feats away
+    expect(online(['p_other'])).toContain('win_no_move');
+  });
+
   it('only solo matches against the CPU move the adaptive difficulty', () => {
     const lose = (controllers: [ControllerType, ControllerType], isOnline = false) =>
       applyMatchProgression({
