@@ -59,12 +59,14 @@ export function driveHuman(eng: GameEngine, rng: PRNG, step: number): void {
 
 /** FUZZ_HUMAN=1: team 0 is played by driveHuman instead of the CPU (same map and teams). */
 const WITH_HUMAN = process.env.FUZZ_HUMAN === '1';
+/** FUZZ_BIG=1: crowded custom rooms (2-10 teams, up to 30 worms). */
+const BIG = process.env.FUZZ_BIG === '1';
 
 const count = Number(process.argv[2] ?? 40);
 const startSeed = Number(process.argv[3] ?? 1000);
 const AIS = ['ai_novice', 'ai_trainer', 'ai_champion', 'ai_lv1', 'ai_lv2', 'ai_lv3', 'ai_lv4', 'ai_lv5'] as const;
 const SCHEMES: MatchSchemeId[] = ['classic', 'roper', 'chaos_1hp', 'super_rain', 'competitive'];
-const COLORS = ['#EF4444', '#3B82F6', '#22C55E', '#EAB308'];
+const COLORS = ['#EF4444', '#3B82F6', '#22C55E', '#EAB308', '#A855F7', '#EC4899', '#14B8A6', '#F97316', '#64748B', '#84CC16'];
 const MAX_STEPS = 60 * 60 * 40; // 40 simulated minutes
 
 function pick<T>(rng: PRNG, arr: readonly T[]): T {
@@ -73,8 +75,13 @@ function pick<T>(rng: PRNG, arr: readonly T[]): T {
 
 export function makeConfig(seed: number, withHuman: boolean = WITH_HUMAN): MatchConfig {
   const rng = new PRNG(seed * 7919 + 13);
-  const nTeams = rng.next() < 0.7 ? 2 : rng.next() < 0.5 ? 3 : 4;
-  const nMembers = 1 + Math.floor(rng.next() * 3);
+  let nTeams = rng.next() < 0.7 ? 2 : rng.next() < 0.5 ? 3 : 4;
+  let nMembers = 1 + Math.floor(rng.next() * 3);
+  if (BIG) {
+    // Online custom rooms: up to 10 teams and 30 worms in total (customRules.ts)
+    nTeams = 2 + Math.floor(rng.next() * 9);
+    nMembers = Math.max(1, Math.min(5, Math.floor(30 / nTeams), 1 + Math.floor(rng.next() * 5)));
+  }
   const skins = POKEMON_SKINS.map((s) => s.id);
   const items = HELD_ITEMS.map((h) => h.id);
   const cfg = {
