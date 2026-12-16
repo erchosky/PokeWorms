@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
 import { loadSavedAuthToken, loadSavedGuest } from './net/client/clientCore';
+import { formatRoomCode } from './ui/online/hub/hubFormat';
 import { startCloudSync } from './net/cloudSync';
 import { startProgressEpochCheck } from './net/progressEpochSync';
 import { startStoryGuardianSync } from './store/storyGuardianSync';
@@ -203,7 +204,7 @@ export default function App() {
               </h2>
               <p className="text-sm text-slate-200">
                 Tienes una partida {activeMatchReconnect.mode.toUpperCase()} en marcha (sala{' '}
-                <span className="font-mono font-black text-sky-300">{activeMatchReconnect.roomCode}</span>).{' '}
+                <span className="font-mono font-black text-sky-300">{formatRoomCode(activeMatchReconnect.roomCode)}</span>).{' '}
                 {activeMatchReconnect.aiCovering
                   ? 'La CPU está jugando por ti hasta que vuelvas.'
                   : 'Tu asiento sigue reservado.'}
@@ -242,7 +243,7 @@ export default function App() {
               </h2>
               <p className="text-sm text-slate-200">
                 ¿Quieres unirte {pendingInviteLink.kind === 'party' ? 'al grupo' : 'a la sala'} con código{' '}
-                <span className="font-mono font-black text-sky-300">{pendingInviteLink.code}</span>?
+                <span className="font-mono font-black text-sky-300">{formatRoomCode(pendingInviteLink.code)}</span>?
               </p>
               <div className="flex items-center justify-center gap-2.5">
                 <button

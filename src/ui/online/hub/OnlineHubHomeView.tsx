@@ -314,7 +314,7 @@ export const OnlineHubHomeView = memo(function OnlineHubHomeView() {
             <div className="min-w-0">
               <p className="font-black text-sm leading-tight">
                 Tienes una partida {activeMatchReconnect.mode.toUpperCase()} en curso (sala{' '}
-                {activeMatchReconnect.roomCode})
+                {formatRoomCode(activeMatchReconnect.roomCode)})
               </p>
               <p className="text-xs font-extrabold opacity-90">
                 {activeMatchReconnect.aiCovering
