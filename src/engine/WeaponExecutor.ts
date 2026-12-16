@@ -52,6 +52,8 @@ export interface WeaponHostContext {
     y1: number,
     radius: number,
     isFire?: boolean,
+    /** Dig only: the per-tick segments [x0, y0, x1, y1, ...] this op stands for (see digSegPath). */
+    path?: readonly number[],
   ) => void;
   onTerrainSupportCheck?: (cx: number, cy: number, radius: number) => void;
   onTerrainGirderStamped?: (cx: number, cy: number, angleRad: number) => void;
@@ -106,6 +108,13 @@ export class WeaponExecutor {
   private digSegStartX: number = 0;
   private digSegStartY: number = 0;
   private digHasPendingVisual: boolean = false;
+  /**
+   * The per-tick dig carves since the last terrain op. Rounded per-tick endpoints are not exactly
+   * collinear, so their union differs from the op's straight segment by 1 px slivers: online
+   * clients replay these exact segments instead.
+   */
+  private digSegPath: number[] = [];
+  private digRadius: number = 18;
 
   static getAimVector(worm: WormEntity): {
     dirX: number;
@@ -456,6 +465,7 @@ export class WeaponExecutor {
       this.digSegStartX = worm.x;
       this.digSegStartY = worm.y;
       this.digHasPendingVisual = false;
+      this.digSegPath = [];
       worm.dig = {
         active: true,
         remaining: weapon.digDuration ?? 2.2,
@@ -688,7 +698,21 @@ export class WeaponExecutor {
   }
 
   updateDigging(host: WeaponHostContext, worm: WormEntity | undefined, dt: number): void {
-    if (!worm || !worm.alive || !worm.dig.active) return;
+    if (!worm || !worm.alive || !worm.dig.active) {
+      // The dig stopped outside this method (fire pressed again, turn over, drowned...): its last
+      // carves were never reported. Report exactly those (no new carve here, the simulation stays
+      // the same) so online clients don't keep a ghost wall at the end of the tunnel.
+      if (this.digHasPendingVisual) {
+        const p = this.digSegPath;
+        const n = p.length;
+        if (n >= 4) {
+          host.onTerrainBeamCarved(p[n - 4], p[n - 3], p[n - 2], p[n - 1], this.digRadius, false, p);
+        }
+        this.digSegPath = [];
+        this.digHasPendingVisual = false;
+      }
+      return;
+    }
 
     worm.dig.remaining -= dt;
     const weapon = getWeaponById('dig');
@@ -710,6 +734,7 @@ export class WeaponExecutor {
       host.terrain.get(nextX, nextY + WORM_HALF_H - 2) === TERRAIN_ROCK;
 
     const digRadius = Math.max(18, Math.round(weapon.blastRadius));
+    this.digRadius = digRadius;
 
     if (rockBlocked) {
       if (this.digHasPendingVisual) {
@@ -718,7 +743,8 @@ export class WeaponExecutor {
         const ex = Math.round(worm.x);
         const ey = Math.round(worm.y);
         host.terrain.carveBeam(sx, sy, ex, ey, digRadius);
-        host.onTerrainBeamCarved(sx, sy, ex, ey, digRadius);
+        host.onTerrainBeamCarved(sx, sy, ex, ey, digRadius, false, this.digSegPath);
+        this.digSegPath = [];
         host.onTerrainSupportCheck?.(ex, ey, digRadius + 16);
         this.digHasPendingVisual = false;
       }
@@ -738,6 +764,7 @@ export class WeaponExecutor {
     const ry = Math.round(nextY);
     // Use carveBeam on BOTH server and client with exact integer coords + >=18px radius (never embeds worms!)
     const segRes = host.terrain.carveBeam(prevX, prevY, rx, ry, digRadius);
+    this.digSegPath.push(prevX, prevY, rx, ry);
     this.digVisualTimer += dt;
     if (segRes.pixelsRemoved > 0) {
       host.recordTerrainDestroyed(worm.teamId, segRes.pixelsRemoved);
@@ -746,7 +773,8 @@ export class WeaponExecutor {
         const sx = Math.round(this.digSegStartX);
         const sy = Math.round(this.digSegStartY);
         host.terrain.carveBeam(sx, sy, rx, ry, digRadius);
-        host.onTerrainBeamCarved(sx, sy, rx, ry, digRadius);
+        host.onTerrainBeamCarved(sx, sy, rx, ry, digRadius, false, this.digSegPath);
+        this.digSegPath = [];
         host.onTerrainSupportCheck?.(rx, ry, digRadius + 16);
         this.digSegStartX = rx;
         this.digSegStartY = ry;
@@ -805,7 +833,8 @@ export class WeaponExecutor {
         const ex = Math.round(worm.x);
         const ey = Math.round(worm.y);
         host.terrain.carveBeam(sx, sy, ex, ey, digRadius);
-        host.onTerrainBeamCarved(sx, sy, ex, ey, digRadius);
+        host.onTerrainBeamCarved(sx, sy, ex, ey, digRadius, false, this.digSegPath);
+        this.digSegPath = [];
         host.onTerrainSupportCheck?.(ex, ey, digRadius + 16);
         this.digHasPendingVisual = false;
       }

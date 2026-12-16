@@ -307,7 +307,7 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
       engine.surfaceZones.pruneUnsupportedZones(engine.terrain, engine.waterLevel);
       engine.listeners.onTerrainCarved?.(cx, cy, r, isFire);
     },
-    onTerrainBeamCarved: (x0, y0, x1, y1, r, isFire) => {
+    onTerrainBeamCarved: (x0, y0, x1, y1, r, isFire, path) => {
       engine.terrainVersion++;
       engine.surfaceZones.pruneUnsupportedZones(engine.terrain, engine.waterLevel);
       const pad = Math.ceil(r * 1.35) + 4;
@@ -320,11 +320,12 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
         },
         true,
       );
-      engine.listeners.onTerrainBeamCarved?.(x0, y0, x1, y1, r, isFire);
+      engine.listeners.onTerrainBeamCarved?.(x0, y0, x1, y1, r, isFire, path);
     },
     onTerrainSupportCheck: (cx, cy, r) => {
       if (!engine.remoteControlled) {
         terrainSys.spawnDetachedChunksFromBlast(engine, cx, cy, r);
+        engine.listeners.onTerrainSupportChecked?.(cx, cy, r);
       }
     },
     onTerrainGirderStamped: (cx, cy, angleRad) => {

@@ -285,18 +285,30 @@ export function applyCarveOp(
     }
     return crater;
   } else if (op.kind === 'beam') {
+    if (op.seg) {
+      // Dig: replay the authority's per-tick carves first (order-free: carving only removes pixels)
+      const seg = op.seg;
+      for (let i = 0; i + 3 < seg.length; i += 4) {
+        engine.terrain.carveBeam(seg[i], seg[i + 1], seg[i + 2], seg[i + 3], op.radius, Boolean(op.isFire));
+      }
+    }
     const beam = engine.terrain.carveBeam(op.x0, op.y0, op.x1, op.y1, op.radius, Boolean(op.isFire));
     engine.terrainVersion++;
     if (animateVisuals) {
       engine.listeners.onTerrainRegionDirty?.(beam, true);
     }
-    if (beam.pixelsRemoved >= 24) {
-      const maxCells = engine.config.topography === 'floating' ? 220 : 360;
+    const maxCells = engine.config.topography === 'floating' ? 220 : 360;
+    if (op.sup) {
+      // Exactly the support check the server ran after this carve
+      const detached = engine.terrain.extractDetachedChunks(op.sup[0], op.sup[1], op.sup[2], maxCells, 8);
+      if (animateVisuals) repaintDetachedTerrain(engine, detached);
+    } else if (beam.pixelsRemoved >= 24) {
+      // Ops without `sup` (older servers): the beam weapon's own check (WeaponExecutor)
       const beamHalfLen = Math.hypot(op.x1 - op.x0, op.y1 - op.y0) * 0.5;
       const detached = engine.terrain.extractDetachedChunks(
         (op.x0 + op.x1) * 0.5,
         (op.y0 + op.y1) * 0.5,
-        beamHalfLen + op.radius + 20,
+        beamHalfLen + op.radius + 24,
         maxCells,
         8,
       );

@@ -96,6 +96,9 @@ export function attachOnlineMatchHandlers(deps: OnlineMatchSyncDeps): void {
       }
     },
     onTerrainOp: (op, version) => {
+      // Already part of this mask: a (re)join payload can include ops still queued for the next
+      // state frame, and a full RLE resync covers every op up to its version.
+      if (typeof version === 'number' && version <= engine.terrainVersion) return;
       // The engine's onTerrainRegionDirty listener repaints (or queues while the tab is hidden)
       // the crater AND any slabs/crumbs that broke loose with it.
       engine.applyCarveOp(op, true);
