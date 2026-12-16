@@ -30,8 +30,13 @@ function deliverTerrainOp(manager: OnlineClientManager, op: TerrainCarveOp, vers
 export function deliverStateSync(manager: OnlineClientManager, sync: WireStateSync): void {
   if ('d' in sync && sync.d === 1) {
     if (Array.isArray(sync.cv)) {
-      for (let i = 0; i < sync.cv.length; i++) {
-        deliverTerrainOp(manager, sync.cv[i], sync.tv);
+      // The server bumps its terrain version once per op, so `tv` is the version after the LAST
+      // op. Tag each op with its own resulting version: stamping `tv` on every op pushed the
+      // client ahead by (ops - 1) per frame, which hid real gaps from the resync check and made
+      // reconnects ask for the carve history from the wrong version (ghost or missing terrain).
+      const last = sync.cv.length - 1;
+      for (let i = 0; i <= last; i++) {
+        deliverTerrainOp(manager, sync.cv[i], typeof sync.tv === 'number' ? sync.tv - (last - i) : undefined);
       }
     }
     if (Array.isArray(sync.ev)) {

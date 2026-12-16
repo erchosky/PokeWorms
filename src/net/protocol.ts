@@ -223,7 +223,25 @@ export interface ServerHealthInfo {
 
 export type TerrainCarveOp =
   | { kind: 'circle'; cx: number; cy: number; radius: number; isFire?: boolean }
-  | { kind: 'beam'; x0: number; y0: number; x1: number; y1: number; radius: number; isFire?: boolean }
+  | {
+      kind: 'beam';
+      x0: number;
+      y0: number;
+      x1: number;
+      y1: number;
+      radius: number;
+      isFire?: boolean;
+      /**
+       * The server's terrain support check after this carve: [cx, cy, radius]. Clients replay that
+       * exact detachment instead of guessing it (dig and beam weapons check different regions).
+       */
+      sup?: [number, number, number];
+      /**
+       * Dig: the server's exact per-tick carves [x0, y0, x1, y1, ...] (integers, same radius).
+       * Their rounded endpoints are not collinear, so the straight beam alone misses 1 px slivers.
+       */
+      seg?: number[];
+    }
   | { kind: 'weld'; x: number; y: number; w: number; h: number; rle: number[] }
   /** Rock Girder stamp: replayed with the same stampGirder call (also adds its terrain anchor). */
   | { kind: 'girder'; cx: number; cy: number; a: number };

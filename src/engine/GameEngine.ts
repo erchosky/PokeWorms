@@ -64,12 +64,16 @@ export interface EngineListeners {
     y1: number,
     radius: number,
     isFire?: boolean,
+    /** Dig only: the exact per-tick segments this carve stands for. */
+    path?: readonly number[],
   ) => void;
   onTerrainRegionDirty?: (rect: DirtyRect, applyScorch?: boolean) => void;
   onTerrainChunkDetached?: (chunk: FallingTerrainChunk) => void;
   onTerrainChunkLanded?: (chunk: FallingTerrainChunk, rewelded: boolean) => void;
   onTerrainChunkWelded?: (op: Extract<TerrainCarveOp, { kind: 'weld' }>) => void;
   onTerrainGirderStamped?: (op: Extract<TerrainCarveOp, { kind: 'girder' }>) => void;
+  /** The authority checked terrain support (detaching loose slabs) after a beam/dig carve. */
+  onTerrainSupportChecked?: (cx: number, cy: number, radius: number) => void;
 }
 
 

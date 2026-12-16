@@ -88,7 +88,7 @@ export class MatchNetSync {
           radius: Math.round(radius),
           ...(isFire ? { isFire: true } : {}),
         }),
-      onTerrainBeamCarved: (x0, y0, x1, y1, radius, isFire) =>
+      onTerrainBeamCarved: (x0, y0, x1, y1, radius, isFire, path) =>
         this.pushCarve({
           kind: 'beam',
           x0: Math.round(x0),
@@ -97,9 +97,16 @@ export class MatchNetSync {
           y1: Math.round(y1),
           radius: Math.round(radius),
           ...(isFire ? { isFire: true } : {}),
+          ...(path && path.length > 0 ? { seg: path.slice() } : {}),
         }),
       onTerrainChunkWelded: (op) => this.pushCarve(op),
       onTerrainGirderStamped: (op) => this.pushCarve(op),
+      // Beam/dig support checks follow their carve in the same tick: tag that op (shared by the
+      // pending queue and the history) so clients and late joiners detach the very same slabs.
+      onTerrainSupportChecked: (cx, cy, radius) => {
+        const last = this.carveHistory[this.carveHistory.length - 1];
+        if (last && last.kind === 'beam' && !last.sup) last.sup = [cx, cy, radius];
+      },
     };
   }
 
