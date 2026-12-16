@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { getOnlineClient } from './net/onlineRuntime';
+import { loadSavedAuthToken, loadSavedGuest } from './net/client/clientCore';
 import { startCloudSync } from './net/cloudSync';
 import { startProgressEpochCheck } from './net/progressEpochSync';
 import { startStoryGuardianSync } from './store/storyGuardianSync';
@@ -91,6 +92,21 @@ export default function App() {
     return null;
   });
 
+  // A reload (or a phone reopening a killed tab) mid online match lands on the menu: if this tab
+  // still has an online session, ask the server whether a match is waiting for us and offer it.
+  const activeMatchReconnect = useOnlineStore((s) => s.activeMatchReconnect);
+  const [rejoinDismissed, setRejoinDismissed] = useState(false);
+  useEffect(() => {
+    if (!loadSavedGuest() && !loadSavedAuthToken()) return;
+    const tid = window.setTimeout(() => {
+      void (async () => {
+        await getOnlineClient();
+        await useOnlineStore.getState().checkActiveMatch();
+      })();
+    }, 500);
+    return () => window.clearTimeout(tid);
+  }, []);
+
   // Clean invite query params from URL without auto-joining (user confirms in modal first!)
   useEffect(() => {
     if (!pendingInviteLink) return;
@@ -174,6 +190,47 @@ export default function App() {
             />
           )}
         </Suspense>
+
+        {screen === 'menu' && activeMatchReconnect && !rejoinDismissed && !pendingInviteLink && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+            <div
+              role="dialog"
+              aria-labelledby="rejoin-title"
+              className="max-w-sm w-full bg-slate-900 rounded-2xl comic-border p-5 space-y-4 text-center"
+            >
+              <h2 id="rejoin-title" className="text-lg font-black text-amber-300">
+                Partida online en curso
+              </h2>
+              <p className="text-sm text-slate-200">
+                Tienes una partida {activeMatchReconnect.mode.toUpperCase()} en marcha (sala{' '}
+                <span className="font-mono font-black text-sky-300">{activeMatchReconnect.roomCode}</span>).{' '}
+                {activeMatchReconnect.aiCovering
+                  ? 'La CPU está jugando por ti hasta que vuelvas.'
+                  : 'Tu asiento sigue reservado.'}
+              </p>
+              <div className="flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRejoinDismissed(true)}
+                  className="min-h-11 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs cursor-pointer"
+                >
+                  Ahora no
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRejoinDismissed(true);
+                    useGameStore.getState().setScreen('online');
+                    void useOnlineStore.getState().reconnectToActiveMatch();
+                  }}
+                  className="min-h-11 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs comic-border-sm cursor-pointer"
+                >
+                  Volver a la partida
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {pendingInviteLink && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
