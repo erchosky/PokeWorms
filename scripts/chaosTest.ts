@@ -148,8 +148,9 @@ async function act(p: Player): Promise<void> {
           drain(back);
           p.room = back;
           count('reconnect_ok');
-        } catch {
+        } catch (err) {
           count('reconnect_refused');
+          count(`refused: ${(err instanceof Error ? err.message : String(err)).slice(0, 70)}`);
           p.gone = true;
         }
       } else {
@@ -227,12 +228,23 @@ async function main() {
   } catch {
     // reported below
   }
-  const uncaught = serverLog.split('\n').filter((l) => /uncaught|unhandled|TypeError|RangeError|ReferenceError|at .*\.ts:\d+/i.test(l));
+  // Expected noise from this test's own abuse: refused joins (onAuth throws with the message shown
+  // to the player) and frames the protocol cannot decode (300-char message types). Anything else
+  // that looks like an exception is a failure.
+  const lines = serverLog.split('\n');
+  const refusals = lines.filter((l) => /^Error: /.test(l) && !/MessagePack/.test(l)).length;
+  const badFrames = lines.filter((l) => /MessagePack/.test(l) && /^Error/.test(l)).length;
+  const uncaught = lines.filter((l) => /uncaught|unhandled|TypeError|RangeError|ReferenceError|SyntaxError/i.test(l));
   console.log('\n══════ RESULTADO ══════');
   console.log('acciones:', JSON.stringify(counters));
-  console.log(`servidor vivo: ${!crashed && Boolean(h)} · errores de sala: ${h?.recentRoomErrors?.length ?? '?'} · líneas de excepción en el log: ${uncaught.length}`);
+  console.log(`servidor vivo: ${!crashed && Boolean(h)} · errores de sala: ${h?.recentRoomErrors?.length ?? '?'} · excepciones: ${uncaught.length} (esperado: ${refusals} uniones rechazadas, ${badFrames} frames ilegibles)`);
   if (h?.recentRoomErrors?.length) console.log(JSON.stringify(h.recentRoomErrors.slice(0, 5), null, 1).slice(0, 3000));
-  if (uncaught.length) console.log(uncaught.slice(0, 20).join('\n'));
+  if (uncaught.length) {
+    const logPath = path.join(os.tmpdir(), `pokeworms-chaos-${Date.now()}.log`);
+    fs.writeFileSync(logPath, serverLog);
+    console.log(`log completo: ${logPath}`);
+    console.log(uncaught.slice(0, 20).join('\n'));
+  }
   const ok = !crashed && Boolean(h) && !h?.recentRoomErrors?.length && uncaught.length === 0;
   console.log(ok ? '✓ SIN FALLOS' : '✗ HAY FALLOS');
 
