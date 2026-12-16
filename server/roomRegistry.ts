@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { PublicRoomListing } from '../src/net/protocol';
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// Room and group codes are read aloud and copied from another screen: besides I/O/0/1, leave out
+// the pairs that look alike in the game font (B/8, S/5, Z/2). 26^6 ≈ 3·10^8 codes.
+const CODE_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY34679';
 
 function randomCode(len: number): string {
   const bytes = crypto.randomBytes(len);
