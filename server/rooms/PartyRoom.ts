@@ -658,7 +658,8 @@ export class PartyRoom extends Room {
 
     try {
       matchmakerService.enqueue(entry);
-      this.pushChat(
+      // Someone was already waiting: enqueue may have opened the ready check on the spot
+      if (this.queueState === 'searching') this.pushChat(
         undefined,
         'Sistema',
         `Buscando partida ${this.queueType === 'ranked' ? 'RANKED' : 'CASUAL'} ${this.mode.toUpperCase()} para ${list.length} jugador${list.length > 1 ? 'es' : ''}...`,
