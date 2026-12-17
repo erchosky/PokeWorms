@@ -350,11 +350,14 @@ export class TerrainVisuals {
       px[pIdx + 3] = 255;
       return;
     } else if (mat === TERRAIN_WOOD) {
-      const plankRow = (y >> 3) & 1;
+      // Plank rows are counted down from the surface: on a sloped bridge the seams run along it.
+      // Rows of the world made horizontal seams cross the deck in a staircase. Kept in step with
+      // the 2x wood in gl/terrainDetail.ts.
+      const plankRow = (d >> 3) & 1;
       const edge = x % 20;
       const nail = (edge === 4 || edge === 5 || edge === 15 || edge === 16) && (d === 6 || d === 7);
       const grain = Math.sin(x * 0.14 + Math.sin(y * 0.32) * 1.8) * 11 + Math.sin(x * 0.04 + plankRow * 2.1) * 6;
-      const seam = (y & 7) === 0;
+      const seam = (d & 7) === 0;
       const wood = edge < 2 || seam ? 64 : edge === 2 || d === 4 ? 196 : 162 + grain - Math.min(54, d * 2.5);
       r = Math.max(0, Math.min(255, nail ? 228 : wood));
       g = Math.max(0, Math.min(255, nail ? 213 : wood * 0.6));

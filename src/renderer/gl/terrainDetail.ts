@@ -2,6 +2,7 @@ import type { BiomeTextureImages } from '../AssetLoader';
 import type { TerrainMask } from '../../engine/TerrainMask';
 import { PassImageArray, PassTexture } from './glPass';
 import { HALO } from './reliefRegions';
+import { TERRAIN_WOOD } from '../../engine/terrain/terrainMaskShared';
 
 /** What the painter knows about the map that its 1x picture no longer shows. */
 export interface TerrainDetailSource {
@@ -50,6 +51,21 @@ vec2 fold(vec2 world) {
               mix(texelFetch(folds, ivec2(i.x, 0), 0).r, texelFetch(folds, ivec2(i.x + 1, 0), 0).r, f.x));
 }
 float luma(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
+// TerrainVisuals' wood at a pixel position (whole numbers give the 1x picture) and depth below the
+// surface; bands are half a pixel wide on each side so fractional depths blend instead of stepping.
+float band(float d, float centre) { return 1. - smoothstep(.35, .65, abs(d - centre)); }
+vec3 wood(vec2 w, float d) {
+  float edge = mod(floor(w.x + .5), 20.);
+  if (edge < 1.5) return vec3(64., 38.4, 19.2) / 255.;
+  float row = mod(floor(d / 8.), 2.);
+  float v = 162. + sin(w.x * .14 + sin(w.y * .32) * 1.8) * 11. + sin(w.x * .04 + row * 2.1) * 6. - min(54., d * 2.5);
+  v = mix(v, 196., max(edge == 2. ? 1. : 0., band(d, 4.)));
+  if (d > 6.) v = mix(v, 64., band(d, 8. * floor(d / 8. + .5)));
+  vec3 plank = clamp(vec3(v, v * .6, v * .3), 0., 255.);
+  bool nailColumn = edge == 4. || edge == 5. || edge == 15. || edge == 16.;
+  float nail = nailColumn ? 1. - smoothstep(.85, 1.15, abs(d - 6.5)) : 0.;
+  return mix(plank, vec3(228., 213., 170.), nail) / 255.;
+}
 vec4 repaint(vec2 p) {
   vec2 q = p - .5, f = fract(q);
   ivec2 base = ivec2(floor(q));
@@ -118,6 +134,15 @@ vec4 repaint(vec2 p) {
       detailed = mix(detailed, surfaceLight(crust, depth), clean);
     }
     paintColour = clamp(detailed, 0., 1.);
+  } else if (wideWeight > 0. && mat == ${TERRAIN_WOOD}) {
+    // The 1x planks change at whole depths, so on a sloped bridge the highlight, the seams and
+    // the nails climb in steps. Repaint them from the interpolated depth; scorched or stamped
+    // pixels (anything unlike clean wood at this pixel) keep their paint.
+    float depth = depthWeight > .02 && high - low < 9. ? depthSum / depthWeight : cell.y;
+    vec2 world = vec2(origin.x + p.x, origin.y - p.y) - .5;
+    vec3 expected = wood(floor(world + .5), cell.y);
+    float clean = 1. - smoothstep(.06, .14, length(paintColour - expected));
+    paintColour = mix(paintColour, wood(world, depth), clean);
   }
   paintColour = mix(paintColour, INK, smoothstep(.32, .68, ink / max(solid, .001)));
   float alpha = body + stamp.a * (1. - body);
