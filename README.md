@@ -4,20 +4,15 @@ Juego de artillería táctica 2D por turnos con terreno destructible píxel a p�
 
 ## Cómo se ve jugando
 
-![Partida rápida de PokéWorms contra la CPU](docs/demo/pokeworms-05-partida.webp)
-
-Saqué estas capturas jugando en Chrome con la compilación local. La última está hecha con el móvil en horizontal emulado a 912 × 400.
+![Impacto de un ataque en una partida contra la CPU en Cueva Celeste](artifacts/combate-15/desktop-impact.jpg)
 
 | Pantalla | Captura |
 | --- | --- |
-| Menú principal | [Ver captura](docs/demo/pokeworms-01-menu.webp) |
-| Ajustes y controles | [Ver captura](docs/demo/pokeworms-02-ajustes.webp) |
-| Pokédex y tabla de tipos | [Ver captura](docs/demo/pokeworms-03-pokedex.webp) |
-| Configuración y equipos | [Ver captura](docs/demo/pokeworms-04-configuracion.webp) |
-| Partida rápida contra la CPU | [Ver captura](docs/demo/pokeworms-05-partida.webp) |
-| Partida con controles táctiles emulados | [Ver captura](docs/demo/pokeworms-06-movil-912x400.webp) |
-
-![Un turno de una partida rápida en movimiento](docs/demo/pokeworms-07-turno.gif)
+| Menú principal | [Ver captura](artifacts/polish-dec13-c/menu.webp) |
+| Mapa del modo Historia | [Ver captura](artifacts/polish-dec13-c/historia.webp) |
+| Los seis biomas | [Ver capturas](artifacts/polish-dec13-c/biomas.webp) |
+| Terreno en calidad Ultra | [Ver captura en 2K](artifacts/terreno-2x-dic15/escritorio-2k-ultra.jpg) |
+| Partida en horizontal con controles táctiles emulados | [Ver captura](artifacts/terreno-2x-dic15/movil-alto.jpg) |
 
 ## Requisitos
 - Node.js `>= 22.13.0`
