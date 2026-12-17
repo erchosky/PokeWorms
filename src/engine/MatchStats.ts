@@ -17,6 +17,17 @@ interface TeamCounter {
   terrainDestroyed: number;
 }
 
+/**
+ * Same text as `n.toLocaleString('es-ES')` for whole numbers (dots from five digits on), without
+ * Intl: the first locale call of a process loads ICU data, about 7.6 ms on an M5, and it landed in
+ * the match's last tick, which the server shares with every other room.
+ */
+export function formatThousandsEs(n: number): string {
+  const digits = String(Math.abs(Math.round(n)));
+  const grouped = digits.length < 5 ? digits : digits.replace(/\B(?=(\d{3})+$)/g, '.');
+  return n < 0 && digits !== '0' ? `-${grouped}` : grouped;
+}
+
 export interface PersistedBalanceTelemetry {
   totalMatches: number;
   /** teamMatches/teamWins: matches in which a team used the weapon at least once, and how many it won. */
@@ -555,7 +566,7 @@ export class MatchStats {
       teamColor: arch.teamColor,
       valueLabel:
         arch.value > 0
-          ? `${arch.value.toLocaleString('es-ES')} px`
+          ? `${formatThousandsEs(arch.value)} px`
           : '0 px',
     });
 
