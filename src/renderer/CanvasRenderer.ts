@@ -33,6 +33,7 @@ import * as overlayDraw from './canvas/overlays';
 import * as minimapDraw from './canvas/minimap';
 import * as eventSys from './canvas/rendererEvents';
 import * as lightingSys from './canvas/lighting';
+import { drawChunkSprite, liftSlabSprite, type SlabShape } from './canvas/chunkSprites';
 export type { PhotoFilterId } from './canvas/rendererShared';
 
 /** Owner player id → rank colour, per match config (built once: the config never changes mid-match). */
@@ -103,6 +104,10 @@ export class CanvasRenderer {
   skidEmitCooldown = new Map<string, number>();
   private mutedPlayerIds = new Set<string>();
   chunkSprites = new Map<string, HTMLCanvasElement>();
+  /** The terrain picture drawn last frame (relief / 2x detail when on); null on the GPU overlay path. */
+  private terrainPicture: HTMLCanvasElement | null = null;
+  /** Slab pictures lifted at the cut, waiting for their falling chunk (online ones come later). */
+  private liftedSlabs: { slab: SlabShape; sprite: HTMLCanvasElement; at: number }[] = [];
   private biomeProps: PlacedBiomeProp[] = [];
 
   getBiomeProps(): readonly PlacedBiomeProp[] {
@@ -251,6 +256,8 @@ export class CanvasRenderer {
     this.skidEmitCooldown.clear();
     for (const sprite of this.chunkSprites.values()) this.terrainVisuals.releaseChunkSprite(sprite);
     this.chunkSprites.clear();
+    this.dropLiftedSlabs(Number.POSITIVE_INFINITY);
+    this.terrainPicture = null;
     this.lightFlashes.length = 0;
     this.teamColorMap.clear();
     this.teamShapeMap.clear();
@@ -266,11 +273,88 @@ export class CanvasRenderer {
     this.terrainVisuals.syncRegionFromMask(mask, rect, applyScorch);
   }
 
+  /** Lifts each slab's picture before the engine repaints the hole (see liftSlabSprite). */
+  handleTerrainSlabsCut(slabs: readonly SlabShape[]): void {
+    if (typeof document === 'undefined') return;
+    this.ensureTerrain();
+    const now = performance.now();
+    this.dropLiftedSlabs(now - 3000);
+    const picture = this.terrainPicture ?? this.terrainVisuals.canvas;
+    for (const slab of slabs) {
+      const sprite = this.terrainVisuals.takeChunkCanvas();
+      if (liftSlabSprite(picture, slab, sprite)) this.liftedSlabs.push({ slab, sprite, at: now });
+      else this.terrainVisuals.releaseChunkSprite(sprite);
+    }
+  }
+
+  /** Releases lifted slabs older than `before` that no chunk claimed. */
+  private dropLiftedSlabs(before: number) {
+    this.liftedSlabs = this.liftedSlabs.filter((e) => {
+      if (e.at > before) return true;
+      this.terrainVisuals.releaseChunkSprite(e.sprite);
+      return false;
+    });
+  }
+
+  /**
+   * The lifted picture of this chunk: same size, nearest centre. Local chunks start exactly on
+   * their slab; online ones arrive without pixels, a few packets later and already moving.
+   */
+  private claimLiftedSlab(chunk: FallingTerrainChunk): HTMLCanvasElement | undefined {
+    let best = -1;
+    let bestDist = 260 * 260;
+    for (let i = 0; i < this.liftedSlabs.length; i++) {
+      const { slab } = this.liftedSlabs[i];
+      if (slab.width !== chunk.width || slab.height !== chunk.height) continue;
+      const dx = slab.minX + slab.width * 0.5 - chunk.x;
+      const dy = slab.minY + slab.height * 0.5 - chunk.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    if (best < 0) return undefined;
+    const [entry] = this.liftedSlabs.splice(best, 1);
+    this.chunkSprites.set(chunk.id, entry.sprite);
+    return entry.sprite;
+  }
+
   handleTerrainChunkDetached(chunk: FallingTerrainChunk): void {
     this.ensureTerrain();
+    if (this.claimLiftedSlab(chunk)) return;
     const sprite = this.terrainVisuals.buildChunkSprite(chunk);
     if (sprite) {
       this.chunkSprites.set(chunk.id, sprite);
+    }
+  }
+
+  /** Falling slabs, sprite or (no picture at all) a plain slab in the material's colour. */
+  private drawFallingChunks(ctx: CanvasRenderingContext2D, engine: GameEngine, alpha: number,
+    viewMinX: number, viewMaxX: number, viewMinY: number, viewMaxY: number, soilBase: string) {
+    for (let i = 0; i < engine.fallingChunks.length; i++) {
+      const c = engine.fallingChunks[i];
+      if (!c.alive) continue;
+      const drawX = c.prevX + (c.x - c.prevX) * Math.min(1, alpha);
+      const drawY = c.prevY + (c.y - c.prevY) * Math.min(1, alpha);
+      if (drawX + c.width < viewMinX || drawX - c.width > viewMaxX || drawY + c.height < viewMinY || drawY - c.height > viewMaxY) continue;
+      const sprite = this.chunkSprites.get(c.id) ?? this.claimLiftedSlab(c);
+      ctx.save();
+      ctx.translate(drawX, drawY);
+      ctx.rotate(c.angle);
+      if (sprite) {
+        drawChunkSprite(ctx, sprite, c.width, c.height);
+      } else {
+        const pal = eventSys.getMaterialDebrisPalette(this, c.dominantMaterial);
+        ctx.fillStyle = pal ? pal[0] : soilBase;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-c.width * 0.44, -c.height * 0.44, c.width * 0.88, c.height * 0.88, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 
@@ -455,6 +539,7 @@ export class CanvasRenderer {
         usesRelief(this.particles.graphicsQuality) && !demo, engine.timeOfDay, biome.id, ultra,
         usesCharacterLight(this.particles.graphicsQuality) && !demo,
         this.terrainDetail ? this.terrainVisuals.detailSource : null);
+      this.terrainPicture = terrain;
       this.ultraScene?.shore(ctx, engine, terrain, this.terrainVisuals.visualVersion, sx, sy, sw, sh);
       // The terrain is enlarged about 2-3x on Retina and 4K. Chrome's 'high' quality
       // runs a bicubic filter over every screen pixel (about 20 ms of GPU per frame at
@@ -508,38 +593,8 @@ export class CanvasRenderer {
       worldDraw.drawSurfaceZone(ctx, z, t, engine.terrain, biome.id);
     }
 
-    // 3c. Collapsing floating terrain chunks (tumbling & falling — fallback vector slab if synced remotely!)
-    for (let i = 0; i < engine.fallingChunks.length; i++) {
-      const c = engine.fallingChunks[i];
-      if (!c.alive) continue;
-      const drawX = c.prevX + (c.x - c.prevX) * Math.min(1, alpha);
-      const drawY = c.prevY + (c.y - c.prevY) * Math.min(1, alpha);
-      if (
-        drawX + c.width < viewMinX ||
-        drawX - c.width > viewMaxX ||
-        drawY + c.height < viewMinY ||
-        drawY - c.height > viewMaxY
-      ) {
-        continue;
-      }
-      const sprite = this.chunkSprites.get(c.id);
-      ctx.save();
-      ctx.translate(drawX, drawY);
-      ctx.rotate(c.angle);
-      if (sprite) {
-        ctx.drawImage(sprite, -sprite.width * 0.5, -sprite.height * 0.5);
-      } else {
-        const pal = eventSys.getMaterialDebrisPalette(this, c.dominantMaterial);
-        ctx.fillStyle = pal ? pal[0] : biome.soilBase;
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-c.width * 0.44, -c.height * 0.44, c.width * 0.88, c.height * 0.88, 6);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    // 3c. Collapsing floating terrain chunks (tumbling & falling)
+    this.drawFallingChunks(ctx, engine, alpha, viewMinX, viewMaxX, viewMinY, viewMaxY, biome.soilBase);
 
     // 4. Physical Tombstones (frustum culled + slope tilted!)
     for (let i = 0; i < engine.worms.length; i++) {
@@ -945,6 +1000,8 @@ export class CanvasRenderer {
     this.ensureTerrain();
     // Release legacy 2D UltraScene/WebGL2 passes so we never keep duplicate offscreen backing stores
     if (this.ultraScene) this.releaseUltra();
+    // The GPU renderer draws the ground: lift slabs from the 1x paint, which is still intact at the cut.
+    this.terrainPicture = null;
 
     const vw = logicalWidth ?? ctx.canvas.width;
     const vh = logicalHeight ?? ctx.canvas.height;
@@ -980,31 +1037,8 @@ export class CanvasRenderer {
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -cam.y);
 
-    // Falling terrain chunks (rendered with crisp cut chunk sprites)
-    for (let i = 0; i < engine.fallingChunks.length; i++) {
-      const c = engine.fallingChunks[i];
-      if (!c.alive) continue;
-      const drawX = c.prevX + (c.x - c.prevX) * Math.min(1, alpha);
-      const drawY = c.prevY + (c.y - c.prevY) * Math.min(1, alpha);
-      if (drawX + c.width < viewMinX || drawX - c.width > viewMaxX || drawY + c.height < viewMinY || drawY - c.height > viewMaxY) continue;
-      const sprite = this.chunkSprites.get(c.id);
-      ctx.save();
-      ctx.translate(drawX, drawY);
-      ctx.rotate(c.angle);
-      if (sprite) {
-        ctx.drawImage(sprite, -sprite.width * 0.5, -sprite.height * 0.5);
-      } else {
-        const pal = eventSys.getMaterialDebrisPalette(this, c.dominantMaterial);
-        ctx.fillStyle = pal ? pal[0] : biome.soilBase;
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-c.width * 0.44, -c.height * 0.44, c.width * 0.88, c.height * 0.88, 6);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    // Falling terrain chunks
+    this.drawFallingChunks(ctx, engine, alpha, viewMinX, viewMaxX, viewMinY, viewMaxY, biome.soilBase);
 
     // Physical Tombstones
     for (let i = 0; i < engine.worms.length; i++) {

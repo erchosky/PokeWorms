@@ -354,6 +354,9 @@ export function MatchView() {
           gpu?.handleTerrainRegionDirty(engine.terrain, rect, Boolean(applyScorch));
         }
       },
+      onTerrainSlabsCut: (slabs) => {
+        renderer.handleTerrainSlabsCut(slabs);
+      },
       onTerrainChunkDetached: (chunk) => {
         renderer.handleTerrainChunkDetached(chunk);
       },

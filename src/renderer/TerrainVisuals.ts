@@ -1,6 +1,7 @@
 import { TerrainFinish } from './terrainFinish';
 import type { TerrainDetailSource } from './gl/terrainDetail';
 import { stampSurface } from './canvas/surfaceDetails';
+import { CHUNK_SPRITE_PAD } from './canvas/chunkSprites';
 import { BiomeId, getBiomeById, TopographyId } from '../data/biomes';
 import { PRNG } from '../engine/PRNG';
 import { TerrainGenerator } from '../engine/TerrainGenerator';
@@ -745,18 +746,23 @@ export class TerrainVisuals {
     this.visualVersion++;
   }
 
+  /** A pooled canvas for a chunk sprite; hand it back with releaseChunkSprite. */
+  takeChunkCanvas(): HTMLCanvasElement {
+    return this.chunkCanvasPool.pop() ?? document.createElement('canvas');
+  }
+
   /**
-   * Builds a falling terrain chunk sprite DIRECTLY from chunk.pixels using CPU material shading
-   * (ZERO getImageData GPU->CPU readbacks and pools canvases for reuse!).
+   * Fallback chunk sprite shaded from chunk.pixels at 1x, for slabs whose picture could not be
+   * lifted from the terrain (see liftSlabSprite). Same layout: box plus CHUNK_SPRITE_PAD.
    */
   buildChunkSprite(chunk: FallingTerrainChunk): HTMLCanvasElement | null {
     if (typeof document === 'undefined') return null;
     const { width, height, pixels, originX, originY } = chunk;
-    if (width <= 0 || height <= 0) return null;
+    if (width <= 0 || height <= 0 || pixels.length !== width * height) return null;
 
-    const sprite = this.chunkCanvasPool.pop() ?? document.createElement('canvas');
-    sprite.width = width;
-    sprite.height = height;
+    const sprite = this.takeChunkCanvas();
+    sprite.width = width + CHUNK_SPRITE_PAD * 2;
+    sprite.height = height + CHUNK_SPRITE_PAD * 2;
     const sCtx = sprite.getContext('2d');
     if (!sCtx) return null;
 
@@ -783,7 +789,7 @@ export class TerrainVisuals {
       }
     }
 
-    sCtx.putImageData(img, 0, 0);
+    sCtx.putImageData(img, CHUNK_SPRITE_PAD, CHUNK_SPRITE_PAD);
     return sprite;
   }
 

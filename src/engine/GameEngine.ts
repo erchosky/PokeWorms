@@ -13,7 +13,7 @@ import { PRNG } from './PRNG';
 import { ReplayRecorder } from './ReplayRecorder';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
 import { TerrainGenerator } from './TerrainGenerator';
-import { DirtyRect, TerrainMask } from './TerrainMask';
+import { DetachedChunkDescriptor, DirtyRect, TerrainMask } from './TerrainMask';
 import { canSwitchWeapon, TurnMachine } from './TurnMachine';
 import {
   CombatLogEntry,
@@ -68,6 +68,12 @@ export interface EngineListeners {
     path?: readonly number[],
   ) => void;
   onTerrainRegionDirty?: (rect: DirtyRect, applyScorch?: boolean) => void;
+  /**
+   * Presentation only: slabs just cut out of the mask, before the hole is repainted, so the
+   * renderer can lift their picture from the terrain it last drew. Fires on local and replayed
+   * (online) carves alike; online chunks then arrive without pixels and match by size.
+   */
+  onTerrainSlabsCut?: (slabs: readonly DetachedChunkDescriptor[]) => void;
   onTerrainChunkDetached?: (chunk: FallingTerrainChunk) => void;
   onTerrainChunkLanded?: (chunk: FallingTerrainChunk, rewelded: boolean) => void;
   onTerrainChunkWelded?: (op: Extract<TerrainCarveOp, { kind: 'weld' }>) => void;

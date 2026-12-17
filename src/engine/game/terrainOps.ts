@@ -19,6 +19,8 @@ import * as combatSys from './combat';
  * with no collision).
  */
 function repaintDetachedTerrain(engine: GameEngine, detached: readonly DetachedChunkDescriptor[]): void {
+  // Before the repaint: the picture of each slab is still on screen to be lifted.
+  if (detached.length > 0) engine.listeners.onTerrainSlabsCut?.(detached);
   const onDirty = engine.listeners.onTerrainRegionDirty;
   if (!onDirty) return;
   for (let i = 0; i < detached.length; i++) {

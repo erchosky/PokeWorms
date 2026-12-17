@@ -66,6 +66,7 @@ export function ShotReplayModal({ replay, title, onClose }: ShotReplayModalProps
         soundEngine.handleEngineEvent(ev);
       },
       onTerrainRegionDirty: (rect, scorch) => ready && renderer.handleTerrainRegionDirty(session.engine.terrain, rect, Boolean(scorch)),
+      onTerrainSlabsCut: (slabs) => ready && renderer.handleTerrainSlabsCut(slabs),
       onTerrainChunkDetached: (chunk) => renderer.handleTerrainChunkDetached(chunk),
       onTerrainChunkLanded: (chunk, rewelded) => renderer.handleTerrainChunkLanded(chunk, rewelded),
     });
