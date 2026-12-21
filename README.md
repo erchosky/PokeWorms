@@ -28,7 +28,6 @@ npm run dev:online   # Cliente + Servidor a la vez
 ## Guía del proyecto
 
 - [Historia y reglas de los capítulos](docs/modo-historia.md) y [salas online](docs/ONLINE.md).
-- [Decisiones de desarrollo](artifacts/game-progress.md) y [últimas verificaciones](artifacts/final-evidence.md).
 - Las auditorías, listas de recursos y planes de trabajo anteriores se conservan en [el archivo histórico](docs/historico/). Describen versiones pasadas. Para comprobar qué funciona hoy, consulta los scripts de `package.json` y las pruebas de cada área.
 
 ## Calidad y pruebas

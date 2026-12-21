@@ -97,7 +97,7 @@ Partida rápida en Cavernas Celeste a 1366 × 768 en el panel del navegador, con
 - Mediana de 8,3 ms (pantalla de 120 Hz) y p95 de 33 ms.
 - Una tarea larga de 120 ms al arrancar la partida.
 
-Las cifras dependen del panel, que se ve reducido y comparte la ventana, y en ese intervalo no se registraron explosiones. Sirven para confirmar que la partida corre con fluidez, no para comparar con `main`. La tarea larga del arranque corresponde a la preparación del terreno y del cielo que describe `AUDITORIA_RENDER.md`, no a esta rama.
+Las cifras dependen del panel, que se ve reducido y comparte la ventana, y en ese intervalo no se registraron explosiones. Sirven para confirmar que la partida corre con fluidez, no para comparar con `main`. La tarea larga del arranque corresponde a la preparación del terreno y del cielo, no a esta rama.
 
 ## Recomendaciones (por prioridad)
 
