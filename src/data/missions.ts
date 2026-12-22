@@ -304,10 +304,6 @@ export function getDailyMutator(date: Date = new Date()): DailyMutator {
   return DAILY_MUTATORS[rng.int(0, DAILY_MUTATORS.length - 1)];
 }
 
-export function getDailyMutatorById(id: string | undefined): DailyMutator | undefined {
-  return id ? DAILY_MUTATORS.find((m) => m.id === id) : undefined;
-}
-
 export function buildDailyChallengeConfig(date: Date = new Date()): {
   dateKey: string;
   config: MatchConfig;

@@ -762,17 +762,6 @@ export function grantBonusTickets(profile: TrainerProfile, amount: number): Trai
   return { ...profile, bonusTickets: Math.max(0, Math.floor(profile.bonusTickets ?? 0)) + n };
 }
 
-/**
- * Trainer level at which a Poké-Worm becomes available offline (starters = level 1). Catalogue
- * Poké-Worms can be picked from level 2 (with the first ticket). Achievement rewards return a level
- * past the cap so they sort last; show getSkinUnlockLabel() instead.
- */
-export function getSkinUnlockLevel(skinId: PokemonSkinId): number {
-  if (STARTER_UNLOCKED_SKINS.includes(skinId)) return 1;
-  if (LEVEL_UNLOCK_SKINS.includes(skinId)) return 2;
-  return 99;
-}
-
 /** Achievement that gifts this Poké-Worm, if any. */
 export function getSkinUnlockAchievement(skinId: PokemonSkinId): AchievementDef | null {
   const achId = SKIN_TO_ACHIEVEMENT.get(skinId);

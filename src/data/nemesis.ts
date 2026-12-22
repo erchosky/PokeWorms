@@ -12,8 +12,6 @@ export const NEMESIS_STORAGE_KEY = 'pokeworms_nemesis_v1';
 
 /** KOs suffered before a rival becomes your Nemesis. */
 export const NEMESIS_MIN_KOS = 3;
-/** Revenge XP per KO on your Nemesis (at most NEMESIS_MAX_REVENGE_PAID per match). */
-export const NEMESIS_REVENGE_XP = 40;
 export const NEMESIS_MAX_REVENGE_PAID = 2;
 
 export interface NemesisEntry {
