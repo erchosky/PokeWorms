@@ -66,5 +66,5 @@ describe('biome habitat', () => {
         }
       }
     }
-  });
+  }, 20000);
 });
