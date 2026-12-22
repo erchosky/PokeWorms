@@ -637,7 +637,8 @@ export const GameHUD = memo(function GameHUD({
                     style={{ backgroundColor: entry.teamColor }}
                   />
                   <WormPreviewCanvas skinId={entry.skinId} size={22} animate={false} />
-                  <span className="max-w-[3.625rem] truncate">
+                  {/* Con nombre solo el turno actual: caben los seis y se tapa menos escenario */}
+                  <span className={entry.isCurrent ? 'max-w-[5.5rem] truncate' : 'sr-only'}>
                     {entry.ownerName ?? entry.name}
                   </span>
                   {entry.botControlled ? (

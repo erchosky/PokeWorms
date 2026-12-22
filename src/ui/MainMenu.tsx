@@ -648,10 +648,15 @@ const MultiplayerOption = memo(function MultiplayerOption({
 
 const MISSIONS_OPEN_KEY = 'pokeworms_menu_missions_open_v1';
 
-/** Open by default (it is the daily hook); only a player who folded it keeps it folded. */
+/** Below this height the open panel pushes the menu off screen (typical laptop at 1440x900). */
+const MISSIONS_FIT_HEIGHT = 1000;
+
+/** The player's choice wins. Without one, open it (it is the daily hook) only if the whole menu still fits. */
 function loadMissionsOpen(): boolean {
   try {
-    return globalThis.localStorage?.getItem(MISSIONS_OPEN_KEY) !== '0';
+    const saved = globalThis.localStorage?.getItem(MISSIONS_OPEN_KEY);
+    if (saved) return saved !== '0';
+    return (globalThis.innerHeight ?? MISSIONS_FIT_HEIGHT) >= MISSIONS_FIT_HEIGHT;
   } catch {
     return true;
   }
