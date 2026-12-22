@@ -50,11 +50,11 @@ scripts/loadTest.ts                 prueba de carga: npm run loadtest
 
 ## Tests
 
-- `tests/onlineTeams.test.ts`: reglas compartidas (modos, gusanos, bots, plan).
-- `tests/teamBuilders.test.ts`: constructores de equipos del servidor.
-- `tests/customRoom.test.ts`: personalizada de punta a punta por WebSocket.
-- `tests/customLobbyUi.test.tsx`: tablero de la sala renderizado.
-- `tests/snapshotPlayout.test.ts`: búfer anti-jitter.
+- `tests/online/onlineTeams.test.ts`: reglas compartidas (modos, gusanos, bots, plan).
+- `tests/online/teamBuilders.test.ts`: constructores de equipos del servidor.
+- `tests/online/customRoom.test.ts`: personalizada de punta a punta por WebSocket.
+- `tests/ui/customLobbyUi.test.tsx`: tablero de la sala renderizado.
+- `tests/online/snapshotPlayout.test.ts`: búfer anti-jitter.
 
 ## Capacidad medida
 
