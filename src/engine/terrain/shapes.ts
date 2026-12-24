@@ -14,6 +14,25 @@ import { INITIAL_WATER_LEVEL, WORLD_WIDTH } from '../types';
 import { ValueNoise } from './valueNoise';
 
 /**
+ * What each biome paints over plain earth: a top layer where the noise is above `topMin`, and hard
+ * stone where it is below `hardMax`.
+ */
+const BIOME_LAYERS: Record<BiomeId, { topMaterial: number; topMin: number; hardMax: number }> = {
+  // Slippery ice ledges over a full layer of snow, granite below
+  seafoam_islands: { topMaterial: TERRAIN_ICE, topMin: 0.05, hardMax: -0.44 },
+  // Volcanic ash pockets, cooled basalt (~15-20%)
+  cinnabar_volcano: { topMaterial: TERRAIN_SOFT, topMin: 0.28, hardMax: -0.35 },
+  // Loose crypt earth, ancient stone slabs
+  lavender_tower: { topMaterial: TERRAIN_SOFT, topMin: 0.22, hardMax: -0.38 },
+  // Mossy jungle loam, weathered temple stone
+  viridian_ruins: { topMaterial: TERRAIN_SOFT, topMin: 0.25, hardMax: -0.32 },
+  // Slick crystal veins, dense cavern bedrock
+  cerulean_caverns: { topMaterial: TERRAIN_ICE, topMin: 0.22, hardMax: -0.3 },
+  // Mostly lush destructible earth, sandy banks and rare boulders (~4-6%)
+  kanto_meadow: { topMaterial: TERRAIN_SOFT, topMin: 0.42, hardMax: -0.58 },
+};
+
+/**
  * Paints biome-characteristic destructible materials & tactical landmarks onto existing terrain:
  * - Kanto Meadow: fertile soil + stone outcrops + wooden bridges
  * - Cinnabar Volcano: basalt stone columns (HARD) + volcanic ash pockets (SOFT)
@@ -41,7 +60,18 @@ export function applyBiomeMaterialsAndLandmarks(
   const snowThickness = Math.max(3, Math.round(24 * sy));
   const iceThickness = Math.max(2, Math.round(15 * sy));
 
-  for (let y = 0; y < h; y++) {
+  // Resolved once per map: comparing the biome's name for every pixel cost more than the paint
+  const { topMaterial, topMin, hardMax } = BIOME_LAYERS[biome] ?? BIOME_LAYERS.kanto_meadow;
+  const snow = biome === 'seafoam_islands';
+  const topDepth = topMaterial === TERRAIN_ICE ? iceThickness : snowThickness;
+  const layerDepth = snow ? snowThickness : topDepth;
+  // Kanto's boulders stay below the grass
+  const hardFrom = biome === 'kanto_meadow' ? snowThickness : 0;
+
+  // The open sky above the highest ground (often a third of the map) has nothing to paint
+  let first = 0;
+  while (first < data.length && data[first] === TERRAIN_AIR) first++;
+  for (let y = Math.floor(first / w); y < h; y++) {
     const rowOff = y * w;
     const v = rows.beginRow((y / sy) * 0.0085 + off);
     for (let x = 0; x < w; x++) {
@@ -57,46 +87,17 @@ export function applyBiomeMaterialsAndLandmarks(
       const top = rows.upper[x];
       const n = (top + (rows.lower[x] - top) * v) * 2 - 1;
 
-      if (biome === 'seafoam_islands') {
-        if (d <= iceThickness && n > 0.05) {
-          data[idx] = TERRAIN_ICE;
-        } else if (d <= snowThickness) {
+      if (d <= layerDepth) {
+        if (d <= topDepth && n > topMin) {
+          data[idx] = topMaterial;
+          continue;
+        }
+        if (snow) {
           data[idx] = TERRAIN_SOFT;
-        } else if (n < -0.44) {
-          data[idx] = TERRAIN_HARD;
-        }
-      } else if (biome === 'cinnabar_volcano') {
-        if (d <= snowThickness && n > 0.28) {
-          data[idx] = TERRAIN_SOFT; // volcanic ash pocket
-        } else if (n < -0.35) {
-          data[idx] = TERRAIN_HARD; // cooled basalt (~15-20% instead of 35%+)
-        }
-      } else if (biome === 'lavender_tower') {
-        if (d <= snowThickness && n > 0.22) {
-          data[idx] = TERRAIN_SOFT; // loose crypt earth
-        } else if (n < -0.38) {
-          data[idx] = TERRAIN_HARD; // ancient stone crypt slabs
-        }
-      } else if (biome === 'viridian_ruins') {
-        if (d <= snowThickness && n > 0.25) {
-          data[idx] = TERRAIN_SOFT; // mossy jungle loam
-        } else if (n < -0.32) {
-          data[idx] = TERRAIN_HARD; // weathered temple stone
-        }
-      } else if (biome === 'cerulean_caverns') {
-        if (d <= iceThickness && n > 0.22) {
-          data[idx] = TERRAIN_ICE; // slick crystal veins
-        } else if (n < -0.3) {
-          data[idx] = TERRAIN_HARD; // dense cavern bedrock
-        }
-      } else {
-        // kanto_meadow: mostly lush destructible earth, sandy banks, and rare stone boulders (~4-6%)
-        if (d <= snowThickness && n > 0.42) {
-          data[idx] = TERRAIN_SOFT;
-        } else if (d > snowThickness && n < -0.58) {
-          data[idx] = TERRAIN_HARD;
+          continue;
         }
       }
+      if (n < hardMax && d > hardFrom) data[idx] = TERRAIN_HARD;
     }
   }
 }
@@ -228,6 +229,26 @@ export function carveTunnel(
   }
 }
 
+const NOISY_OUTSIDE = 1.181;
+const NOISY_INSIDE = 0.819;
+
+/**
+ * Fills every column from tops[x] down to `bottom` (inclusive), row by row. Writing the 2.6 MB mask
+ * column by column missed the cache on every pixel.
+ */
+export function fillBelow(mask: TerrainMask, tops: ArrayLike<number>, bottom: number, value: number): void {
+  const { width, data } = mask;
+  let first = mask.height;
+  for (let x = 0; x < width; x++) if (tops[x] < first) first = tops[x];
+  for (let y = Math.max(0, first); y <= bottom; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) if (y >= tops[x]) data[row + x] = value;
+  }
+}
+
+/** Column top for fillBelow() that leaves the column empty. */
+export const NO_GROUND = 0x7fff;
+
 export function fillNoisyEllipse(
   mask: TerrainMask,
   cx: number,
@@ -245,15 +266,18 @@ export function fillNoisyEllipse(
   const maxY = Math.min(mask.height - 1, Math.ceil(cy + padY));
   const invRx = 1 / Math.max(1, rx);
   const invRy = 1 / Math.max(1, ry);
+  const data = mask.data;
   for (let y = minY; y <= maxY; y++) {
     const ny = (y - cy) * invRy;
     const ny2 = ny * ny;
     const row = y * mask.width;
     for (let x = minX; x <= maxX; x++) {
       const nx = (x - cx) * invRx;
-      const n = noise.noise2D(x * 0.035, y * 0.035) * 0.18;
-      if (nx * nx + ny2 <= 1 + n) {
-        mask.data[row + x] = value;
+      const d = nx * nx + ny2;
+      // Noise moves the rim by 0.18 at most: only the ring around it needs a sample
+      if (d > NOISY_OUTSIDE) continue;
+      if (d < NOISY_INSIDE || d <= 1 + noise.noise2D(x * 0.035, y * 0.035) * 0.18) {
+        data[row + x] = value;
       }
     }
   }

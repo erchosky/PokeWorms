@@ -52,13 +52,9 @@ export function generateIslands(
       wySurface += margin * margin * 500;
     }
 
-    const startY = Math.max(Math.floor(195 * sy), Math.floor(wySurface * sy));
-    const bottomY = Math.min(h - 1, Math.floor(waterY + 90 * sy));
-    surfaceYs[px] = startY;
-    for (let y = startY; y <= bottomY; y++) {
-      mask.data[y * w + px] = TERRAIN_EARTH;
-    }
+    surfaceYs[px] = Math.max(Math.floor(195 * sy), Math.floor(wySurface * sy));
   }
+  shapeGen.fillBelow(mask, surfaceYs, Math.min(h - 1, Math.floor(waterY + 90 * sy)), TERRAIN_EARTH);
 
   // Add natural stone/earth arches anchored firmly into the surface below
   const archCount = rng.int(2, 3);
@@ -166,8 +162,6 @@ export function generateCavern(
   const ceilYs = new Int16Array(w);
   for (let px = 0; px < w; px++) {
     const wx = px / sx;
-    const isSideWall = wx < 95 || wx > WORLD_WIDTH - 95;
-    const isOuterBedrockWall = wx < 14 || wx > WORLD_WIDTH - 14;
     const ceilWY =
       175 +
       noise.fbm1D(wx * 0.003 + ceilOff, 4) * 95 +
@@ -181,21 +175,37 @@ export function generateCavern(
       floorWY += dip * dip * 225;
     }
 
-    const ceilY = Math.max(Math.floor(72 * sy), Math.floor(ceilWY * sy));
-    const floorY = Math.floor(floorWY * sy);
-    const bedrockTop = Math.max(4, Math.floor(24 * sy));
-    ceilYs[px] = ceilY;
-    floorYs[px] = floorY;
+    ceilYs[px] = Math.max(Math.floor(72 * sy), Math.floor(ceilWY * sy));
+    floorYs[px] = Math.floor(floorWY * sy);
+  }
 
-    for (let y = 0; y < h; y++) {
-      if (y < bedrockTop) {
-        mask.data[y * w + px] = TERRAIN_ROCK;
-      } else if (isSideWall && y < waterY + 60 * sy) {
-        mask.data[y * w + px] = isOuterBedrockWall ? TERRAIN_ROCK : TERRAIN_EARTH;
-      } else if (y <= ceilY) {
-        mask.data[y * w + px] = TERRAIN_EARTH;
-      } else if (y >= floorY && y <= waterY + 90 * sy) {
-        mask.data[y * w + px] = TERRAIN_EARTH;
+  // Row by row, which is how the mask lies in memory
+  const bedrockTop = Math.max(4, Math.floor(24 * sy));
+  const deepestCeil = ceilYs.reduce((a, b) => Math.max(a, b), 0);
+  const highestFloor = floorYs.reduce((a, b) => Math.min(a, b), h);
+  const wallBottom = waterY + 60 * sy;
+  const groundBottom = waterY + 90 * sy;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    if (y < bedrockTop) {
+      mask.data.fill(TERRAIN_ROCK, row, row + w);
+      continue;
+    }
+    if (y <= deepestCeil || (y >= highestFloor && y <= groundBottom)) {
+      const floorRow = y <= groundBottom;
+      for (let px = 0; px < w; px++) {
+        if (y <= ceilYs[px] || (floorRow && y >= floorYs[px])) mask.data[row + px] = TERRAIN_EARTH;
+      }
+    }
+    if (y < wallBottom) {
+      for (let px = 0; px < w; px++) {
+        const wx = px / sx;
+        // Straight to the far wall: between them there is only open cave
+        if (wx >= 95 && wx <= WORLD_WIDTH - 95) {
+          px = Math.max(px, Math.floor((WORLD_WIDTH - 95) * sx) - 1);
+          continue;
+        }
+        mask.data[row + px] = wx < 14 || wx > WORLD_WIDTH - 14 ? TERRAIN_ROCK : TERRAIN_EARTH;
       }
     }
   }
@@ -275,23 +285,29 @@ export function generateFloating(
     const maxY = Math.min(Math.floor(waterY - 30 * sy), Math.ceil(cy + sry * 1.55));
     const off = rng.range(0, 100);
 
+    // How deep the underside hangs only depends on the column
+    const bottomDepth = new Float64Array(Math.max(0, maxX - minX + 1));
+    for (let x = minX; x <= maxX; x++) {
+      const nx = (x - cx) / Math.max(1, srx);
+      bottomDepth[x - minX] = Math.abs(nx) <= 1.04
+        ? Math.max(0, 1 - Math.abs(nx)) * 1.38 + noise.fbm1D((x / sx) * 0.025 + off, 3) * 0.36
+        : -1;
+    }
     for (let y = minY; y <= maxY && y < h; y++) {
+      const rawNy = (y - cy) / Math.max(1, sry);
+      const row = y * w;
+      if (rawNy >= 0) {
+        for (let x = minX; x <= maxX; x++) if (rawNy <= bottomDepth[x - minX]) mask.data[row + x] = TERRAIN_EARTH;
+        continue;
+      }
+      const ny = rawNy * 1.18;
       for (let x = minX; x <= maxX; x++) {
         const nx = (x - cx) / Math.max(1, srx);
-        const rawNy = (y - cy) / Math.max(1, sry);
-        const nVal = noise.fbm2D((x / sx) * 0.014 + off, (y / sy) * 0.014 + off, 2);
-        if (rawNy < 0) {
-          const ny = rawNy * 1.18;
-          if (nx * nx + ny * ny <= 1.0 + nVal * 0.24) {
-            mask.data[y * w + x] = TERRAIN_EARTH;
-          }
-        } else {
-          const taper = Math.max(0, 1 - Math.abs(nx));
-          const crag = noise.fbm1D((x / sx) * 0.025 + off, 3) * 0.36;
-          const bottomDepth = taper * 1.38 + crag;
-          if (rawNy <= bottomDepth && Math.abs(nx) <= 1.04) {
-            mask.data[y * w + x] = TERRAIN_EARTH;
-          }
+        const d = nx * nx + ny * ny;
+        // The noise moves the rim by 0.24 at most: inside and outside that ring it changes nothing
+        if (d > 1.241) continue;
+        if (d < 0.759 || d <= 1.0 + noise.fbm2D((x / sx) * 0.014 + off, (y / sy) * 0.014 + off, 2) * 0.24) {
+          mask.data[row + x] = TERRAIN_EARTH;
         }
       }
     }
@@ -351,6 +367,7 @@ export function generateFortress(
   const off = rng.range(0, 100);
 
   // Two opposing fortified bastions separated by a central moat
+  const tops = new Int16Array(w).fill(shapeGen.NO_GROUND);
   for (let px = 0; px < w; px++) {
     const wx = px / sx;
     const distCenter = Math.abs(wx - WORLD_WIDTH * 0.5);
@@ -364,11 +381,13 @@ export function generateFortress(
     } else if (distCenter >= 560 && distCenter <= 740) {
       surfaceWY = 450 + noise.fbm1D(wx * 0.01 + off, 2) * 24;
     }
-    const startY = Math.max(Math.floor(210 * sy), Math.floor(surfaceWY * sy));
-    for (let y = startY; y <= bottomY; y++) {
-      const isWall = distCenter >= 200 && distCenter <= 285 && y < startY + 95 * sy;
-      mask.data[y * w + px] = isWall ? TERRAIN_HARD : TERRAIN_EARTH;
-    }
+    tops[px] = Math.max(Math.floor(210 * sy), Math.floor(surfaceWY * sy));
+  }
+  shapeGen.fillBelow(mask, tops, bottomY, TERRAIN_EARTH);
+  // The rampart next to the moat is built in stone
+  for (let px = 0; px < w; px++) {
+    if (tops[px] === shapeGen.NO_GROUND || Math.abs(px / sx - WORLD_WIDTH * 0.5) > 285) continue;
+    for (let y = tops[px]; y <= bottomY && y < tops[px] + 95 * sy; y++) mask.data[y * w + px] = TERRAIN_HARD;
   }
 
   // Two destructible wood assault bridges across the central moat
@@ -411,6 +430,7 @@ export function generateTwinTowers(
     { cx: 1880, halfW: 190, topY: 310 },
   ];
 
+  const tops = new Int16Array(w).fill(shapeGen.NO_GROUND);
   for (let px = 0; px < w; px++) {
     const wx = px / sx;
     let surfaceWY = 9999;
@@ -423,11 +443,9 @@ export function generateTwinTowers(
       }
     }
     if (surfaceWY > 960) continue;
-    const startY = Math.max(Math.floor(200 * sy), Math.floor(surfaceWY * sy));
-    for (let y = startY; y <= bottomY; y++) {
-      mask.data[y * w + px] = TERRAIN_EARTH;
-    }
+    tops[px] = Math.max(Math.floor(200 * sy), Math.floor(surfaceWY * sy));
   }
+  shapeGen.fillBelow(mask, tops, bottomY, TERRAIN_EARTH);
 
   // High and mid sky-bridges connecting the three spires
   for (const pair of [
@@ -457,6 +475,7 @@ export function generateSkyPass(
   const crest = rng.int(315, 390);
   const offset = rng.range(0, 100);
   const bottom = Math.min(mask.height, Math.round((INITIAL_WATER_LEVEL + 90) * sy));
+  const tops = new Int16Array(mask.width).fill(shapeGen.NO_GROUND);
   for (let x = 0; x < mask.width; x++) {
     const d = Math.abs((x + 0.5) / sx - center);
     const variation = noise.fbm1D(offset + d * 0.004, 3) * 32;
@@ -464,9 +483,7 @@ export function generateSkyPass(
       const descent = Math.min(1, (d - halfGap) / 490);
       const shore = Math.max(0, (d - 985) / 155);
       const y = 714 - descent * 310 + variation + 565 * shore ** 2;
-      for (let row = Math.round(y * sy); row < bottom; row++) {
-        mask.data[row * mask.width + x] = TERRAIN_EARTH;
-      }
+      tops[x] = Math.round(y * sy);
     }
     const u = d / (halfGap + 48);
     if (u < 1) {
@@ -477,6 +494,7 @@ export function generateSkyPass(
       }
     }
   }
+  shapeGen.fillBelow(mask, tops, bottom - 1, TERRAIN_EARTH);
   mask.addAnchorPoint(center * sx, (crest + 75) * sy, Math.max(2, Math.round(34 * sy)));
   const reach = (halfGap + 45) * sx;
   const deck = 717 * sy;

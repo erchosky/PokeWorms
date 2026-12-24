@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -31,6 +34,32 @@ function cspPlugin(): Plugin {
       const additions = `${devConnect}${extraConnect}`;
       if (!additions) return html;
       return html.replace("connect-src 'self' ws: wss:;", `connect-src 'self'${additions} ws: wss:;`);
+    },
+  };
+}
+
+/**
+ * Writes a `.br` and a `.gz` twin next to every bundle, so neither Node (server/precompressedStatic.ts)
+ * nor a proxy spends CPU compressing them while matches are running.
+ */
+function precompressPlugin(): Plugin {
+  let assets = '';
+  return {
+    name: 'pokeworms-precompress',
+    apply: 'build',
+    configResolved(config) {
+      assets = path.resolve(config.root, config.build.outDir, config.build.assetsDir);
+    },
+    closeBundle() {
+      if (!fs.existsSync(assets)) return;
+      for (const file of fs.readdirSync(assets)) {
+        if (!/\.(js|css|svg|json)$/.test(file)) continue;
+        const full = path.join(assets, file);
+        const raw = fs.readFileSync(full);
+        if (raw.length < 1024) continue;
+        fs.writeFileSync(`${full}.br`, brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }));
+        fs.writeFileSync(`${full}.gz`, gzipSync(raw, { level: 9 }));
+      }
     },
   };
 }
@@ -71,7 +100,7 @@ function chunkFor(id: string): (typeof CHUNK_NAMES)[number] | undefined {
 
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), cspPlugin()],
+  plugins: [react(), tailwindcss(), cspPlugin(), precompressPlugin()],
   build: {
     // Transpile for older-but-common browsers too (iOS 15 Safari on iPhone 13, older Android WebViews,
     // Samsung Internet, Firefox ESR). CSS from Tailwind already ships its own fallbacks.

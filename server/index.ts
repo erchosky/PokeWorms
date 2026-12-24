@@ -4,6 +4,7 @@ import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { mountApiRoutes } from './apiRoutes';
+import { precompressedStatic } from './precompressedStatic';
 import { PartyRoom } from './rooms/PartyRoom';
 import { PokeMatchRoom } from './rooms/PokeMatchRoom';
 import { roomRegistry } from './roomRegistry';
@@ -37,6 +38,7 @@ const gameServer = new Server({
     mountApiRoutes(app, servesFrontend);
     if (servesFrontend) {
       const indexHtmlBuf = fs.readFileSync(indexHtml);
+      app.use('/assets', precompressedStatic(path.join(distDir, 'assets'), 'public, max-age=31536000, immutable'));
       app.use(
         '/assets',
         express.static(path.join(distDir, 'assets'), {
