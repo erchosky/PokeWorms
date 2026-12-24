@@ -33,6 +33,7 @@ import * as overlayDraw from './canvas/overlays';
 import * as minimapDraw from './canvas/minimap';
 import * as eventSys from './canvas/rendererEvents';
 import * as lightingSys from './canvas/lighting';
+import type { SceneArt } from './gpu/sceneArt';
 import { drawChunkSprite, liftSlabSprite, type SlabShape } from './canvas/chunkSprites';
 export type { PhotoFilterId } from './canvas/rendererShared';
 
@@ -133,8 +134,13 @@ export class CanvasRenderer {
   bgHeight: number = 0;
   bgDpr: number = 1;
   bgHasSkySprite: boolean = false;
+  /** Repaints of bgCanvas, so Ultra knows when to upload it again. */
+  skyVersion: number = 0;
   farHillCanvas: HTMLCanvasElement | null = null;
   midHillCanvas: HTMLCanvasElement | null = null;
+  hillPanorama: boolean = false;
+  /** Strip pixels per CSS pixel. */
+  hillScale: number = 1;
   hillHasFarSprite: boolean = false;
   hillHasMidSprite: boolean = false;
   hillTimeOfDay: TimeOfDay = 'day';
@@ -496,8 +502,8 @@ export class CanvasRenderer {
       skySys.drawAurora(ctx, vw, vh, t);
     }
     const hillTopY = vh - this.hillBandH;
-    skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, vh - (this.farHillCanvas?.height ?? 0), cam.x * 0.12);
-    skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26);
+    skySys.drawTiledStrip(ctx, this.farHillCanvas, vw, vh - (this.farHillCanvas?.height ?? 0), cam.x * 0.12, 1, curDpr);
+    skySys.drawTiledStrip(ctx, this.midHillCanvas, vw, hillTopY, cam.x * 0.26, this.hillScale, curDpr);
 
     // 2. Enter Camera World Transform
     ctx.save();
@@ -985,6 +991,29 @@ export class CanvasRenderer {
     }
   }
 
+  /** The pictures Ultra's compositor draws with: the same ground, sky and hills as High. */
+  sceneArt(engine: GameEngine, vw: number, vh: number, dpr: number): SceneArt {
+    this.ensureTerrain();
+    const biome = getBiomeById(engine.config.biome);
+    if (this.terrainVisuals.needsTextureRefresh()) this.terrainVisuals.repaintWithTextures(engine.terrain);
+    skySys.ensureCachedSkyAndHills(this, vw, vh, biome, dpr, engine.timeOfDay, false);
+    this.terrainDetail = wantsTerrainDetail(engine.camera.viewScale * dpr, this.terrainDetail);
+    const terrain = this.terrainVisuals.finish.source(this.terrainVisuals.canvas, true, engine.timeOfDay, biome.id,
+      false, false, this.terrainDetail ? this.terrainVisuals.detailSource : null);
+    // Slabs are lifted from the ground on screen, as in the Canvas path
+    this.terrainPicture = terrain;
+    const hills = this.midHillCanvas;
+    return {
+      terrain,
+      terrainVersion: this.terrainVisuals.visualVersion,
+      sky: this.bgCanvas,
+      skyVersion: this.skyVersion,
+      hills,
+      hillWidth: (hills?.width ?? 0) / this.hillScale,
+      hillHeight: (hills?.height ?? 0) / this.hillScale,
+    };
+  }
+
   /**
    * Transparent 1:1 Retina 2D overlay pass used when MatchGpuRenderer owns the 2.5D world scene.
    * Zero sky/terrain/water/reflection/2D-particle work — draws ONLY crisp HUD-world markers,
@@ -1000,12 +1029,11 @@ export class CanvasRenderer {
     this.ensureTerrain();
     // Release legacy 2D UltraScene/WebGL2 passes so we never keep duplicate offscreen backing stores
     if (this.ultraScene) this.releaseUltra();
-    // The GPU renderer draws the ground: lift slabs from the 1x paint, which is still intact at the cut.
-    this.terrainPicture = null;
 
     const vw = logicalWidth ?? ctx.canvas.width;
     const vh = logicalHeight ?? ctx.canvas.height;
     ctx.clearRect(0, 0, vw, vh);
+    lightingSys.drawStoryAtmosphere(ctx, engine, vw, vh);
 
     const biome = getBiomeById(engine.config.biome);
     const cam = engine.camera;
@@ -1036,6 +1064,9 @@ export class CanvasRenderer {
     if (cam.shakeRoll !== 0) ctx.rotate(cam.shakeRoll);
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -cam.y);
+
+    // Leaves, snow, embers and wisps in the air
+    this.particles.renderAmbient(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
 
     // Falling terrain chunks
     this.drawFallingChunks(ctx, engine, alpha, viewMinX, viewMaxX, viewMinY, viewMaxY, biome.soilBase);
@@ -1201,6 +1232,27 @@ export class CanvasRenderer {
     opts.skipBody = false;
 
     if (engine.story) drawStoryLayer(ctx, engine, t, alpha, viewMinX, viewMaxX, viewMaxY);
+    // Crates and shots are GPU sprites: only their warnings go on this layer
+    const lerp = Math.min(1, alpha);
+    for (const c of tactical ? [] : engine.crates) {
+      if (!c.alive) continue;
+      const x = c.prevX !== undefined ? c.prevX + (c.x - c.prevX) * lerp : c.x;
+      const y = c.prevY !== undefined ? c.prevY + (c.y - c.prevY) * lerp : c.y;
+      worldDraw.drawCrateMarkers(ctx, c, t, x, y);
+      if (c.parachute) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.sin(c.bobPhase) * 0.14);
+        worldDraw.drawChuteCords(ctx);
+        ctx.restore();
+      }
+    }
+    for (const p of engine.projectiles) {
+      if (!p.alive) continue;
+      WeaponRenderer.drawProjectileMarkers(ctx, p, t,
+        p.prevX !== undefined ? p.prevX + (p.x - p.prevX) * alpha : p.x,
+        p.prevY !== undefined ? p.prevY + (p.y - p.prevY) * alpha : p.y);
+    }
     if (engine.hyperBeam?.active) WeaponRenderer.drawHyperBeam(ctx, engine.hyperBeam, t);
 
     if (showAim && activeTeam && activeTeam.controller === 'human') {

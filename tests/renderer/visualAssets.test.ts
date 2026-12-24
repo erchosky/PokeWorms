@@ -112,5 +112,5 @@ describe('Visual asset integrity & biome props', () => {
         }
       }
     }
-  });
+  }, 20_000); // 18 full maps: ~5 s when the machine is busy
 });

@@ -28,6 +28,43 @@ import * as terrainSys from './terrainOps';
 import * as envSys from './environment';
 import * as turnSys from './turnFlow';
 
+// ==================== KO CREDIT ====================
+/** An enemy keeps the credit for a fall, a drowning or a hazard this long after its hit. */
+export const KO_CREDIT_WINDOW = 8.0;
+
+/** Remembers who hurt this worm last (its own team included: nobody else earns that KO). */
+export function creditDamage(engine: GameEngine, victim: WormEntity, teamId: string, wormId: string | undefined): void {
+  victim.lastDamagedByTeamId = teamId;
+  victim.lastDamagedByWormId = wormId;
+  victim.lastDamagedAt = engine.elapsedTime;
+}
+
+/** A hazard finished this worm: an enemy hit from several turns ago must not earn the KO. */
+export function dropStaleKoCredit(engine: GameEngine, victim: WormEntity): void {
+  if (victim.hp > 0) return;
+  if (victim.lastDamagedAt !== undefined && engine.elapsedTime - victim.lastDamagedAt <= KO_CREDIT_WINDOW) return;
+  victim.lastDamagedByTeamId = undefined;
+  victim.lastDamagedByWormId = undefined;
+}
+
+/** Damage from a fire / steam patch counts for the team that left it there, like burn ticks do. */
+export function creditZoneDamage(engine: GameEngine, victim: WormEntity, ownerTeamId: string | undefined, amount: number): void {
+  if (ownerTeamId && ownerTeamId !== victim.teamId) {
+    engine.stats.recordDamage(ownerTeamId, undefined, victim.teamId, amount, false);
+    creditDamage(engine, victim, ownerTeamId, undefined);
+  } else {
+    dropStaleKoCredit(engine, victim);
+  }
+}
+
+/** Combat log name of damage that no worm's weapon caused. */
+function hazardName(attackType: ProjectileEntity['type'] | 'neutral_mine' | undefined): string {
+  if (attackType === 'rock') return 'Estalactita';
+  if (attackType === 'fire') return 'Roca volcánica';
+  if (attackType === 'electric') return 'Voltorb salvaje';
+  return 'Explosión';
+}
+
 // ==================== ENTITY UPDATES ====================
 export function updateProjectiles(engine: GameEngine, dt: number): void {
   const biome = getBiomeById(engine.config.biome);
@@ -282,6 +319,7 @@ export function triggerExplosion(
     });
     for (const combo of combos) {
       engine.combosTriggered += 1;
+      if (attackerTeamId) engine.stats.recordFeat(attackerTeamId, 'combos');
       engine.emitFloatingText(combo.x, combo.y - 44, combo.name, combo.color, 1.35);
       engine.pushLog(`${combo.name}: ${combo.description}`);
       engine.emitEvent({
@@ -294,7 +332,9 @@ export function triggerExplosion(
         value: engine.combosTriggered,
       });
       if (attacker && !engine.config.demoMode && engine.dialogueRng.chance(0.75)) {
-        engine.spawnSpeechBubble(attacker, engine.dialogueRng.pick(COMBO_QUIPS), 1.9);
+        const quip = engine.dialogueRng.pick(COMBO_QUIPS);
+        // The shooter may have been knocked out by its own shot: the fallen don't chat
+        if (attacker.alive && attacker.hp > 0) engine.spawnSpeechBubble(attacker, quip, 1.9);
       }
       // Charge attacker team's Legendary Surge bar on elemental combos (disabled in No-RNG mode)
       if (attackerTeamId && !disableRng && engine.config.legendaryEventEnabled !== false) {
@@ -320,13 +360,15 @@ export function triggerExplosion(
       if (combo.shockWormIds && combo.shockWormIds.length > 0) {
         for (const swId of combo.shockWormIds) {
           const sw = engine.wormById.get(swId);
-          if (!sw || !sw.alive || sw.hp <= 0) continue;
+          if (!sw || !sw.alive || sw.hp <= 0 || engine.story?.isBenched(sw.id)) continue;
           sw.hp = Math.max(0, sw.hp - 14);
           sw.compensatedReady = false;
           CombatResolver.applyStatus(sw, 'paralyze', attackerTeamId, engine.turnMachine.turnCount);
           engine.emitFloatingText(sw.x, sw.y - 36, '-14 ⚡Electro', '#FACC15', 1.15);
           if (attackerTeamId) {
             engine.stats.recordDamage(attackerTeamId, attacker?.id, sw.teamId, 14, true, attacker?.ownerPlayerId);
+            creditDamage(engine, sw, attackerTeamId, attacker?.id);
+            if (sw.teamId !== attackerTeamId) engine.turnDamageDealt += 14;
           }
         }
       }
@@ -469,6 +511,7 @@ export function applyHitToWorm(
     target.heldItemUsed = true;
     focusSashSaved = true;
     engine.stats.focusSashSaves++;
+    engine.stats.recordFeat(target.teamId, 'focusSash');
   } else {
     target.hp = Math.max(engine.isTutorialProtected(target) ? 1 : 0, target.hp - hit.damage);
   }
@@ -500,6 +543,10 @@ export function applyHitToWorm(
   ) {
     attacker.hp = Math.max(engine.isTutorialProtected(attacker) ? 1 : 0, attacker.hp - hit.reflectedDamage);
     engine.emitFloatingText(attacker.x, attacker.y - 44, `-${hit.reflectedDamage} Casco`, '#F59E0B', 0.95);
+    if (attacker.teamId !== target.teamId) {
+      engine.stats.recordDamage(target.teamId, target.id, attacker.teamId, hit.reflectedDamage, false, target.ownerPlayerId);
+    }
+    creditDamage(engine, attacker, target.teamId, target.id);
   }
 
   // Hitstop micro-freeze (65-75ms on heavy/super-effective/lethal hits for tactile impact!)
@@ -525,9 +572,7 @@ export function applyHitToWorm(
   }
 
   if (attackerTeamId && attackerTeamId !== target.teamId) {
-    target.lastDamagedByTeamId = attackerTeamId;
-    target.lastDamagedByWormId = attacker?.id;
-    target.lastDamagedAt = engine.elapsedTime;
+    creditDamage(engine, target, attackerTeamId, attacker?.id);
 
     // Grudge / Rencor: hitting the same enemy twice unlocks vendetta bonus!
     if (attacker && attacker.id !== target.id) {
@@ -553,6 +598,13 @@ export function applyHitToWorm(
         envSys.chargeLegendaryBar(engine, aTeam, Math.round(hit.damage * 0.48) + (target.hp <= 0 ? 18 : 0));
       }
     }
+  }
+
+  // Friendly fire or a mine / falling rock: an enemy that hit it turns ago doesn't earn this KO
+  if (attackerTeamId && attackerTeamId === target.teamId) {
+    if (hit.damage > 0) creditDamage(engine, target, attackerTeamId, attacker?.id);
+  } else if (!attackerTeamId) {
+    dropStaleKoCredit(engine, target);
   }
 
   // Speech bubbles + humorous ticker on impacts!
@@ -606,7 +658,14 @@ export function applyHitToWorm(
     }
   }
 
+  // Melee, dig and beam hits arrive without a weapon id: they belong to the shot in progress.
+  // Mines, tombstones and falling rocks belong to nobody's weapon.
+  const isHazard = !attacker && (attackType === 'neutral_mine' || !attackerTeamId);
   const effectiveWeapon = weaponId ?? engine.lastFiredWeaponId;
+  if (isLethalHit && attacker && attackerTeamId && attackerTeamId !== target.teamId) {
+    engine.shotEnemyKos += 1;
+    if (engine.shotEnemyKos === 2) engine.stats.recordFeat(attackerTeamId, 'multiKo');
+  }
   if (hit.damage > 0) {
     const aTeam = attackerTeamId ? engine.teamById.get(attackerTeamId) : undefined;
     const vTeam = engine.teamById.get(target.teamId);
@@ -619,7 +678,7 @@ export function applyHitToWorm(
       attackerColor: aTeam?.color ?? '#94A3B8',
       victimName: target.name,
       victimColor: vTeam?.color ?? '#94A3B8',
-      weaponName: wDef?.name ?? 'Impacto',
+      weaponName: isHazard ? hazardName(attackType) : wDef?.name ?? 'Impacto',
       damage: hit.damage,
       effectiveness: hit.effectivenessCategory,
       ko: isLethalHit,
@@ -641,7 +700,7 @@ export function applyHitToWorm(
     hit.damage,
     hit.effectivenessCategory === 'super',
     attacker?.ownerPlayerId,
-    effectiveWeapon,
+    isHazard ? undefined : effectiveWeapon,
   );
   if (attacker && attackerTeamId !== target.teamId && hit.damage > 0) {
     const aTeam = engine.teamById.get(attacker.teamId);
@@ -653,7 +712,7 @@ export function applyHitToWorm(
         teamColor: aTeam?.color ?? '#FACC15',
         weaponId: effectiveWeapon,
         damage: hit.damage,
-        kills: isLethalHit ? 1 : 0,
+        kills: isLethalHit ? engine.shotEnemyKos : 0,
         turn: engine.turnMachine.turnCount,
         x: attacker.x,
         y: attacker.y,

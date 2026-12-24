@@ -1086,6 +1086,32 @@ export class WeaponRenderer {
     ctx.restore();
   }
 
+  /** What Ultra's GPU sprites cannot show: the seconds left on a fuse and the holy halo. */
+  static drawProjectileMarkers(ctx: CanvasRenderingContext2D, proj: ProjectileEntity, time: number, x: number, y: number): void {
+    const halo = proj.kind === 'holy' && proj.holyStopped;
+    const timed = proj.fuse > 0 && proj.kind !== 'holy' && proj.kind !== 'piercing' && proj.kind !== 'lightning_bolt'
+      && proj.weaponId !== 'flamethrower' && proj.weaponId !== 'hydro_pump';
+    if (!halo && !timed) return;
+    ctx.save();
+    ctx.translate(x, y);
+    if (halo) {
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15 + Math.sin(time * 22) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      if (proj.kind === 'voltorb' && proj.fuse <= 1.5) {
+        ctx.fillStyle = `rgba(239, 68, 68, ${(0.25 + Math.abs(Math.sin(time * 24)) * 0.45).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, proj.radius * 1.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      WeaponRenderer.drawFuseBadge(ctx, proj.fuse);
+    }
+    ctx.restore();
+  }
+
   private static drawFuseBadge(ctx: CanvasRenderingContext2D, fuse: number): void {
     ctx.save();
     ctx.font = '900 11px ui-rounded, sans-serif';

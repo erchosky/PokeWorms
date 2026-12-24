@@ -274,16 +274,23 @@ export function drawSurfaceZone(
   }
 }
 
-export function drawCrate(
-  ctx: CanvasRenderingContext2D,
-  crate: CrateEntity,
-  t: number,
-  drawX?: number,
-  drawY?: number,
-): void {
-  ctx.save();
-  ctx.translate(drawX ?? crate.x, drawY ?? crate.y);
+/** Harness cords connecting crate corners to Pokéball parachute canopy tabs. */
+export function drawChuteCords(ctx: CanvasRenderingContext2D): void {
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (const [x, topX, topY] of [[-10, -21, -28], [-4, -8, -26], [4, 8, -26], [10, 21, -28]]) {
+    ctx.moveTo(x, -8);
+    ctx.lineTo(topX, topY);
+  }
+  ctx.stroke();
+}
 
+/** Signals over a crate: the golden halo of a risky one and the pulse of a mine about to blow. */
+export function drawCrateMarkers(ctx: CanvasRenderingContext2D, crate: CrateEntity, t: number, x: number, y: number): void {
+  if (!crate.risky && !crate.mineTriggered) return;
+  ctx.save();
+  ctx.translate(x, y);
   // Risky crate: pulsing golden halo + warning badge so the reward is readable from afar.
   if (crate.risky) {
     const pulse = 0.55 + Math.sin(t * 5) * 0.25;
@@ -303,6 +310,27 @@ export function drawCrate(
     ctx.strokeText('💰', 0, badgeY);
     ctx.fillText('💰', 0, badgeY);
   }
+  if (crate.kind === 'mine' && crate.mineTriggered) {
+    const lit = Math.sin(t * 24) > -0.15;
+    ctx.strokeStyle = lit ? 'rgba(239, 68, 68, 0.75)' : 'rgba(253, 224, 71, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 2, 14 + Math.sin(t * 28) * 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawCrate(
+  ctx: CanvasRenderingContext2D,
+  crate: CrateEntity,
+  t: number,
+  drawX?: number,
+  drawY?: number,
+): void {
+  drawCrateMarkers(ctx, crate, t, drawX ?? crate.x, drawY ?? crate.y);
+  ctx.save();
+  ctx.translate(drawX ?? crate.x, drawY ?? crate.y);
 
   if (crate.parachute) {
     const sway = Math.sin(crate.bobPhase) * 0.14;
@@ -310,20 +338,7 @@ export function drawCrate(
     ctx.rotate(sway);
     const chuteImg = assetLoader.getCrate('parachute');
     if (chuteImg) {
-      // Harness cords connecting crate corners to Pokéball parachute canopy tabs
-      ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-10, -8);
-      ctx.lineTo(-21, -28);
-      ctx.moveTo(-4, -8);
-      ctx.lineTo(-8, -26);
-      ctx.moveTo(4, -8);
-      ctx.lineTo(8, -26);
-      ctx.moveTo(10, -8);
-      ctx.lineTo(21, -28);
-      ctx.stroke();
-
+      drawChuteCords(ctx);
       ctx.drawImage(finishedObject(chuteImg), -27, -64, 54, 46);
     } else {
       ctx.strokeStyle = '#E2E8F0';
@@ -363,14 +378,6 @@ export function drawCrate(
     const mineImg = assetLoader.getCrate(lit ? 'mine_triggered' : 'mine_idle');
 
     if (mineImg) {
-      if (crate.mineTriggered) {
-        const warnR = 14 + Math.sin(t * 28) * 3;
-        ctx.strokeStyle = lit ? 'rgba(239, 68, 68, 0.75)' : 'rgba(253, 224, 71, 0.65)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 2, warnR, 0, Math.PI * 2);
-        ctx.stroke();
-      }
       // Pixel-locked bottom-anchored mine sprite (zero shift between idle & triggered!)
       const sz = 28;
       ctx.drawImage(finishedObject(mineImg), -sz * 0.5, 11.5 - sz, sz, sz);

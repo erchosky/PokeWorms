@@ -604,6 +604,14 @@ export interface KoLogEntry {
   victimOwnerPlayerId?: string;
 }
 
+export interface TeamFeats {
+  /** Shots that knocked out two or more enemies. */
+  multiKo: number;
+  focusSash: number;
+  tombstoneKos: number;
+  combos: number;
+}
+
 export interface MatchSummary {
   winnerTeamId: string | null;
   winnerTeamName: string | null;
@@ -647,6 +655,8 @@ export interface MatchSummary {
   cpuCoveredPlayerIds?: string[];
   maxDrownedInOneTurn?: number;
   tombstoneKills?: number;
+  /** Per-team feats, so a CPU's play never unlocks the player's achievement. */
+  teamFeats?: Record<string, TeamFeats>;
   focusSashSaves?: number;
   koLog?: KoLogEntry[];
   skillshotBonusXp?: number;

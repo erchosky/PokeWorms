@@ -303,11 +303,12 @@ export function updateWorms(engine: GameEngine, dt: number): void {
       if (fallDmg > 0) {
         worm.hp = Math.max(0, worm.hp - fallDmg);
         worm.compensatedReady = false;
-        // Attribute fall damage to whoever knocked this worm within the last 8s
+        combatSys.dropStaleKoCredit(engine, worm);
+        // Attribute fall damage to whoever knocked this worm within the credit window
         const recentAttacker =
           worm.lastDamagedByTeamId &&
           worm.lastDamagedAt !== undefined &&
-          engine.elapsedTime - worm.lastDamagedAt <= 8.0
+          engine.elapsedTime - worm.lastDamagedAt <= combatSys.KO_CREDIT_WINDOW
             ? worm.lastDamagedByTeamId
             : undefined;
         if (recentAttacker) {
@@ -359,6 +360,8 @@ export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath:
   if (!worm.alive) return;
   if (engine.isTutorialProtected(worm) && engine.respawnTutorialWorm(worm)) return;
   if (engine.story?.rescueBossFromWater(worm)) return;
+  // Already at 0 HP: that KO was counted when the hit landed (else one victim made a DOUBLE K.O.)
+  const wasStanding = worm.hp > 0;
   worm.alive = false;
   worm.drowned = true;
   worm.hp = 0;
@@ -375,7 +378,7 @@ export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath:
     worm.lastDamagedByTeamId &&
     worm.lastDamagedByTeamId !== worm.teamId &&
     worm.lastDamagedAt !== undefined &&
-    engine.elapsedTime - worm.lastDamagedAt <= 8.0
+    engine.elapsedTime - worm.lastDamagedAt <= combatSys.KO_CREDIT_WINDOW
   ) {
     const killerWorm = worm.lastDamagedByWormId
       ? engine.wormById.get(worm.lastDamagedByWormId)
@@ -384,8 +387,14 @@ export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath:
       worm.lastDamagedByTeamId,
       worm.teamId,
       killerWorm?.ownerPlayerId,
+      killerWorm?.id,
+      killerWorm && engine.lastFiredWormId === killerWorm.id ? engine.lastFiredWeaponId : undefined,
     );
     if (killerWorm) recordKoEvent(engine, killerWorm, worm);
+    if (wasStanding && killerWorm && engine.lastFiredWormId === killerWorm.id) {
+      engine.shotEnemyKos += 1;
+      if (engine.shotEnemyKos === 2) engine.stats.recordFeat(killerWorm.teamId, 'multiKo');
+    }
     if (!engine.config.demoMode) {
       // Ring-out by an enemy: same freeze + camera punch as a KO, on the splash
       combatSys.triggerCriticalImpact(engine, worm.x, engine.waterLevel - 10, worm.id, 'ring_out');
@@ -395,7 +404,7 @@ export function drownWorm(engine: GameEngine, worm: WormEntity, fromSuddenDeath:
         engine.pushLog(ringAward.labelEs);
         engine.emitEvent({ type: 'skillshot', x: worm.x, y: engine.waterLevel, text: ringAward.labelEs, color: ringAward.color, value: ringAward.xpBonus });
       }
-      const multiKo = engine.skillshots.recordEnemyKo();
+      const multiKo = wasStanding ? engine.skillshots.recordEnemyKo() : null;
       if (multiKo) {
         engine.emitFloatingText(worm.x, engine.waterLevel - 82, multiKo.labelEs, multiKo.color, 1.25);
         engine.pushLog(multiKo.labelEs);
@@ -455,15 +464,16 @@ export function killWormOnLand(engine: GameEngine, worm: WormEntity, killerTeamI
   worm.tombstoneAngle = 0;
   worm.tombstoneGrounded = false;
 
-  const killerWorm = worm.lastDamagedByWormId
+  const lastAttacker = worm.lastDamagedByWormId
     ? engine.wormById.get(worm.lastDamagedByWormId)
     : undefined;
+  const killerWorm = lastAttacker && lastAttacker.teamId === killerTeamId ? lastAttacker : undefined;
   engine.stats.recordKO(
     killerTeamId,
     worm.teamId,
     killerWorm?.ownerPlayerId,
     killerWorm?.id,
-    engine.lastFiredWormId === killerWorm?.id ? engine.lastFiredWeaponId : undefined,
+    killerWorm && engine.lastFiredWormId === killerWorm.id ? engine.lastFiredWeaponId : undefined,
   );
   if (killerWorm && killerTeamId && killerTeamId !== worm.teamId) recordKoEvent(engine, killerWorm, worm);
   engine.pushLog(formatTemplate(engine.dialogueRng.pick(TICKER_KO_TEMPLATES), { name: worm.name }));
@@ -511,6 +521,7 @@ export function killWormOnLand(engine: GameEngine, worm: WormEntity, killerTeamI
   const aliveAfterTombstone = engine.worms.filter((w) => w.alive && w.hp > 0 && w.teamId !== worm.teamId).length;
   if (aliveAfterTombstone < aliveBeforeTombstone) {
     engine.stats.tombstoneKills += aliveBeforeTombstone - aliveAfterTombstone;
+    engine.stats.recordFeat(worm.teamId, 'tombstoneKos', aliveBeforeTombstone - aliveAfterTombstone);
   }
 }
 

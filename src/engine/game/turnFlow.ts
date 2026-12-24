@@ -233,7 +233,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       }
 
       // Generalized Species Sustain Passives (Venuworm, Celeworm, Gardeworm, Sylveworm, Togeworm, Torterworm, Jigglyworm)
-      if (activeSkin.turnHealAmount && activeSkin.turnHealAmount > 0 && worm.hp < worm.maxHp) {
+      if (!worm.normalized && activeSkin.turnHealAmount && activeSkin.turnHealAmount > 0 && worm.hp < worm.maxHp) {
         const groundOk =
           !activeSkin.turnHealNeedsIntactGround ||
           (worm.grounded &&
@@ -342,6 +342,8 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
       if (!w) continue;
       if (tick.ownerTeamId) {
         engine.stats.recordDamage(tick.ownerTeamId, undefined, w.teamId, tick.damage, false);
+        // The burn's owner may not be the last worm that hit it: never credit that other worm
+        if (w.lastDamagedByTeamId !== tick.ownerTeamId) w.lastDamagedByWormId = undefined;
         w.lastDamagedByTeamId = tick.ownerTeamId;
         w.lastDamagedAt = engine.elapsedTime;
       }
@@ -368,6 +370,7 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
         if (wDef.chipImmuneType && w.type === wDef.chipImmuneType) continue;
         w.hp = Math.max(0, w.hp - wDef.chipDamagePerTurn);
         w.compensatedReady = false;
+        combatSys.dropStaleKoCredit(engine, w);
         engine.emitFloatingText(
           w.x,
           w.y - 32,
@@ -384,12 +387,14 @@ export function handlePhaseEnter(engine: GameEngine, phase: TurnPhase, prevPhase
         if (!w.alive || w.hp <= 0 || w.teamId !== activeTeam.id) continue;
         const zones = engine.surfaceZones.getZonesAt(w.x, w.y, 8);
         for (const z of zones) {
-          if (z.kind === 'fire' && !getSkinById(w.skinId).immuneToBurn) {
+          if (z.kind === 'fire' && CombatResolver.canApplyStatus(w, 'burn')) {
             w.hp = Math.max(0, w.hp - 6);
+            combatSys.creditZoneDamage(engine, w, z.ownerTeamId, 6);
             CombatResolver.applyStatus(w, 'burn', z.ownerTeamId, engine.turnMachine.turnCount);
             engine.emitFloatingText(w.x, w.y - 28, '-6 Fuego', '#F97316', 0.95);
           } else if (z.kind === 'steam') {
             w.hp = Math.max(0, w.hp - 5);
+            combatSys.creditZoneDamage(engine, w, z.ownerTeamId, 5);
             engine.emitFloatingText(w.x, w.y - 28, '-5 Vapor', '#E2E8F0', 0.9);
           } else if (z.kind === 'toxic' && w.status.poisonTurns <= 0) {
             if (CombatResolver.applyStatus(w, 'poison', z.ownerTeamId, engine.turnMachine.turnCount)) {
@@ -652,15 +657,16 @@ export function flushPendingZeroHpKOs(engine: GameEngine): void {
       wormSys.killWormOnLand(engine, dying, killer);
     }
   }
-  for (const w of engine.worms) {
-    if (w.alive && w.hp <= 0) {
-      const killer =
-        w.dyingKillerTeamId ??
-        (w.lastDamagedByTeamId && w.lastDamagedByTeamId !== w.teamId
-          ? w.lastDamagedByTeamId
-          : undefined);
-      wormSys.killWormOnLand(engine, w, killer);
-    }
+  // A tombstone blast can finish a worm already checked: repeat until nobody is left at 0 HP
+  let w = engine.worms.find((x) => x.alive && x.hp <= 0);
+  while (w) {
+    const killer =
+      w.dyingKillerTeamId ??
+      (w.lastDamagedByTeamId && w.lastDamagedByTeamId !== w.teamId
+        ? w.lastDamagedByTeamId
+        : undefined);
+    wormSys.killWormOnLand(engine, w, killer);
+    w = engine.worms.find((x) => x.alive && x.hp <= 0);
   }
 }
 

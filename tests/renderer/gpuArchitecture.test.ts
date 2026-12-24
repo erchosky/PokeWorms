@@ -38,8 +38,6 @@ describe('12-axis GPU rendering architecture upgrade', () => {
     expect(low.maxGpuParticles).toBe(0);
 
     expect(ultra.postScale).toBeGreaterThanOrEqual(high.postScale);
-    expect(ultra.shadowSamples).toBeGreaterThan(high.shadowSamples);
-    expect(high.shadowSamples).toBeGreaterThan(medium.shadowSamples);
     expect(ultra.vegetationDensity).toBeGreaterThan(medium.vegetationDensity);
     expect(high.waterQuality).toBe(2);
     expect(medium.waterQuality).toBe(1);

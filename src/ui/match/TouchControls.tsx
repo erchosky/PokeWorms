@@ -154,10 +154,11 @@ export const TouchControls = memo(function TouchControls({ girder, charging, cha
         >
           <ArrowRight className="w-6 h-6" aria-hidden="true" />
         </button>
-        <span className="col-start-1 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-amber-300/90 pointer-events-none">
+        <span className="col-start-1 row-start-1 self-end justify-self-center rounded-md bg-slate-950/80 px-1 py-px text-center text-[0.5625rem] font-black uppercase leading-tight text-amber-200 pointer-events-none">
           Mover
         </span>
-        <span className="col-start-3 row-start-1 self-end text-center text-[0.5625rem] font-black uppercase leading-tight text-sky-300/90 pointer-events-none">
+        {/* Beside the up arrow, not above the right one: that arrow walks */}
+        <span className="col-start-3 row-start-1 self-center justify-self-start rounded-md bg-slate-950/80 px-1 py-px text-center text-[0.5625rem] font-black uppercase leading-tight text-sky-200 pointer-events-none">
           Apuntar
         </span>
       </div>

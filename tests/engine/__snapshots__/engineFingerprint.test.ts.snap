@@ -9,9 +9,9 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: cerul
   "final": "TURN_INTRO|turn=13|alive=4",
   "hud": "f1505b33",
   "mirror": "8c0b1d0b",
-  "net": "ae10cfd",
-  "restored": "9403ca9f@3000",
-  "state": "b4e72b4f",
+  "net": "db760faf",
+  "restored": "6d1c1019@3000",
+  "state": "c78a63f3",
 }
 `;
 
@@ -24,9 +24,9 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: kanto
   "final": "TURN_INTRO|turn=15|alive=3",
   "hud": "378e3ea5",
   "mirror": "e37dfa02",
-  "net": "de2f12f8",
-  "restored": "955b53cd@3500",
-  "state": "382b4257",
+  "net": "cef44891",
+  "restored": "1a776acd@3500",
+  "state": "8efa71c9",
 }
 `;
 
@@ -34,14 +34,14 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: laven
 {
   "carves": "b48d6253",
   "corruption": "null",
-  "eventCount": "175",
-  "events": "172295da",
+  "eventCount": "176",
+  "events": "dd781780",
   "final": "MATCH_OVER|turn=7|alive=2",
-  "hud": "45a74dde",
-  "mirror": "256b5b6e",
-  "net": "bd32bed5",
-  "restored": "d440e4f8@3000",
-  "state": "56237a3a",
+  "hud": "5e9e4f56",
+  "mirror": "a686e920",
+  "net": "7f4869f6",
+  "restored": "1c1eefb7@3000",
+  "state": "ac4ed2a1",
 }
 `;
 
@@ -52,26 +52,26 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: seafo
   "eventCount": "185",
   "events": "7c855264",
   "final": "MATCH_OVER|turn=5|alive=2",
-  "hud": "34a9cd72",
-  "mirror": "b1433bba",
-  "net": "c4c148c2",
-  "restored": "4ec2634e@3500",
-  "state": "ecfede29",
+  "hud": "b5c19654",
+  "mirror": "6c517f3f",
+  "net": "2dd3c5cf",
+  "restored": "1d4b578d@3500",
+  "state": "1693fe3f",
 }
 `;
 
 exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: viridian twin towers competitive 1`] = `
 {
-  "carves": "69ad7bb2",
+  "carves": "8847ae5c",
   "corruption": "null",
-  "eventCount": "209",
-  "events": "6cfe0569",
+  "eventCount": "126",
+  "events": "1747b446",
   "final": "MATCH_OVER|turn=6|alive=1",
-  "hud": "2293d5a7",
-  "mirror": "9a2c40b4",
-  "net": "dbb64792",
-  "restored": "6d49ff2b@3000",
-  "state": "d1c45b07",
+  "hud": "2ca0e23c",
+  "mirror": "be432e56",
+  "net": "12890507",
+  "restored": "c6f4564e@3000",
+  "state": "d830668c",
 }
 `;
 
@@ -82,10 +82,10 @@ exports[`GameEngine behaviour fingerprint (refactor guard) > is unchanged: volca
   "eventCount": "110",
   "events": "9d6e7032",
   "final": "MATCH_OVER|turn=2|alive=1",
-  "hud": "6adf7e06",
-  "mirror": "3a74cdd1",
-  "net": "26d65def",
-  "restored": "3f16748b@3500",
-  "state": "eb9b533b",
+  "hud": "eb66176",
+  "mirror": "703a0584",
+  "net": "e8db5001",
+  "restored": "ff55b001@3500",
+  "state": "ed05a3e4",
 }
 `;

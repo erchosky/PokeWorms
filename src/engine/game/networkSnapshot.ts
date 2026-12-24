@@ -378,6 +378,7 @@ export function getNetworkDeltaSnapshot(
     const ev = Math.round(cur.evolutionCharge);
     if (ev !== Math.round(base.evolutionCharge)) { wd.ev = ev; base.evolutionCharge = ev; wChanged = true; }
     if (cur.evolved !== base.evolved) { wd.evd = cur.evolved; base.evolved = cur.evolved; wChanged = true; }
+    if (cur.heldItem !== base.heldItem) { wd.hi = cur.heldItem; base.heldItem = cur.heldItem; wChanged = true; }
     if (Boolean(cur.heldItemUsed) !== Boolean(base.heldItemUsed)) { wd.hiu = Boolean(cur.heldItemUsed); base.heldItemUsed = cur.heldItemUsed; wChanged = true; }
     const sg = signatureBits(cur);
     if (sg !== signatureBits(base)) {
@@ -642,7 +643,6 @@ export function getNetworkDeltaSnapshot(
   return delta;
 }
 
-/** Signature move state packed for the wire (1 used, 2 armed, 4 Baluarte guard). */
 /** Simulation-only bookkeeping the client never reads: not worth a float64 each on the wire. */
 const PROJECTILE_SIM_ONLY_KEYS = ['prevX', 'prevY', 'age', 'trailTimer'] as const;
 
@@ -688,6 +688,7 @@ function quantizeBubble(b: SpeechBubbleEntity): SpeechBubbleEntity {
   return out;
 }
 
+/** Signature move state packed for the wire (1 used, 2 armed, 4 Baluarte guard). */
 export function signatureBits(w: { signatureUsed?: boolean; signatureArmed?: boolean; signatureGuard?: boolean }): number {
   return (w.signatureUsed ? 1 : 0) | (w.signatureArmed ? 2 : 0) | (w.signatureGuard ? 4 : 0);
 }

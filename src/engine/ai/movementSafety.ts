@@ -90,7 +90,7 @@ export function isDirectionSafeToJump(
         waterLevel,
         155 * baseSpeed * zoneMod,
         -275 * jumpMult,
-        skin.gravityMod,
+        CombatResolver.getGravityMod(worm),
         windAccel,
       )
     ) {

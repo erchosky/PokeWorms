@@ -330,6 +330,7 @@ export function applyNetworkDelta(engine: GameEngine, delta: EngineDeltaSnapshot
       if (wd.stm !== undefined) dst.stamina = wd.stm;
       if (wd.ev !== undefined) dst.evolutionCharge = wd.ev;
       if (wd.evd !== undefined) dst.evolved = wd.evd;
+      if (wd.hi !== undefined) dst.heldItem = wd.hi;
       if (wd.hiu !== undefined) dst.heldItemUsed = wd.hiu;
       if (wd.sg !== undefined) {
         dst.signatureUsed = (wd.sg & 1) !== 0;

@@ -1011,6 +1011,11 @@ export function applyMatchProgression(params: {
     }
   }
 
+  // The player's own feats (older summaries only have match totals, CPU included)
+  const myFeats = summary.teamFeats ? summary.teamFeats[humanTeamId] : undefined;
+  const ownFeat = (feat: 'focusSash' | 'tombstoneKos' | 'combos', matchTotal: number | undefined) =>
+    summary.teamFeats ? (myFeats?.[feat] ?? 0) : (matchTotal ?? 0);
+  const myCombos = ownFeat('combos', summary.combosTriggered);
   const humanWeaponUses = summary.teamWeaponUses?.[humanTeamId] ?? {};
   const weaponsThisMatch = Object.keys(humanWeaponUses).filter((k) => (humanWeaponUses[k] ?? 0) > 0);
   const humanWorms = (summary.wormStats ?? []).filter((w) => w.teamId === humanTeamId);
@@ -1022,7 +1027,7 @@ export function applyMatchProgression(params: {
     profile.totalDrownings += enemyDrownings;
     profile.totalSuperEffective += teamStat?.superEffectiveHits ?? 0;
     profile.totalDamage = (profile.totalDamage ?? 0) + Math.round(teamStat?.totalDamageDealt ?? 0);
-    profile.totalCombos = (profile.totalCombos ?? 0) + (summary.combosTriggered ?? 0);
+    profile.totalCombos = (profile.totalCombos ?? 0) + myCombos;
     if (summary.isDailyChallenge && won) profile.dailyWins = (profile.dailyWins ?? 0) + 1;
     profile.weaponsUsed = Array.from(new Set([...(profile.weaponsUsed ?? []), ...weaponsThisMatch]));
 
@@ -1106,14 +1111,15 @@ export function applyMatchProgression(params: {
 
   check('drown_3_one_turn', (summary.maxDrownedInOneTurn ?? 0) >= 3);
   check('win_no_move', won && summary.humanMovedThisMatch === false);
-  check('tombstone_kill', (summary.tombstoneKills ?? 0) >= 1);
+  check('tombstone_kill', ownFeat('tombstoneKos', summary.tombstoneKills) >= 1);
   check('super_effective_3', (teamStat?.superEffectiveHits ?? 0) >= 3);
-  check('combo_master', (summary.combosTriggered ?? 0) >= 3);
-  check('focus_sash_clutch', (summary.focusSashSaves ?? 0) >= 1);
+  check('combo_master', myCombos >= 3);
+  check('focus_sash_clutch', ownFeat('focusSash', summary.focusSashSaves) >= 1);
   check('sniper_60', humanBestShot >= 60);
   check('nuke_90', humanBestShot >= 90);
   check(
     'double_ko',
+    (myFeats?.multiKo ?? 0) >= 1 ||
     (summary.bestShot?.kills ?? 0) >= 2 && (!humanTeamColor || summary.bestShot?.teamColor === humanTeamColor),
   );
   check('damage_300', (teamStat?.totalDamageDealt ?? 0) >= 300);

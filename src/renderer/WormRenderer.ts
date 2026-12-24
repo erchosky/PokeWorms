@@ -87,6 +87,11 @@ export interface WormDrawOptions {
 
 const OUTLINE = '#141416';
 const BASE_SPRITE_DRAW_SIZE = 49;
+
+/** Side of the body picture in world pixels, before the story scale. Shared by Canvas and Ultra. */
+export function wormBodySize(skinId: PokemonSkinId, inMatch: boolean): number {
+  return BASE_SPRITE_DRAW_SIZE * (inMatch ? 1.15 : 1) * (skinId === 'snorworm' ? 1.08 : 1);
+}
 // Contact line in the original illustration, measured on the 128 px bake.
 // Most skins have a five-pixel transparent gutter. Ludicoworm has 23 px.
 const footLine: Partial<Record<PokemonSkinId, number>> = {
@@ -259,7 +264,7 @@ export class WormRenderer {
 
     // Keep feet on their physics anchor and let taller story guardians clear
     // their own HUD. Portraits use the original framing.
-    const drawSize = BASE_SPRITE_DRAW_SIZE * (opts.wormId ? 1.15 : 1) * (opts.skinId === 'snorworm' ? 1.08 : 1);
+    const drawSize = wormBodySize(opts.skinId, Boolean(opts.wormId));
     const plateY = (15 - drawSize) * scale;
     const hasOwnerLine = Boolean(opts.ownerName && opts.ownerName !== opts.name);
     // Grow the plate + arrow upward from just above the head (the worm itself keeps its size)

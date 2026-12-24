@@ -22,6 +22,7 @@ import {
   pass,
   pow,
   screenUV,
+  select,
   sin,
   smoothstep,
   texture,
@@ -43,6 +44,7 @@ import { ActorGpuLayer } from './ActorGpuLayer';
 import { BackgroundGpuLayer } from './BackgroundGpuLayer';
 import { getBiomeGpuConfig, getSunDirection3D } from './BiomeAtmosphere';
 import { GpuVfxSystem } from './GpuVfxSystem';
+import { type SceneArt, SceneGrade } from './sceneArt';
 import { GpuLightManager } from './LightManager';
 import { TerrainGpuLayer } from './TerrainGpuLayer';
 import { VegetationGpuLayer } from './VegetationGpuLayer';
@@ -64,11 +66,10 @@ export interface GpuDiagnostics {
 /**
  * Unified 2.5D Three.js WebGPU / TSL Compositor for PokéWorms (`ultra` with WebGPU only):
  * - Compiles every TSL shader to WGSL. Without WebGPU, Ultra uses the Canvas 2D + WebGL2 path instead.
- * - Full Z-stratified 2.5D scene: Sky/Clouds/Aurora (-80) -> Far Parallax (-60) -> Mid Parallax (-40)
- *   -> Living Props (-12) -> Rear Instanced Grass (-6) -> 2.5D SDF Terrain (0) -> Zones/Crates (+4)
- *   -> TSL Multi-Lit Poké-Worms (+10) -> Front Instanced Grass (+14) -> Projectiles (+16)
- *   -> AAA GPU VFX & Ribbons (+18) -> Single-Pass Refractive Water/Lava (+24) -> Depth Weather (+32)
- *   -> Out-of-Focus Foreground Parallax (+42).
+ * - Sky, hills and ground are the same pictures as High (see SceneArt); the GPU adds light and motion.
+ * - Z order: Sky + hills (-80) -> Living Props (-12) -> Rear Grass (-6) -> Ground (0) -> Zones/Crates (+4)
+ *   -> Multi-lit Poké-Worms (+10) -> Front Grass (+14) -> Projectiles (+16) -> VFX & Ribbons (+18)
+ *   -> Water/Lava (+24) -> Weather (+32).
  * - Linear HDR RenderPipeline (HalfFloatType) with selective Bloom (threshold > 1.05),
  *   Terrain-Occluded God-Rays, Optical Impact Shockwave / Heat Haze / Impact-Frame,
  *   Story/Super-Move Letterbox + DoF + Spotlight, Khronos PBR Neutral Tone Mapping & Photo Filters!
@@ -81,6 +82,7 @@ export class MatchGpuRenderer {
   private readonly bloomNode: ReturnType<typeof bloom>;
 
   private readonly lights: GpuLightManager;
+  private readonly grade = new SceneGrade();
   private readonly background: BackgroundGpuLayer;
   private readonly terrain: TerrainGpuLayer;
   private readonly vegetation: VegetationGpuLayer;
@@ -139,18 +141,18 @@ export class MatchGpuRenderer {
     // HDR highlights (fire, lava, bloom). AgX desaturated the illustrated terrain and characters:
     // the volcano read as flat brown fog and Ultra looked worse than High.
     this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1;
 
     this.camera = new OrthographicCamera(-640, 640, 360, -360, 0.1, 300);
     this.camera.position.set(WORLD_WIDTH * 0.5, -WORLD_HEIGHT * 0.5, 100);
 
     this.lights = new GpuLightManager();
-    this.background = new BackgroundGpuLayer();
-    this.terrain = new TerrainGpuLayer(this.lights);
+    this.background = new BackgroundGpuLayer(this.grade);
+    this.terrain = new TerrainGpuLayer(this.lights, this.grade);
     this.vegetation = new VegetationGpuLayer();
     this.actors = new ActorGpuLayer(this.lights);
     this.vfx = new GpuVfxSystem();
-    this.water = new WaterGpuLayer(this.terrain.maskTexture);
+    this.water = new WaterGpuLayer(this.terrain.paintNode);
     this.weather = new WeatherGpuLayer();
 
     this.vfx.onOpticalImpact = (wx, wy, strength, impactFrame) => {
@@ -279,10 +281,16 @@ export class MatchGpuRenderer {
           smoothstep(barH, max(0.0001, barH.sub(0.004)), sUv.y),
           smoothstep(float(1.0).sub(barH), min(0.9999, float(1.0).sub(barH).add(0.004)), sUv.y),
         );
-        hdrCol.assign(mix(hdrCol, vec3(0.012, 0.014, 0.025), inBar.mul(smoothstep(0.005, 0.02, this.uLetterbox))));
+        hdrCol.assign(mix(hdrCol, vec3(0.0015, 0.002, 0.005), inBar.mul(smoothstep(0.005, 0.02, this.uLetterbox))));
       });
 
-      return vec4(max(vec3(0.0), hdrCol), 1.0);
+      // 9. Khronos Neutral subtracts a toe meant for the specular of PBR scenes: it turned the darkest
+      // paint almost black. Adding it back first leaves the artwork's own colours untouched and
+      // keeps only the highlight roll-off.
+      const outCol = max(vec3(0.0), hdrCol);
+      const low = min(outCol.r, min(outCol.g, outCol.b));
+      const toe = select(low.lessThan(0.04), low.max(0.0).sqrt().mul(0.4).sub(low), float(0.04));
+      return vec4(outCol.add(toe), 1.0);
     });
 
     this.pipeline = new RenderPipeline(this.renderer, postOutput());
@@ -333,11 +341,13 @@ export class MatchGpuRenderer {
     if (this.disposed) return;
     this.lastQuality = quality;
     const prof = qualityProfile(quality);
-    this.terrain.syncFullMask(engine.terrain, engine.config.biome, engine.config.seed);
+    this.terrain.syncFullMask(engine.terrain);
     this.vegetation.rebuildFromMask(engine.terrain, engine.waterLevel, prof.vegetationDensity);
     this.lastVegDensity = prof.vegetationDensity;
     this.water.clearSplashes();
     this.vfx.clear();
+    this.vfx.prewarm();
+    this.actors.prewarm();
   }
 
   handleTerrainRegionDirty(mask: TerrainMask, rect: DirtyRect, applyScorch: boolean): void {
@@ -402,6 +412,7 @@ export class MatchGpuRenderer {
     shinySkins: ReadonlySet<string>,
     trailStyle: CosmeticPreferences['shotTrailStyle'],
     photoFilter: PhotoFilterId,
+    art: SceneArt,
   ): void {
     if (this.disposed || !this.initialized) return;
 
@@ -442,6 +453,8 @@ export class MatchGpuRenderer {
 
     const config = getBiomeGpuConfig(engine.config.biome, engine.timeOfDay);
     const sunDir = getSunDirection3D(engine.timeOfDay, engine.config.biome);
+    this.grade.update(engine.config.biome, engine.timeOfDay, engine.config.topography);
+    this.terrain.setPaint(this.renderer, art.terrain, art.terrainVersion);
     const wetness = engine.weather === 'rain' ? 0.85 : engine.weather === 'hail' ? 0.45 : 0.0;
 
     // 1. Update shared dynamic light pool (up to 8 lights)
@@ -453,11 +466,9 @@ export class MatchGpuRenderer {
     // 2. Update all 2.5D GPU scene layers
     this.background.update(
       engine, props, config, camCenterX, camCenterY, viewW, viewH,
-      visualDt, this.lights.uLightningFlash.value, prof.foregroundParallax,
+      visualDt, this.lights.uLightningFlash.value, art,
     );
-    this.terrain.update(
-      this.renderer, config, sunDir, t, visualDt, engine.waterLevel, wetness, prof.shadowSamples,
-    );
+    this.terrain.update(config, t, visualDt, engine.waterLevel, wetness);
     this.vegetation.update(engine, config, visualDt);
     this.actors.update(
       engine, config, sunDir, wetness, shinySkins,

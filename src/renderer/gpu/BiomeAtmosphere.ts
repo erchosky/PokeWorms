@@ -83,7 +83,7 @@ const BIOME_BASE: Record<BiomeId, {
     farHill: 0x261542, midHill: 0x1b0f30, backwall: 0x1a1326,
     waterShallow: 0xa855f7, waterDeep: 0x2e1065, waterFoam: 0xe9d5ff,
     fluidMode: 2,
-    aurora: 0.15, heatHaze: 0, mist: 0.78,
+    aurora: 0, heatHaze: 0, mist: 0.78,
     godRay: 0xc084fc, godRayStrength: 0.32, godRayOrigin: [0.34, 0.24],
     vegBase: 0x4c1d95, vegTip: 0xd8b4fe, vegLush: true,
     fgColor: 0x0d081c, ambientMin: 0.16,

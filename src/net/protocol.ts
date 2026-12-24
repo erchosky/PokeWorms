@@ -343,6 +343,8 @@ export interface CompactWormDelta {
   evd?: boolean;
   mhp?: number;
   hiu?: boolean;
+  /** Held item, when a crate replaced it. */
+  hi?: WormEntity['heldItem'];
   /** Signature move bits: 1 used, 2 armed, 4 Baluarte guard. */
   sg?: number;
   sh?: boolean;

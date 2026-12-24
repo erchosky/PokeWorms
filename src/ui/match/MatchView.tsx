@@ -230,6 +230,7 @@ export function MatchView() {
             renderer.shinySkins,
             renderer.shotTrailStyle,
             renderer.photoFilter,
+            renderer.sceneArt(engine, logicalW, logicalH, dpr),
           );
           renderer.renderOverlay(ctx, engine, dtSec, logicalW, logicalH);
           return;
@@ -247,7 +248,10 @@ export function MatchView() {
     const isTutorial = Boolean(activeMatchConfig.tutorial);
     let tutorialDirector: TutorialDirector | null = null;
     narratorEngine.setSuppressed(isTutorial);
-    narratorEngine.setTurnSource(() => engine.turnMachine.turnCount);
+    // The engine already emits (turn_start, story lines) from its own constructor. Gloomworm may
+    // answer one of those, so nothing here can touch `engine` before it has been assigned.
+    let liveEngine: GameEngine | null = null;
+    narratorEngine.setTurnSource(() => liveEngine?.turnMachine.turnCount ?? 1);
     const renderer = new CanvasRenderer();
     // Music tension, haptics, Gloomworm's blunder lines and the Nemesis mark (presentation only)
     let feedback: MatchFeedback | null = null;
@@ -365,6 +369,7 @@ export function MatchView() {
       },
     });
 
+    liveEngine = engine;
     engine.camera.shakeScale = initStore.screenShake;
     engine.camera.autoZoomEnabled = initStore.cinematicCamera;
     engine.quickTurnFlow = initStore.quickTurnFlow && !isOnline;

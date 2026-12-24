@@ -1,10 +1,10 @@
 import {
   Color,
-  DataTexture,
   Mesh,
   MeshBasicNodeMaterial,
   type Node,
   PlaneGeometry,
+  type TextureNode,
   Vector4,
 } from 'three/webgpu';
 import {
@@ -18,7 +18,6 @@ import {
   pow,
   sin,
   smoothstep,
-  texture,
   uniform,
   uniformArray,
   uv,
@@ -41,7 +40,7 @@ interface SplashWave {
  * Single-pass GPU Refractive Water / Lava / Spectral Mist / Acid Swamp Layer (Z = +24).
  * Replaces 70+ Canvas 2D reflection drawImage slices per frame with ONE TSL draw call:
  * - Undulating wave surface + interactive splash fronts
- * - Planar mirrored terrain silhouette reflection + sky Fresnel reflection
+ * - Mirrored picture of the painted ground + sky Fresnel reflection
  * - Underwater refraction distortion & animated projected caustics
  * - Reactive shoreline foam where terrain mask meets waterline
  * - HDR glowing lava fissures & thermal shimmer for Cinnabar Volcano
@@ -64,8 +63,9 @@ export class WaterGpuLayer {
   private readonly splashes: SplashWave[] = [];
   private readonly bandHeight = 320;
 
-  constructor(terrainMaskTex: DataTexture) {
-    const maskNode = texture(terrainMaskTex);
+  /** @param paint the painted ground: its colours for the reflection, its alpha for the shoreline. */
+  constructor(paint: TextureNode) {
+    const solidAt = (p: Node<'vec2'>) => vec4(paint.sample(clamp(p, vec2(0.0), vec2(1.0)))).a;
 
     const waterFrag = Fn(() => {
       const fUv = uv(); // x: 0..1 across WORLD_WIDTH, y: 1=top of band (waterLevel-28), 0=bottom
@@ -95,16 +95,16 @@ export class WaterGpuLayer {
       const rippleX = sin(depthPx.mul(0.18).add(this.uTime.mul(3.2))).mul(float(3.0).add(depthPx.mul(0.14)));
       const reflWorldX = clamp(wx.add(rippleX), float(0.0), float(WORLD_WIDTH - 1.0));
       const reflWorldY = clamp(surfY.sub(depthPx.mul(1.15)), float(0.0), float(WORLD_HEIGHT - 1.0));
-      const reflSolid = smoothstep(0.02, 0.06, vec4(maskNode.sample(vec2(reflWorldX.div(WORLD_WIDTH), reflWorldY.div(WORLD_HEIGHT)))).r);
+      const mirrored = vec4(paint.sample(vec2(reflWorldX.div(WORLD_WIDTH), reflWorldY.div(WORLD_HEIGHT))));
 
       // Reactive shoreline contact foam ONLY at true terrain-air shoreline edges (not solid seabed!)
       const localUv = clamp(vec2(wx.div(WORLD_WIDTH), wy.div(WORLD_HEIGHT)), vec2(0.0), vec2(1.0));
       const aboveWaterUv = clamp(vec2(wx.div(WORLD_WIDTH), this.uWaterLevel.sub(6.0).div(WORLD_HEIGHT)), vec2(0.0), vec2(1.0));
       const atSurfUv = clamp(vec2(wx.div(WORLD_WIDTH), this.uWaterLevel.add(2.0).div(WORLD_HEIGHT)), vec2(0.0), vec2(1.0));
-      const solidAbove = smoothstep(0.02, 0.06, vec4(maskNode.sample(aboveWaterUv)).r);
-      const solidLeft = smoothstep(0.02, 0.06, vec4(maskNode.sample(clamp(atSurfUv.add(vec2(-8.0 / WORLD_WIDTH, 0.0)), vec2(0.0), vec2(1.0)))).r);
-      const solidRight = smoothstep(0.02, 0.06, vec4(maskNode.sample(clamp(atSurfUv.add(vec2(8.0 / WORLD_WIDTH, 0.0)), vec2(0.0), vec2(1.0)))).r);
-      const shoreEdge = abs(solidLeft.sub(solidRight)).add(abs(solidAbove.sub(smoothstep(0.02, 0.06, vec4(maskNode.sample(localUv)).r))).mul(0.5));
+      const solidAbove = solidAt(aboveWaterUv);
+      const solidLeft = solidAt(atSurfUv.add(vec2(-8.0 / WORLD_WIDTH, 0.0)));
+      const solidRight = solidAt(atSurfUv.add(vec2(8.0 / WORLD_WIDTH, 0.0)));
+      const shoreEdge = abs(solidLeft.sub(solidRight)).add(abs(solidAbove.sub(solidAt(localUv))).mul(0.5));
       const shoreFoam = clamp(shoreEdge, float(0.0), float(1.0))
         .mul(smoothstep(10.0, 0.0, abs(depthPx)))
         .mul(float(0.65).add(sin(wx.mul(0.22).add(this.uTime.mul(5.2))).mul(0.35)));
@@ -119,14 +119,17 @@ export class WaterGpuLayer {
       const caustics = pow(max(float(0.0001), caustA.mul(caustB).mul(0.5).add(0.5)), float(4.5)).mul(float(1.0).sub(depthNorm));
 
       // Deep rich sapphire water body (well below bloom threshold 1.15 so water stays rich blue, never whiteout!)
-      const bodyCol = mix(this.uShallow.mul(0.58), this.uDeep.mul(0.52), smoothstep(0.0, 0.65, depthNorm));
+      const bodyCol = mix(this.uShallow.mul(0.5), this.uDeep.mul(0.4), smoothstep(0.0, 0.5, depthNorm));
       const fresnel = pow(max(float(0.0001), float(1.0).sub(depthNorm)), float(2.8));
-      const skyRefl = mix(this.uSkyReflect.mul(0.45), vec3(0.04, 0.08, 0.18), reflSolid.mul(0.75));
-      let waterCol: Node<'vec3'> = mix(bodyCol, skyRefl, fresnel.mul(0.32));
-      waterCol = waterCol.add(this.uFoam.mul(caustics.mul(0.22).mul(smoothstep(0.5, 1.5, this.uQuality))));
-      // Specular sun shimmer across ripples
-      const shimmer = pow(max(float(0.0001), sin(wx.mul(0.09).add(depthPx.mul(0.12)).sub(this.uTime.mul(3.8))).mul(0.5).add(0.5)), float(12.0));
-      waterCol = waterCol.add(this.uSunColor.mul(shimmer.mul(fresnel).mul(0.28)));
+      const skyRefl = mix(this.uSkyReflect.mul(0.45), mirrored.rgb.mul(vec3(0.62, 0.74, 0.86)), mirrored.a.mul(0.9));
+      let waterCol: Node<'vec3'> = mix(bodyCol, skyRefl, fresnel.mul(0.4));
+      waterCol = waterCol.add(this.uFoam.mul(caustics.mul(0.09).mul(smoothstep(0.5, 1.5, this.uQuality))));
+      // Sun glints: short horizontal dashes riding the ripples. A single sine of x and depth drew
+      // wide diagonal bars across the whole sea.
+      const glintX = pow(max(float(0.0001), sin(wx.mul(0.047).add(sin(depthPx.mul(0.21)).mul(2.6)).add(this.uTime.mul(0.9))).mul(0.5).add(0.5)), float(9.0));
+      const glintY = pow(max(float(0.0001), sin(depthPx.mul(0.42).sub(this.uTime.mul(1.3)).add(sin(wx.mul(0.013)).mul(3.0))).mul(0.5).add(0.5)), float(7.0));
+      const shimmer = glintX.mul(glintY);
+      waterCol = waterCol.add(this.uSunColor.mul(shimmer.mul(fresnel).mul(0.55)));
       waterCol = mix(waterCol, this.uFoam.mul(0.88), foamTotal);
 
       // Mode 1: HDR Incandescent Lava (Cinnabar Volcano)
@@ -157,7 +160,7 @@ export class WaterGpuLayer {
       finalCol = mix(finalCol, mistCol, isMist);
       finalCol = finalCol.add(acidBoost.mul(isAcid));
 
-      const baseAlpha = mix(float(0.68), float(0.96), max(isLava, depthNorm.mul(0.45)));
+      const baseAlpha = mix(float(0.88), float(0.98), max(isLava, smoothstep(0.0, 0.4, depthNorm)));
       const mistAlpha = mix(baseAlpha, float(0.54).add(wisp.mul(0.28)), isMist);
       const finalAlpha = underMask.mul(clamp(mistAlpha.add(foamTotal.mul(0.32)), float(0.0), float(0.98)));
 

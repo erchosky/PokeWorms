@@ -172,6 +172,8 @@ export class FullscreenPass {
   checkLink(): boolean {
     if (this.linked !== undefined) return this.linked;
     const gl = this.gl;
+    // Leaving a match drops the context while programs may still be linking: not a shader fault
+    if (gl.isContextLost()) return this.linked = false;
     this.linked = Boolean(gl.getProgramParameter(this.program, gl.LINK_STATUS));
     if (!this.linked) {
       console.warn('[PokeWorms] WebGL pass failed to link:', gl.getProgramInfoLog(this.program)

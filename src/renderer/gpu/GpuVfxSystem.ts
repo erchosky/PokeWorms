@@ -46,6 +46,7 @@ const MAX_ALPHA = 1200;
 const MAX_RIBBONS = 16;
 const RIBBON_POINTS = 18;
 const MAX_BOLT_SEGMENTS = 96;
+const BOLT_SEGMENTS = 12;
 
 const RIBBON_ATTRS = ['position', 'uv', 'aRibbonColor'] as const;
 const BOLT_ATTRS = ['position', 'uv', 'aBoltColor'] as const;
@@ -176,6 +177,10 @@ export class GpuVfxSystem {
 
   // Dynamic stepped fractal lightning & Hyper Beam lance strips (1 draw call!)
   private readonly bolts: LightningBolt[] = [];
+  private readonly boltXs = new Float32Array(BOLT_SEGMENTS + 1);
+  private readonly boltYs = new Float32Array(BOLT_SEGMENTS + 1);
+  private readonly boltFrom = { x: 0, y: 0 };
+  private readonly boltTo = { x: 0, y: 0 };
   private readonly boltMesh: Mesh;
   private readonly boltPositions: Float32Array;
   private readonly boltUvs: Float32Array;
@@ -398,6 +403,21 @@ export class GpuVfxSystem {
     for (const r of this.ribbons) { r.active = false; r.count = 0; }
     this.bolts.length = 0;
     this.coolingVents.length = 0;
+  }
+
+  /** One invisible particle, bolt and ribbon, so every effect shader compiles before the first shot. */
+  prewarm(): void {
+    this.spawn(true, 0, -500, 0, 0, 1, 1, 0, 0, 0, 0, 0.1, 0, 1, 0);
+    this.spawn(false, 0, -500, 0, 0, 1, 1, 0, 0, 0, 0, 0.1, 0, 1, 4);
+    this.bolts.push({ x0: 0, y0: -500, x1: 1, y1: -500, life: 0.1, maxLife: 0.1, seed: 0, r: 0, g: 0, b: 0 });
+    const ribbon = this.ribbons[0];
+    ribbon.id = 'warm';
+    ribbon.active = true;
+    ribbon.fade = 0.3;
+    ribbon.count = 2;
+    ribbon.r = ribbon.g = ribbon.b = 0;
+    ribbon.xs.fill(0);
+    ribbon.ys.fill(-500);
   }
 
   private spawn(
@@ -883,48 +903,61 @@ export class GpuVfxSystem {
         continue;
       }
       const ratio = bolt.life / bolt.maxLife;
-      const segs = 12;
       const dx = bolt.x1 - bolt.x0;
       const dy = bolt.y1 - bolt.y0;
       const len = Math.max(1, Math.hypot(dx, dy));
       const perpX = -dy / len;
       const perpY = dx / len;
-      let prevX = bolt.x0;
-      let prevY = bolt.y0;
-      const width = (10 + ratio * 14);
-      for (let s = 1; s <= segs && bVert + 6 <= MAX_BOLT_SEGMENTS * 6; s++) {
-        const f = s / segs;
-        const jitter = s === segs ? 0 : Math.sin(stepTick * 13.7 + s * 4.3 + bolt.seed) * 18 * Math.sin(f * Math.PI);
-        const nx = bolt.x0 + dx * f + perpX * jitter;
-        const ny = bolt.y0 + dy * f + perpY * jitter;
-        const sdx = nx - prevX;
-        const sdy = ny - prevY;
-        const sl = Math.max(0.001, Math.hypot(sdx, sdy));
-        const px = (-sdy / sl) * width;
-        const py = (sdx / sl) * width;
-        const pushB = (vx: number, vy: number, u: number, v: number) => {
-          const p3 = bVert * 3;
-          const p2 = bVert * 2;
-          const p4 = bVert * 4;
-          this.boltPositions[p3] = vx;
-          this.boltPositions[p3 + 1] = -vy;
-          this.boltPositions[p3 + 2] = 0;
-          this.boltUvs[p2] = u;
-          this.boltUvs[p2 + 1] = v;
-          this.boltColors[p4] = bolt.r;
-          this.boltColors[p4 + 1] = bolt.g;
-          this.boltColors[p4 + 2] = bolt.b;
-          this.boltColors[p4 + 3] = ratio;
-          bVert++;
-        };
-        pushB(prevX + px, prevY + py, (s - 1) / segs, 0);
-        pushB(prevX - px, prevY - py, (s - 1) / segs, 1);
-        pushB(nx + px, ny + py, f, 0);
-        pushB(nx + px, ny + py, f, 0);
-        pushB(prevX - px, prevY - py, (s - 1) / segs, 1);
-        pushB(nx - px, ny - py, f, 1);
-        prevX = nx;
-        prevY = ny;
+      const xs = this.boltXs;
+      const ys = this.boltYs;
+      for (let k = 0; k <= BOLT_SEGMENTS; k++) {
+        const f = k / BOLT_SEGMENTS;
+        const jitter = Math.sin(stepTick * 13.7 + k * 4.3 + bolt.seed) * 18 * Math.sin(f * Math.PI);
+        xs[k] = bolt.x0 + dx * f + perpX * jitter;
+        ys[k] = bolt.y0 + dy * f + perpY * jitter;
+      }
+      // Both sides of a joint share one offset (the average of its two segments), so the bolt is a
+      // continuous ribbon. Separate quads left square ends and gaps, like a broken stick.
+      const side = (k: number, out: { x: number; y: number }) => {
+        const i0 = Math.max(0, k - 1);
+        const i1 = Math.min(BOLT_SEGMENTS, k + 1);
+        const tx = xs[i1] - xs[i0];
+        const ty = ys[i1] - ys[i0];
+        const tl = Math.max(0.001, Math.hypot(tx, ty));
+        const width = (10 + ratio * 14) * (0.3 + 0.7 * (k / BOLT_SEGMENTS));
+        out.x = (-ty / tl) * width;
+        out.y = (tx / tl) * width;
+      };
+      const pushB = (vx: number, vy: number, u: number, v: number) => {
+        const p3 = bVert * 3;
+        const p2 = bVert * 2;
+        const p4 = bVert * 4;
+        this.boltPositions[p3] = vx;
+        this.boltPositions[p3 + 1] = -vy;
+        this.boltPositions[p3 + 2] = 0;
+        this.boltUvs[p2] = u;
+        this.boltUvs[p2 + 1] = v;
+        this.boltColors[p4] = bolt.r;
+        this.boltColors[p4 + 1] = bolt.g;
+        this.boltColors[p4 + 2] = bolt.b;
+        this.boltColors[p4 + 3] = ratio;
+        bVert++;
+      };
+      const from = this.boltFrom;
+      const to = this.boltTo;
+      side(0, from);
+      for (let k = 1; k <= BOLT_SEGMENTS && bVert + 6 <= MAX_BOLT_SEGMENTS * 6; k++) {
+        side(k, to);
+        const u0 = (k - 1) / BOLT_SEGMENTS;
+        const u1 = k / BOLT_SEGMENTS;
+        pushB(xs[k - 1] + from.x, ys[k - 1] + from.y, u0, 0);
+        pushB(xs[k - 1] - from.x, ys[k - 1] - from.y, u0, 1);
+        pushB(xs[k] + to.x, ys[k] + to.y, u1, 0);
+        pushB(xs[k] + to.x, ys[k] + to.y, u1, 0);
+        pushB(xs[k - 1] - from.x, ys[k - 1] - from.y, u0, 1);
+        pushB(xs[k] - to.x, ys[k] - to.y, u1, 1);
+        from.x = to.x;
+        from.y = to.y;
       }
     }
     this.boltMesh.geometry.setDrawRange(0, bVert);

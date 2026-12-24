@@ -57,7 +57,13 @@ export interface WeaponHostContext {
   ) => void;
   onTerrainSupportCheck?: (cx: number, cy: number, radius: number) => void;
   onTerrainGirderStamped?: (cx: number, cy: number, angleRad: number) => void;
+  /**
+   * Every weapon that spends the turn reports here, before its damage lands: it feeds the shot
+   * counters, the Life Orb recoil, story shot limits and which weapon a hit is credited to.
+   */
   onWeaponFired?: (weaponId: WeaponId, worm: WormEntity, team: TeamState, power: number) => void;
+  /** Tools that don't spend the turn (Vine Whip): counted as used, but not as a shot. */
+  onToolUsed?: (weaponId: WeaponId, team: TeamState) => void;
   /** Story mode: a melee swing also hits cages / effigies / sprouts in reach. */
   onMeleeStrike?: (x: number, y: number, radius: number, damage: number) => void;
   recordTerrainDestroyed: (teamId: string | undefined, px: number) => void;
@@ -318,6 +324,7 @@ export class WeaponExecutor {
         dirX,
         dirY,
       };
+      host.onToolUsed?.(weapon.id, team);
       host.emitEvent({ type: 'fire_weapon', weaponId: weapon.id, x: worm.x, y: worm.y });
       host.emitHudSnapshot();
       return true;
@@ -330,6 +337,7 @@ export class WeaponExecutor {
     if (weapon.id === 'rain_dance' || weapon.id === 'sunny_day') {
       const targetWeather: WeatherId = weapon.id === 'rain_dance' ? 'rain' : 'sun';
       host.onWeatherCast?.(targetWeather, worm, team);
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       host.emitEvent({
         type: 'fire_weapon',
         weaponId: weapon.id,
@@ -387,6 +395,7 @@ export class WeaponExecutor {
 
     // 3) Cola Férrea (Melee — blocked by solid walls/rock)
     if (weapon.id === 'iron_tail') {
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       const hits = CombatResolver.resolveMelee({
         attacker: worm,
         weaponId: weapon.id,
@@ -452,6 +461,7 @@ export class WeaponExecutor {
         alive: true,
       };
       host.projectiles.push(proj);
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       host.emitEvent({ type: 'fire_weapon', weaponId: weapon.id, x: spawnX, y: spawnY });
       host.beginAction();
       host.emitHudSnapshot();
@@ -473,6 +483,7 @@ export class WeaponExecutor {
         dirY,
         hitWormIds: new Set<string>(),
       };
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       host.emitEvent({ type: 'fire_weapon', weaponId: weapon.id, x: worm.x, y: worm.y });
       host.beginAction();
       host.emitHudSnapshot();
@@ -499,6 +510,7 @@ export class WeaponExecutor {
         wormId: worm.id,
         teamId: team.id,
       });
+      host.onWeaponFired?.(weapon.id, worm, team, 1);
       host.emitEvent({
         type: 'hyper_beam_charge',
         x: worm.x,
@@ -573,6 +585,7 @@ export class WeaponExecutor {
       });
     }
 
+    host.onWeaponFired?.(weapon.id, worm, team, 1);
     host.emitEvent({ type: 'fire_weapon', weaponId: weapon.id, x: targetX, y: Math.max(40, targetY - 120) });
     host.followCamera(targetX, Math.max(220, targetY - 80), true);
     host.beginAction();
@@ -812,6 +825,8 @@ export class WeaponExecutor {
           worms: [target],
           rng: host.rng,
           isExplosion: false,
+          weather: host.getWeather?.(),
+          surfaceZones: host.surfaceZones,
         });
         for (const h of hits) {
           host.applyHitToWorm(h, worm, worm.teamId, weapon.type);
@@ -903,6 +918,8 @@ export class WeaponExecutor {
             attacker,
             worms: [w],
             rng: host.rng,
+            weather: host.getWeather?.(),
+            surfaceZones: host.surfaceZones,
           });
           for (const h of hits) {
             host.applyHitToWorm(h, attacker, beam.teamId, weapon.type);

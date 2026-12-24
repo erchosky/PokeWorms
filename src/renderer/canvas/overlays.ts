@@ -239,7 +239,8 @@ export function drawOffscreenWormArrows(
   const margin = 30;
   const minSx = margin;
   const maxSx = vw - margin;
-  const minSy = 66;
+  // Phones stack two rows of HUD at the top: 66 px left the badges half hidden under them
+  const minSy = vh <= 520 ? 82 : 66;
   const maxSy = vh - 76;
   // A camera return can send the entire opposing team off the same edge.
   // Reserve one bit per row on each side, above the touch controls.
@@ -260,6 +261,8 @@ export function drawOffscreenWormArrows(
     // Keep the distance badge off a visible worm as the camera slides
     // past it. The top and bottom have fixed HUD bands, the sides don't.
     if (sx >= 0 && sx <= vw && sy >= 46 && sy <= vh - 56) continue;
+    // Feet behind the bottom HUD but name plate still in view: the plate already says who and where
+    if (sx >= 0 && sx <= vw && sy > vh - 56 && sy - 60 * cam.zoom < maxSy) continue;
     let clampedX = Math.max(minSx, Math.min(maxSx, sx));
     let clampedY = Math.max(minSy, Math.min(maxSy, sy));
     if (sx < 0 || sx > vw) {

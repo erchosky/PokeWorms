@@ -116,6 +116,8 @@ export class GameEngine {
   lastFiredWeaponId: WeaponId = 'flamethrower';
   lastFiredPower: number = 0.6;
   lastFiredWormId: string = '';
+  /** Enemies left at 0 HP by the current shot (every projectile, bolt or cluster of it). */
+  shotEnemyKos: number = 0;
 
   teams: TeamState[] = [];
   worms: WormEntity[] = [];

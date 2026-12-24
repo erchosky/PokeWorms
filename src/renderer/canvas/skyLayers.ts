@@ -157,6 +157,8 @@ export function ensureCachedSkyAndHills(
   biome: BiomeDef,
   dpr: number = 1,
   timeOfDay: TimeOfDay = 'day',
+  /** Ultra's compositor casts its own shafts: baking the Canvas ones too veiled the picture. */
+  bakeShafts: boolean = true,
 ): void {
   // Bucket sky dimensions to 64px increments so dragging window edges doesn't rebake every resize pixel!
   const rw = Math.max(128, Math.ceil(vw / 64) * 64);
@@ -166,7 +168,7 @@ export function ensureCachedSkyAndHills(
 
   const skyImg = assetLoader.getBiomeBackgroundLayer(biome.id, 'sky');
   const hasSkyImg = skyImg !== null;
-  const ultra = canvasRenderer.particles.graphicsQuality === 'ultra';
+  const ultra = bakeShafts && canvasRenderer.particles.graphicsQuality === 'ultra';
 
   if (
     !canvasRenderer.bgCanvas ||
@@ -188,6 +190,7 @@ export function ensureCachedSkyAndHills(
     canvasRenderer.bgHeight = rh;
     canvasRenderer.bgDpr = effDpr;
     canvasRenderer.bgHasSkySprite = hasSkyImg;
+    canvasRenderer.skyVersion++;
     const bctx = canvasRenderer.bgCanvas.getContext('2d');
     if (bctx) {
       bctx.setTransform(effDpr, 0, 0, effDpr, 0, 0);
@@ -279,13 +282,15 @@ export function ensureCachedSkyAndHills(
   const hasMidImg = midImg !== null;
 
   if (
-    !canvasRenderer.farHillCanvas ||
+    !canvasRenderer.midHillCanvas ||
+    canvasRenderer.hillPanorama !== panoramaMode ||
     canvasRenderer.hillBiomeId !== biome.id ||
     canvasRenderer.hillBandH !== targetBandH ||
     canvasRenderer.hillHasFarSprite !== hasFarImg ||
     canvasRenderer.hillHasMidSprite !== hasMidImg ||
     canvasRenderer.hillTimeOfDay !== timeOfDay
   ) {
+    canvasRenderer.hillPanorama = panoramaMode;
     canvasRenderer.hillBiomeId = biome.id;
     canvasRenderer.hillBandH = targetBandH;
     canvasRenderer.hillHasFarSprite = hasFarImg;
@@ -336,9 +341,16 @@ export function ensureCachedSkyAndHills(
       const drawH = Math.round(targetBandH * 0.96);
       const stripW = Math.max(1024, Math.round(drawH * aspect));
       const c = document.createElement('canvas');
-      c.width = stripW;
-      const hctx = startBand(c, yLiftPx > 0);
+      // Dense screens get the strip at up to the sprite's own resolution instead of a 1x enlargement
+      const sharp = yLiftPx > 0 ? 1 : Math.max(1, Math.min(effDpr, (img.naturalHeight || 512) / drawH));
+      c.width = Math.round(stripW * sharp);
+      if (sharp > 1) {
+        c.height = Math.round(targetBandH * sharp);
+        canvasRenderer.hillScale = c.width / stripW;
+      }
+      const hctx = sharp > 1 ? c.getContext('2d') : startBand(c, yLiftPx > 0);
       if (!hctx) return c;
+      if (sharp > 1) hctx.scale(c.width / stripW, c.height / targetBandH);
       hctx.imageSmoothingEnabled = true;
       hctx.imageSmoothingQuality = 'high';
       hctx.globalAlpha = alpha;
@@ -360,13 +372,17 @@ export function ensureCachedSkyAndHills(
       }
       hctx.globalAlpha = 1;
       hctx.resetTransform();
-      applyHillTimeTint(hctx, stripW, c.height, timeOfDay);
+      applyHillTimeTint(hctx, c.width, c.height, timeOfDay);
       return c;
     };
 
-    canvasRenderer.farHillCanvas = farImg
-      ? bakeSpriteHill(farImg, panoramaMode ? 0.44 : 0.88, Math.round(targetBandH * 0.08))
-      : bakeProceduralHill(targetBandH * 0.36, 54, 2, biome.farHillsColor, panoramaMode ? 0.32 : 0.55);
+    // The painted panorama already has its own mountains, towers and waterfalls. The flat vector
+    // landmarks and the far strip showed through it half transparent, so they only stand in for
+    // a panorama that has not loaded.
+    canvasRenderer.hillScale = 1;
+    canvasRenderer.farHillCanvas = panoramaMode ? null : farImg
+      ? bakeSpriteHill(farImg, 0.88, Math.round(targetBandH * 0.08))
+      : bakeProceduralHill(targetBandH * 0.36, 54, 2, biome.farHillsColor, 0.55);
 
     canvasRenderer.midHillCanvas = midImg
       ? bakeSpriteHill(midImg, panoramaMode ? 0.56 : 0.96, 0)
@@ -380,37 +396,59 @@ export function drawTiledStrip(
   vw: number,
   topY: number,
   scrollX: number,
+  scale: number = 1,
+  dpr: number = 1,
 ): void {
   if (!strip) return;
-  const sw = strip.width;
+  const sw = strip.width / scale;
   const offset = ((scrollX % sw) + sw) % sw;
-  let drawX = -offset;
-  while (drawX < vw) {
-    ctx.drawImage(strip, drawX, topY);
-    drawX += sw;
+  // Tiles meet on whole device pixels: a fractional edge left a hairline between them
+  const snap = (x: number) => Math.round(x * dpr) / dpr;
+  for (let i = 0; i * sw - offset < vw; i++) {
+    const left = snap(i * sw - offset);
+    ctx.drawImage(strip, left, topY, snap((i + 1) * sw - offset) - left, strip.height / scale);
   }
 }
 
+let auroraSprite: HTMLCanvasElement | null = null;
+
+/** One soft curtain: vertical rays of uneven height that fade at both ends. Baked once. */
+function auroraCurtain(): HTMLCanvasElement {
+  if (auroraSprite) return auroraSprite;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  for (let x = 0; x < 512; x += 2) {
+    const a = (x / 512) * Math.PI * 2;
+    // Whole harmonics, so the curtain wraps without a seam
+    const lift = Math.sin(a) * 12 + Math.sin(a * 2 + 1.3) * 7;
+    const glow = 0.5 + 0.28 * Math.sin(a * 3 + 0.6) + 0.22 * Math.sin(a * 11 + 2);
+    const ray = g.createLinearGradient(0, 6 + lift, 0, 104 + lift);
+    ray.addColorStop(0, 'rgba(150, 130, 255, 0)');
+    ray.addColorStop(0.55, `rgba(120, 190, 240, ${(0.2 * glow).toFixed(3)})`);
+    ray.addColorStop(0.82, `rgba(94, 240, 200, ${(0.44 * glow).toFixed(3)})`);
+    ray.addColorStop(1, 'rgba(94, 240, 200, 0)');
+    g.fillStyle = ray;
+    g.fillRect(x, 0, 2, 128);
+  }
+  auroraSprite = c;
+  return c;
+}
+
+/** Light drifting over the painted aurora. Its hard lower edge used to cut the sky in bands. */
 export function drawAurora(ctx: CanvasRenderingContext2D, vw: number, vh: number, t: number): void {
-  // A soft curtain with a brighter, rippling lower edge.
+  const curtain = auroraCurtain();
   ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.imageSmoothingQuality = 'low';
   for (let band = 0; band < 2; band++) {
-    const base = vh * (0.18 + band * 0.095);
-    const gradient = ctx.createLinearGradient(0, base - vh * 0.19, 0, base + vh * 0.04);
-    gradient.addColorStop(0, 'transparent');
-    gradient.addColorStop(1, band ? '#a5b4fc66' : '#5eead466');
-    ctx.fillStyle = gradient;
-    ctx.strokeStyle = band ? '#c4b5fd44' : '#99f6e444';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let x = 0; x <= vw + 24; x += 24) {
-      const phase = x * 0.006 + band * 2;
-      ctx.lineTo(x, base + Math.sin(phase + t * 0.5) * 22 + Math.sin(phase * 2 - t * 0.3) * 8);
+    const w = vw * (band ? 1.5 : 1.15);
+    const x = -(((t * (band ? 9 : 14)) % w) + w) % w;
+    ctx.globalAlpha = (band ? 0.34 : 0.46) * (0.8 + 0.2 * Math.sin(t * 0.6 + band * 2));
+    for (let left = x; left < vw; left += w) {
+      ctx.drawImage(curtain, left, vh * (band ? 0.07 : -0.02), w + 1, vh * 0.4);
     }
-    ctx.stroke();
-    ctx.lineTo(vw + 24, 0);
-    ctx.lineTo(0, 0);
-    ctx.fill();
   }
   ctx.restore();
 }

@@ -49,16 +49,16 @@ import type { GameEngine } from '../../engine/GameEngine';
 import type { SurfaceZoneEntity } from '../../engine/types';
 import { drawSurfaceZone } from '../canvas/worldDrawing';
 import { assetLoader, type CrateSpriteId, type ProjectileSpriteId, type SurfaceZoneSpriteId } from '../AssetLoader';
+import { finishedObject } from '../spriteFinish';
 import { spriteLoader } from '../SpriteLoader';
 import { articulate, characterMotion, RIG_CELLS, RIG_ROW } from '../characterRig';
 import { characterNormals } from '../gl/characterNormals';
 import { getPokemonVisualProfile, MATERIAL_PARAMS } from '../pokemonProfiles';
 import { computeProceduralPose } from '../wormAnimation';
-import type { WormDrawOptions } from '../WormRenderer';
+import { wormBodySize, type WormDrawOptions } from '../WormRenderer';
 import type { BiomeGpuConfig } from './BiomeAtmosphere';
 import { MAX_GPU_LIGHTS, type GpuLightManager } from './LightManager';
 
-const BASE_SPRITE_DRAW_SIZE = 49;
 const FOOT_LINE: Partial<Record<PokemonSkinId, number>> = {
   ludicoworm: 105 / 128,
   gloomworm: 120 / 128,
@@ -152,6 +152,7 @@ export class ActorGpuLayer {
   /** Ground-bound zones painted by the shared Canvas zone art, one small texture per zone. */
   private readonly zoneBakes = new Map<string, ZoneBake>();
   private readonly liveZoneIds = new Set<string>();
+  private warm = false;
   private readonly projSlots: Mesh[] = [];
   private readonly projGlowSlots: Mesh[] = [];
 
@@ -466,7 +467,8 @@ export class ActorGpuLayer {
 
   private ensureMidSlot(index: number): Mesh {
     while (this.midSlots.length <= index) {
-      const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+      // With a map from the start, showing another picture only swaps a binding (no shader rebuild)
+      const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, map: this.dummyTex });
       const m = new Mesh(this.quadGeo, mat);
       m.visible = false;
       m.renderOrder = 12;
@@ -479,7 +481,7 @@ export class ActorGpuLayer {
 
   private ensureProjSlot(index: number): { mesh: Mesh; glow: Mesh } {
     while (this.projSlots.length <= index) {
-      const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+      const mat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, map: this.dummyTex });
       const mesh = new Mesh(this.quadGeo, mat);
       mesh.visible = false;
       mesh.renderOrder = 20;
@@ -510,6 +512,14 @@ export class ActorGpuLayer {
       this.projGlowSlots.push(glow);
     }
     return { mesh: this.projSlots[index], glow: this.projGlowSlots[index] };
+  }
+
+  /**
+   * Shows one empty slot of each kind on the next frame, so their shaders compile while the match
+   * loads: the first shot used to stall for about 60 ms.
+   */
+  prewarm(): void {
+    this.warm = true;
   }
 
   update(
@@ -543,7 +553,7 @@ export class ActorGpuLayer {
           this.liveZoneIds.add(z.id);
           const m = this.ensureMidSlot(midUsed++);
           const mat = m.material as MeshBasicNodeMaterial;
-          if (mat.map !== baked.tex) { mat.map = baked.tex; mat.needsUpdate = true; }
+          if (mat.map !== baked.tex) mat.map = baked.tex;
           mat.opacity = 1;
           m.visible = true;
           m.position.set(baked.x0 + baked.w * 0.5, -(baked.y0 + baked.h * 0.5), 0);
@@ -562,7 +572,7 @@ export class ActorGpuLayer {
       const h = w / aspect;
       const m = this.ensureMidSlot(midUsed++);
       const mat = m.material as MeshBasicNodeMaterial;
-      if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
+      if (mat.map !== tex) mat.map = tex;
       mat.opacity = z.kind === 'smoke' || z.kind === 'steam' ? 0.78 : 0.92;
       m.visible = true;
       m.position.set(z.x, -(z.y - h * 0.25), 0);
@@ -578,33 +588,35 @@ export class ActorGpuLayer {
       if (cx < viewMinX || cx > viewMaxX || cy < viewMinY || cy > viewMaxY) continue;
       const crateId: CrateSpriteId = crate.kind === 'mine'
         ? (crate.mineTriggered ? 'mine_triggered' : 'mine_idle')
-        : (crate.kind as CrateSpriteId);
+        // A trap must look like any ammo crate (it has no picture of its own: it was invisible here)
+        : crate.kind === 'trap' ? 'ammo' : crate.kind;
       const img = assetLoader.getCrate(crateId);
-      const tex = this.getSpriteTex(`crate:${crateId}`, img);
+      const tex = this.getSpriteTex(`crate:${crateId}`, img && finishedObject(img));
       if (!tex) continue;
-      const bob = crate.parachute ? Math.sin(t * 3.5 + cx * 0.05) * 3 : 0;
       const m = this.ensureMidSlot(midUsed++);
       const mat = m.material as MeshBasicNodeMaterial;
-      if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
+      if (mat.map !== tex) mat.map = tex;
       mat.opacity = 1;
       m.visible = true;
-      const sz = crate.kind === 'mine' ? 20 : 28;
-      m.position.set(cx, -(cy + bob), 0.2);
-      m.rotation.z = crate.parachute ? Math.sin(t * 2.8 + cx * 0.03) * 0.14 : 0;
+      // Same size and ground line (y + 12) as drawCrate
+      const sz = crate.kind === 'medkit' ? 29 : crateId === 'ammo' || crate.kind === 'mine' ? 28 : crate.kind === 'berry' ? 27 : 30;
+      const sway = crate.parachute ? Math.sin(crate.bobPhase) * 0.14 : 0;
+      m.position.set(cx, -(cy + 12 - sz * 0.5), 0.2);
+      m.rotation.z = 0;
       m.scale.set(sz, sz, 1);
 
       if (crate.parachute) {
         const paraImg = assetLoader.getCrate('parachute');
-        const paraTex = this.getSpriteTex('crate:parachute', paraImg);
+        const paraTex = this.getSpriteTex('crate:parachute', paraImg && finishedObject(paraImg));
         if (paraTex) {
           const pm = this.ensureMidSlot(midUsed++);
           const pMat = pm.material as MeshBasicNodeMaterial;
-          if (pMat.map !== paraTex) { pMat.map = paraTex; pMat.needsUpdate = true; }
+          if (pMat.map !== paraTex) pMat.map = paraTex;
           pMat.opacity = 1;
           pm.visible = true;
-          pm.position.set(cx, -(cy - 22 + bob), 0.1);
-          pm.rotation.z = Math.sin(t * 2.8 + cx * 0.03) * 0.14;
-          pm.scale.set(36, 26, 1);
+          pm.position.set(cx + Math.sin(sway) * 41, -(cy - Math.cos(sway) * 41), 0.1);
+          pm.rotation.z = -sway;
+          pm.scale.set(54, 46, 1);
         }
       }
     }
@@ -703,7 +715,7 @@ export class ActorGpuLayer {
       slot.uEvolved.value = worm.evolved ? 1.0 : 0.0;
       slot.uAlpha.value = worm.dyingPhase === 'countdown' ? (Math.sin(t * 26) > 0 ? 0.55 : 1.0) : 1.0;
 
-      const drawSize = BASE_SPRITE_DRAW_SIZE * storyScale;
+      const drawSize = wormBodySize(worm.skinId, true) * storyScale;
       const pad = drawSize / RIG_CELLS;
       const quadSide = drawSize + pad * 2;
       const footOffset = ((FOOT_LINE[worm.skinId] ?? (123 / 128)) - 0.5) * drawSize;
@@ -797,11 +809,11 @@ export class ActorGpuLayer {
       const { mesh, glow } = this.ensureProjSlot(projUsed++);
       const projImg = assetLoader.getProjectile(p.weaponId as ProjectileSpriteId)
         ?? assetLoader.getExtraProjectile(p.weaponId as Parameters<typeof assetLoader.getExtraProjectile>[0]);
-      const tex = this.getSpriteTex(`proj:${p.weaponId}`, projImg);
+      const tex = this.getSpriteTex(`proj:${p.weaponId}`, projImg && finishedObject(projImg));
 
       if (tex) {
         const mat = mesh.material as MeshBasicNodeMaterial;
-        if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
+        if (mat.map !== tex) mat.map = tex;
         mat.opacity = 1;
         mesh.visible = true;
         const sz = Math.max(18, p.radius * 3.1);
@@ -824,6 +836,14 @@ export class ActorGpuLayer {
     for (let i = projUsed; i < this.projSlots.length; i++) {
       this.projSlots[i].visible = false;
       this.projGlowSlots[i].visible = false;
+    }
+    if (this.warm) {
+      this.warm = false;
+      const { mesh, glow } = this.ensureProjSlot(projUsed);
+      for (const m of [mesh, glow, this.ensureMidSlot(midUsed)]) {
+        m.scale.set(0, 0, 1);
+        m.visible = true;
+      }
     }
   }
 

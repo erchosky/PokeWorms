@@ -61,6 +61,11 @@ export function effectivenessFor(
 export const FALL_DAMAGE_FACTOR = 0.045;
 
 export class CombatResolver {
+  /** Species gravity (floaty or heavy), equal for everyone in Ranked / Competitive. */
+  static getGravityMod(worm: WormEntity): number {
+    return worm.normalized ? 1.0 : getSkinById(worm.skinId).gravityMod;
+  }
+
   /**
    * Computes a worm's effective weight considering species, evolution (+0.22), and held item.
    */
@@ -318,7 +323,7 @@ export class CombatResolver {
       let tombstoneCover = false;
       let bushCover = false;
 
-      if (isExplosion && defenderSkin.explosionDamageTakenMod < 1.0) {
+      if (isExplosion && !worm.normalized && defenderSkin.explosionDamageTakenMod < 1.0) {
         defenderDamageMod *= defenderSkin.explosionDamageTakenMod;
         factors.push(formatDamageFactor(defenderSkin.explosionDamageTakenMod, defenderSkin.passiveName));
         passiveTriggered = defenderSkin.passiveName;

@@ -4,6 +4,7 @@ import {
   BestShotRecord,
   KoLogEntry,
   MatchSummary,
+  TeamFeats,
   TeamState,
   WeaponTelemetryEntry,
   WormEntity,
@@ -41,6 +42,8 @@ export interface PersistedBalanceTelemetry {
     { matches: number; wins: number; kos: number; totalDamage: number; bestShot: number }
   >;
 }
+
+const NO_FEATS: TeamFeats = { multiKo: 0, focusSash: 0, tombstoneKos: 0, combos: 0 };
 
 const TELEMETRY_STORAGE_KEY = 'pokeworms_balance_telemetry_v1';
 
@@ -142,6 +145,7 @@ export interface SerializedMatchStats {
   drownedThisTurn: number;
   tombstoneKills: number;
   focusSashSaves: number;
+  teamFeats?: Record<string, TeamFeats>;
   koLog?: KoLogEntry[];
   hpTimeline?: { turn: number; teamHps: Record<string, number> }[];
 }
@@ -167,6 +171,7 @@ export class MatchStats {
   private drownedThisTurn: number = 0;
   tombstoneKills: number = 0;
   focusSashSaves: number = 0;
+  private teamFeats = new Map<string, TeamFeats>();
   koLog: KoLogEntry[] = [];
   hpTimeline: { turn: number; teamHps: Record<string, number> }[] = [];
 
@@ -188,6 +193,7 @@ export class MatchStats {
     this.drownedThisTurn = 0;
     this.tombstoneKills = 0;
     this.focusSashSaves = 0;
+    this.teamFeats.clear();
     this.koLog = [];
     this.hpTimeline = [];
 
@@ -237,6 +243,7 @@ export class MatchStats {
       drownedThisTurn: this.drownedThisTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      teamFeats: this.exportFeats(),
       koLog: this.koLog.map((e) => ({ ...e })),
       hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };
@@ -285,6 +292,7 @@ export class MatchStats {
     this.drownedThisTurn = Number(saved.drownedThisTurn) || 0;
     this.tombstoneKills = Number(saved.tombstoneKills) || 0;
     this.focusSashSaves = Number(saved.focusSashSaves) || 0;
+    this.teamFeats = new Map(Object.entries(saved.teamFeats ?? {}).map(([id, f]) => [id, { ...NO_FEATS, ...f }]));
     this.koLog = Array.isArray(saved.koLog) ? saved.koLog.map((e) => ({ ...e })) : [];
     this.hpTimeline = Array.isArray(saved.hpTimeline)
       ? saved.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } }))
@@ -305,6 +313,16 @@ export class MatchStats {
     } else {
       this.hpTimeline.push({ turn, teamHps });
     }
+  }
+
+  recordFeat(teamId: string, feat: keyof TeamFeats, count: number = 1): void {
+    const feats = this.teamFeats.get(teamId) ?? { ...NO_FEATS };
+    feats[feat] += count;
+    this.teamFeats.set(teamId, feats);
+  }
+
+  private exportFeats(): Record<string, TeamFeats> {
+    return Object.fromEntries([...this.teamFeats].map(([id, f]) => [id, { ...f }]));
   }
 
   onNewTurn(): void {
@@ -328,12 +346,6 @@ export class MatchStats {
   }
 
   recordShotHighlight(record: BestShotRecord, isFinalKill: boolean = false): void {
-    if (record.damage > 0) {
-      const prevBest = this.wormBestShot.get(record.wormName) ?? 0;
-      if (record.damage > prevBest) {
-        this.wormBestShot.set(record.wormName, record.damage);
-      }
-    }
     if (
       !this.bestShot ||
       record.damage + record.kills * 35 > this.bestShot.damage + this.bestShot.kills * 35
@@ -599,10 +611,7 @@ export class MatchStats {
       existing.kos += this.wormKos.get(w.id) ?? 0;
       existing.survived = existing.survived || (w.alive && w.hp > 0);
       existing.won = existing.won || (winner !== null && w.teamId === winner.id);
-      const bShot = Math.max(
-        this.wormBestShot.get(w.id) ?? 0,
-        this.wormBestShot.get(w.name) ?? 0,
-      );
+      const bShot = this.wormBestShot.get(w.id) ?? 0;
       if (bShot > existing.bestShot) existing.bestShot = bShot;
       skinTelemetry[w.skinId] = existing;
     }
@@ -658,6 +667,7 @@ export class MatchStats {
       maxDrownedInOneTurn: this.maxDrownedInOneTurn,
       tombstoneKills: this.tombstoneKills,
       focusSashSaves: this.focusSashSaves,
+      teamFeats: this.exportFeats(),
       koLog: this.koLog.map((e) => ({ ...e })),
       hpTimeline: this.hpTimeline.map((e) => ({ turn: e.turn, teamHps: { ...e.teamHps } })),
     };

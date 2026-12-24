@@ -7,7 +7,7 @@
 import { getHeldItemById } from '../../data/heldItems';
 import { getSkinById } from '../../data/pokemonSkins';
 import { getSchemeById } from '../../data/schemes';
-import { createInitialAmmo, WEAPONS, WeaponId } from '../../data/weapons';
+import { createInitialAmmo, getWeaponById, WEAPONS, WeaponId } from '../../data/weapons';
 import { BIOME_WEATHER_POOL, getWeatherById } from '../../data/weather';
 import { findStoryLevel } from '../../data/story/storyCampaign';
 import { storyEngine } from './storyHooks';
@@ -345,6 +345,7 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
       engine.lastFiredWeaponId = weaponId;
       engine.lastFiredPower = power;
       engine.lastFiredWormId = worm.id;
+      engine.shotEnemyKos = 0;
       engine.stats.recordWeaponUse(weaponId, team.id, worm.id);
       engine.replayRecorder.record({
         type: 'fire',
@@ -356,9 +357,10 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
         x: worm.x,
         y: worm.y,
       });
-      // Held item Life Orb: +25% damage in CombatResolver, 8 HP recoil on attack (cannot self-KO below 1 HP)
+      // Held item Life Orb: +25% damage in CombatResolver, 8 HP recoil on attack (cannot self-KO below 1 HP).
+      // Shields, heals, teleports and weather moves deal no damage, so they cost nothing.
       const atkItem = getHeldItemById(worm.heldItem);
-      if (!worm.heldItemUsed && atkItem.recoilDamage && atkItem.recoilDamage > 0 && worm.hp > 1) {
+      if (getWeaponById(weaponId).baseDamage > 0 && !worm.heldItemUsed && atkItem.recoilDamage && atkItem.recoilDamage > 0 && worm.hp > 1) {
         const recoil = Math.min(worm.hp - 1, atkItem.recoilDamage);
         if (recoil > 0) {
           worm.hp -= recoil;
@@ -367,6 +369,7 @@ export function createWeaponHost(engine: GameEngine): WeaponHostContext {
       }
       engine.story?.onWeaponFired(team.id, worm.id);
     },
+    onToolUsed: (weaponId, team) => engine.stats.recordWeaponUse(weaponId, team.id),
     onMeleeStrike: (x, y, radius, damage) => engine.story?.onBlast(x, y, radius, damage, 'fighting'),
     recordTerrainDestroyed: (tid, px) =>
       engine.stats.recordTerrainDestroyed(tid, px),

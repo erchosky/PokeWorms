@@ -1,5 +1,4 @@
 import { getHeldItemById } from '../data/heldItems';
-import { getSkinById } from '../data/pokemonSkins';
 import { getWeatherById, WeatherId } from '../data/weather';
 import { CombatResolver } from './CombatResolver';
 import { SurfaceZoneManager } from './SurfaceZoneManager';
@@ -491,8 +490,6 @@ export class Physics {
       worm.prevY = startY;
     }
 
-    const skin = getSkinById(worm.skinId);
-
     // 1) Active Látigo Cepa rope shooting or swinging
     if (worm.rope.active) {
       if (worm.rope.shooting) {
@@ -529,7 +526,7 @@ export class Physics {
         if (controls.up) worm.rope.length = Math.max(36, worm.rope.length - 160 * dt);
         if (controls.down) worm.rope.length = Math.min(340, worm.rope.length + 160 * dt);
 
-        worm.vy += GRAVITY * (worm.normalized ? 1.0 : skin.gravityMod) * (env?.wormGravityScale ?? 1) * dt;
+        worm.vy += GRAVITY * CombatResolver.getGravityMod(worm) * (env?.wormGravityScale ?? 1) * dt;
 
         // Tangent swing impulse from A/D
         const rx = worm.x - worm.rope.anchorX;
@@ -612,7 +609,7 @@ export class Physics {
     const effectiveWeight = CombatResolver.getEffectiveWeight(worm);
     const heldItem = getHeldItemById(worm.heldItem);
     const inPsychic = Boolean(env?.surfaceZones?.isInPsychicField(worm.x, worm.y));
-    const gravScale = skin.gravityMod * (inPsychic ? 0.48 : 1.0) * (env?.wormGravityScale ?? 1);
+    const gravScale = CombatResolver.getGravityMod(worm) * (inPsychic ? 0.48 : 1.0) * (env?.wormGravityScale ?? 1);
     worm.vy += GRAVITY * gravScale * dt;
 
     // Strong wind pushes airborne worms scaled inversely by weight!

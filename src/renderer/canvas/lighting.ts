@@ -80,11 +80,14 @@ export function drawAmbientDarkness(
     ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
     ctx.fillRect(0, 0, vw, vh);
   }
-  const chapter = engine.story?.level.chapter;
-  if (chapter && chapter >= 7) {
-    drawStoryActAtmosphere(ctx, chapter, engine.elapsedTime, vw, vh);
-  }
+  drawStoryAtmosphere(ctx, engine, vw, vh);
   return darkness;
+}
+
+/** Haze of the story acts II to IV. Ultra draws it on its overlay canvas. */
+export function drawStoryAtmosphere(ctx: CanvasRenderingContext2D, engine: GameEngine, vw: number, vh: number): void {
+  const chapter = engine.story?.level.chapter;
+  if (chapter && chapter >= 7) drawStoryActAtmosphere(ctx, chapter, engine.elapsedTime, vw, vh);
 }
 
 /**
